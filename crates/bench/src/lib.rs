@@ -1,0 +1,962 @@
+//! Benches: isolated desktop sessions for testing.
+//!
+//! A Bench has its own home, XDG directories, session bus and display, so nothing a test runs in
+//! it can touch the desktop the developer works in. Two kinds exist: X11 with i3, and headless
+//! sway with XWayland. Each Bench carries fakes that record what they receive: a notification
+//! service, a StatusNotifierItem host, an XEmbed tray, the Host's opener and a local HTTP server
+//! that stands in for downloads. Each can be switched off.
+//!
+//! Every process a Bench starts, and every process started inside it, carries the variable
+//! [`ID_VAR`] with the Bench's id; teardown stops each of them by process id. See
+//! `docs/bench.md`.
+
+pub mod error;
+pub mod fakes;
+pub mod procs;
+pub mod record;
+pub mod webdriver;
+
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use error::err;
+pub use error::{Error, Result};
+use fakes::http::{HttpServer, Trouble};
+use fakes::notifications::Notifications;
+use fakes::opener::Opened;
+use fakes::sni::SniHost;
+use fakes::xembed::XEmbedTray;
+use record::Recorder;
+
+/// The variable every process of a Bench carries: the Bench's id.
+pub const ID_VAR: &str = "YAL_BENCH_ID";
+/// The variable that tells processes inside a Bench where its directory is.
+pub const DIR_VAR: &str = "YAL_BENCH_DIR";
+/// The variable through which yal sends its downloads to the Bench's HTTP server.
+pub const MIRROR_VAR: &str = "YAL_DOWNLOAD_MIRROR";
+
+const START_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The kinds of Bench.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// An X server (`Xvfb`, or `Xvnc` for a person to attach) with the i3 window manager.
+    X11,
+    /// Headless sway with XWayland.
+    Sway,
+}
+
+impl Kind {
+    /// Every kind.
+    pub const ALL: [Kind; 2] = [Kind::X11, Kind::Sway];
+
+    /// The kind's name on the command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::X11 => "x11",
+            Kind::Sway => "sway",
+        }
+    }
+
+    /// The kind with that name.
+    pub fn from_name(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.name() == name)
+    }
+}
+
+/// The fakes a Bench can carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Fake {
+    /// `org.freedesktop.Notifications`.
+    Notifications,
+    /// A StatusNotifierItem host with its watcher.
+    Sni,
+    /// An XEmbed tray manager on the display.
+    XEmbed,
+    /// An `xdg-open` that records its calls.
+    Opener,
+    /// A local HTTP server for downloads.
+    Http,
+}
+
+impl Fake {
+    /// Every fake.
+    pub const ALL: [Fake; 5] = [
+        Fake::Notifications,
+        Fake::Sni,
+        Fake::XEmbed,
+        Fake::Opener,
+        Fake::Http,
+    ];
+
+    /// The fake's name on the command line and in the recording directory.
+    pub fn name(self) -> &'static str {
+        match self {
+            Fake::Notifications => "notifications",
+            Fake::Sni => "sni",
+            Fake::XEmbed => "xembed",
+            Fake::Opener => "opener",
+            Fake::Http => "http",
+        }
+    }
+
+    /// The fake with that name.
+    pub fn from_name(name: &str) -> Option<Fake> {
+        Fake::ALL.into_iter().find(|f| f.name() == name)
+    }
+}
+
+/// How to start a Bench.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    /// Its kind.
+    pub kind: Kind,
+    /// The fakes it carries.
+    pub fakes: Vec<Fake>,
+    /// Whether a person can attach by VNC.
+    pub vnc: bool,
+    /// Screen size in pixels.
+    pub size: (u16, u16),
+}
+
+impl Options {
+    /// A Bench of `kind` with every fake and no VNC.
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            fakes: Fake::ALL.to_vec(),
+            vnc: false,
+            size: (1280, 800),
+        }
+    }
+
+    /// Without one fake.
+    #[must_use]
+    pub fn without(mut self, fake: Fake) -> Self {
+        self.fakes.retain(|f| *f != fake);
+        self
+    }
+
+    /// With exactly these fakes.
+    #[must_use]
+    pub fn only(mut self, fakes: &[Fake]) -> Self {
+        self.fakes = fakes.to_vec();
+        self
+    }
+
+    /// With VNC.
+    #[must_use]
+    pub fn vnc(mut self) -> Self {
+        self.vnc = true;
+        self
+    }
+}
+
+/// What teardown found and did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Teardown {
+    /// The process ids that were stopped.
+    pub stopped: Vec<u32>,
+    /// Processes still there afterwards (should be empty).
+    pub left: Vec<u32>,
+}
+
+/// A running Bench.
+#[derive(Debug)]
+pub struct Bench {
+    id: String,
+    kind: Kind,
+    dir: PathBuf,
+    env: Vec<(OsString, OsString)>,
+    display: String,
+    bus: String,
+    ipc: PathBuf,
+    vnc_port: Option<u16>,
+    children: Vec<(String, Child)>,
+    notifications: Option<Notifications>,
+    sni: Option<SniHost>,
+    xembed: Option<XEmbedTray>,
+    http: Option<HttpServer>,
+    /// Held while the Bench lives; a Bench whose lock is free was left by a process that ended.
+    lock: Option<fs::File>,
+    stopped: bool,
+}
+
+/// Directories inside a Bench.
+mod layout {
+    pub const HOME: &str = "home";
+    pub const RUN: &str = "run";
+    pub const TMP: &str = "tmp";
+    pub const REC: &str = "rec";
+    pub const WWW: &str = "www";
+    pub const BIN: &str = "bin";
+    pub const LOG: &str = "log";
+}
+
+fn random_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    format!("{:x}{:x}", std::process::id(), nanos)
+}
+
+fn wait_for(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    while !ready() {
+        if Instant::now() > deadline {
+            return err(format!("timed out waiting for {what}"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+fn free_port() -> Result<u16> {
+    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port())
+}
+
+fn connectable_unix(path: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(path).is_ok()
+}
+
+fn x_socket(display: &str) -> PathBuf {
+    let number = display
+        .trim_start_matches(':')
+        .split('.')
+        .next()
+        .unwrap_or("0");
+    PathBuf::from(format!("/tmp/.X11-unix/X{number}"))
+}
+
+impl Bench {
+    /// Starts a Bench. Benches left behind by a process that ended without tearing them down
+    /// are stopped and removed first.
+    pub fn start(options: &Options) -> Result<Bench> {
+        procs::adopt_orphans();
+        remove_stale(&std::env::temp_dir());
+        let id = random_id();
+        let dir = std::env::temp_dir().join(format!("{DIR_PREFIX}{id}"));
+        let mut bench = Bench {
+            id,
+            kind: options.kind,
+            dir,
+            env: Vec::new(),
+            display: String::new(),
+            bus: String::new(),
+            ipc: PathBuf::new(),
+            vnc_port: None,
+            children: Vec::new(),
+            notifications: None,
+            sni: None,
+            xembed: None,
+            http: None,
+            lock: None,
+            stopped: false,
+        };
+        // A Bench that fails half-way still tears down what it started.
+        match bench.start_inner(options) {
+            Ok(()) => Ok(bench),
+            Err(e) => {
+                let logs = bench.logs_summary();
+                let _ = bench.teardown();
+                Err(Error(format!("{e}{logs}")))
+            }
+        }
+    }
+
+    fn start_inner(&mut self, options: &Options) -> Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        self.lock = Some(lock_bench_dir(&self.dir)?);
+        for sub in [
+            layout::HOME,
+            layout::RUN,
+            layout::TMP,
+            layout::REC,
+            layout::WWW,
+            layout::BIN,
+            layout::LOG,
+        ] {
+            fs::create_dir_all(self.dir.join(sub))?;
+        }
+        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
+        fs::set_permissions(
+            self.dir.join(layout::RUN),
+            fs::Permissions::from_mode(0o700),
+        )?;
+        let home = self.dir.join(layout::HOME);
+        for sub in [".config", ".local/share", ".cache", ".local/state"] {
+            fs::create_dir_all(home.join(sub))?;
+        }
+        self.base_env();
+        self.start_bus()?;
+        match self.kind {
+            Kind::X11 => self.start_x11(options)?,
+            Kind::Sway => self.start_sway(options)?,
+        }
+        self.start_fakes(&options.fakes)?;
+        Ok(())
+    }
+
+    fn base_env(&mut self) {
+        let home = self.dir.join(layout::HOME);
+        let inherited_path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+        let mut path = OsString::from(self.dir.join(layout::BIN));
+        path.push(":");
+        path.push(inherited_path);
+        let mut env: Vec<(OsString, OsString)> = vec![
+            ("HOME".into(), home.clone().into()),
+            ("USER".into(), user().into()),
+            ("LOGNAME".into(), user().into()),
+            ("PATH".into(), path),
+            ("LANG".into(), "C.UTF-8".into()),
+            ("TMPDIR".into(), self.dir.join(layout::TMP).into()),
+            ("XDG_CONFIG_HOME".into(), home.join(".config").into()),
+            ("XDG_DATA_HOME".into(), home.join(".local/share").into()),
+            ("XDG_CACHE_HOME".into(), home.join(".cache").into()),
+            ("XDG_STATE_HOME".into(), home.join(".local/state").into()),
+            ("XDG_RUNTIME_DIR".into(), self.dir.join(layout::RUN).into()),
+            (ID_VAR.into(), self.id.clone().into()),
+            (DIR_VAR.into(), self.dir.clone().into()),
+        ];
+        // Tools that find their own installation through these keep working inside.
+        for keep in [
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "TERM",
+            "PLAYWRIGHT_BROWSERS_PATH",
+        ] {
+            if let Some(value) = std::env::var_os(keep) {
+                env.push((keep.into(), value));
+            }
+        }
+        // Without them, the defaults are under the real home, which the Bench replaces.
+        let real_home = std::env::var_os("HOME").map(PathBuf::from);
+        for (name, default) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+            if std::env::var_os(name).is_none()
+                && let Some(real_home) = &real_home
+            {
+                env.push((name.into(), real_home.join(default).into()));
+            }
+        }
+        self.env = env;
+    }
+
+    fn set_env(&mut self, name: &str, value: impl Into<OsString>) {
+        let value = value.into();
+        if let Some(entry) = self.env.iter_mut().find(|(k, _)| k == name) {
+            entry.1 = value;
+        } else {
+            self.env.push((name.into(), value));
+        }
+    }
+
+    /// Starts a process with the Bench's environment, its output in the Bench's log directory.
+    fn spawn(&mut self, name: &str, program: &str, args: &[&OsStr], stdout: Stdio) -> Result<()> {
+        let log = fs::File::create(self.dir.join(layout::LOG).join(format!("{name}.log")))?;
+        // Its own process group: an interrupt typed at the terminal reaches the program that
+        // started the Bench, which then tears the Bench down in order.
+        let child = Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(self.dir.join(layout::HOME))
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(log)
+            .process_group(0)
+            .spawn()
+            .map_err(|e| Error(format!("cannot start {program}: {e}")))?;
+        self.children.push((name.to_owned(), child));
+        Ok(())
+    }
+
+    fn start_bus(&mut self) -> Result<()> {
+        let socket = self.dir.join(layout::RUN).join("bus");
+        let services = self.dir.join("dbus-services");
+        fs::create_dir_all(&services)?;
+        let config = self.dir.join("dbus.conf");
+        fs::write(
+            &config,
+            format!(
+                r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <keep_umask/>
+  <listen>unix:path={socket}</listen>
+  <auth>EXTERNAL</auth>
+  <servicedir>{services}</servicedir>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"#,
+                socket = socket.display(),
+                services = services.display()
+            ),
+        )?;
+        let arg = OsString::from(format!("--config-file={}", config.display()));
+        self.spawn(
+            "dbus",
+            "dbus-daemon",
+            &[arg.as_os_str(), OsStr::new("--nofork")],
+            Stdio::null(),
+        )?;
+        wait_for("the session bus", START_TIMEOUT, || {
+            connectable_unix(&socket)
+        })?;
+        self.bus = format!("unix:path={}", socket.display());
+        let bus = self.bus.clone();
+        self.set_env("DBUS_SESSION_BUS_ADDRESS", bus);
+        Ok(())
+    }
+
+    fn start_x11(&mut self, options: &Options) -> Result<()> {
+        let (w, h) = options.size;
+        let geometry = format!("{w}x{h}");
+        let screen = format!("{w}x{h}x24");
+        let port;
+        let program = if options.vnc { "Xvnc" } else { "Xvfb" };
+        let mut args: Vec<OsString> = vec![
+            "-displayfd".into(),
+            "1".into(),
+            "-nolisten".into(),
+            "tcp".into(),
+            "-noreset".into(),
+        ];
+        if options.vnc {
+            port = free_port()?;
+            args.extend(
+                [
+                    "-geometry",
+                    &geometry,
+                    "-depth",
+                    "24",
+                    "-SecurityTypes",
+                    "None",
+                    "-localhost",
+                    "-rfbport",
+                ]
+                .map(OsString::from),
+            );
+            args.push(port.to_string().into());
+            self.vnc_port = Some(port);
+        } else {
+            args.extend(["-screen", "0", &screen].map(OsString::from));
+        }
+        let refs: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+        self.spawn("x", program, &refs, Stdio::piped())?;
+        let stdout = self
+            .children
+            .last_mut()
+            .and_then(|(_, c)| c.stdout.take())
+            .ok_or_else(|| Error("no output from the X server".into()))?;
+        let number = read_line_with_timeout(stdout, START_TIMEOUT)
+            .ok_or_else(|| Error(format!("{program} did not report its display")))?;
+        self.display = format!(":{}", number.trim());
+        let display = self.display.clone();
+        self.set_env("DISPLAY", display);
+        self.set_env("XDG_SESSION_TYPE", "x11");
+        wait_for("the X server", START_TIMEOUT, || {
+            connectable_unix(&x_socket(&self.display))
+        })?;
+        // The window manager.
+        let ipc = self.dir.join(layout::RUN).join("i3.sock");
+        let config = self.dir.join("i3.conf");
+        fs::write(
+            &config,
+            format!(
+                "# i3 config file (v4)\nfont pango:monospace 8\nipc-socket {}\nfocus_follows_mouse no\n",
+                ipc.display()
+            ),
+        )?;
+        let config_arg = config.clone().into_os_string();
+        self.spawn(
+            "i3",
+            "i3",
+            &[OsStr::new("-c"), config_arg.as_os_str()],
+            Stdio::null(),
+        )?;
+        wait_for("i3", START_TIMEOUT, || connectable_unix(&ipc))?;
+        self.ipc = ipc.clone();
+        self.set_env("I3SOCK", ipc);
+        Ok(())
+    }
+
+    fn start_sway(&mut self, options: &Options) -> Result<()> {
+        let (w, h) = options.size;
+        let run = self.dir.join(layout::RUN);
+        let display_file = run.join("xdisplay");
+        let config = self.dir.join("sway.conf");
+        fs::write(
+            &config,
+            format!(
+                "xwayland force\n\
+                 output HEADLESS-1 resolution {w}x{h}\n\
+                 exec sh -c 'printf %s \"$DISPLAY\" > {file}.new && mv {file}.new {file}'\n",
+                file = display_file.display()
+            ),
+        )?;
+        self.set_env("WLR_BACKENDS", "headless");
+        self.set_env("WLR_LIBINPUT_NO_DEVICES", "1");
+        self.set_env("WLR_RENDERER", "pixman");
+        self.set_env("XDG_SESSION_TYPE", "wayland");
+        let config_arg = config.clone().into_os_string();
+        self.spawn(
+            "sway",
+            "sway",
+            &[OsStr::new("-c"), config_arg.as_os_str()],
+            Stdio::null(),
+        )?;
+        let find_ipc = |run: &Path| -> Option<PathBuf> {
+            fs::read_dir(run)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(|n| n.starts_with("sway-ipc.") && n.ends_with(".sock"))
+                })
+        };
+        wait_for("sway", START_TIMEOUT, || {
+            find_ipc(&run).is_some_and(|p| connectable_unix(&p)) && display_file.is_file()
+        })?;
+        let ipc = find_ipc(&run).unwrap_or_default();
+        self.display = fs::read_to_string(&display_file)?.trim().to_owned();
+        if self.display.is_empty() {
+            return err("sway started no XWayland");
+        }
+        let wayland = fs::read_dir(&run)?
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .find(|n| n.starts_with("wayland-") && !n.ends_with(".lock"))
+            .ok_or_else(|| Error("sway made no Wayland socket".into()))?;
+        let display = self.display.clone();
+        self.set_env("DISPLAY", display);
+        self.set_env("WAYLAND_DISPLAY", wayland);
+        self.set_env("SWAYSOCK", ipc.clone());
+        self.ipc = ipc;
+        wait_for("XWayland", START_TIMEOUT, || {
+            connectable_unix(&x_socket(&self.display))
+        })?;
+        if options.vnc {
+            let port = free_port()?;
+            let port_arg = OsString::from(port.to_string());
+            self.spawn(
+                "vnc",
+                "wayvnc",
+                &[OsStr::new("127.0.0.1"), port_arg.as_os_str()],
+                Stdio::null(),
+            )?;
+            wait_for("wayvnc", START_TIMEOUT, || {
+                std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+            })?;
+            self.vnc_port = Some(port);
+        }
+        Ok(())
+    }
+
+    fn start_fakes(&mut self, fakes: &[Fake]) -> Result<()> {
+        let rec = self.dir.join(layout::REC);
+        for fake in fakes {
+            let recorder = || Recorder::create(&rec.join(format!("{}.jsonl", fake.name())));
+            match fake {
+                Fake::Notifications => {
+                    self.notifications = Some(Notifications::start(&self.bus, recorder()?)?);
+                }
+                Fake::Sni => self.sni = Some(SniHost::start(&self.bus, recorder()?)?),
+                Fake::XEmbed => {
+                    self.xembed = Some(XEmbedTray::start(&self.display, recorder()?)?);
+                }
+                Fake::Opener => {
+                    fakes::opener::install(&self.dir.join(layout::BIN), &rec.join("opener"))?;
+                }
+                Fake::Http => {
+                    let server = HttpServer::start(&self.dir.join(layout::WWW), recorder()?)?;
+                    self.set_env(MIRROR_VAR, server.url());
+                    self.http = Some(server);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The Bench's id, as [`ID_VAR`] carries it.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The Bench's kind.
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// The Bench's directory.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The home directory inside the Bench.
+    pub fn home(&self) -> PathBuf {
+        self.dir.join(layout::HOME)
+    }
+
+    /// The X display, such as `:12`.
+    pub fn display(&self) -> &str {
+        &self.display
+    }
+
+    /// The session bus address.
+    pub fn bus(&self) -> &str {
+        &self.bus
+    }
+
+    /// The compositor's IPC socket (i3's or sway's).
+    pub fn ipc(&self) -> &Path {
+        &self.ipc
+    }
+
+    /// The VNC port a person can attach to, when the Bench was started with VNC.
+    pub fn vnc_port(&self) -> Option<u16> {
+        self.vnc_port
+    }
+
+    /// The environment every process inside the Bench gets.
+    pub fn env(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
+        self.env.iter().map(|(k, v)| (k.as_os_str(), v.as_os_str()))
+    }
+
+    /// One variable of that environment.
+    pub fn var(&self, name: &str) -> Option<&OsStr> {
+        self.env
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_os_str())
+    }
+
+    /// A command that runs inside the Bench: its environment and nothing else from outside, in
+    /// the Bench's home.
+    pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
+        let mut cmd = Command::new(program);
+        cmd.env_clear().envs(self.env()).current_dir(self.home());
+        cmd
+    }
+
+    /// Runs the compositor's message tool (`i3-msg` or `swaymsg`) with `args`.
+    pub fn msg(&self, args: &[&str]) -> Result<Output> {
+        let tool = match self.kind {
+            Kind::X11 => "i3-msg",
+            Kind::Sway => "swaymsg",
+        };
+        Ok(self
+            .command(tool)
+            .arg("-s")
+            .arg(&self.ipc)
+            .args(args)
+            .output()?)
+    }
+
+    /// The directory the HTTP server serves.
+    pub fn www(&self) -> PathBuf {
+        self.dir.join(layout::WWW)
+    }
+
+    /// The HTTP server's address, when it runs.
+    pub fn http_url(&self) -> Option<String> {
+        self.http.as_ref().map(HttpServer::url)
+    }
+
+    /// Makes the HTTP server misbehave for one path.
+    pub fn http_trouble(&self, path: &str, trouble: Trouble) {
+        if let Some(http) = &self.http {
+            http.trouble(path, trouble);
+        }
+    }
+
+    /// What a fake recorded so far.
+    pub fn recorded(&self, fake: Fake) -> Vec<Value> {
+        if fake == Fake::Opener {
+            return self
+                .opened()
+                .into_iter()
+                .map(|o| serde_json::json!({ "args": o.args, "env": o.env }))
+                .collect();
+        }
+        record::read(
+            &self
+                .dir
+                .join(layout::REC)
+                .join(format!("{}.jsonl", fake.name())),
+        )
+    }
+
+    /// Every call of the opener so far.
+    pub fn opened(&self) -> Vec<Opened> {
+        fakes::opener::read(&self.dir.join(layout::REC).join("opener"))
+    }
+
+    /// Invokes an action of a notification, as a click on it would.
+    pub fn invoke_notification(&self, id: u32, action: &str) -> Result<()> {
+        match &self.notifications {
+            Some(n) => n.invoke(id, action),
+            None => err("the Bench has no notification service"),
+        }
+    }
+
+    /// The items registered at the StatusNotifierItem host now.
+    pub fn sni_items(&self) -> Vec<String> {
+        self.sni.as_ref().map(SniHost::items).unwrap_or_default()
+    }
+
+    /// Stops the XEmbed tray, as a panel that exits would.
+    pub fn stop_xembed(&mut self) {
+        if let Some(tray) = self.xembed.take() {
+            tray.stop();
+        }
+    }
+
+    /// Starts an XEmbed tray, as a panel that starts would.
+    pub fn start_xembed(&mut self) -> Result<()> {
+        if self.xembed.is_none() {
+            let recorder = Recorder::create(&self.dir.join(layout::REC).join("xembed.jsonl"))?;
+            self.xembed = Some(XEmbedTray::start(&self.display, recorder)?);
+        }
+        Ok(())
+    }
+
+    /// Stops the StatusNotifierItem host, as a panel that exits would.
+    pub fn stop_sni(&mut self) {
+        if let Some(host) = self.sni.take() {
+            host.stop();
+        }
+    }
+
+    /// Starts a StatusNotifierItem host, as a panel that starts would.
+    pub fn start_sni(&mut self) -> Result<()> {
+        if self.sni.is_none() {
+            let recorder = Recorder::create(&self.dir.join(layout::REC).join("sni.jsonl"))?;
+            self.sni = Some(SniHost::start(&self.bus, recorder)?);
+        }
+        Ok(())
+    }
+
+    /// Makes a locale such as `ja_JP.UTF-8` available to commands started from now on. A locale
+    /// the Host lacks is compiled into the Bench with `localedef` and found through `LOCPATH`.
+    ///
+    /// With `LOCPATH` set, glibc no longer reads the Host's locale archive, so in this Bench only
+    /// `C`, `C.UTF-8`, the locales added here and locales installed as directories remain.
+    pub fn add_locale(&mut self, name: &str) -> Result<()> {
+        let (input, charmap) = name
+            .split_once('.')
+            .ok_or_else(|| Error(format!("a locale name like ja_JP.UTF-8, not {name}")))?;
+        let normalized = format!("{input}.{}", charmap.to_lowercase().replace('-', ""));
+        let installed = Command::new("locale").arg("-a").output()?;
+        if String::from_utf8_lossy(&installed.stdout)
+            .lines()
+            .any(|l| l == name || l == normalized)
+        {
+            return Ok(());
+        }
+        let dir = self.dir.join("locale");
+        fs::create_dir_all(&dir)?;
+        let output = Command::new("localedef")
+            .args(["-i", input, "-f", charmap])
+            .arg(dir.join(name))
+            .output()
+            .map_err(|e| Error(format!("cannot run localedef: {e}")))?;
+        // 0: built; 1: built, with warnings; anything else: not built.
+        let built = matches!(output.status.code(), Some(0 | 1));
+        if !built || !dir.join(name).join("LC_CTYPE").is_file() {
+            return err(format!(
+                "localedef could not build {name} ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        self.set_env("LOCPATH", dir);
+        Ok(())
+    }
+
+    fn marker(&self) -> Vec<u8> {
+        format!("{ID_VAR}={}", self.id).into_bytes()
+    }
+
+    /// The process ids of every live process that belongs to the Bench: see [`procs`] for how
+    /// they are found.
+    pub fn processes(&self) -> Vec<u32> {
+        let marker = self.marker();
+        procs::members(procs::Scope {
+            marker: &marker,
+            dir: &self.dir,
+        })
+    }
+
+    fn stop_members(&self, pids: &[u32]) -> Vec<u32> {
+        procs::stop(pids, || self.processes(), procs::GRACE)
+    }
+
+    /// A summary of the Bench's process logs, for error messages.
+    fn logs_summary(&self) -> String {
+        let mut out = String::new();
+        if let Ok(entries) = fs::read_dir(self.dir.join(layout::LOG)) {
+            for entry in entries.flatten() {
+                let text = fs::read_to_string(entry.path()).unwrap_or_default();
+                let tail: Vec<&str> = text.lines().rev().take(5).collect();
+                if !tail.is_empty() {
+                    out.push_str(&format!(
+                        "\n--- {}:\n{}",
+                        entry.file_name().to_string_lossy(),
+                        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// Stops every process of the Bench by process id and removes its directory.
+    pub fn stop(mut self) -> Result<Teardown> {
+        self.teardown()
+    }
+
+    fn teardown(&mut self) -> Result<Teardown> {
+        if self.stopped {
+            return Ok(Teardown {
+                stopped: Vec::new(),
+                left: Vec::new(),
+            });
+        }
+        self.stopped = true;
+        let mut stopped = Vec::new();
+        // What runs inside first, so a client that stopped answering cannot hold up a fake.
+        let own: Vec<u32> = self.children.iter().map(|(_, c)| c.id()).collect();
+        let inside: Vec<u32> = self
+            .processes()
+            .into_iter()
+            .filter(|p| !own.contains(p))
+            .collect();
+        stopped.extend(self.stop_members(&inside));
+        // Then the fakes, which talk to the bus and the display.
+        drop(self.notifications.take());
+        if let Some(s) = self.sni.take() {
+            s.stop();
+        }
+        if let Some(x) = self.xembed.take() {
+            x.stop();
+        }
+        if let Some(h) = self.http.take() {
+            h.stop();
+        }
+        // Then the session's own processes in reverse order of starting: the compositor before
+        // the display before the bus. They are this process's children, so their ids are safe.
+        while let Some((_, mut child)) = self.children.pop() {
+            let pid = child.id();
+            stopped.extend(procs::stop(&[pid], || vec![pid], procs::GRACE));
+            let _ = child.wait();
+        }
+        // Anything the session's processes started on their way out, such as XWayland.
+        let late = self.processes();
+        stopped.extend(self.stop_members(&late));
+        let left = self.processes();
+        let removed = fs::remove_dir_all(&self.dir);
+        // Only now may another Bench's cleanup consider this directory.
+        drop(self.lock.take());
+        stopped.sort_unstable();
+        stopped.dedup();
+        if let Err(e) = removed
+            && self.dir.exists()
+        {
+            return err(format!("could not remove {}: {e}", self.dir.display()));
+        }
+        Ok(Teardown { stopped, left })
+    }
+}
+
+/// Every Bench directory's name starts with this.
+const DIR_PREFIX: &str = "yb-";
+/// The lock file in a Bench's directory.
+const LOCK: &str = ".lock";
+
+/// Takes the Bench's lock. The file is locked under another name and then moved into place, so
+/// no cleanup can ever find it unlocked while its Bench lives.
+fn lock_bench_dir(dir: &Path) -> Result<fs::File> {
+    let fresh = dir.join(".lock.new");
+    let file = fs::File::create(&fresh)?;
+    file.lock()?;
+    fs::rename(&fresh, dir.join(LOCK))?;
+    Ok(file)
+}
+
+/// Stops and removes the Benches under `parent` whose lock is free: the process that started
+/// them ended without tearing them down, for example when a test run was killed.
+fn remove_stale(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(DIR_PREFIX)) else {
+            continue;
+        };
+        let dir = entry.path();
+        let Ok(lock) = fs::File::open(dir.join(LOCK)) else {
+            continue;
+        };
+        if lock.try_lock().is_err() {
+            continue;
+        }
+        let marker = format!("{ID_VAR}={id}").into_bytes();
+        let scope = procs::Scope {
+            marker: &marker,
+            dir: &dir,
+        };
+        procs::stop(
+            &procs::members(scope),
+            || procs::members(scope),
+            procs::GRACE,
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = self.teardown();
+    }
+}
+
+fn read_line_with_timeout(stdout: std::process::ChildStdout, timeout: Duration) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let mut reader = BufReader::new(stdout);
+        let _ = reader.read_line(&mut line);
+        let _ = tx.send(line);
+        // Keep draining so the X server never blocks on a full pipe.
+        let mut sink = Vec::new();
+        let _ = reader.read_to_end(&mut sink);
+    });
+    rx.recv_timeout(timeout)
+        .ok()
+        .filter(|l| !l.trim().is_empty())
+}
+
+fn user() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .unwrap_or_else(|_| "tester".to_owned())
+}

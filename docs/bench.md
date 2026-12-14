@@ -1,0 +1,113 @@
+# Benches, for contributors
+
+A Bench is an isolated desktop session for tests: its own home, XDG directories, session bus and
+display, invisible to the desktop you work in. GUI and Wine tests run in a Bench, never on your
+own session.
+
+## Kinds
+
+| Kind | Display | Window manager | Notes |
+|---|---|---|---|
+| `x11` | `Xvfb` (`Xvnc` with VNC) | i3 | X11 clients run directly. |
+| `sway` | sway's XWayland | headless sway (`WLR_BACKENDS=headless`, pixman renderer) | `wayvnc` with VNC. |
+
+Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc
+dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
+`xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
+`tauri-driver` (`cargo install tauri-driver --locked`).
+
+## Fakes
+
+Each Bench carries fakes that record what they receive; each can be switched off.
+
+| Fake | Stands in for | Recording |
+|---|---|---|
+| `notifications` | `org.freedesktop.Notifications` | every `Notify` call; tests can invoke an action as a click |
+| `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`) | registrations, each item's properties after every change, removals |
+| `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again |
+| `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
+| `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail or cut a transfer |
+
+Recordings live in the Bench's `rec` directory as JSON lines. The HTTP server serves the Bench's
+`www` directory; inside the Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches
+`https://HOST/PATH` from `MIRROR/HOST/PATH` instead.
+
+## Running one
+
+From a test, with the `bench` library:
+
+```rust
+let bench = bench::Bench::start(&bench::Options::new(bench::Kind::Sway))?;
+let output = bench.command("yal").arg("status").output()?;
+let notifications = bench.recorded(bench::Fake::Notifications);
+bench.stop()?;
+```
+
+From a shell, with the `yal-bench` program. The command runs in your working directory, with the
+Bench's environment; the exit status is the command's, and 125 when `yal-bench` itself failed (a
+usage error, a Bench that did not start, or processes left after teardown):
+
+```bash
+cargo run -p yal-bench -- run --kind x11 -- xwininfo -root
+```
+
+To watch or take over a Bench, start it with VNC and no command. It prints the port to attach to
+and stays up until you press Enter at the terminal, or until it is interrupted (SIGINT or
+SIGTERM); the end of its input alone does not stop it, so it can run in the background. The VNC
+server listens on the loopback interface only and asks for no password:
+
+```bash
+cargo run -p yal-bench -- run --kind sway --vnc
+```
+
+## Languages
+
+A Bench runs with `LANG=C.UTF-8`. A test that needs another locale calls
+`bench.add_locale("ja_JP.UTF-8")` before starting the program, and sets `LANG` for it. A locale
+the Host lacks is compiled into the Bench with `localedef` and found through `LOCPATH`, so the
+test does not depend on the locales installed on the machine.
+
+## Driving the Launcher window
+
+`bench::webdriver` starts `tauri-driver` inside a Bench and opens the built Launcher through
+WebDriver: find elements by CSS selector, read their text and attributes, take a screenshot of
+the window. `launcher/src-tauri/tests/window.rs` uses it.
+
+## Teardown
+
+A process belongs to a Bench when it carries the Bench's `YAL_BENCH_ID` in its environment (every
+process a Bench starts, and everything started inside it, does), when its parent belongs, or when
+it left its parent inside the Bench and its working directory or an open file lies in the Bench's
+directory. The process that starts a Bench becomes a child subreaper for that last rule: a process
+that leaves its parent is adopted by it instead of by init, so even `env -i setsid sleep 300 &`
+is found.
+
+Teardown stops what runs inside first, then the fakes, then the Bench's own compositor, display
+and bus, and removes the Bench's directory. Each process is pinned with a pidfd and checked again
+before it is signalled (a polite signal, then a forced one), so a process id that was reused
+meanwhile is never signalled. Nothing else is touched.
+
+`yal-bench` tears its Bench down when it is interrupted, and passes the interrupt on to the
+command first. A Bench whose owner died without a teardown (a killed test run, for example) is
+stopped and removed by the next Bench that starts: each Bench holds a lock on its directory for
+as long as it lives.
+
+## Known limits
+
+- `CARGO_HOME`, `RUSTUP_HOME` and the search path still point into the real home, so that tools
+  installed there keep working, and a program that looks its home up in the user database rather
+  than in `HOME` finds the real one.
+- A process that clears its environment, leaves its parent and also leaves the Bench's directory
+  is not found by teardown.
+- After `add_locale` compiles a locale into a Bench, glibc no longer reads the Host's locale
+  archive there: only `C`, `C.UTF-8`, the added locales and locales installed as directories
+  remain.
+
+- Pointer coordinates are unreliable in a nested or headless compositor. Tests drive windows by
+  keyboard (`xdotool key`) and through the compositor's IPC (`i3-msg`, `swaymsg`), not by clicking
+  at coordinates.
+- Isolation is by environment: a process inside a Bench finds only the Bench's display, bus and
+  directories. A program that deliberately connects to another session's socket by path can still
+  reach it; Benches are a safety net for tests, not a security boundary.
+- X server sockets live in `/tmp/.X11-unix`, as for any X server; display numbers are chosen by the
+  server, so Benches can run side by side.

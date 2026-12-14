@@ -1,0 +1,413 @@
+//! A fake StatusNotifierItem host: it owns `org.kde.StatusNotifierWatcher`, registers itself as
+//! a host, and records every item that registers, each item's properties after every change,
+//! and every item that goes away.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use zbus::MatchRule;
+use zbus::blocking::connection::Builder;
+use zbus::blocking::{Connection, MessageIterator, Proxy};
+use zbus::interface;
+use zbus::message::{Header, Type};
+use zbus::object_server::SignalEmitter;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+use crate::error::Result;
+use crate::record::Recorder;
+
+/// The well-known name of the watcher.
+pub const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+/// The watcher's object path.
+pub const WATCHER_PATH: &str = "/StatusNotifierWatcher";
+/// The item interface.
+pub const ITEM: &str = "org.kde.StatusNotifierItem";
+
+/// One registered item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Item {
+    /// The name it registered under, as the watcher lists it.
+    id: String,
+    /// The bus name to call it on.
+    bus: String,
+    /// Its object path.
+    path: String,
+    /// The unique name of the connection that owns it.
+    owner: String,
+}
+
+enum Event {
+    Registered(Item),
+    Changed(String),
+    Gone(String),
+    Stop,
+}
+
+struct Watcher {
+    items: Arc<Mutex<Vec<Item>>>,
+    events: Sender<Event>,
+}
+
+#[interface(name = "org.kde.StatusNotifierWatcher")]
+impl Watcher {
+    async fn register_status_notifier_item(
+        &mut self,
+        service: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> zbus::fdo::Result<()> {
+        let sender = header.sender().map(ToString::to_string).unwrap_or_default();
+        let (bus, path) = if service.starts_with('/') {
+            (sender.clone(), service.clone())
+        } else {
+            (service.clone(), "/StatusNotifierItem".to_owned())
+        };
+        let owner = if bus.starts_with(':') {
+            bus.clone()
+        } else {
+            let dbus = zbus::fdo::DBusProxy::new(connection).await?;
+            let name = zbus::names::BusName::try_from(bus.as_str())
+                .map_err(|e| zbus::fdo::Error::InvalidArgs(e.to_string()))?;
+            dbus.get_name_owner(name).await?.to_string()
+        };
+        let id = format!("{bus}{path}");
+        let item = Item {
+            id: id.clone(),
+            bus,
+            path,
+            owner,
+        };
+        if let Ok(mut items) = self.items.lock() {
+            items.retain(|i| i.id != id);
+            items.push(item.clone());
+        }
+        Self::status_notifier_item_registered(&emitter, &id).await?;
+        let _ = self.events.send(Event::Registered(item));
+        Ok(())
+    }
+
+    fn register_status_notifier_host(&mut self, _service: String) {}
+
+    #[zbus(property)]
+    fn registered_status_notifier_items(&self) -> Vec<String> {
+        self.items
+            .lock()
+            .map(|items| items.iter().map(|i| i.id.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    fn is_status_notifier_host_registered(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn protocol_version(&self) -> i32 {
+        0
+    }
+
+    #[zbus(signal)]
+    async fn status_notifier_item_registered(
+        emitter: &SignalEmitter<'_>,
+        service: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn status_notifier_item_unregistered(
+        emitter: &SignalEmitter<'_>,
+        service: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn status_notifier_host_registered(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+/// How long the host waits for an item to answer before it records the item as silent.
+const CALL_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The running fake host.
+#[derive(Debug)]
+pub struct SniHost {
+    connection: Connection,
+    events: Sender<Event>,
+    stopping: Arc<AtomicBool>,
+    threads: Vec<JoinHandle<()>>,
+    recorder: Recorder,
+}
+
+fn pixmaps(found: Vec<(i32, i32, Vec<u8>)>) -> Value {
+    Value::Array(
+        found
+            .into_iter()
+            .map(|(w, h, data)| {
+                json!({
+                    "width": w,
+                    "height": h,
+                    "sha256": format!("{:x}", Sha256::digest(&data)),
+                    "argb": base64::engine::general_purpose::STANDARD.encode(&data),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Every property of an item, read with one call so a silent item costs one timeout.
+fn snapshot(connection: &Connection, item: &Item) -> Value {
+    let properties = zbus::blocking::fdo::PropertiesProxy::builder(connection)
+        .destination(item.bus.as_str())
+        .and_then(|b| b.path(item.path.as_str()))
+        .and_then(|b| b.build())
+        .and_then(|proxy| {
+            proxy
+                .get_all(zbus::names::InterfaceName::from_static_str_unchecked(ITEM))
+                .map_err(Into::into)
+        });
+    let all: HashMap<String, OwnedValue> = match properties {
+        Ok(all) => all,
+        Err(e) => {
+            return json!({ "event": "snapshot", "item": item.id, "error": e.to_string() });
+        }
+    };
+    let text = |name: &str| {
+        all.get(name)
+            .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or_default()
+    };
+    let icons = |name: &str| {
+        pixmaps(
+            all.get(name)
+                .and_then(|v| <Vec<(i32, i32, Vec<u8>)>>::try_from(v.try_clone().ok()?).ok())
+                .unwrap_or_default(),
+        )
+    };
+    let menu = all
+        .get("Menu")
+        .and_then(|v| OwnedObjectPath::try_from(v.try_clone().ok()?).ok())
+        .map(|m| m.to_string())
+        .unwrap_or_default();
+    json!({
+        "event": "snapshot",
+        "item": item.id,
+        "id": text("Id"),
+        "category": text("Category"),
+        "title": text("Title"),
+        "status": text("Status"),
+        "icon_name": text("IconName"),
+        "icon": icons("IconPixmap"),
+        "attention_icon": icons("AttentionIconPixmap"),
+        "item_is_menu": all
+            .get("ItemIsMenu")
+            .and_then(|v| bool::try_from(v).ok())
+            .unwrap_or(false),
+        "menu": menu,
+    })
+}
+
+impl SniHost {
+    /// Starts the watcher and host on the bus at `address`.
+    pub fn start(address: &str, recorder: Recorder) -> Result<Self> {
+        let items = Arc::new(Mutex::new(Vec::<Item>::new()));
+        let (events, inbox) = channel();
+        let connection = Builder::address(address)?
+            .method_timeout(CALL_TIMEOUT)
+            .name(WATCHER)?
+            .serve_at(
+                WATCHER_PATH,
+                Watcher {
+                    items: Arc::clone(&items),
+                    events: events.clone(),
+                },
+            )?
+            .build()?;
+        connection.request_name(format!("org.kde.StatusNotifierHost-{}", std::process::id()))?;
+        {
+            let iface = connection
+                .object_server()
+                .interface::<_, Watcher>(WATCHER_PATH)?;
+            zbus::block_on(Watcher::status_notifier_host_registered(
+                iface.signal_emitter(),
+            ))?;
+        }
+        let stopping = Arc::new(AtomicBool::new(false));
+        let mut threads = spawn_listeners(&connection, &items, &events, &stopping)?;
+        threads.push({
+            let connection = connection.clone();
+            let recorder = recorder.clone();
+            std::thread::spawn(move || work(&connection, &items, &inbox, &recorder))
+        });
+        Ok(Self {
+            connection,
+            events,
+            stopping,
+            threads,
+            recorder,
+        })
+    }
+
+    /// The items registered now.
+    pub fn items(&self) -> Vec<String> {
+        Proxy::new(&self.connection, WATCHER, WATCHER_PATH, WATCHER)
+            .and_then(|p| p.get_property("RegisteredStatusNotifierItems"))
+            .unwrap_or_default()
+    }
+
+    /// Stops the host as a panel that exits would: its connection closes, which gives up the
+    /// watcher's name, and every thread of it ends.
+    pub fn stop(self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        // Closing first ends a call that waits for an item which stopped answering.
+        let _ = self.connection.clone().close();
+        let _ = self.events.send(Event::Stop);
+        for thread in self.threads {
+            let _ = thread.join();
+        }
+        self.recorder.record(&json!({ "event": "stopped" }));
+    }
+}
+
+/// The messages of one subscription until the host stops or the connection fails.
+fn until_stopped(
+    messages: MessageIterator,
+    stopping: Arc<AtomicBool>,
+) -> impl Iterator<Item = zbus::Message> {
+    messages
+        .map_while(|message| message.ok())
+        .take_while(move |_| !stopping.load(Ordering::SeqCst))
+}
+
+/// Follows item signals and owners leaving the bus.
+fn spawn_listeners(
+    connection: &Connection,
+    items: &Arc<Mutex<Vec<Item>>>,
+    events: &Sender<Event>,
+    stopping: &Arc<AtomicBool>,
+) -> Result<Vec<JoinHandle<()>>> {
+    let mut threads = Vec::new();
+    let item_signals = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .interface(ITEM)?
+        .build();
+    let messages = MessageIterator::for_match_rule(item_signals, connection, None)?;
+    {
+        let (items, events) = (Arc::clone(items), events.clone());
+        let stopping = Arc::clone(stopping);
+        threads.push(std::thread::spawn(move || {
+            for message in until_stopped(messages, stopping) {
+                let header = message.header();
+                let Some(sender) = header.sender().map(ToString::to_string) else {
+                    continue;
+                };
+                let ids: Vec<String> = items
+                    .lock()
+                    .map(|i| {
+                        i.iter()
+                            .filter(|i| i.owner == sender)
+                            .map(|i| i.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in ids {
+                    if events.send(Event::Changed(id)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }));
+    }
+    let owners = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .interface("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .build();
+    let messages = MessageIterator::for_match_rule(owners, connection, None)?;
+    {
+        let (items, events) = (Arc::clone(items), events.clone());
+        let stopping = Arc::clone(stopping);
+        threads.push(std::thread::spawn(move || {
+            for message in until_stopped(messages, stopping) {
+                let Ok((name, _old, new)) =
+                    message.body().deserialize::<(String, String, String)>()
+                else {
+                    continue;
+                };
+                if !new.is_empty() {
+                    continue;
+                }
+                let gone: Vec<String> = items
+                    .lock()
+                    .map(|i| {
+                        i.iter()
+                            .filter(|i| i.bus == name || i.owner == name)
+                            .map(|i| i.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for id in gone {
+                    if events.send(Event::Gone(id)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }));
+    }
+    Ok(threads)
+}
+
+fn work(
+    connection: &Connection,
+    items: &Arc<Mutex<Vec<Item>>>,
+    inbox: &Receiver<Event>,
+    recorder: &Recorder,
+) {
+    let find = |id: &str| {
+        items
+            .lock()
+            .ok()
+            .and_then(|i| i.iter().find(|i| i.id == id).cloned())
+    };
+    while let Ok(event) = inbox.recv() {
+        match event {
+            Event::Registered(item) => {
+                recorder.record(&json!({ "event": "registered", "item": item.id }));
+                recorder.record(&snapshot(connection, &item));
+            }
+            Event::Changed(id) => {
+                if let Some(item) = find(&id) {
+                    recorder.record(&snapshot(connection, &item));
+                }
+            }
+            Event::Gone(id) => {
+                let removed = items
+                    .lock()
+                    .map(|mut i| {
+                        let before = i.len();
+                        i.retain(|i| i.id != id);
+                        before != i.len()
+                    })
+                    .unwrap_or(false);
+                if removed {
+                    recorder.record(&json!({ "event": "unregistered", "item": id }));
+                    if let Ok(iface) = connection
+                        .object_server()
+                        .interface::<_, Watcher>(WATCHER_PATH)
+                    {
+                        let _ = zbus::block_on(Watcher::status_notifier_item_unregistered(
+                            iface.signal_emitter(),
+                            &id,
+                        ));
+                    }
+                }
+            }
+            Event::Stop => return,
+        }
+    }
+}

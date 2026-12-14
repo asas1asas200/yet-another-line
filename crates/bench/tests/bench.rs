@@ -1,0 +1,753 @@
+//! The Bench itself: both kinds start, run commands, isolate, record and tear down completely.
+
+use std::io::{BufRead, Read};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use bench::{Bench, Fake, Kind, Options};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{
+    ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, WindowClass,
+};
+
+fn start(options: &Options) -> Bench {
+    Bench::start(options).unwrap_or_else(|e| panic!("the Bench did not start: {e}"))
+}
+
+fn run(bench: &Bench, program: &str, args: &[&str]) -> (i32, String) {
+    let out = bench.command(program).args(args).output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code().unwrap_or(-1), text)
+}
+
+fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !check() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A connection to the Bench's session bus.
+fn bus_of(bench: &Bench) -> zbus::blocking::Connection {
+    zbus::blocking::connection::Builder::address(bench.bus())
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn smoke(kind: Kind) {
+    let bench = start(&Options::new(kind));
+    // The display answers.
+    let (code, text) = run(&bench, "xwininfo", &["-root"]);
+    assert_eq!(code, 0, "{text}");
+    // The session bus answers, and it is the Bench's own.
+    let (code, text) = run(&bench, "busctl", &["--user", "list", "--no-pager"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("org.freedesktop.Notifications"), "{text}");
+    // The compositor answers through its IPC.
+    let out = bench.msg(&["-t", "get_version"]).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The command's exit status comes back.
+    assert_eq!(run(&bench, "sh", &["-c", "exit 7"]).0, 7);
+    let dir = bench.dir().to_owned();
+    let teardown = bench.stop().unwrap();
+    assert!(teardown.left.is_empty(), "left: {:?}", teardown.left);
+    assert!(!dir.exists());
+}
+
+#[test]
+fn an_x11_bench_starts_runs_and_stops() {
+    smoke(Kind::X11);
+}
+
+#[test]
+fn a_sway_bench_starts_runs_and_stops() {
+    smoke(Kind::Sway);
+}
+
+/// A Bench started from inside another one, with nothing but the environment it inherits: its
+/// windows and its bus are its own, and nothing of the outer session leaks into it.
+#[test]
+fn a_bench_started_inside_another_reaches_nothing_of_the_outer_session() {
+    let outer = start(&Options::new(Kind::Sway).only(&[]));
+    let _outer_name = zbus::blocking::connection::Builder::address(outer.bus())
+        .unwrap()
+        .name("org.yal.BenchProbe")
+        .unwrap()
+        .build()
+        .unwrap();
+    let script = r#"xmessage -name bench-probe probe & sleep 1
+xwininfo -root -tree; echo @@
+DISPLAY="$1" xwininfo -root -tree; echo @@
+busctl --user list --no-pager; echo @@
+env"#;
+    for kind in Kind::ALL {
+        let out = outer
+            .command(env!("CARGO_BIN_EXE_yal-bench"))
+            .args(["run", "--kind", kind.name(), "--without"])
+            .arg("notifications,sni,xembed,opener,http")
+            .args(["--", "sh", "-c", script, "probe", outer.display()])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "{kind:?}: {text}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parts: Vec<&str> = text.split("@@\n").collect();
+        let [inner_tree, outer_tree, names, env] = parts[..] else {
+            panic!("{kind:?}: {text}");
+        };
+        assert!(
+            inner_tree.contains("\"bench-probe\""),
+            "{kind:?}: {inner_tree}"
+        );
+        assert!(
+            !outer_tree.contains("bench-probe"),
+            "{kind:?}: {outer_tree}"
+        );
+        assert!(!names.contains("org.yal.BenchProbe"), "{kind:?}: {names}");
+        let var = |name: &str| {
+            env.lines()
+                .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+                .map(str::to_owned)
+        };
+        assert_ne!(var("DISPLAY").as_deref(), Some(outer.display()), "{kind:?}");
+        assert_ne!(
+            var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+            Some(outer.bus()),
+            "{kind:?}"
+        );
+        assert_ne!(
+            var("XDG_RUNTIME_DIR"),
+            outer
+                .var("XDG_RUNTIME_DIR")
+                .map(|v| v.to_string_lossy().into_owned()),
+            "{kind:?}"
+        );
+        assert_eq!(var("XAUTHORITY"), None, "{kind:?}");
+        if kind == Kind::X11 {
+            assert_eq!(var("WAYLAND_DISPLAY"), None, "{kind:?}");
+        }
+    }
+    outer.stop().unwrap();
+}
+
+#[test]
+fn the_notification_fake_records_and_can_be_switched_off() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::Notifications]));
+    let (code, text) = run(
+        &bench,
+        "busctl",
+        &[
+            "--user",
+            "call",
+            "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "Notify",
+            "susssasa{sv}i",
+            "probe-app",
+            "0",
+            "probe-icon",
+            "probe summary",
+            "probe body",
+            "2",
+            "default",
+            "Show",
+            "0",
+            "5000",
+        ],
+    );
+    assert_eq!(code, 0, "{text}");
+    let recorded = bench.recorded(Fake::Notifications);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0]["summary"], "probe summary");
+    assert_eq!(recorded[0]["body"], "probe body");
+    assert_eq!(recorded[0]["app_icon"], "probe-icon");
+
+    // A click is an ActionInvoked signal; CloseNotification is answered with NotificationClosed.
+    let client = bus_of(&bench);
+    let signals = zbus::blocking::MessageIterator::for_match_rule(
+        zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.Notifications")
+            .unwrap()
+            .build(),
+        &client,
+        None,
+    )
+    .unwrap();
+    bench.invoke_notification(1, "default").unwrap();
+    let notifications = zbus::blocking::Proxy::new(
+        &client,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    )
+    .unwrap();
+    let _: () = notifications.call("CloseNotification", &(1u32,)).unwrap();
+    let seen: Vec<(String, String)> = signals
+        .take(3)
+        .map(|m| {
+            let m = m.unwrap();
+            let member = m.header().member().unwrap().to_string();
+            let body = if member == "ActionInvoked" {
+                let (id, key): (u32, String) = m.body().deserialize().unwrap();
+                format!("{id} {key}")
+            } else {
+                let (id, reason): (u32, u32) = m.body().deserialize().unwrap();
+                format!("{id} {reason}")
+            };
+            (member, body)
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("ActionInvoked".to_owned(), "1 default".to_owned()),
+            ("NotificationClosed".to_owned(), "1 2".to_owned()),
+            ("NotificationClosed".to_owned(), "1 3".to_owned()),
+        ]
+    );
+    bench.stop().unwrap();
+
+    let off = start(&Options::new(Kind::X11).only(&[]));
+    let (_, names) = run(&off, "busctl", &["--user", "list", "--no-pager"]);
+    assert!(!names.contains("org.freedesktop.Notifications"), "{names}");
+    assert!(off.recorded(Fake::Notifications).is_empty());
+    off.stop().unwrap();
+}
+
+struct ProbeItem;
+
+#[zbus::interface(name = "org.kde.StatusNotifierItem")]
+impl ProbeItem {
+    #[zbus(property)]
+    fn title(&self) -> String {
+        "probe title".into()
+    }
+    #[zbus(property)]
+    fn status(&self) -> String {
+        "Active".into()
+    }
+    #[zbus(property)]
+    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        vec![(1, 1, vec![255, 1, 2, 3])]
+    }
+}
+
+#[test]
+fn the_tray_item_host_records_items_and_can_be_switched_off() {
+    let mut bench = start(&Options::new(Kind::Sway).only(&[Fake::Sni]));
+    let item = zbus::blocking::connection::Builder::address(bench.bus())
+        .unwrap()
+        .serve_at("/StatusNotifierItem", ProbeItem)
+        .unwrap()
+        .build()
+        .unwrap();
+    let watcher = zbus::blocking::Proxy::new(
+        &item,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    )
+    .unwrap();
+    let name = item.unique_name().unwrap().to_string();
+    let _: () = watcher
+        .call("RegisterStatusNotifierItem", &(name.as_str(),))
+        .unwrap();
+    eventually("a snapshot of the item", || {
+        bench
+            .recorded(Fake::Sni)
+            .iter()
+            .any(|e| e["event"] == "snapshot" && e["title"] == "probe title")
+    });
+    assert_eq!(bench.sni_items().len(), 1);
+    let snapshot = bench
+        .recorded(Fake::Sni)
+        .into_iter()
+        .find(|e| e["event"] == "snapshot")
+        .unwrap();
+    assert_eq!(snapshot["icon"][0]["width"], 1);
+    assert_eq!(snapshot["status"], "Active");
+    // The item's connection closes once nothing holds it any more.
+    drop(watcher);
+    drop(item);
+    eventually("the item to be unregistered", || {
+        bench
+            .recorded(Fake::Sni)
+            .iter()
+            .any(|e| e["event"] == "unregistered")
+    });
+    // A host that goes away gives up the watcher's name; one that comes back takes it again.
+    let names = |bench: &Bench| run(bench, "busctl", &["--user", "list", "--no-pager"]).1;
+    bench.stop_sni();
+    eventually("the watcher to leave the bus", || {
+        !names(&bench).contains("org.kde.StatusNotifierWatcher")
+    });
+    bench.start_sni().unwrap();
+    eventually("the watcher to come back", || {
+        names(&bench).contains("org.kde.StatusNotifierWatcher")
+    });
+    bench.stop().unwrap();
+
+    let off = start(&Options::new(Kind::Sway).only(&[]));
+    let (_, names) = run(&off, "busctl", &["--user", "list", "--no-pager"]);
+    assert!(!names.contains("org.kde.StatusNotifierWatcher"), "{names}");
+    off.stop().unwrap();
+}
+
+struct SilentItem;
+
+#[zbus::interface(name = "org.kde.StatusNotifierItem")]
+impl SilentItem {
+    #[zbus(property)]
+    fn title(&self) -> String {
+        std::thread::sleep(Duration::from_secs(60));
+        String::new()
+    }
+}
+
+#[test]
+fn an_item_that_stops_answering_cannot_hold_up_teardown() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::Sni]));
+    let item = zbus::blocking::connection::Builder::address(bench.bus())
+        .unwrap()
+        .serve_at("/StatusNotifierItem", SilentItem)
+        .unwrap()
+        .build()
+        .unwrap();
+    let name = item.unique_name().unwrap().to_string();
+    let watcher = zbus::blocking::Proxy::new(
+        &item,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    )
+    .unwrap();
+    let _: () = watcher
+        .call("RegisterStatusNotifierItem", &(name.as_str(),))
+        .unwrap();
+    // The host is now waiting for the item's properties.
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    bench.stop().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Asks the tray on `display` to dock a new window, as Wine's X11 driver does.
+fn request_dock(display: &str) -> (x11rb::rust_connection::RustConnection, u32) {
+    let (conn, screen) = x11rb::connect(Some(display)).unwrap();
+    let root = conn.setup().roots[screen].root;
+    let intern = |n: &str| {
+        conn.intern_atom(false, n.as_bytes())
+            .unwrap()
+            .reply()
+            .unwrap()
+            .atom
+    };
+    let selection = intern("_NET_SYSTEM_TRAY_S0");
+    let opcode = intern("_NET_SYSTEM_TRAY_OPCODE");
+    let tray = conn
+        .get_selection_owner(selection)
+        .unwrap()
+        .reply()
+        .unwrap()
+        .owner;
+    assert_ne!(tray, x11rb::NONE, "no XEmbed tray");
+    let icon = conn.generate_id().unwrap();
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        icon,
+        root,
+        0,
+        0,
+        16,
+        16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new(),
+    )
+    .unwrap();
+    let request = ClientMessageEvent::new(32, tray, opcode, [0, 0, icon, 0, 0]);
+    conn.send_event(false, tray, EventMask::NO_EVENT, request)
+        .unwrap();
+    conn.flush().unwrap();
+    (conn, icon)
+}
+
+#[test]
+fn the_xembed_tray_records_docked_icons_and_can_be_switched_off() {
+    let mut bench = start(&Options::new(Kind::X11).only(&[Fake::XEmbed]));
+    let (_conn, icon) = request_dock(bench.display());
+    eventually("the icon to dock", || {
+        bench
+            .recorded(Fake::XEmbed)
+            .iter()
+            .any(|e| e["event"] == "dock" && e["window"] == icon)
+    });
+    // The tray can go away and come back while a test runs. Its icons survive it, back on the
+    // root window, as with a panel that exits.
+    bench.stop_xembed();
+    assert!(
+        bench
+            .recorded(Fake::XEmbed)
+            .iter()
+            .any(|e| e["event"] == "stopped")
+    );
+    assert!(
+        bench
+            .recorded(Fake::XEmbed)
+            .iter()
+            .any(|e| e["event"] == "undock" && e["window"] == icon && e["how"] == "tray-stopped")
+    );
+    eventually("the icon to be back on the root window", || {
+        let tree = _conn.query_tree(icon).unwrap().reply();
+        tree.is_ok_and(|t| t.parent == _conn.setup().roots[0].root)
+    });
+    bench.start_xembed().unwrap();
+    bench.stop().unwrap();
+
+    let off = start(&Options::new(Kind::X11).only(&[]));
+    let (conn, _) = x11rb::connect(Some(off.display())).unwrap();
+    let selection = conn
+        .intern_atom(false, b"_NET_SYSTEM_TRAY_S0")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let owner = conn
+        .get_selection_owner(selection)
+        .unwrap()
+        .reply()
+        .unwrap()
+        .owner;
+    assert_eq!(owner, x11rb::NONE);
+    drop(conn);
+    off.stop().unwrap();
+}
+
+#[test]
+fn the_opener_fake_records_arguments_and_environment() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::Opener]));
+    let url = "https://example.org/a b?q=\"x\"&lang=\u{65e5}\u{672c}";
+    let (code, text) = run(&bench, "xdg-open", &[url]);
+    assert_eq!(code, 0, "{text}");
+    let opened = bench.opened();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].args, [url]);
+    assert_eq!(
+        opened[0].var("HOME"),
+        bench.var("HOME").and_then(|v| v.to_str())
+    );
+    let recorded = bench.recorded(Fake::Opener);
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["args"][0], url);
+    bench.stop().unwrap();
+
+    let off = start(&Options::new(Kind::X11).only(&[]));
+    assert!(!off.dir().join("bin/xdg-open").exists());
+    off.stop().unwrap();
+}
+
+#[test]
+fn the_http_server_serves_ranges_and_records_requests() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::Http]));
+    std::fs::create_dir_all(bench.www().join("host/dir")).unwrap();
+    std::fs::write(bench.www().join("host/dir/file.bin"), b"0123456789").unwrap();
+    let url = format!("{}/host/dir/file.bin", bench.http_url().unwrap());
+    let (code, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", "-r", "4-", &url]);
+    assert_eq!(code, 0, "{body}");
+    assert_eq!(body, "456789");
+    let recorded = bench.recorded(Fake::Http);
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["path"], "/host/dir/file.bin");
+    assert_eq!(recorded[0]["status"], 206);
+    assert_eq!(recorded[0]["headers"]["range"], "bytes=4-");
+    assert_eq!(
+        bench.var(bench::MIRROR_VAR).and_then(|v| v.to_str()),
+        bench.http_url().as_deref()
+    );
+    bench.stop().unwrap();
+
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::Http]));
+    std::fs::create_dir_all(bench.www().join("host")).unwrap();
+    std::fs::write(bench.www().join("host/f"), b"0123456789").unwrap();
+    let url = format!("{}/host/f", bench.http_url().unwrap());
+    // A planned status answers every request for the path.
+    bench.http_trouble("/host/f", bench::fakes::http::Trouble::Status(503));
+    let (_, code) = run(
+        &bench,
+        "curl",
+        &[
+            "-s",
+            "--noproxy",
+            "*",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            &url,
+        ],
+    );
+    assert_eq!(code, "503");
+    // A planned cut is spent on the first response with a body, not on a HEAD request.
+    bench.http_trouble("/host/f", bench::fakes::http::Trouble::CutAfter(3));
+    let (head, _) = run(&bench, "curl", &["-sS", "--noproxy", "*", "-I", &url]);
+    assert_eq!(head, 0);
+    let (cut, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", &url]);
+    assert_ne!(cut, 0, "{body}");
+    let (whole, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", &url]);
+    assert_eq!((whole, body.as_str()), (0, "0123456789"));
+    let (suffix, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", "-r", "-3", &url]);
+    assert_eq!((suffix, body.as_str()), (0, "789"));
+    bench.stop().unwrap();
+
+    let off = start(&Options::new(Kind::X11).only(&[]));
+    assert_eq!(off.http_url(), None);
+    assert_eq!(off.var(bench::MIRROR_VAR), None);
+    assert!(off.recorded(Fake::Http).is_empty());
+    off.stop().unwrap();
+}
+
+#[test]
+fn a_person_can_attach_by_vnc_to_either_kind() {
+    for kind in Kind::ALL {
+        let bench = start(&Options::new(kind).only(&[]).vnc());
+        let port = bench.vnc_port().expect("a VNC port");
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut banner = [0u8; 4];
+        stream.read_exact(&mut banner).unwrap();
+        assert_eq!(&banner, b"RFB ", "{kind:?}");
+        drop(stream);
+        bench.stop().unwrap();
+    }
+}
+
+#[test]
+fn the_command_line_prints_how_to_attach() {
+    let bin = env!("CARGO_BIN_EXE_yal-bench");
+    let out = Command::new(bin)
+        .args(["run", "--kind", "x11", "--vnc", "--", "true"])
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Attach by VNC to 127.0.0.1 port"), "{text}");
+    let status = Command::new(bin)
+        .args(["run", "--kind", "sway", "--", "sh", "-c", "exit 5"])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(5));
+}
+
+#[test]
+fn teardown_stops_every_process_started_inside_and_removes_the_directory() {
+    for kind in Kind::ALL {
+        let bench = start(&Options::new(kind));
+        // A process that detaches from the command that started it, and one that also clears
+        // its environment, so only its working directory says where it came from.
+        let mut detached = Vec::new();
+        for how in ["setsid", "env -i setsid"] {
+            let (_, pid) = run(
+                &bench,
+                "sh",
+                &["-c", &format!("{how} sleep 300 > /dev/null 2>&1 & echo $!")],
+            );
+            detached.push(pid.trim().parse::<u32>().unwrap());
+        }
+        let before = bench.processes();
+        for pid in &detached {
+            assert!(before.contains(pid), "{before:?} lacks {pid}");
+        }
+        let dir = bench.dir().to_owned();
+        let teardown = bench.stop().unwrap();
+        for pid in &detached {
+            assert!(teardown.stopped.contains(pid), "{pid} was not stopped");
+        }
+        assert!(teardown.left.is_empty(), "left: {:?}", teardown.left);
+        for pid in before {
+            let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            let alive = state
+                .rsplit_once(')')
+                .and_then(|(_, r)| r.split_whitespace().next())
+                .is_some_and(|s| s != "Z");
+            assert!(!alive, "{pid} is still running");
+        }
+        assert!(!dir.exists());
+    }
+}
+
+/// Runs `yal-bench` with `args`, its standard error read line by line until the Bench is ready;
+/// returns the process and the Bench's directory.
+fn spawn_cli(args: &[&str], stdin: Stdio) -> (std::process::Child, std::path::PathBuf) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yal-bench"))
+        .args(args)
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let mut lines = std::io::BufReader::new(stderr).lines();
+    let ready = lines
+        .by_ref()
+        .map_while(Result::ok)
+        .find(|l| l.starts_with("Bench ready"))
+        .expect("the Bench starts");
+    // Keep reading so the program never blocks on a full pipe.
+    std::thread::spawn(move || lines.for_each(drop));
+    let dir = ready
+        .split_once("directory=")
+        .map(|(_, d)| std::path::PathBuf::from(d.trim()))
+        .unwrap();
+    (child, dir)
+}
+
+fn send(child: &std::process::Child, signal: rustix::process::Signal) {
+    let pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
+    rustix::process::kill_process(pid, signal).unwrap();
+}
+
+fn wait_with_timeout(child: &mut std::process::Child) -> std::process::ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        assert!(Instant::now() < deadline, "yal-bench did not end");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The processes that carry the Bench's marker, whoever started them.
+fn marked(dir: &std::path::Path) -> Vec<u32> {
+    let id = dir
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .trim_start_matches("yb-")
+        .to_owned();
+    let marker = format!("{}={id}", bench::ID_VAR).into_bytes();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| bench::procs::alive(*pid))
+        .filter(|pid| {
+            std::fs::read(format!("/proc/{pid}/environ"))
+                .is_ok_and(|env| env.split(|b| *b == 0).any(|e| e == marker.as_slice()))
+        })
+        .collect()
+}
+
+#[test]
+fn an_interrupted_command_line_still_tears_its_bench_down() {
+    for signal in [rustix::process::Signal::TERM, rustix::process::Signal::INT] {
+        let (mut child, dir) = spawn_cli(
+            &[
+                "run",
+                "--kind",
+                "x11",
+                "--",
+                "sh",
+                "-c",
+                "setsid sleep 300 & sleep 60",
+            ],
+            Stdio::null(),
+        );
+        assert!(dir.exists());
+        std::thread::sleep(Duration::from_millis(300));
+        send(&child, signal);
+        let status = wait_with_timeout(&mut child);
+        // The command was ended by the signal passed on to it.
+        assert_eq!(status.code(), Some(128 + signal.as_raw()), "{signal:?}");
+        assert!(!dir.exists(), "{signal:?}: {} is left", dir.display());
+        assert!(marked(&dir).is_empty(), "{signal:?}: {:?}", marked(&dir));
+    }
+}
+
+#[test]
+fn without_a_command_the_bench_waits_for_an_interrupt_even_without_input() {
+    let (mut child, dir) = spawn_cli(&["run", "--kind", "x11", "--vnc"], Stdio::null());
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "it ended at the end of its input"
+    );
+    send(&child, rustix::process::Signal::TERM);
+    assert_eq!(wait_with_timeout(&mut child).code(), Some(0));
+    assert!(!dir.exists());
+}
+
+#[test]
+fn the_command_runs_in_the_callers_directory() {
+    let here = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_yal-bench"))
+        .args(["run", "--kind", "x11", "--", "pwd"])
+        .current_dir(here.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        here.path().canonicalize().unwrap().display().to_string()
+    );
+}
+
+#[test]
+fn a_bench_left_behind_is_cleaned_up_by_the_next_one() {
+    let (mut child, dir) = spawn_cli(
+        &["run", "--kind", "x11", "--", "sleep", "300"],
+        Stdio::null(),
+    );
+    // Killed without a chance to tear down, as a killed test run would be.
+    send(&child, rustix::process::Signal::KILL);
+    child.wait().unwrap();
+    assert!(dir.exists());
+    assert!(!marked(&dir).is_empty());
+    let next = start(&Options::new(Kind::X11).only(&[]));
+    assert!(!dir.exists(), "{} is left", dir.display());
+    assert!(marked(&dir).is_empty(), "{:?}", marked(&dir));
+    next.stop().unwrap();
+}
+
+#[test]
+fn a_locale_the_host_lacks_can_be_added() {
+    let mut bench = start(&Options::new(Kind::X11).only(&[]));
+    bench.add_locale("ja_JP.UTF-8").unwrap();
+    let out = bench
+        .command("locale")
+        .arg("charmap")
+        .env("LC_ALL", "ja_JP.UTF-8")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "UTF-8");
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(bench.add_locale("not-a-locale").is_err());
+    bench.stop().unwrap();
+}
