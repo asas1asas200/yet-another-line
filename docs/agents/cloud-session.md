@@ -1,7 +1,7 @@
 # Working in a Claude cloud session
 
-Read this when you run in an Anthropic-hosted cloud session. It records what a probe of that
-machine found on 2026-12-15. Correct it when you observe something different.
+Read this when you run in an Anthropic-hosted cloud session. It records what probes of that
+machine found on 2026-12-14 and 2026-12-15. Correct it when you observe something different.
 
 ## The machine
 
@@ -16,10 +16,12 @@ machine found on 2026-12-15. Correct it when you observe something different.
 ## What works
 
 - **X11 session.** `Xvfb` with `i3` inside `dbus-run-session`. `Xvnc` without authentication on
-  localhost.
-- **Wayland session.** `sway` with `WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
-  WLR_RENDERER=pixman` and `xwayland enable`, with a private `XDG_RUNTIME_DIR` of mode 0700. X11
-  clients appear as XWayland windows.
+  localhost (`tigervnc-standalone-server`).
+- **Wine.** See the recipe in the Wine section.
+- **Wayland session.** `sway` (1.9 from Ubuntu's archive) with `WLR_BACKENDS=headless
+  WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman` and `xwayland enable`, with a private
+  `XDG_RUNTIME_DIR` of mode 0700. X11 clients appear as XWayland windows. sway starts XWayland on
+  the first X client; its `DISPLAY` is visible to children started with `swaymsg exec`.
 - **Web view.** A WebKitGTK 4.1 view loads a page on the X11 session with no sandbox override.
 - **FUSE.** `squashfuse` mounts work. `fusermount` is not installed by default.
 - **Git worktrees.**
@@ -27,29 +29,40 @@ machine found on 2026-12-15. Correct it when you observe something different.
 - **Docker, once started.** The daemon does not run at start: `nohup dockerd > dockerd.log 2>&1 &`.
   It uses overlayfs and cgroup v1. A container can be given `/dev/fuse`.
 
+## Wine
+
+**Recipe (2026-12-14): Kron4ek's `wine-11.21-amd64-wow64` build works.** Download the release
+asset by its direct address, unpack it anywhere and run `bin/wine` from it:
+
+```bash
+curl -L -o wine-11.21-amd64-wow64.tar.xz \
+  https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz
+```
+
+The archive is 97,860,312 bytes with SHA-256
+`33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83`. It unpacks to
+`wine-11.21-amd64-wow64/` with `bin/`, `lib/` and `share/`. With it, on this machine:
+
+- `wineboot -i` creates a 64-bit prefix in about ten seconds under `Xvfb`, with
+  `WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"` and no Mono or Gecko prompt.
+- `notepad` and a `x86_64-w64-mingw32-gcc` program open mapped, viewable windows on an `Xvfb`
+  display, and on the XWayland display of a headless sway, where the window is tiled.
+- It runs with the session's full environment, `TMPDIR` included.
+
+Use this build for every Bench. Ticket 04 pins the same build as the first Managed runtime.
+
+**Ubuntu's `wine64` 9.0 aborts because of `TMPDIR`.** It aborts with `free(): invalid pointer`
+whenever `TMPDIR` is set, to any value (`/tmp`, `/var/tmp` or another directory), for `wineboot`,
+`cmd` and `wineserver -k` alike. With `TMPDIR` unset it runs. The variable was found by bisecting
+the session's environment under `env -i`. The cloud session sets `TMPDIR=/tmp`, which is why
+every earlier attempt failed. Wine 11.21 does not have the defect. A System runtime of 9.0 on a
+user's Host would fail the same way when their environment sets `TMPDIR`.
+
+Leads that were not needed once the above was found and so were not tried: a backtrace with
+`gdb`, a clean root filesystem in a container, packages from Wine's own repository and building
+from source.
+
 ## What does not work, and what to try
-
-### Wine
-
-Ubuntu's `wine64` package (Wine 9.0, without `wine32`) aborts at startup with `free(): invalid
-pointer` or `double free or corruption`. This happens for `wineboot`, `cmd`, `notepad` and even
-`wineserver -k`, while `wine --version` works. Disabling address-space randomisation with
-`setarch -R` did not help. No other Wine build has been tried on this machine.
-
-Leads, cheapest first:
-
-1. The environment. Look at `LD_PRELOAD`, `LD_LIBRARY_PATH`, `/etc/ld.so.preload`,
-   `GLIBC_TUNABLES` and `MALLOC_*`, and run Wine under `env -i` with only `HOME`, `PATH`,
-   `DISPLAY` and `WINEPREFIX`.
-2. A backtrace of the abort with `gdb`, and the last system calls before it with `strace -f`.
-3. A newer build. The GitHub API is refused for repositories not attached to the session, so list
-   the tags of a public repository with `git ls-remote --tags` and download a release asset by its
-   direct address.
-4. The same build inside a container made from a clean root filesystem, which tells the machine's
-   userland apart from its kernel.
-5. Packages from Wine's own repository, if that host is reachable.
-
-Building Wine from source is the last resort.
 
 ### Container images
 
@@ -64,8 +77,10 @@ is reachable. For other distributions, try another registry once per image and m
 - Refused by the proxy when the environment's network access is limited: `cdn.playwright.dev`,
   `dl.winehq.org`, arbitrary hosts. Use the preinstalled Chrome for Playwright instead of
   downloading a browser.
-- Not yet tested: downloading a release asset of an unattached public repository by its direct
-  address.
+- Downloading a release asset of an unattached public repository by its direct address works
+  (`github.com/<owner>/<repo>/releases/download/<tag>/<file>` redirects to
+  `release-assets.githubusercontent.com`), and `git ls-remote --tags` lists its tags.
+- `static.rust-lang.org` is reachable: `rustup target add x86_64-unknown-linux-musl` works.
 
 ### GitHub
 
