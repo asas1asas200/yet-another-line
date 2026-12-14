@@ -67,6 +67,15 @@ A Bench runs with `LANG=C.UTF-8`. A test that needs another locale calls
 the Host lacks is compiled into the Bench with `localedef` and found through `LOCPATH`, so the
 test does not depend on the locales installed on the machine.
 
+## Looking at the display
+
+`bench.x11_windows()` lists the windows on the Bench's display that carry `WM_CLASS` or
+`_NET_WM_PID`, including client windows inside a window manager's frames, with their Structural
+signals only (ADR 0006): class, process ID, override-redirect, whether viewable, place and size
+on the screen, `WM_TRANSIENT_FOR` and window type. Never a title. `bench.screen_size()` gives the
+screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixels of a tray icon
+and of yal's own windows only, never of LINE's other windows.
+
 ## Driving the Launcher window
 
 `bench::webdriver` starts `tauri-driver` inside a Bench and opens the built Launcher through

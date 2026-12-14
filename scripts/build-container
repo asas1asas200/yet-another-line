@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Builds `yal-build:22.04`, the container release builds run in: Ubuntu 22.04, so whatever is built
+# there needs nothing newer than its glibc 2.35. The base image is Ubuntu's own `ubuntu:22.04`;
+# when the registry refuses the pull (registries limit anonymous pulls), it is made here with
+# debootstrap and imported instead, which needs root. The build tools are added with Docker's
+# classic builder.
+#
+#   scripts/build-container             builds the image
+#   scripts/build-container --if-stale  builds it only when it is missing or was made from another
+#                                       Dockerfile or another extra certificate authority
+#
+# Behind an intercepting proxy, set YAL_BUILD_EXTRA_CA to a PEM file of the certificate authority
+# the build must trust as well, for the image's own downloads and for every build made in it; the
+# usual proxy variables are passed on to the build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BASE=yal-base:22.04
+IMAGE=yal-build:22.04
+MIRROR=${UBUNTU_MIRROR:-http://archive.ubuntu.com/ubuntu}
+
+# What the image is made from. Its label tells an image made from something else.
+recipe=$(
+    {
+        cat container/Dockerfile
+        if [ -n "${YAL_BUILD_EXTRA_CA:-}" ]; then cat "$YAL_BUILD_EXTRA_CA"; fi
+    } | sha256sum | cut -d' ' -f1
+)
+if [ "${1:-}" = "--if-stale" ]; then
+    have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" \
+        2>/dev/null || true)
+    if [ "$have" = "$recipe" ]; then
+        exit 0
+    fi
+fi
+
+if ! docker image inspect "$BASE" >/dev/null 2>&1 && docker pull ubuntu:22.04; then
+    docker tag ubuntu:22.04 "$BASE"
+fi
+if ! docker image inspect "$BASE" >/dev/null 2>&1; then
+    # The packages are checked against Ubuntu's archive key; without the key nothing is made.
+    KEYRING=${UBUNTU_KEYRING:-/usr/share/keyrings/ubuntu-archive-keyring.gpg}
+    if [ ! -f "$KEYRING" ]; then
+        echo "Ubuntu's archive keyring $KEYRING is missing: install ubuntu-keyring," \
+            "or set UBUNTU_KEYRING to it" >&2
+        exit 1
+    fi
+    root=$(mktemp -d)
+    trap 'rm -rf "$root"' EXIT
+    # Every Ubuntu release since 7.10 uses the same debootstrap script.
+    debootstrap --variant=minbase --components=main,universe --force-check-gpg \
+        --keyring="$KEYRING" jammy "$root" "$MIRROR" /usr/share/debootstrap/scripts/gutsy
+    tar -C "$root" -c . | docker import - "$BASE"
+    rm -rf "$root"
+    trap - EXIT
+fi
+
+context=$(mktemp -d)
+trap 'rm -rf "$context"' EXIT
+cp container/Dockerfile "$context/"
+if [ -n "${YAL_BUILD_EXTRA_CA:-}" ]; then
+    cp "$YAL_BUILD_EXTRA_CA" "$context/extra-ca.crt"
+else
+    : >"$context/extra-ca.crt"
+fi
+args=()
+for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    if [ -n "${!var:-}" ]; then
+        args+=(--build-arg "$var")
+    fi
+done
+DOCKER_BUILDKIT=0 docker build --network host "${args[@]}" --label "yal.recipe=$recipe" \
+    -t "$IMAGE" "$context"
+echo "Built $IMAGE"

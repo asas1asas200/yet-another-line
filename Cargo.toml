@@ -2,6 +2,8 @@
 resolver = "3"
 members = ["crates/yal", "crates/bench", "launcher/src-tauri"]
 default-members = ["crates/yal", "crates/bench"]
+# The Stand-in builds for Windows in a workspace of its own (docs/stand-in.md).
+exclude = ["standin"]
 
 [workspace.package]
 version = "0.1.0"

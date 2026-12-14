@@ -33,9 +33,12 @@ You need, on Debian or Ubuntu (other distributions have the same tools under sim
 - For the Runtime tests: MinGW-w64 for 64-bit and 32-bit Windows, and `curl`. The tests use no
   network; `scripts/fetch-test-assets`, which `scripts/check` runs, downloads the pinned Runtime
   once beforehand (see `docs/runtime.md`).
+- For the Stand-in, yal's Windows test program (`docs/stand-in.md`): the Rust target
+  `x86_64-pc-windows-gnu`. `scripts/build-stand-in` builds it in the build container instead,
+  which needs Docker.
 
 ```bash
-rustup target add x86_64-unknown-linux-musl
+rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
 ```
 
 ```bash
@@ -73,7 +76,9 @@ scripts/check
 ```
 
 The record format every command reports in is described in `docs/records.md`, and the error codes
-in `docs/error-codes.md`. The Launcher window is described in `docs/launcher.md`.
+in `docs/error-codes.md`. The Launcher window is described in `docs/launcher.md`, Runtimes in
+`docs/runtime.md`, App profiles in `docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, and
+Benches in `docs/bench.md`.
 
 ## License
 

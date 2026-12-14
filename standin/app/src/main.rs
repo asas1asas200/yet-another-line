@@ -1,0 +1,1493 @@
+//! `stand-in.exe`: the Stand-in's main program. It shows a desktop what LINE shows it (a main
+//! window, a second window, Popups, Shadow windows, a tray icon with two states and a menu) and
+//! lets a test drive all of it through a control interface (`control.rs`, listed in
+//! `docs/stand-in.md`). Everything runs on one window thread; the control interface's threads hand
+//! their commands to it.
+
+#![windows_subsystem = "windows"]
+
+mod control;
+mod draw;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::ptr::{null, null_mut};
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use stand_in_common::{MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, set_pending_version, wide};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
+    POINT, RECT, WPARAM,
+};
+use windows_sys::Win32::Graphics::Gdi::{
+    BeginPaint, COLOR_WINDOW, DEFAULT_GUI_FONT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW,
+    EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetStockObject, GetSysColor,
+    GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, PAINTSTRUCT, ReleaseDC, SetBkColor, SetBkMode,
+    SetTextColor, TRANSPARENT,
+};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+    OPENFILENAMEW,
+};
+use windows_sys::Win32::UI::Controls::{cmb13, edt1};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows_sys::Win32::UI::Shell::{
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW, ShellExecuteW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, BS_PUSHBUTTON, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW,
+    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, EndMenu,
+    EnumThreadWindows, FindWindowW, GW_OWNER, GetClassNameW, GetClientRect, GetCursorPos,
+    GetMessageW, GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU,
+    IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
+    MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
+    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
+    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
+    WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+};
+
+use crate::control::{Request, WM_CONTROL, quote};
+use crate::draw::Side;
+
+/// The Win32 classes of the other windows.
+const SECOND_CLASS: &str = "YalStandInSecond";
+const POPUP_CLASS: &str = "YalStandInPopup";
+const SHADOW_CLASS: &str = "YalStandInShadow";
+/// Held while a Stand-in runs, so a second start can tell.
+const RUNNING_MUTEX: &str = r"Local\YalStandIn.Running";
+
+/// The address the link opens through the shell.
+const LINK_URL: &str = "https://example.com/yal-stand-in";
+
+/// How wide a Shadow window is, in pixels.
+const SHADOW_THICKNESS: i32 = 12;
+/// A Popup's size and its distance from the work area's edges.
+const POPUP_SIZE: (i32, i32) = (320, 84);
+const POPUP_MARGIN: i32 = 12;
+
+/// The tray icon's messages arrive as this.
+const WM_TRAY: u32 = WM_APP + 1;
+/// Opens the tray menu or the file dialog after a control command was answered.
+const WM_OPEN_MENU: u32 = WM_APP + 3;
+const WM_OPEN_FILE_DIALOG: u32 = WM_APP + 4;
+/// Retries adding the tray icon while the shell's tray is not there yet.
+const TIMER_TRAY: usize = 1;
+/// The main window's timer that watches for what an answer waits for: a menu or a dialog that
+/// opened, a dialog that refused a path.
+const TIMER_WATCH: usize = 2;
+/// Closes a Popup that was raised for a limited time.
+const TIMER_POPUP: usize = 1;
+
+/// Child controls of the main window.
+const ID_LABEL: usize = 100;
+const ID_EDIT: usize = 101;
+const ID_LINK: usize = 102;
+const ID_OPEN: usize = 103;
+const ID_CHOSEN: usize = 104;
+/// `SS_NOTIFY`: a static control that reports clicks.
+const SS_NOTIFY: u32 = 0x100;
+/// The tray menu's items.
+const MENU_ITEMS: [(u32, &str, &str); 3] = [
+    (1, "show", "Show"),
+    (2, "second", "Open a second window"),
+    (3, "exit", "Exit"),
+];
+
+/// What the window thread knows. Borrowed only briefly and never across a call that can send a
+/// message back to a window procedure.
+struct State {
+    instance: HINSTANCE,
+    mutex: HANDLE,
+    version: String,
+    main: HWND,
+    edit: HWND,
+    link: HWND,
+    chosen_label: HWND,
+    second: HWND,
+    /// The Popups, each with its slot: its place counted up from the bottom right.
+    popups: Vec<(HWND, i32)>,
+    popup_serial: u32,
+    shadows: HashMap<usize, [HWND; 4]>,
+    icons: [HICON; 2],
+    unread: bool,
+    tray_added: bool,
+    tray_clicks: u32,
+    links: u32,
+    menu_open: bool,
+    menu_choice: Option<u32>,
+    menu_last: String,
+    file_dialog_open: bool,
+    chosen: String,
+    show_message: u32,
+    taskbar_created: u32,
+    /// Answers that wait for something to happen.
+    menu_shown_waiter: Option<Sender<String>>,
+    menu_done_waiter: Option<Sender<String>>,
+    dialog_shown_waiter: Option<Sender<String>>,
+    dialog_action: Option<DialogAction>,
+}
+
+/// What a test asked the open file dialog to do, answered once it is done.
+struct DialogAction {
+    /// A path to choose, or `None` to cancel.
+    choose: Option<String>,
+    /// Whether the dialog has been told.
+    posted: bool,
+    reply: Sender<String>,
+}
+
+impl State {
+    fn new() -> Self {
+        Self {
+            instance: null_mut(),
+            mutex: null_mut(),
+            version: String::new(),
+            main: null_mut(),
+            edit: null_mut(),
+            link: null_mut(),
+            chosen_label: null_mut(),
+            second: null_mut(),
+            popups: Vec::new(),
+            popup_serial: 0,
+            shadows: HashMap::new(),
+            icons: [null_mut(); 2],
+            unread: false,
+            tray_added: false,
+            tray_clicks: 0,
+            links: 0,
+            menu_open: false,
+            menu_choice: None,
+            menu_last: String::new(),
+            file_dialog_open: false,
+            chosen: String::new(),
+            show_message: 0,
+            taskbar_created: 0,
+            menu_shown_waiter: None,
+            menu_done_waiter: None,
+            dialog_shown_waiter: None,
+            dialog_action: None,
+        }
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::new());
+}
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    STATE.with(|state| f(&mut state.borrow_mut()))
+}
+
+fn main() {
+    // SAFETY: every call below follows its Win32 contract; strings are terminated UTF-16 that
+    // outlive the calls.
+    unsafe {
+        let show_message = RegisterWindowMessageW(wide(SHOW_MESSAGE).as_ptr());
+        let mutex = single_instance(show_message);
+        SetProcessDPIAware();
+        let instance = GetModuleHandleW(null());
+        with(|s| {
+            s.instance = instance;
+            s.mutex = mutex;
+            s.version = apply_pending_version();
+            s.show_message = show_message;
+            s.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+            s.icons = [draw::tray_icon(false), draw::tray_icon(true)];
+        });
+        for (class, procedure) in [
+            (MAIN_CLASS, main_proc as WindowProc),
+            (SECOND_CLASS, second_proc),
+            (POPUP_CLASS, popup_proc),
+            (SHADOW_CLASS, shadow_proc),
+        ] {
+            register_class(instance, class, procedure);
+        }
+        let main = CreateWindowExW(
+            0,
+            wide(MAIN_CLASS).as_ptr(),
+            wide("Stand-in").as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            480,
+            300,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if main.is_null() {
+            std::process::exit(2);
+        }
+        with(|s| s.main = main);
+        if control::start(main).is_err() {
+            std::process::exit(3);
+        }
+        ensure_shadows(main);
+        add_tray();
+        ShowWindow(main, SW_SHOW);
+        SetForegroundWindow(main);
+        let mut message: MSG = std::mem::zeroed();
+        while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    // The answer to `exit` is still on its way.
+    control::drain(Duration::from_secs(2));
+}
+
+type WindowProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+/// Makes this process the one Stand-in, and returns the mutex that says so. A Stand-in that runs
+/// already is asked to show its window instead, as LINE does, and this process ends. One that is
+/// still starting is waited for; one that is ending lets go of the mutex when its window goes, and
+/// this process takes its place.
+fn single_instance(show_message: u32) -> HANDLE {
+    let name = wide(RUNNING_MUTEX);
+    let class = wide(MAIN_CLASS);
+    for _ in 0..100 {
+        // SAFETY: the strings are terminated UTF-16; the handle is closed when not kept.
+        unsafe {
+            let mutex = CreateMutexW(null(), 0, name.as_ptr());
+            if mutex.is_null() {
+                std::process::exit(4);
+            }
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return mutex;
+            }
+            CloseHandle(mutex);
+            let window = FindWindowW(class.as_ptr(), null());
+            if !window.is_null() {
+                // Posting to a window of another process is allowed.
+                let shown = PostMessageW(window, show_message, 0, 0) != 0;
+                std::process::exit(if shown { 0 } else { 1 });
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::process::exit(1);
+}
+
+fn register_class(instance: HINSTANCE, name: &str, procedure: WindowProc) {
+    let name = wide(name);
+    // SAFETY: the class structure is complete and its strings outlive the call.
+    unsafe {
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(procedure),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: with(|s| s.icons[0]),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: (COLOR_WINDOW + 1) as usize as HBRUSH,
+            lpszMenuName: null(),
+            lpszClassName: name.as_ptr(),
+            hIconSm: with(|s| s.icons[0]),
+        };
+        RegisterClassExW(&class);
+    }
+}
+
+fn low_word(value: usize) -> usize {
+    value & 0xffff
+}
+
+fn high_word(value: usize) -> usize {
+    (value >> 16) & 0xffff
+}
+
+/// A window's text.
+fn text_of(window: HWND) -> String {
+    // SAFETY: the buffer holds the length the window reports plus the terminating zero.
+    unsafe {
+        let len = GetWindowTextLengthW(window).max(0) as usize;
+        let mut buffer = vec![0u16; len + 1];
+        let copied = GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32);
+        String::from_utf16_lossy(&buffer[..copied.max(0) as usize])
+    }
+}
+
+fn set_text(window: HWND, text: &str) {
+    // SAFETY: the text is a terminated UTF-16 string.
+    unsafe { SetWindowTextW(window, wide(text).as_ptr()) };
+}
+
+fn is_visible(window: HWND) -> bool {
+    // SAFETY: any handle may be asked; a stale one answers false.
+    !window.is_null() && unsafe { IsWindowVisible(window) } != 0
+}
+
+// The main window.
+
+unsafe extern "system" fn main_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window; every call below follows its contract.
+    unsafe {
+        match message {
+            WM_CREATE => {
+                let create = &*(lparam as *const CREATESTRUCTW);
+                create_controls(window, create.hInstance);
+                0
+            }
+            WM_SIZE => {
+                layout(window);
+                0
+            }
+            WM_COMMAND => {
+                let (id, code) = (low_word(wparam), high_word(wparam) as u32);
+                if id == ID_LINK && code == windows_sys::Win32::UI::WindowsAndMessaging::STN_CLICKED
+                {
+                    let _ = open_link(LINK_URL);
+                } else if id == ID_OPEN
+                    && code == windows_sys::Win32::UI::WindowsAndMessaging::BN_CLICKED
+                {
+                    open_file_dialog(window);
+                }
+                0
+            }
+            WM_CTLCOLORSTATIC => {
+                let dc = wparam as HDC;
+                if lparam as HWND == with(|s| s.link) {
+                    SetTextColor(dc, 0x00c0_6515);
+                }
+                SetBkMode(dc, TRANSPARENT as i32);
+                SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+                GetSysColorBrush(COLOR_WINDOW) as LRESULT
+            }
+            WM_SETCURSOR if wparam as HWND == with(|s| s.link) => {
+                SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+                1
+            }
+            WM_CLOSE => {
+                // Closing hides the Stand-in to its tray icon, as LINE does.
+                ShowWindow(window, SW_HIDE);
+                0
+            }
+            WM_WINDOWPOSCHANGED => {
+                let result = DefWindowProcW(window, message, wparam, lparam);
+                update_shadows(window);
+                result
+            }
+            WM_DESTROY => {
+                remove_tray();
+                // A start from now on becomes the Stand-in instead of waiting for this one.
+                let mutex = with(|s| std::mem::replace(&mut s.mutex, null_mut()));
+                if !mutex.is_null() {
+                    CloseHandle(mutex);
+                }
+                PostQuitMessage(0);
+                0
+            }
+            WM_TRAY => {
+                match low_word(lparam as usize) as u32 {
+                    WM_LBUTTONUP => {
+                        // Counted here only: a click that reached the icon through the tray.
+                        with(|s| s.tray_clicks += 1);
+                        show_main();
+                    }
+                    WM_RBUTTONUP | WM_CONTEXTMENU => open_menu(window),
+                    _ => {}
+                }
+                0
+            }
+            WM_CONTROL => {
+                while let Some(request) = control::next() {
+                    handle(window, request);
+                }
+                0
+            }
+            WM_OPEN_MENU => {
+                open_menu(window);
+                0
+            }
+            WM_OPEN_FILE_DIALOG => {
+                open_file_dialog(window);
+                0
+            }
+            WM_TIMER if wparam == TIMER_TRAY => {
+                add_tray();
+                0
+            }
+            WM_TIMER if wparam == TIMER_WATCH => {
+                watch();
+                0
+            }
+            WM_QUERYENDSESSION => 1,
+            WM_ENDSESSION => {
+                if wparam != 0 {
+                    remove_tray();
+                    std::process::exit(0);
+                }
+                0
+            }
+            _ if message != 0 && message == with(|s| s.show_message) => {
+                show_main();
+                0
+            }
+            _ if message != 0 && message == with(|s| s.taskbar_created) => {
+                // The shell's tray came back: the icon has to be added again.
+                with(|s| s.tray_added = false);
+                add_tray();
+                0
+            }
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
+fn create_controls(window: HWND, instance: HINSTANCE) {
+    let version = with(|s| s.version.clone());
+    let child = |ex_style: u32, class: &str, text: &str, style: u32, id: usize| -> HWND {
+        // SAFETY: the strings outlive the call; the id is passed in the menu slot as Win32
+        // expects for child windows.
+        unsafe {
+            let made = CreateWindowExW(
+                ex_style,
+                wide(class).as_ptr(),
+                wide(text).as_ptr(),
+                WS_CHILD | WS_VISIBLE | style,
+                0,
+                0,
+                0,
+                0,
+                window,
+                id as HMENU,
+                instance,
+                null(),
+            );
+            SendMessageW(
+                made,
+                WM_SETFONT,
+                GetStockObject(DEFAULT_GUI_FONT) as WPARAM,
+                1,
+            );
+            made
+        }
+    };
+    child(0, "STATIC", &format!("Stand-in {version}"), 0, ID_LABEL);
+    let edit = child(
+        WS_EX_CLIENTEDGE,
+        "EDIT",
+        "",
+        WS_TABSTOP | ES_AUTOHSCROLL as u32,
+        ID_EDIT,
+    );
+    let link = child(0, "STATIC", LINK_URL, SS_NOTIFY, ID_LINK);
+    child(
+        0,
+        "BUTTON",
+        "Open a file\u{2026}",
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        ID_OPEN,
+    );
+    let chosen_label = child(0, "STATIC", "", 0, ID_CHOSEN);
+    with(|s| {
+        s.edit = edit;
+        s.link = link;
+        s.chosen_label = chosen_label;
+    });
+}
+
+fn layout(window: HWND) {
+    // SAFETY: the rectangle is written by GetClientRect; the children belong to this window.
+    unsafe {
+        let mut client: RECT = std::mem::zeroed();
+        GetClientRect(window, &mut client);
+        let width = (client.right - 32).max(40);
+        for (id, y, w, h) in [
+            (ID_LABEL, 16, width, 20),
+            (ID_EDIT, 44, width, 26),
+            (ID_LINK, 82, width, 20),
+            (ID_OPEN, 112, 150, 28),
+            (ID_CHOSEN, 152, width, 20),
+        ] {
+            let child = windows_sys::Win32::UI::WindowsAndMessaging::GetDlgItem(window, id as i32);
+            MoveWindow(child, 16, y, w, h, 1);
+        }
+    }
+}
+
+fn show_main() {
+    let (main, edit) = with(|s| (s.main, s.edit));
+    // SAFETY: both windows belong to this thread.
+    unsafe {
+        ShowWindow(
+            main,
+            if IsIconic(main) != 0 {
+                SW_RESTORE
+            } else {
+                SW_SHOW
+            },
+        );
+        SetForegroundWindow(main);
+        SetFocus(edit);
+    }
+}
+
+fn open_link(url: &str) -> Result<u32, String> {
+    let main = with(|s| s.main);
+    // SAFETY: the strings outlive the call; ShellExecuteW returns a number, not a real handle.
+    let result = unsafe {
+        ShellExecuteW(
+            main,
+            wide("open").as_ptr(),
+            wide(url).as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result <= 32 {
+        return Err(format!("the shell could not open the link (code {result})"));
+    }
+    Ok(with(|s| {
+        s.links += 1;
+        s.links
+    }))
+}
+
+// The file dialog.
+
+fn open_file_dialog(owner: HWND) {
+    if with(|s| std::mem::replace(&mut s.file_dialog_open, true)) {
+        return;
+    }
+    let mut buffer = vec![0u16; 1024];
+    let filter: Vec<u16> = "All files\0*.*\0\0".encode_utf16().collect();
+    // SAFETY: the structure is zeroed and then filled; the buffers outlive the modal call.
+    let chosen = unsafe {
+        let mut dialog: OPENFILENAMEW = std::mem::zeroed();
+        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        dialog.hwndOwner = owner;
+        dialog.lpstrFilter = filter.as_ptr();
+        dialog.lpstrFile = buffer.as_mut_ptr();
+        dialog.nMaxFile = buffer.len() as u32;
+        dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        (GetOpenFileNameW(&mut dialog) != 0).then(|| {
+            let end = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+            String::from_utf16_lossy(&buffer[..end])
+        })
+    };
+    let (label, action, shown_waiter) = with(|s| {
+        s.file_dialog_open = false;
+        if let Some(path) = &chosen {
+            s.chosen = path.clone();
+        }
+        (
+            s.chosen_label,
+            s.dialog_action.take(),
+            s.dialog_shown_waiter.take(),
+        )
+    });
+    if let Some(path) = &chosen {
+        set_text(label, path);
+    }
+    if let Some(waiter) = shown_waiter {
+        let _ = waiter.send(control::error("the file dialog closed before it was seen"));
+    }
+    if let Some(action) = action {
+        let answer = match (&action.choose, &chosen) {
+            (None, _) => Answer::new().end(),
+            (Some(_), Some(path)) => Answer::new().text("chosen", path).end(),
+            (Some(_), None) => control::error("the file dialog closed without a choice"),
+        };
+        let _ = action.reply.send(answer);
+    }
+}
+
+/// The visible window of class `class` on this thread that `owner` owns, if one is.
+fn owned_window(class: &str, owner: HWND) -> Option<HWND> {
+    struct Search {
+        class: Vec<u16>,
+        owner: HWND,
+        found: HWND,
+    }
+    unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> i32 {
+        // SAFETY: `data` points to the Search below for the duration of the enumeration.
+        unsafe {
+            let search = &mut *(data as *mut Search);
+            let mut name = [0u16; 16];
+            let len = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32).max(0);
+            if name[..len as usize] == search.class[..]
+                && (search.owner.is_null() || GetWindow(window, GW_OWNER) == search.owner)
+                && IsWindowVisible(window) != 0
+            {
+                search.found = window;
+                return 0;
+            }
+            1
+        }
+    }
+    let mut search = Search {
+        class: class.encode_utf16().collect(),
+        owner,
+        found: null_mut(),
+    };
+    // SAFETY: the callback only reads windows and writes into `search`, which outlives the call.
+    unsafe {
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            Some(visit),
+            &mut search as *mut Search as LPARAM,
+        )
+    };
+    (!search.found.is_null()).then_some(search.found)
+}
+
+/// The open file dialog, while it shows: a visible dialog window owned by the main window.
+fn file_dialog() -> Option<HWND> {
+    owned_window("#32770", with(|s| s.main))
+}
+
+/// A message box the file dialog shows, such as its refusal of a path that does not exist.
+fn message_box_of(dialog: HWND) -> Option<HWND> {
+    owned_window("#32770", dialog)
+}
+
+/// Carries out what a test asked the file dialog to do, one step at a time: a message box the
+/// dialog shows is closed first, and only then is the dialog told; a box that comes up after the
+/// dialog was told to choose is its refusal, reported to the test. Pressing a dialog's button
+/// while its message box runs leaves the program stuck in Wine, so that never happens.
+fn dialog_step() {
+    let Some(dialog) = file_dialog() else {
+        // Not open, or closing: when the dialog returns, the answer goes out.
+        return;
+    };
+    if let Some(message_box) = message_box_of(dialog) {
+        // SAFETY: the message box belongs to this thread.
+        unsafe { PostMessageW(message_box, WM_COMMAND, IDOK as WPARAM, 0) };
+        let refused = with(|s| s.dialog_action.take_if(|a| a.posted && a.choose.is_some()));
+        if let Some(action) = refused {
+            let _ = action
+                .reply
+                .send(control::error("the file dialog refused the path"));
+        }
+        return;
+    }
+    let Some(choose) = with(|s| {
+        s.dialog_action.as_mut().filter(|a| !a.posted).map(|a| {
+            a.posted = true;
+            a.choose.clone()
+        })
+    }) else {
+        return;
+    };
+    // SAFETY: the dialog belongs to this thread; the path outlives the calls.
+    unsafe {
+        if let Some(path) = choose {
+            let path = wide(&path);
+            if SetDlgItemTextW(dialog, cmb13 as i32, path.as_ptr()) == 0 {
+                SetDlgItemTextW(dialog, edt1 as i32, path.as_ptr());
+            }
+            PostMessageW(dialog, WM_COMMAND, IDOK as WPARAM, 0);
+        } else {
+            PostMessageW(dialog, WM_COMMAND, IDCANCEL as WPARAM, 0);
+        }
+    }
+}
+
+/// The timer's look at what answers wait for; it stops when none waits.
+fn watch() {
+    let main = with(|s| s.main);
+    if with(|s| s.menu_shown_waiter.is_some())
+        && owned_window("#32768", null_mut()).is_some()
+        && let Some(waiter) = with(|s| s.menu_shown_waiter.take())
+    {
+        let _ = waiter.send(Answer::new().end());
+    }
+    if with(|s| s.dialog_shown_waiter.is_some())
+        && file_dialog().is_some()
+        && let Some(waiter) = with(|s| s.dialog_shown_waiter.take())
+    {
+        let _ = waiter.send(Answer::new().end());
+    }
+    dialog_step();
+    let waiting = with(|s| {
+        s.menu_shown_waiter.is_some()
+            || s.dialog_shown_waiter.is_some()
+            || s.dialog_action.is_some()
+    });
+    if !waiting {
+        // SAFETY: the timer belongs to the main window.
+        unsafe { KillTimer(main, TIMER_WATCH) };
+    }
+}
+
+/// Starts the watch timer.
+fn start_watch() {
+    let main = with(|s| s.main);
+    // SAFETY: the timer belongs to the main window.
+    unsafe { SetTimer(main, TIMER_WATCH, 50, None) };
+}
+
+// The tray icon and its menu.
+
+fn tray_data() -> NOTIFYICONDATAW {
+    // SAFETY: a zeroed NOTIFYICONDATAW is valid; the fields that matter are set below.
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = with(|s| s.main);
+    data.uID = 1;
+    data
+}
+
+fn add_tray() {
+    let mut data = tray_data();
+    let (main, icon) = with(|s| (s.main, s.icons[usize::from(s.unread)]));
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    data.uCallbackMessage = WM_TRAY;
+    data.hIcon = icon;
+    for (slot, unit) in data.szTip.iter_mut().zip("Stand-in".encode_utf16()) {
+        *slot = unit;
+    }
+    // SAFETY: the structure is complete; the timer belongs to the main window.
+    let added = unsafe {
+        let added =
+            Shell_NotifyIconW(NIM_ADD, &data) != 0 || Shell_NotifyIconW(NIM_MODIFY, &data) != 0;
+        if added {
+            KillTimer(main, TIMER_TRAY);
+        } else {
+            // The shell's tray is not there yet: try again shortly.
+            SetTimer(main, TIMER_TRAY, 1000, None);
+        }
+        added
+    };
+    with(|s| s.tray_added = added);
+}
+
+fn remove_tray() {
+    let data = tray_data();
+    // SAFETY: the structure names the icon added before.
+    unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
+    with(|s| s.tray_added = false);
+}
+
+fn set_unread(unread: bool) {
+    let added = with(|s| {
+        s.unread = unread;
+        s.tray_added
+    });
+    if !added {
+        return;
+    }
+    let mut data = tray_data();
+    data.uFlags = NIF_ICON;
+    data.hIcon = with(|s| s.icons[usize::from(unread)]);
+    // SAFETY: the structure names the icon added before.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+}
+
+fn open_menu(owner: HWND) {
+    if with(|s| s.menu_open) {
+        return;
+    }
+    // SAFETY: the menu is created, tracked and destroyed here; the strings outlive each call.
+    let returned = unsafe {
+        let menu = CreatePopupMenu();
+        for (id, name, label) in MENU_ITEMS {
+            if name == "exit" {
+                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            }
+            AppendMenuW(menu, MF_STRING, id as usize, wide(label).as_ptr());
+        }
+        let mut at = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut at);
+        // Without this the menu would not close when the user clicks elsewhere.
+        SetForegroundWindow(owner);
+        with(|s| {
+            s.menu_open = true;
+            s.menu_choice = None;
+        });
+        let returned = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            at.x,
+            at.y,
+            0,
+            owner,
+            null(),
+        );
+        PostMessageW(owner, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+        returned
+    };
+    let (picked, shown_waiter) = with(|s| {
+        s.menu_open = false;
+        (s.menu_choice.take(), s.menu_shown_waiter.take())
+    });
+    let picked = picked.or((returned > 0).then_some(returned as u32));
+    if let Some(waiter) = shown_waiter {
+        let _ = waiter.send(control::error("the tray menu closed before it was seen"));
+    }
+    if let Some(id) = picked {
+        run_menu_item(id);
+    }
+    if let Some(waiter) = with(|s| s.menu_done_waiter.take()) {
+        let last = with(|s| s.menu_last.clone());
+        let _ = waiter.send(Answer::new().text("menu_last", &last).end());
+    }
+}
+
+fn run_menu_item(id: u32) {
+    let Some((_, name, _)) = MENU_ITEMS.iter().find(|(item, _, _)| *item == id) else {
+        return;
+    };
+    with(|s| s.menu_last = (*name).to_owned());
+    match *name {
+        "show" => show_main(),
+        "second" => open_second(),
+        _ => {
+            let main = with(|s| s.main);
+            // SAFETY: the main window belongs to this thread.
+            unsafe { DestroyWindow(main) };
+        }
+    }
+}
+
+// The second window.
+
+fn open_second() {
+    let (existing, instance) = with(|s| (s.second, s.instance));
+    // SAFETY: the windows belong to this thread; strings outlive the calls.
+    unsafe {
+        if !existing.is_null() {
+            ShowWindow(existing, SW_SHOWNORMAL);
+            SetForegroundWindow(existing);
+            return;
+        }
+        let second = CreateWindowExW(
+            0,
+            wide(SECOND_CLASS).as_ptr(),
+            wide("Stand-in: second window").as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            360,
+            240,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if second.is_null() {
+            return;
+        }
+        with(|s| s.second = second);
+        ensure_shadows(second);
+        ShowWindow(second, SW_SHOW);
+        SetForegroundWindow(second);
+    }
+}
+
+unsafe extern "system" fn second_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window.
+    unsafe {
+        match message {
+            WM_PAINT => {
+                paint_text(window, "Second window", false);
+                0
+            }
+            WM_WINDOWPOSCHANGED => {
+                let result = DefWindowProcW(window, message, wparam, lparam);
+                update_shadows(window);
+                result
+            }
+            WM_DESTROY => {
+                // Its Shadow windows, which it owns, are gone already.
+                with(|s| {
+                    s.shadows.remove(&(window as usize));
+                    if s.second == window {
+                        s.second = null_mut();
+                    }
+                });
+                0
+            }
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
+/// Paints a window's client area with `text` in its middle, framed when asked.
+fn paint_text(window: HWND, text: &str, framed: bool) {
+    // SAFETY: painting between BeginPaint and EndPaint on this thread's window.
+    unsafe {
+        let mut paint: PAINTSTRUCT = std::mem::zeroed();
+        let dc = BeginPaint(window, &mut paint);
+        let mut area: RECT = std::mem::zeroed();
+        GetClientRect(window, &mut area);
+        FillRect(dc, &area, GetSysColorBrush(COLOR_WINDOW));
+        if framed {
+            FrameRect(
+                dc,
+                &area,
+                GetStockObject(windows_sys::Win32::Graphics::Gdi::GRAY_BRUSH),
+            );
+        }
+        let old_font =
+            windows_sys::Win32::Graphics::Gdi::SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+        SetBkMode(dc, TRANSPARENT as i32);
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        DrawTextW(
+            dc,
+            units.as_mut_ptr(),
+            units.len() as i32,
+            &mut area,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+        windows_sys::Win32::Graphics::Gdi::SelectObject(dc, old_font);
+        EndPaint(window, &paint);
+    }
+}
+
+// Popups.
+
+fn raise_popup(seconds: u32) -> Result<usize, String> {
+    let (instance, serial, index) = with(|s| {
+        s.popup_serial += 1;
+        // The lowest place no Popup holds, so a Popup never covers another.
+        let slot = (0..)
+            .find(|slot| !s.popups.iter().any(|(_, used)| used == slot))
+            .unwrap_or(0);
+        (s.instance, s.popup_serial, slot)
+    });
+    // SAFETY: the rectangle is written by SystemParametersInfoW; strings outlive the calls.
+    unsafe {
+        let mut work: RECT = std::mem::zeroed();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0);
+        let (width, height) = POPUP_SIZE;
+        let x = work.right - width - POPUP_MARGIN;
+        let y = work.bottom - (height + POPUP_MARGIN) * (index + 1);
+        // Not activated, no caption or frame, owning nothing: Wine maps it override-redirect,
+        // where it keeps the place it asked for.
+        let popup = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            wide(POPUP_CLASS).as_ptr(),
+            wide(&format!("Popup {serial}")).as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            width,
+            height,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if popup.is_null() {
+            return Err("the Popup could not be created".into());
+        }
+        with(|s| s.popups.push((popup, index)));
+        ensure_shadows(popup);
+        ShowWindow(popup, SW_SHOWNOACTIVATE);
+        if seconds > 0 {
+            SetTimer(popup, TIMER_POPUP, seconds.saturating_mul(1000), None);
+        }
+    }
+    Ok(with(|s| s.popups.len()))
+}
+
+fn close_popups() {
+    let popups: Vec<HWND> = with(|s| s.popups.iter().map(|(p, _)| *p).collect());
+    for popup in popups {
+        // SAFETY: the Popups belong to this thread.
+        unsafe { DestroyWindow(popup) };
+    }
+}
+
+unsafe extern "system" fn popup_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window.
+    unsafe {
+        match message {
+            WM_PAINT => {
+                paint_text(window, &text_of(window), true);
+                0
+            }
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_LBUTTONUP => {
+                // Clicking a Popup shows the main window, as clicking LINE's opens its chat.
+                show_main();
+                DestroyWindow(window);
+                0
+            }
+            WM_TIMER => {
+                DestroyWindow(window);
+                0
+            }
+            WM_WINDOWPOSCHANGED => {
+                let result = DefWindowProcW(window, message, wparam, lparam);
+                update_shadows(window);
+                result
+            }
+            WM_DESTROY => {
+                // Its Shadow windows, which it owns, are gone already.
+                with(|s| {
+                    s.popups.retain(|(p, _)| *p != window);
+                    s.shadows.remove(&(window as usize));
+                });
+                0
+            }
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
+// Shadow windows.
+
+/// Creates the four Shadow windows of `target`, hidden: borderless, layered, transparent to the
+/// pointer on Windows, owned by their window so they follow it, and disabled. `WS_EX_NOACTIVATE`
+/// alone does not keep Wine from activating one when another window closes (its choice of the
+/// next window to activate passes over disabled windows only), and an activated window becomes a
+/// managed one.
+fn ensure_shadows(target: HWND) {
+    if with(|s| s.shadows.contains_key(&(target as usize))) {
+        return;
+    }
+    let instance = with(|s| s.instance);
+    let class = wide(SHADOW_CLASS);
+    let mut made: [HWND; 4] = [null_mut(); 4];
+    for slot in &mut made {
+        // SAFETY: the class name outlives the call.
+        *slot = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class.as_ptr(),
+                null(),
+                WS_POPUP | WS_DISABLED,
+                0,
+                0,
+                1,
+                1,
+                target,
+                null_mut(),
+                instance,
+                null(),
+            )
+        };
+    }
+    with(|s| s.shadows.insert(target as usize, made));
+}
+
+/// Places the Shadow windows of `target` along its edges while it is shown, and hides them
+/// while it is hidden or minimised.
+fn update_shadows(target: HWND) {
+    let Some(shadows) = with(|s| s.shadows.get(&(target as usize)).copied()) else {
+        return;
+    };
+    // SAFETY: the windows belong to this thread; the rectangle is written by GetWindowRect.
+    unsafe {
+        if !is_visible(target) || IsIconic(target) != 0 {
+            for shadow in shadows {
+                if is_visible(shadow) {
+                    ShowWindow(shadow, SW_HIDE);
+                }
+            }
+            return;
+        }
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(target, &mut rect);
+        let (x, y) = (rect.left, rect.top);
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let t = SHADOW_THICKNESS;
+        let places = [
+            (Side::Left, x - t, y, t, h),
+            (Side::Top, x - t, y - t, w + 2 * t, t),
+            (Side::Right, x + w, y, t, h),
+            (Side::Bottom, x - t, y + h, w + 2 * t, t),
+        ];
+        for (shadow, (side, sx, sy, sw, sh)) in shadows.iter().zip(places) {
+            draw::shadow(*shadow, side, sx, sy, sw, sh);
+            if !is_visible(*shadow) {
+                ShowWindow(*shadow, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn shadow_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window.
+    unsafe {
+        match message {
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
+// The control interface's commands.
+
+/// An answer under construction: `{"ok":true,...}`.
+struct Answer(String);
+
+impl Answer {
+    fn new() -> Self {
+        Self(String::from("{\"ok\":true"))
+    }
+
+    fn text(mut self, key: &str, value: &str) -> Self {
+        let _ = write!(self.0, ",\"{key}\":{}", quote(value));
+        self
+    }
+
+    fn number(mut self, key: &str, value: impl std::fmt::Display) -> Self {
+        let _ = write!(self.0, ",\"{key}\":{value}");
+        self
+    }
+
+    /// A value that is JSON already.
+    fn raw(mut self, key: &str, json: &str) -> Self {
+        let _ = write!(self.0, ",\"{key}\":{json}");
+        self
+    }
+
+    fn flag(mut self, key: &str, value: bool) -> Self {
+        let _ = write!(self.0, ",\"{key}\":{value}");
+        self
+    }
+
+    fn end(mut self) -> String {
+        self.0.push('}');
+        self.0
+    }
+}
+
+/// What to do once a command has been answered.
+enum After {
+    Nothing,
+    OpenMenu,
+    OpenFileDialog,
+    Exit,
+}
+
+/// Runs one command. A command answers at once, or keeps its reply to answer once what it asked
+/// for has happened (a menu or a dialog has opened, a dialog has closed); the control interface
+/// gives up after twenty seconds either way.
+fn handle(main: HWND, request: Request) {
+    let Request { command, reply } = request;
+    // The name ends at the first space; the argument is the rest, spaces and all.
+    let (name, argument) = command.split_once(' ').unwrap_or((command.as_str(), ""));
+    let mut reply = Some(reply);
+    let (answer, after) = match run(main, name.trim(), argument, &mut reply) {
+        Ok((answer, after)) => (answer.end(), after),
+        Err(why) => (control::error(&why), After::Nothing),
+    };
+    if let Some(reply) = reply {
+        let _ = reply.send(answer);
+    }
+    // SAFETY: posting to and destroying this thread's own window.
+    unsafe {
+        match after {
+            After::Nothing => {}
+            After::OpenMenu => {
+                PostMessageW(main, WM_OPEN_MENU, 0, 0);
+            }
+            After::OpenFileDialog => {
+                PostMessageW(main, WM_OPEN_FILE_DIALOG, 0, 0);
+            }
+            After::Exit => {
+                // Whatever modal loop runs, the process ends within three seconds.
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_secs(3));
+                    std::process::exit(0);
+                });
+                DestroyWindow(main);
+            }
+        }
+    }
+}
+
+fn run(
+    main: HWND,
+    name: &str,
+    argument: &str,
+    reply: &mut Option<Sender<String>>,
+) -> Result<(Answer, After), String> {
+    let done = |answer: Answer| Ok((answer, After::Nothing));
+    let word = argument.trim();
+    match name {
+        "ping" => done(Answer::new()),
+        "version" => done(Answer::new().text("version", &with(|s| s.version.clone()))),
+        "state" => done(state()),
+        "show" => {
+            show_main();
+            done(Answer::new())
+        }
+        "hide" => {
+            // SAFETY: the main window belongs to this thread.
+            unsafe { ShowWindow(main, SW_HIDE) };
+            done(Answer::new())
+        }
+        "close" => {
+            // SAFETY: as a click on the close button does.
+            unsafe { SendMessageW(main, WM_CLOSE, 0, 0) };
+            done(Answer::new())
+        }
+        "second" => {
+            open_second();
+            if with(|s| s.second.is_null()) {
+                return Err("the second window could not be created".into());
+            }
+            done(Answer::new())
+        }
+        "close-second" => {
+            let second = with(|s| s.second);
+            if second.is_null() {
+                return Err("there is no second window".into());
+            }
+            // SAFETY: the second window belongs to this thread.
+            unsafe { SendMessageW(second, WM_CLOSE, 0, 0) };
+            if !with(|s| s.second.is_null()) {
+                return Err("the second window did not close".into());
+            }
+            done(Answer::new())
+        }
+        "popup" => {
+            let seconds = if word.is_empty() {
+                0
+            } else {
+                word.parse::<u32>()
+                    .map_err(|_| "popup takes a number of seconds, or nothing".to_owned())?
+            };
+            done(Answer::new().number("popups", raise_popup(seconds)?))
+        }
+        "close-popups" => {
+            close_popups();
+            done(Answer::new().number("popups", with(|s| s.popups.len())))
+        }
+        "tray" => {
+            let unread = match word {
+                "idle" => false,
+                "unread" => true,
+                _ => return Err("tray takes idle or unread".into()),
+            };
+            set_unread(unread);
+            if !with(|s| s.tray_added) {
+                return Err(
+                    "there is no tray icon now; it shows this picture when it comes".into(),
+                );
+            }
+            done(Answer::new())
+        }
+        "tray-click" => {
+            // What a left click on the icon does, without counting as a click.
+            show_main();
+            done(Answer::new())
+        }
+        "menu" => {
+            if with(|s| s.menu_open) {
+                return Err("the tray menu is open already".into());
+            }
+            let waiter = reply.take();
+            with(|s| s.menu_shown_waiter = waiter);
+            start_watch();
+            Ok((Answer::new(), After::OpenMenu))
+        }
+        "menu-choose" | "menu-close" => {
+            if !with(|s| s.menu_open) {
+                return Err("the tray menu is not open".into());
+            }
+            if name == "menu-choose" {
+                let Some((id, _, _)) = MENU_ITEMS.iter().find(|(_, n, _)| *n == word) else {
+                    return Err("menu-choose takes show, second or exit".into());
+                };
+                with(|s| s.menu_choice = Some(*id));
+            }
+            // Answered once the menu has closed and its item has run.
+            let waiter = reply.take();
+            with(|s| s.menu_done_waiter = waiter);
+            // SAFETY: ends the menu this thread is tracking.
+            unsafe { EndMenu() };
+            done(Answer::new())
+        }
+        "text" => {
+            let edit = with(|s| s.edit);
+            done(Answer::new().text("text", &text_of(edit)))
+        }
+        "set-text" => {
+            let edit = with(|s| s.edit);
+            set_text(edit, argument);
+            done(Answer::new())
+        }
+        "link" => {
+            let url = if word.is_empty() { LINK_URL } else { argument };
+            let opened = open_link(url)?;
+            done(Answer::new().number("links", opened))
+        }
+        "file-dialog" => {
+            if with(|s| s.file_dialog_open) {
+                return Err("the file dialog is open already".into());
+            }
+            let waiter = reply.take();
+            with(|s| s.dialog_shown_waiter = waiter);
+            start_watch();
+            Ok((Answer::new(), After::OpenFileDialog))
+        }
+        "file-dialog-choose" | "file-dialog-cancel" => {
+            if !with(|s| s.file_dialog_open) || file_dialog().is_none() {
+                return Err("the file dialog is not open".into());
+            }
+            if with(|s| s.dialog_action.is_some()) {
+                return Err("the file dialog is busy with the last command".into());
+            }
+            if name == "file-dialog-choose" && word.is_empty() {
+                return Err("file-dialog-choose takes a path".into());
+            }
+            let Some(waiter) = reply.take() else {
+                return Err("no reply".into());
+            };
+            with(|s| {
+                s.dialog_action = Some(DialogAction {
+                    choose: (name == "file-dialog-choose").then(|| argument.to_owned()),
+                    posted: false,
+                    reply: waiter,
+                });
+            });
+            dialog_step();
+            start_watch();
+            done(Answer::new())
+        }
+        "title" => {
+            set_text(main, argument);
+            done(Answer::new())
+        }
+        "rects" => {
+            let (second, popups) = with(|s| (s.second, s.popups.clone()));
+            let mut answer = Answer::new().raw("main", &rect_json(main));
+            answer = answer.raw(
+                "second",
+                &if second.is_null() {
+                    "null".to_owned()
+                } else {
+                    rect_json(second)
+                },
+            );
+            let popups: Vec<String> = popups.into_iter().map(|(p, _)| rect_json(p)).collect();
+            done(answer.raw("popups", &format!("[{}]", popups.join(","))))
+        }
+        "dpi" => {
+            // SAFETY: the device context is released right after.
+            let dpi = unsafe {
+                let dc = GetDC(main);
+                let dpi = GetDeviceCaps(dc, LOGPIXELSY as i32);
+                ReleaseDC(main, dc);
+                dpi
+            };
+            done(Answer::new().number("dpi", dpi))
+        }
+        "update" => {
+            let valid = !word.is_empty()
+                && word.len() <= 64
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+            if !valid {
+                return Err("update takes a version: letters, digits, dots, dashes".into());
+            }
+            if !set_pending_version(word) {
+                return Err("the registry could not be written".into());
+            }
+            done(Answer::new().text("pending", word))
+        }
+        "exit" => Ok((Answer::new(), After::Exit)),
+        _ => Err(format!("unknown command {name:?}")),
+    }
+}
+
+/// A window's rectangle in screen coordinates as Windows sees it, frame included:
+/// `[left, top, right, bottom]`.
+fn rect_json(window: HWND) -> String {
+    // SAFETY: the rectangle is written by GetWindowRect.
+    let rect = unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(window, &mut rect);
+        rect
+    };
+    format!(
+        "[{},{},{},{}]",
+        rect.left, rect.top, rect.right, rect.bottom
+    )
+}
+
+/// Everything a test can observe from inside, in one answer.
+fn state() -> Answer {
+    let (main, second, edit, popups, shadows, unread, tray_added) = with(|s| {
+        (
+            s.main,
+            s.second,
+            s.edit,
+            s.popups.len(),
+            s.shadows.values().flatten().copied().collect::<Vec<_>>(),
+            s.unread,
+            s.tray_added,
+        )
+    });
+    let (version, links, tray_clicks, menu_open, menu_last, file_dialog_open, chosen) = with(|s| {
+        (
+            s.version.clone(),
+            s.links,
+            s.tray_clicks,
+            s.menu_open,
+            s.menu_last.clone(),
+            s.file_dialog_open,
+            s.chosen.clone(),
+        )
+    });
+    let second_state = if second.is_null() {
+        "none"
+    } else if is_visible(second) {
+        "shown"
+    } else {
+        "hidden"
+    };
+    Answer::new()
+        .text("version", &version)
+        .text("main", if is_visible(main) { "shown" } else { "hidden" })
+        .text("second", second_state)
+        .number("popups", popups)
+        .number(
+            "shadows",
+            shadows.iter().filter(|s| is_visible(**s)).count(),
+        )
+        .text("tray", if unread { "unread" } else { "idle" })
+        .flag("tray_icon", tray_added)
+        .number("tray_clicks", tray_clicks)
+        .flag("menu", menu_open)
+        .text("menu_last", &menu_last)
+        .flag("file_dialog", file_dialog_open)
+        .text("chosen", &chosen)
+        .text("text", &text_of(edit))
+        .text("title", &text_of(main))
+        .number("links", links)
+}

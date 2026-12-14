@@ -15,6 +15,7 @@ pub mod fakes;
 pub mod procs;
 pub mod record;
 pub mod webdriver;
+pub mod x11;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -618,6 +619,22 @@ impl Bench {
     /// The X display, such as `:12`.
     pub fn display(&self) -> &str {
         &self.display
+    }
+
+    /// The client windows on the Bench's display, with their Structural signals only.
+    pub fn x11_windows(&self) -> Result<Vec<x11::XWindow>> {
+        x11::windows(&self.display)
+    }
+
+    /// The size of the Bench's screen.
+    pub fn screen_size(&self) -> Result<(u32, u32)> {
+        x11::screen_size(&self.display)
+    }
+
+    /// The pixels of a window on the Bench's display; for tray icons, the one kind of picture
+    /// a test may look at (ADR 0006).
+    pub fn pixels(&self, window: u32) -> Result<x11::Pixels> {
+        x11::pixels(&self.display, window)
     }
 
     /// The session bus address.

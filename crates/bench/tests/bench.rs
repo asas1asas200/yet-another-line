@@ -768,3 +768,106 @@ fn a_locale_the_host_lacks_can_be_added() {
     assert!(bench.add_locale("not-a-locale").is_err());
     bench.stop().unwrap();
 }
+
+/// A client of the Bench's display: a managed window of class `probe`, and a red
+/// override-redirect window that belongs to it.
+fn probe_windows(bench: &Bench) -> (x11rb::rust_connection::RustConnection, u32, u32) {
+    use x11rb::protocol::xproto::{AtomEnum, PropMode};
+    use x11rb::wrapper::ConnectionExt as _;
+    let (conn, screen_num) = x11rb::connect(Some(bench.display())).unwrap();
+    let screen = &conn.setup().roots[screen_num];
+    let pid_atom = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let make = |override_redirect: bool, colour: u32, (x, y, w, h): (i16, i16, u16, u16)| {
+        let window = conn.generate_id().unwrap();
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            window,
+            screen.root,
+            x,
+            y,
+            w,
+            h,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &CreateWindowAux::new()
+                .background_pixel(colour)
+                .override_redirect(u32::from(override_redirect)),
+        )
+        .unwrap();
+        conn.change_property8(
+            PropMode::REPLACE,
+            window,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            b"probe\0probe\0",
+        )
+        .unwrap();
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            pid_atom,
+            AtomEnum::CARDINAL,
+            &[std::process::id()],
+        )
+        .unwrap();
+        window
+    };
+    let managed = make(false, 0x00_80_80_80, (10, 10, 200, 100));
+    let popup = make(true, 0x00_ff_00_00, (300, 300, 40, 30));
+    conn.change_property32(
+        PropMode::REPLACE,
+        popup,
+        AtomEnum::WM_TRANSIENT_FOR,
+        AtomEnum::WINDOW,
+        &[managed],
+    )
+    .unwrap();
+    conn.map_window(managed).unwrap();
+    conn.map_window(popup).unwrap();
+    conn.flush().unwrap();
+    (conn, managed, popup)
+}
+
+fn display_by_structure(kind: Kind) {
+    let bench = start(&Options::new(kind).only(&[]));
+    let (_conn, managed, popup) = probe_windows(&bench);
+    let mut seen = Vec::new();
+    eventually("both probe windows to be viewable", || {
+        seen = bench
+            .x11_windows()
+            .unwrap()
+            .into_iter()
+            .filter(|w| w.class.as_deref() == Some("probe"))
+            .collect();
+        seen.len() == 2 && seen.iter().all(|w| w.viewable)
+    });
+    let find = |id: u32| seen.iter().find(|w| w.id == id).unwrap().clone();
+    let (m, p) = (find(managed), find(popup));
+    assert!(!m.override_redirect && m.transient_for.is_none(), "{m:?}");
+    assert_eq!(m.pid, Some(std::process::id()));
+    assert!(p.override_redirect, "{p:?}");
+    assert_eq!(p.transient_for, Some(managed));
+    assert_eq!((p.x, p.y, p.width, p.height), (300, 300, 40, 30));
+    assert!(p.on_screen(bench.screen_size().unwrap()));
+    let pixels = bench.pixels(popup).unwrap();
+    assert_eq!((pixels.width, pixels.height), (40, 30));
+    assert!(
+        pixels.rgb.iter().all(|px| *px == (0xff, 0, 0)),
+        "{:?}",
+        &pixels.rgb[..4]
+    );
+    bench.stop().unwrap();
+}
+
+#[test]
+fn a_test_can_read_the_display_by_structure_in_either_kind() {
+    for kind in Kind::ALL {
+        display_by_structure(kind);
+    }
+}

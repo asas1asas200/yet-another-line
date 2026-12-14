@@ -62,6 +62,20 @@ pub fn alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// The image name of a process: for a Wine program, the last part of the Windows path Wine puts
+/// first in its command line, such as `stand-in.exe` from `C:\...\stand-in.exe`. The process's
+/// own name is no guide, since a program that names its main thread renames the process.
+pub fn image(pid: u32) -> Option<String> {
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let program = cmdline.split(|b| *b == 0).next()?;
+    let program = String::from_utf8_lossy(program);
+    program
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
 /// A path as bytes, for building environment entries.
 pub fn bytes(path: &OsStr) -> &[u8] {
     path.as_bytes()
@@ -71,6 +85,20 @@ pub fn bytes(path: &OsStr) -> &[u8] {
 mod tests {
     use super::*;
     use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    /// What `look` returns once it equals `want`, or after two seconds whatever it returns then:
+    /// a loaded machine may take a moment to show a new process.
+    fn settled<T: PartialEq>(want: &T, look: impl Fn() -> T) -> T {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let seen = look();
+            if seen == *want || Instant::now() > deadline {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     #[test]
     fn membership_is_an_exact_match_of_the_prefix() {
@@ -86,11 +114,23 @@ mod tests {
         let mut member = spawn(&prefix);
         let mut longer = spawn(&dir.path().join("prefix2"));
         let mut slash = spawn(&dir.path().join("prefix/"));
-        let pids: Vec<u32> = members(&prefix).iter().map(|p| p.pid).collect();
+        let want = vec![member.id()];
+        let pids = settled(&want, || members(&prefix).iter().map(|p| p.pid).collect());
+        let others = [longer.id(), slash.id()];
         for child in [&mut member, &mut longer, &mut slash] {
             let _ = child.kill();
             let _ = child.wait();
         }
-        assert_eq!(pids, vec![member.id()]);
+        assert_eq!(pids, want, "the others were {others:?}");
+    }
+
+    #[test]
+    fn a_process_image_is_the_last_part_of_its_program() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let image = settled(&Some("sleep".to_owned()), || image(child.id()));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(image.as_deref(), Some("sleep"));
+        assert_eq!(super::image(u32::MAX), None);
     }
 }

@@ -70,6 +70,11 @@ Pulls from Docker Hub fail with `429 Too Many Requests`, and a public mirror ans
 exceeded`. Build an Ubuntu image locally with `debootstrap` and `docker import`; Ubuntu's archive
 is reachable. For other distributions, try another registry once per image and move on.
 
+Builds inside a container download through the session's proxy, which re-signs TLS with its own
+certificate authority. Set `YAL_BUILD_EXTRA_CA` to the bundle that `SSL_CERT_FILE` names before
+`scripts/build-container` or `scripts/build-stand-in`; without it Cargo in the container fails with
+"self-signed certificate in certificate chain".
+
 ### Network
 
 - Reachable: `api.github.com` (for the attached repository only), `registry.npmjs.org`,

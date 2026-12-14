@@ -1,0 +1,777 @@
+//! App profiles: the data that describes the Windows application an Environment hosts. Where its
+//! installer comes from and how it runs unattended, its entry point, its process image names, how
+//! its windows are classified, how the states of its tray icon are told apart, how it is asked to
+//! show itself and how its installed version is read. Everything above a profile is
+//! profile-agnostic, so a test that passes with the Stand-in has exercised the code LINE uses.
+//! The format is described in `docs/app-profile.md`.
+
+use std::time::Duration;
+
+use toml_edit::{DocumentMut, Item, TableLike};
+
+/// The schema version of the profile format.
+pub const SCHEMA: i64 = 1;
+
+/// The profiles built into yal, by identifier.
+pub const BUILT_IN: &[(&str, &str)] = &[("stand-in", include_str!("stand-in.toml"))];
+
+/// One App profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    /// Its identifier, as configuration names it.
+    pub id: String,
+    /// The application's name, as yal shows it.
+    pub name: String,
+    /// Where the installer comes from and how it runs.
+    pub installer: Installer,
+    /// The program that starts the application.
+    pub entry: Entry,
+    /// The image names of the application's processes, as Windows reports them. Only windows
+    /// of these processes are the application's: a Prefix has windows of Wine's own too, such as
+    /// a stand-alone tray window of `explorer.exe`.
+    pub processes: Vec<String>,
+    /// How the running application is asked to show itself.
+    pub show: Show,
+    /// Where its installed version is read.
+    pub version: VersionProbe,
+    /// How its windows are classified; the first rule that matches wins.
+    pub windows: Vec<WindowRule>,
+    /// How the states of its tray icon are told apart; the first that matches wins, and an icon
+    /// no rule matches is in no known state.
+    pub tray: Vec<TrayState>,
+}
+
+/// The installer: downloaded over HTTPS and run unattended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installer {
+    /// Its address, `https://` only.
+    pub url: String,
+    /// Hosts a download may be redirected to, besides the address's own.
+    pub redirect_hosts: Vec<String>,
+    /// The arguments for an unattended install.
+    pub arguments: Vec<String>,
+    /// How long the install may take.
+    pub timeout: Duration,
+}
+
+/// The program that starts the application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// A Windows path; `%NAME%` stands for a Windows environment variable of the Prefix.
+    pub path: String,
+    /// Its arguments.
+    pub arguments: Vec<String>,
+}
+
+/// How the running application is asked to show itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Show {
+    /// Run the entry point again; the application shows its existing window.
+    StartAgain,
+}
+
+/// Where the installed version is read: a value under `HKEY_CURRENT_USER`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionProbe {
+    /// The key, below `HKEY_CURRENT_USER`.
+    pub registry_key: String,
+    /// The value that holds the version.
+    pub registry_value: String,
+}
+
+/// The classes a window of the application falls into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowClass {
+    /// A main window: starting succeeds when the first one is seen.
+    Main,
+    /// A notification window the application draws itself.
+    Popup,
+    /// One of the borderless windows placed around a window to draw its shadow.
+    Shadow,
+    /// Anything else: dialogs, menus.
+    Other,
+}
+
+impl WindowClass {
+    /// The class's name in profiles and records.
+    pub fn name(self) -> &'static str {
+        match self {
+            WindowClass::Main => "main",
+            WindowClass::Popup => "popup",
+            WindowClass::Shadow => "shadow",
+            WindowClass::Other => "other",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        [Self::Main, Self::Popup, Self::Shadow, Self::Other]
+            .into_iter()
+            .find(|c| c.name() == name)
+    }
+}
+
+/// What a window shows of itself structurally (ADR 0006): never its title or its pixels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowFacts {
+    /// Whether the window manager is bypassed.
+    pub override_redirect: bool,
+    /// Whether it names another window as the one it belongs to (`WM_TRANSIENT_FOR`).
+    pub transient: bool,
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+}
+
+/// One window rule: a class and conditions that must all hold. A condition left out holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRule {
+    /// The class a matching window has.
+    pub class: WindowClass,
+    /// Whether the window must be override-redirect.
+    pub override_redirect: Option<bool>,
+    /// Whether the window must be transient for another.
+    pub transient: Option<bool>,
+    /// The largest its smaller side may be.
+    pub max_thickness: Option<u32>,
+    /// The smallest its smaller side may be.
+    pub min_thickness: Option<u32>,
+    /// The smallest its larger side may be.
+    pub min_length: Option<u32>,
+}
+
+impl WindowRule {
+    fn matches(&self, facts: &WindowFacts) -> bool {
+        let thickness = facts.width.min(facts.height);
+        let length = facts.width.max(facts.height);
+        self.override_redirect
+            .is_none_or(|v| v == facts.override_redirect)
+            && self.transient.is_none_or(|v| v == facts.transient)
+            && self.max_thickness.is_none_or(|v| thickness <= v)
+            && self.min_thickness.is_none_or(|v| thickness >= v)
+            && self.min_length.is_none_or(|v| length >= v)
+    }
+}
+
+/// The values of the Unread indicator a tray state stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unread {
+    /// Something is unread.
+    Yes,
+    /// Nothing is unread.
+    No,
+    /// The state says nothing either way.
+    Unknown,
+}
+
+/// Part of an icon a pixel rule looks at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Region {
+    /// The whole icon.
+    Whole,
+    /// A quarter.
+    TopLeft,
+    /// A quarter.
+    TopRight,
+    /// A quarter.
+    BottomLeft,
+    /// A quarter.
+    BottomRight,
+}
+
+impl Region {
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "whole" => Self::Whole,
+            "top-left" => Self::TopLeft,
+            "top-right" => Self::TopRight,
+            "bottom-left" => Self::BottomLeft,
+            "bottom-right" => Self::BottomRight,
+            _ => return None,
+        })
+    }
+}
+
+/// A rule over a tray icon's pixels: enough of a region is close to a colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelRule {
+    /// The colour, as red, green and blue.
+    pub colour: (u8, u8, u8),
+    /// How far each channel may be from it.
+    pub tolerance: u8,
+    /// Where in the icon to look.
+    pub region: Region,
+    /// The smallest share of the region's pixels, in percent, that must be close to the colour.
+    pub min_percent: u8,
+}
+
+/// A tray icon's picture: its pixels row by row, as red, green and blue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IconImage {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// `width * height` pixels.
+    pub pixels: Vec<(u8, u8, u8)>,
+}
+
+impl PixelRule {
+    /// Whether the rule holds for `image`: enough of the region is close to the colour.
+    pub fn holds(&self, image: &IconImage) -> bool {
+        let (w, h) = (image.width, image.height);
+        let (left, right, top, bottom) = match self.region {
+            Region::Whole => (0, w, 0, h),
+            Region::TopLeft => (0, w / 2, 0, h / 2),
+            Region::TopRight => (w / 2, w, 0, h / 2),
+            Region::BottomLeft => (0, w / 2, h / 2, h),
+            Region::BottomRight => (w / 2, w, h / 2, h),
+        };
+        let near = |a: u8, b: u8| a.abs_diff(b) <= self.tolerance;
+        let (want_r, want_g, want_b) = self.colour;
+        let mut total: u64 = 0;
+        let mut close: u64 = 0;
+        for y in top..bottom {
+            for x in left..right {
+                if let Some(&(r, g, b)) = image.pixels.get((y * w + x) as usize) {
+                    total += 1;
+                    if near(r, want_r) && near(g, want_g) && near(b, want_b) {
+                        close += 1;
+                    }
+                }
+            }
+        }
+        total > 0 && close * 100 >= u64::from(self.min_percent) * total
+    }
+}
+
+/// One state of the tray icon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayState {
+    /// Its name.
+    pub state: String,
+    /// What it says about unread messages.
+    pub unread: Unread,
+    /// What the icon looks like in it.
+    pub pixels: PixelRule,
+}
+
+impl Profile {
+    /// The built-in profile with that identifier.
+    pub fn built_in(id: &str) -> Option<Self> {
+        BUILT_IN
+            .iter()
+            .find(|(name, _)| *name == id)
+            .map(|(_, text)| {
+                // Built-in profiles are checked by the tests below.
+                Self::parse(text).unwrap_or_else(|e| panic!("the built-in profile {id}: {e}"))
+            })
+    }
+
+    /// The state a tray icon's picture shows: the first whose rule holds. `None` when no rule
+    /// holds, an icon this profile does not know, or one that could not be seen: its state is
+    /// unknown, and so is whether something is unread.
+    pub fn tray_state(&self, image: &IconImage) -> Option<&TrayState> {
+        self.tray.iter().find(|state| state.pixels.holds(image))
+    }
+
+    /// Whether a process with this image name is one of the application's: the name as Windows
+    /// reports it, or the last part of a Windows or Unix path, matched without regard to case.
+    pub fn is_application_image(&self, image: &str) -> bool {
+        let name = image.rsplit(['\\', '/']).next().unwrap_or(image);
+        self.processes.iter().any(|p| p.eq_ignore_ascii_case(name))
+    }
+
+    /// Classifies a window by the profile's rules; a window no rule matches is `Other`.
+    pub fn classify(&self, facts: &WindowFacts) -> WindowClass {
+        self.windows
+            .iter()
+            .find(|rule| rule.matches(facts))
+            .map_or(WindowClass::Other, |rule| rule.class)
+    }
+
+    /// Reads a profile.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let doc: DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| e.to_string())?;
+        match doc.get("schema").and_then(Item::as_integer) {
+            Some(SCHEMA) => {}
+            Some(other) => return Err(format!("schema {other} is not supported")),
+            None => return Err("schema is missing".into()),
+        }
+        let root: &dyn TableLike = doc.as_table();
+        only(
+            root,
+            "the profile",
+            &[
+                "schema",
+                "id",
+                "name",
+                "installer",
+                "entry",
+                "processes",
+                "show",
+                "version",
+                "windows",
+                "tray",
+            ],
+        )?;
+        let id = text_of(root, "id")?;
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(format!("{id:?} is not an identifier"));
+        }
+        let installer = table(root, "installer")?;
+        only(
+            installer,
+            "[installer]",
+            &["url", "redirect_hosts", "arguments", "timeout_seconds"],
+        )?;
+        let url = text_of(installer, "url")?;
+        if !url.starts_with("https://") {
+            return Err("installer.url must start with https://".into());
+        }
+        let timeout = installer
+            .get("timeout_seconds")
+            .and_then(Item::as_integer)
+            .filter(|n| *n > 0)
+            .ok_or("installer.timeout_seconds must be a number of seconds")?;
+        let entry = table(root, "entry")?;
+        only(entry, "[entry]", &["path", "arguments"])?;
+        let show = table(root, "show")?;
+        only(show, "[show]", &["method"])?;
+        let show = match text_of(show, "method")?.as_str() {
+            "start-again" => Show::StartAgain,
+            other => return Err(format!("show.method {other:?} is not known")),
+        };
+        let version = table(root, "version")?;
+        only(version, "[version]", &["registry_key", "registry_value"])?;
+        let processes = table(root, "processes")?;
+        only(processes, "[processes]", &["images"])?;
+        let processes = texts(processes, "images")?;
+        if processes.is_empty() {
+            return Err("processes.images names no image".into());
+        }
+        Ok(Self {
+            name: text_of(root, "name")?,
+            installer: Installer {
+                url,
+                redirect_hosts: texts(installer, "redirect_hosts")?,
+                arguments: texts(installer, "arguments")?,
+                timeout: Duration::from_secs(timeout as u64),
+            },
+            entry: Entry {
+                path: text_of(entry, "path")?,
+                arguments: texts(entry, "arguments")?,
+            },
+            processes,
+            show,
+            version: VersionProbe {
+                registry_key: text_of(version, "registry_key")?,
+                registry_value: text_of(version, "registry_value")?,
+            },
+            windows: window_rules(root)?,
+            tray: tray_states(root)?,
+            id,
+        })
+    }
+}
+
+/// Refuses keys the format does not have, so that a misspelt condition is not left out silently,
+/// which would make a rule match more than it says.
+fn only(table: &dyn TableLike, what: &str, known: &[&str]) -> Result<(), String> {
+    match table.iter().find(|(key, _)| !known.contains(key)) {
+        Some((key, _)) => Err(format!("{what} has no field {key:?}")),
+        None => Ok(()),
+    }
+}
+
+/// A table, written as `[key]` or inline.
+fn table<'a>(parent: &'a dyn TableLike, key: &str) -> Result<&'a dyn TableLike, String> {
+    match parent.get(key) {
+        None => Err(format!("[{key}] is missing")),
+        Some(item) => item
+            .as_table_like()
+            .ok_or_else(|| format!("{key} must be a table")),
+    }
+}
+
+fn text_of(table: &dyn TableLike, key: &str) -> Result<String, String> {
+    table
+        .get(key)
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{key} is missing or not text"))
+}
+
+fn texts(table: &dyn TableLike, key: &str) -> Result<Vec<String>, String> {
+    let array = table
+        .get(key)
+        .and_then(Item::as_array)
+        .ok_or_else(|| format!("{key} is missing or not a list"))?;
+    array
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{key} holds something that is not text"))
+        })
+        .collect()
+}
+
+fn flag(table: &dyn TableLike, key: &str) -> Result<Option<bool>, String> {
+    match table.get(key) {
+        None => Ok(None),
+        Some(item) => item
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be true or false")),
+    }
+}
+
+fn pixels(table: &dyn TableLike, key: &str) -> Result<Option<u32>, String> {
+    match table.get(key) {
+        None => Ok(None),
+        Some(item) => item
+            .as_integer()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be a number of pixels")),
+    }
+}
+
+fn window_rules(root: &dyn TableLike) -> Result<Vec<WindowRule>, String> {
+    let rules = root
+        .get("windows")
+        .and_then(Item::as_array_of_tables)
+        .ok_or("[[windows]] is missing")?;
+    rules
+        .iter()
+        .map(|rule| {
+            let class = text_of(rule, "class")?;
+            only(
+                rule,
+                &format!("the {class} window rule"),
+                &[
+                    "class",
+                    "override_redirect",
+                    "transient",
+                    "max_thickness",
+                    "min_thickness",
+                    "min_length",
+                ],
+            )?;
+            Ok(WindowRule {
+                class: WindowClass::from_name(&class)
+                    .ok_or_else(|| format!("window class {class:?} is not known"))?,
+                override_redirect: flag(rule, "override_redirect")?,
+                transient: flag(rule, "transient")?,
+                max_thickness: pixels(rule, "max_thickness")?,
+                min_thickness: pixels(rule, "min_thickness")?,
+                min_length: pixels(rule, "min_length")?,
+            })
+        })
+        .collect()
+}
+
+fn colour(text: &str) -> Option<(u8, u8, u8)> {
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let channel = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
+    Some((channel(0)?, channel(2)?, channel(4)?))
+}
+
+fn tray_states(root: &dyn TableLike) -> Result<Vec<TrayState>, String> {
+    let states = root
+        .get("tray")
+        .and_then(Item::as_array_of_tables)
+        .ok_or("[[tray]] is missing")?;
+    let parsed: Vec<TrayState> = states
+        .iter()
+        .map(|state| {
+            let name = text_of(state, "state")?;
+            only(
+                state,
+                &format!("the tray state {name}"),
+                &[
+                    "state",
+                    "unread",
+                    "colour",
+                    "tolerance",
+                    "region",
+                    "min_percent",
+                ],
+            )?;
+            let unread = match text_of(state, "unread")?.as_str() {
+                "yes" => Unread::Yes,
+                "no" => Unread::No,
+                "unknown" => Unread::Unknown,
+                other => return Err(format!("unread {other:?} is not yes, no or unknown")),
+            };
+            let text = text_of(state, "colour")
+                .map_err(|_| format!("the tray state {name} needs a colour: #rrggbb"))?;
+            let small = |key: &str, max: i64| {
+                state
+                    .get(key)
+                    .and_then(Item::as_integer)
+                    .filter(|n| (0..=max).contains(n))
+                    .map(|n| n as u8)
+                    .ok_or_else(|| format!("{key} must be a number from 0 to {max}"))
+            };
+            let region = text_of(state, "region")?;
+            Ok(TrayState {
+                pixels: PixelRule {
+                    colour: colour(&text)
+                        .ok_or_else(|| format!("colour {text:?} is not #rrggbb"))?,
+                    tolerance: small("tolerance", 255)?,
+                    region: Region::from_name(&region)
+                        .ok_or_else(|| format!("region {region:?} is not known"))?,
+                    min_percent: small("min_percent", 100)?,
+                },
+                state: name,
+                unread,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    if parsed.is_empty() {
+        return Err("[[tray]] names no state".into());
+    }
+    Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stand_in() -> Profile {
+        Profile::built_in("stand-in").unwrap()
+    }
+
+    #[test]
+    fn every_built_in_profile_parses() {
+        for (id, text) in BUILT_IN {
+            let profile = Profile::parse(text).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert_eq!(profile.id, *id);
+        }
+    }
+
+    #[test]
+    fn the_stand_in_profile_fills_every_field() {
+        let p = stand_in();
+        assert_eq!(p.name, "Stand-in");
+        assert!(p.installer.url.starts_with("https://"));
+        assert_eq!(p.installer.arguments, ["/S"]);
+        assert!(p.installer.redirect_hosts.is_empty());
+        assert!(p.installer.timeout > Duration::ZERO);
+        assert!(p.entry.path.ends_with(r"\stand-in-launcher.exe"));
+        assert!(p.entry.arguments.is_empty());
+        assert_eq!(p.processes, ["stand-in.exe", "stand-in-launcher.exe"]);
+        assert_eq!(p.show, Show::StartAgain);
+        assert_eq!(p.version.registry_value, "DisplayVersion");
+        let classes: Vec<WindowClass> = p.windows.iter().map(|r| r.class).collect();
+        assert_eq!(
+            classes,
+            [WindowClass::Shadow, WindowClass::Popup, WindowClass::Main]
+        );
+        let states: Vec<(&str, Unread)> = p
+            .tray
+            .iter()
+            .map(|s| (s.state.as_str(), s.unread))
+            .collect();
+        assert_eq!(states, [("unread", Unread::Yes), ("idle", Unread::No)]);
+        assert_eq!(
+            p.tray[0].pixels,
+            PixelRule {
+                colour: (0xe5, 0x39, 0x35),
+                tolerance: 64,
+                region: Region::TopRight,
+                min_percent: 5
+            }
+        );
+        assert_eq!(p.tray[1].pixels.colour, (0x00, 0x89, 0x7b));
+    }
+
+    #[test]
+    fn only_the_applications_own_processes_count() {
+        let p = stand_in();
+        assert!(p.is_application_image("stand-in.exe"));
+        assert!(
+            p.is_application_image(r"C:\users\someone\AppData\Local\YalStandIn\bin\Stand-In.EXE")
+        );
+        assert!(p.is_application_image("/opt/x/stand-in-launcher.exe"));
+        // Wine's own programs in the same Prefix.
+        assert!(!p.is_application_image(r"C:\windows\system32\explorer.exe"));
+        assert!(!p.is_application_image("stand-in.exe.bak"));
+    }
+
+    #[test]
+    fn windows_are_classified_by_their_structure() {
+        let p = stand_in();
+        let facts = |override_redirect, transient, width, height| WindowFacts {
+            override_redirect,
+            transient,
+            width,
+            height,
+        };
+        let cases = [
+            (facts(true, true, 12, 812), WindowClass::Shadow),
+            (facts(true, true, 668, 12), WindowClass::Shadow),
+            (facts(true, false, 320, 84), WindowClass::Popup),
+            (facts(false, false, 636, 780), WindowClass::Main),
+            // The tray menu: override-redirect, but transient for the main window.
+            (facts(true, true, 159, 66), WindowClass::Other),
+            // The file dialog: managed and transient.
+            (facts(false, true, 557, 387), WindowClass::Other),
+            // Wine's helper windows are 1 by 1, owned or not.
+            (facts(true, true, 1, 1), WindowClass::Other),
+            (facts(true, false, 1, 1), WindowClass::Other),
+            (facts(false, false, 1, 1), WindowClass::Other),
+        ];
+        for (facts, class) in cases {
+            assert_eq!(p.classify(&facts), class, "{facts:?}");
+        }
+    }
+
+    /// A 24-pixel icon like the Stand-in's: a teal disc, and a red dot at the top right.
+    fn icon(unread: bool) -> IconImage {
+        let size = 24u32;
+        let mut pixels = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                let at = |cx: f32, cy: f32, r: f32| {
+                    (x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2) <= r * r
+                };
+                pixels.push(if unread && at(18.0, 6.0, 4.5) {
+                    (0xe5, 0x39, 0x35)
+                } else if at(12.0, 12.0, 10.0) {
+                    (0x00, 0x89, 0x7b)
+                } else {
+                    (0x20, 0x20, 0x20)
+                });
+            }
+        }
+        IconImage {
+            width: size,
+            height: size,
+            pixels,
+        }
+    }
+
+    #[test]
+    fn tray_states_are_told_apart_by_their_rules() {
+        let p = stand_in();
+        let state = |image: &IconImage| p.tray_state(image).map(|s| (s.state.as_str(), s.unread));
+        assert_eq!(state(&icon(true)), Some(("unread", Unread::Yes)));
+        assert_eq!(state(&icon(false)), Some(("idle", Unread::No)));
+        // A red dot in another corner is not the unread state.
+        let mut flipped = icon(true);
+        flipped.pixels = flipped
+            .pixels
+            .chunks(24)
+            .flat_map(|row| row.iter().rev().copied().collect::<Vec<_>>())
+            .collect();
+        assert_eq!(state(&flipped), Some(("idle", Unread::No)));
+        // An icon that cannot be seen, or that is none of the Stand-in's, is in no known state.
+        let empty = IconImage {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        };
+        assert_eq!(state(&empty), None);
+        let blank = IconImage {
+            width: 24,
+            height: 24,
+            pixels: vec![(0x20, 0x20, 0x20); 24 * 24],
+        };
+        assert_eq!(state(&blank), None);
+    }
+
+    #[test]
+    fn bad_profiles_are_refused_with_a_reason() {
+        let good = BUILT_IN[0].1;
+        let cases = [
+            (good.replace("schema = 1", "schema = 2"), "schema 2"),
+            (
+                good.replace("https://stand-in", "http://stand-in"),
+                "https://",
+            ),
+            (
+                good.replace("id = \"stand-in\"", "id = \"Stand In\""),
+                "identifier",
+            ),
+            (good.replace("start-again", "wave"), "show.method"),
+            (
+                good.replace("class = \"popup\"", "class = \"toast\""),
+                "toast",
+            ),
+            (good.replace("\"#e53935\"", "\"red\""), "#rrggbb"),
+            (
+                good.replace("region = \"top-right\"", "region = \"middle\""),
+                "middle",
+            ),
+            (
+                good.replace("unread = \"no\"", "unread = \"maybe\""),
+                "maybe",
+            ),
+            (
+                good.replace("timeout_seconds = 300", "timeout_seconds = 0"),
+                "seconds",
+            ),
+            (
+                good.replace("max_thickness = 16", "max_thickness = -1"),
+                "pixels",
+            ),
+        ];
+        for (text, want) in cases {
+            let err = Profile::parse(&text).unwrap_err();
+            assert!(err.contains(want), "{err} lacks {want}");
+        }
+        // A misspelt condition is refused, not left out.
+        let misspelt = good.replace("override_redirect = true", "overide_redirect = true");
+        assert!(
+            Profile::parse(&misspelt)
+                .unwrap_err()
+                .contains("no field \"overide_redirect\"")
+        );
+        let spelt = good.replace("colour = \"#e53935\"", "color = \"#e53935\"");
+        assert!(
+            Profile::parse(&spelt)
+                .unwrap_err()
+                .contains("no field \"color\"")
+        );
+        // Every tray state has its rule.
+        let idle = good.rfind("colour = \"#00897b\"").unwrap();
+        let ruleless = format!(
+            "{}{}",
+            &good[..idle],
+            good[idle..].replacen("colour", "#", 1)
+        );
+        assert!(
+            Profile::parse(&ruleless)
+                .unwrap_err()
+                .contains("idle needs a colour")
+        );
+        // A table may be written inline, among the top-level keys; something else in its place
+        // is refused as such.
+        let without_show = good.replace("[show]\nmethod = \"start-again\"\n", "");
+        assert_ne!(without_show, good);
+        let top = |line: &str| {
+            without_show.replacen(
+                "name = \"Stand-in\"\n",
+                &format!("name = \"Stand-in\"\n{line}\n"),
+                1,
+            )
+        };
+        let inline = top("show = { method = \"start-again\" }");
+        assert_eq!(Profile::parse(&inline).unwrap(), stand_in());
+        let flat = top("show = \"start-again\"");
+        assert!(
+            Profile::parse(&flat)
+                .unwrap_err()
+                .contains("show must be a table")
+        );
+    }
+}

@@ -1,0 +1,84 @@
+# App profiles
+
+An App profile is the data that describes the Windows application an Environment hosts. Two
+profiles ship: LINE's (ticket 13) and the Stand-in's (`docs/stand-in.md`). Everything above a
+profile is profile-agnostic, so a test that passes with the Stand-in has exercised the code LINE
+uses. Profiles are built into yal from `crates/yal/src/profile/<id>.toml`; the code that reads
+them is `crates/yal/src/profile/mod.rs`.
+
+Window rules and tray rules use Structural signals only (ADR 0006): a profile never describes an
+application's windows by their titles or their pixels. The tray icon's pixels are the one
+exception ADR 0006 allows.
+
+## Format
+
+A TOML document. Every field below is required unless it says otherwise, and a field the format
+does not have is refused, so that a misspelt condition cannot silently make a rule match more. A
+table may be written as `[name]` or inline.
+
+| Field | Meaning |
+|---|---|
+| `schema` | The format's version, `1`. |
+| `id` | The identifier configuration names the profile by: lowercase letters, digits and dashes. |
+| `name` | The application's name, as yal shows it. |
+| `installer.url` | Where the installer is downloaded from, `https://` only. Downloads honour `YAL_DOWNLOAD_MIRROR` like every other download. |
+| `installer.redirect_hosts` | Hosts a download may be redirected to besides the address's own; a redirect anywhere else is refused. Empty for none. |
+| `installer.arguments` | The installer's arguments for an unattended install. |
+| `installer.timeout_seconds` | How long the install may take before it is counted as failed. |
+| `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
+| `entry.arguments` | Its arguments. |
+| `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). |
+| `show.method` | How the running application is asked to show itself. `start-again`: run the entry point again, which the application answers by showing its existing window. |
+| `version.registry_key` | The registry key, below `HKEY_CURRENT_USER`, that holds the installed version. |
+| `version.registry_value` | The value in it. |
+| `[[windows]]` | Window rules, in order; see below. |
+| `[[tray]]` | Tray icon states, in order; see below. |
+
+### Window rules
+
+A window is the application's when the process that made it (`_NET_WM_PID`) belongs to the
+Environment and its image name, the last part of the program path Wine puts in the process's
+command line, is one of `processes.images`. A Prefix also has windows of Wine's own programs, such
+as the stand-alone tray window of `explorer.exe` when the desktop has no XEmbed tray, and these are
+not the application's, however they look. Icons docked in a tray (`_XEMBED_INFO`) are not windows.
+
+Each `[[windows]]` table gives a `class` (`main`, `popup`, `shadow` or `other`) and conditions. An
+application's window has the class of the first rule whose conditions all hold; a window no rule
+matches is `other`. A condition left out always holds.
+
+| Condition | Holds when |
+|---|---|
+| `override_redirect` | the X window bypasses the window manager (`true`) or not (`false`) |
+| `transient` | the window names another as the one it belongs to (`WM_TRANSIENT_FOR`) or not |
+| `max_thickness` | its smaller side is at most this many pixels |
+| `min_thickness` | its smaller side is at least this many pixels, which keeps Wine's 1 by 1 helper windows out |
+| `min_length` | its larger side is at least this many pixels |
+
+Under Wine's X11 driver, a window that is not activated and has no caption, frame, system menu,
+`WS_EX_APPWINDOW` or owned windows is override-redirect; a window with an owner gets
+`WM_TRANSIENT_FOR` and the type `DIALOG`, override-redirect or not. A tray menu is therefore
+override-redirect and transient, which tells it apart from a Popup that has no owner. Wine leaves a
+window unmapped while it lies wholly off the screen.
+
+### Tray states
+
+Each `[[tray]]` table is one state of the tray icon: its name in `state`, in `unread` what it says
+about unread messages (`yes`, `no` or `unknown`, the values of the Unread indicator), and a pixel
+rule. The icon is in the first state whose rule holds. An icon no rule matches, or one that cannot
+be seen, is in no known state, and the Unread indicator is unknown: a picture the profile does not
+know is never read as "nothing unread".
+
+| Field | Meaning |
+|---|---|
+| `colour` | `#rrggbb`. |
+| `tolerance` | How far each channel of a pixel may be from the colour, 0 to 255. |
+| `region` | Where to look: `whole`, `top-left`, `top-right`, `bottom-left` or `bottom-right`. |
+| `min_percent` | The share of the region's pixels, in percent, that must be close to the colour. |
+
+## Adding or changing a profile
+
+Put the file in `crates/yal/src/profile/`, add it to `BUILT_IN` in `mod.rs`, and give
+each value the observation that supports it: a test that exercises it, or, for LINE, a note that
+marks it confirmed or unconfirmed. For the Stand-in, `crates/yal/tests/stand_in.rs` exercises the
+entry point, the process images, the activation method, the version probe and the window and tray
+rules, and runs the installer with its arguments and time limit.

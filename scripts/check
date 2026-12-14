@@ -43,6 +43,11 @@ part "launcher build" npm --prefix launcher run --silent build
 part "launcher browser tests" npm --prefix launcher run --silent test:e2e
 part "rust formatting" cargo fmt --all -- --check
 part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
+# The Stand-in is a Windows program in a workspace of its own; its tests below need it built.
+part "stand-in formatting" cargo fmt --manifest-path standin/Cargo.toml --all -- --check
+part "stand-in lints" cargo clippy --manifest-path standin/Cargo.toml --locked \
+    --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+part "stand-in build" scripts/build-stand-in --here
 # The Runtime tests serve archives from a local server; the first run downloads them once.
 part "test assets" scripts/fetch-test-assets
 part "rust tests" cargo test --workspace --locked

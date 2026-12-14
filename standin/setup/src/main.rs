@@ -1,0 +1,82 @@
+//! `stand-in-setup.exe`: installs the Stand-in into `%LOCALAPPDATA%\YalStandIn\bin` and records
+//! it in the registry, as LINE's installer installs LINE. `/S` installs without asking, as an
+//! unattended install needs; without it, the installer asks first. Exit status: 0 installed,
+//! 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4 the
+//! installer was built without the programs it carries.
+
+#![windows_subsystem = "windows"]
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use stand_in_common::{
+    Key, LAUNCHER_EXE, MAIN_EXE, PENDING_VALUE, UNINSTALL_KEY, VERSION, VERSION_VALUE, install_dir,
+    wide,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_OKCANCEL, MessageBoxW};
+
+const MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in.exe"));
+const LAUNCHER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in-launcher.exe"));
+
+fn main() -> ExitCode {
+    if cfg!(payload_missing) {
+        return ExitCode::from(4);
+    }
+    let silent = std::env::args()
+        .skip(1)
+        .any(|a| a.eq_ignore_ascii_case("/S"));
+    if !silent && !confirm() {
+        return ExitCode::from(1);
+    }
+    let dir = install_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return ExitCode::from(2);
+    }
+    for (name, bytes) in [(MAIN_EXE, MAIN), (LAUNCHER_EXE, LAUNCHER)] {
+        if !write_with_retries(&dir.join(name), bytes) {
+            return ExitCode::from(2);
+        }
+    }
+    let Some(key) = Key::create(UNINSTALL_KEY) else {
+        return ExitCode::from(3);
+    };
+    let recorded = key.set_string("DisplayName", "Stand-in")
+        && key.set_string(VERSION_VALUE, VERSION)
+        && key.set_string("Publisher", "yal")
+        && key.set_string("InstallLocation", &dir.display().to_string())
+        && key.set_string("DisplayIcon", &dir.join(MAIN_EXE).display().to_string())
+        && key.set_dword("NoModify", 1)
+        && key.set_dword("NoRepair", 1);
+    key.delete(PENDING_VALUE);
+    if recorded {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(3)
+    }
+}
+
+/// A running Stand-in keeps its program file open for a moment after it was asked to end.
+fn write_with_retries(path: &std::path::Path, bytes: &[u8]) -> bool {
+    for _ in 0..20 {
+        if std::fs::write(path, bytes).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
+fn confirm() -> bool {
+    let text = wide("Install the Stand-in, yal's test program?");
+    let title = wide("Stand-in setup");
+    // SAFETY: both strings are terminated UTF-16; no owner window.
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OKCANCEL,
+        )
+    };
+    answer == IDOK
+}

@@ -1,0 +1,72 @@
+# The App profile of the Stand-in, yal's own Windows test program (docs/stand-in.md). The format is
+# docs/app-profile.md; LINE's profile has the same fields. The entry point, the process images,
+# the activation method, the version probe and the window and tray rules were observed with the
+# Stand-in on the pinned Runtime in both Bench kinds (crates/yal/tests/stand_in.rs), which also runs
+# the installer with its arguments and time limit.
+schema = 1
+id = "stand-in"
+name = "Stand-in"
+
+[installer]
+# The Stand-in is built from source (scripts/build-stand-in), so its installer comes from an
+# address that only a mirror answers: tests and the Fresh-install run serve it through
+# YAL_DOWNLOAD_MIRROR, as they serve every other download.
+url = "https://stand-in.yal.invalid/stand-in-setup.exe"
+redirect_hosts = []
+arguments = ["/S"]
+timeout_seconds = 300
+
+[entry]
+path = '%LOCALAPPDATA%\YalStandIn\bin\stand-in-launcher.exe'
+arguments = []
+
+[processes]
+images = ["stand-in.exe", "stand-in-launcher.exe"]
+
+[show]
+method = "start-again"
+
+[version]
+registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn'
+registry_value = "DisplayVersion"
+
+# Shadow windows: override-redirect, owned by their window, 12 pixels wide.
+[[windows]]
+class = "shadow"
+override_redirect = true
+transient = true
+max_thickness = 16
+min_length = 32
+
+# Popups: override-redirect and owned by nothing; Wine's 1 by 1 helper windows are too small.
+[[windows]]
+class = "popup"
+override_redirect = true
+transient = false
+min_thickness = 32
+
+# The main window and the second window: managed and owned by nothing.
+[[windows]]
+class = "main"
+override_redirect = false
+transient = false
+min_thickness = 32
+
+# The unread state draws a red dot in the icon's top right quarter.
+[[tray]]
+state = "unread"
+unread = "yes"
+colour = "#e53935"
+tolerance = 64
+region = "top-right"
+min_percent = 5
+
+# The idle state is the teal disc without the dot. An icon that is neither, or that cannot be
+# seen, is in no known state.
+[[tray]]
+state = "idle"
+unread = "no"
+colour = "#00897b"
+tolerance = 48
+region = "whole"
+min_percent = 20

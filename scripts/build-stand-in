@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Builds the Stand-in (docs/stand-in.md) for Windows from source: its main program, its launcher,
+# and its installer, which carries the other two. The three land in target/stand-in/.
+#
+#   scripts/build-stand-in          in the build container (scripts/build-container makes it)
+#   scripts/build-stand-in --here   with this machine's Rust (target x86_64-pc-windows-gnu) and
+#                                   MinGW-w64, as scripts/check does
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+IMAGE=yal-build:22.04
+TARGET=x86_64-pc-windows-gnu
+OUT=target/stand-in
+
+if [ "${1:-}" != "--here" ]; then
+    # The image is made again when it is missing or was made from something else.
+    scripts/build-container --if-stale
+    args=()
+    for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+        if [ -n "${!var:-}" ]; then
+            args+=(-e "$var")
+        fi
+    done
+    # The image's Cargo home is writable by any user; the build runs as the caller so that what
+    # it writes into the checkout belongs to them. Downloaded crates are kept between builds in
+    # the target directory.
+    mkdir -p target/container-cargo-registry
+    exec docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp "${args[@]}" \
+        -v "$PWD:/src" -v "$PWD/target/container-cargo-registry:/opt/cargo/registry" \
+        -w /src "$IMAGE" scripts/build-stand-in --here
+fi
+
+export CARGO_TARGET_DIR="$PWD/target/stand-in-build"
+manifest=standin/Cargo.toml
+cargo build --locked --release --manifest-path "$manifest" --target "$TARGET" \
+    -p stand-in -p stand-in-launcher
+built="$CARGO_TARGET_DIR/$TARGET/release"
+# The installer carries the two programs just built.
+STANDIN_PAYLOAD="$built" cargo build --locked --release --manifest-path "$manifest" \
+    --target "$TARGET" -p stand-in-setup
+mkdir -p "$OUT"
+cp "$built/stand-in.exe" "$built/stand-in-launcher.exe" "$built/stand-in-setup.exe" "$OUT/"
+echo "The Stand-in is in $OUT"

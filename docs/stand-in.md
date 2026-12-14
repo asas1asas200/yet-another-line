@@ -1,0 +1,156 @@
+# The Stand-in
+
+The Stand-in is yal's own Windows test program. It shows a desktop what LINE shows it, so that
+every part of yal can be developed and tested without LINE: in a Bench, on the Managed runtime,
+through the same install and start paths LINE takes. Tests drive it through a control interface.
+It carries no LINE name, artwork or behaviour beyond those desktop-visible shapes; its icons are
+plain shapes drawn at run time.
+
+Its App profile is `crates/yal/src/profile/stand-in.toml` (format: `docs/app-profile.md`).
+
+## Building
+
+```bash
+scripts/build-stand-in
+```
+
+builds it from source inside the build container (`scripts/build-container` makes that image the
+first time, and again when the Dockerfile or the certificate authority below changes). Behind an
+intercepting proxy, set `YAL_BUILD_EXTRA_CA` to the proxy's certificate authority (a PEM file): the
+image trusts it, and so does the build's download of crates. `scripts/build-stand-in --here` builds
+with this machine's Rust, which needs the `x86_64-pc-windows-gnu` target and MinGW-w64 (`rustup
+target add x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64`); `scripts/check` does that. Either way
+the results land in `target/stand-in/`:
+
+| File | What it is |
+|---|---|
+| `stand-in-setup.exe` | The installer. It carries the other two programs. |
+| `stand-in.exe` | The main program. |
+| `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. |
+
+The sources are the Rust workspace `standin/`, separate from yal's because it builds for Windows:
+`common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
+
+## Installing
+
+`stand-in-setup.exe /S` installs without asking, as an unattended install needs; without `/S` it
+asks first. It writes both programs to `%LOCALAPPDATA%\YalStandIn\bin` and records the install
+under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn`
+(`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`). Exit status:
+0 installed, 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4
+the installer was built without its programs.
+
+## What it shows
+
+- **A main window** with a text field, a link (`https://example.com/yal-stand-in`) that opens
+  through the shell, and a button that opens the file dialog; the chosen file's path appears
+  under it. Closing the window hides the Stand-in to its tray icon.
+- **One instance.** Starting it again while it runs (through the launcher or directly) makes the
+  running one show its window; the second process ends at once. A start while one is still
+  starting waits for its window; a start while one is ending takes its place once its window is
+  gone.
+- **A second top-level window** on request, closed by its close button.
+- **Popups**: borderless windows at the bottom right of the work area, stacked upwards in the lowest
+  free place, so one never covers another, on top, never activated, owned by nothing. Clicking one
+  shows the main window and closes it. Under Wine's X11 driver they are override-redirect windows
+  that keep the place they asked for.
+- **Shadow windows**: four borderless layered windows along the edges of the main window, of the
+  second window and of each Popup, 12 pixels wide, owned by their window, transparent to the pointer
+  on Windows, never activated and disabled, drawn as a gradient that is darkest next to the window.
+  They follow their window's rectangle as Windows sees it and hide with it. Under Wine's X11 driver
+  they are override-redirect and transient for their window; Wine leaves one unmapped while it lies
+  wholly off the screen. They are disabled because Wine, choosing which window to activate when
+  another closes, passes over disabled windows but not over `WS_EX_NOACTIVATE` ones, and a window
+  Wine activates becomes a managed one. Under sway, Windows' rectangle of a tiled window can stay at
+  its maximized size while sway shows it smaller, and the Shadow windows follow Windows' rectangle.
+- **A tray icon** with two states: idle (a teal disc) and unread (the disc with a red dot at the top
+  right). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
+  tray menu: Show, Open a second window, Exit. When the shell's tray is not there yet, it adds the
+  icon again every second until it is, and again whenever the shell announces `TaskbarCreated`.
+- **A version.** It reports the installed version (`DisplayVersion`); a control command schedules
+  another version, which becomes the installed one at the next start, as a self-update does.
+- It ends on Exit, on the control command `exit` (within three seconds, whatever dialog is open),
+  and at the end of a Windows session (`WM_ENDSESSION`), removing its tray icon each time.
+
+## The control interface
+
+A TCP server on `127.0.0.1`, which Wine opens on the Host's loopback interface. Its port is
+`YAL_STANDIN_CONTROL_PORT` when that variable is set, else one the system chooses; either way the
+port is written to `%LOCALAPPDATA%\YalStandIn\control.port`. Send one command per line: its name,
+then, after one space, its argument, spaces included. Each gets one line back, a JSON object with
+`"ok":true` and the command's values, or `"ok":false` and an `error`. Commands are carried out on
+the window thread, in order, and answer once what they asked for has happened; one that cannot get
+there within twenty seconds answers with an error. The queue between the server and the window
+thread carries no pointers, so another program that posts its message only wakes the window
+thread.
+
+| Command | Does | Answers with |
+|---|---|---|
+| `ping` | nothing | |
+| `version` | | `version` |
+| `state` | | everything below at once |
+| `show` | shows the main window, as starting again does | |
+| `hide` | hides the main window | |
+| `close` | closes the main window, as its close button does (it hides) | |
+| `second` | opens the second window, or shows it | |
+| `close-second` | closes the second window | |
+| `popup [SECONDS]` | raises a Popup, closed after SECONDS when given; fails when it cannot be made | `popups`, the number open |
+| `close-popups` | closes every Popup | `popups` |
+| `tray idle` / `tray unread` | sets the tray icon's state; fails while there is no icon, which then shows that state when it comes | |
+| `tray-click` | does what a left click on the tray icon does, without counting as a click | |
+| `menu` | opens the tray menu, as a right click does; answers once it shows | |
+| `menu-choose show\|second\|exit` | chooses an item of the open tray menu; answers once the menu has closed and the item has run | `menu_last` |
+| `menu-close` | closes the tray menu; answers once it has closed | `menu_last` |
+| `set-text TEXT` | puts TEXT in the text field | |
+| `text` | | `text`, the field's content |
+| `link [URL]` | acts as a click on the link, or opens URL through the shell instead | `links`, how many times one opened |
+| `file-dialog` | opens the file dialog, as the button does; answers once it shows | |
+| `file-dialog-choose PATH` | types PATH (a Windows path) into the open dialog and confirms; answers once the dialog has closed with the choice, or fails when the dialog refuses the path, after closing its message box | `chosen` |
+| `file-dialog-cancel` | cancels the open dialog, closing its message box first if it shows one; answers once the dialog has closed | |
+| `title TEXT` | sets the main window's title | |
+| `rects` | | `main`, `second` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` is `null` without one) |
+| `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
+| `update VERSION` | schedules VERSION for the next start | `pending` |
+| `exit` | ends the Stand-in after answering, within three seconds | |
+
+`state` answers with `version`, `main` (`shown` or `hidden`), `second` (`none`, `shown` or
+`hidden`), `popups`, `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`
+or `unread`), `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that
+reached the icon through the tray), `menu` (whether
+the tray menu is open), `menu_last` (the last item chosen), `file_dialog` (whether it is open),
+`chosen` (the last file chosen), `text`, `title` and `links`.
+
+The menu and the file dialog are modal, and the other commands keep working while they are open.
+The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
+closes that box before it tells the dialog anything else, because pressing a dialog's button while
+its message box runs leaves the program stuck under Wine. The Stand-in is DPI-aware for the system
+DPI, so `dpi` reports the DPI the Prefix is set to.
+
+## What it imitates, and what it cannot
+
+The Stand-in imitates what LINE shows a desktop, as far as it is known before ticket 36 confirms
+it against LINE itself:
+
+| LINE does | The Stand-in |
+|---|---|
+| installs per user into the local application data with its own unattended installer, and records its version in the registry | the same, with `/S` |
+| starts through a small launcher program that starts the main program | the same |
+| keeps one instance: starting it again shows the running one's window | the same, by a named mutex and a registered window message |
+| hides to its tray icon when its window is closed | the same |
+| opens further top-level windows (chats) | one second window |
+| shows notifications as windows it draws itself, without taking the focus | Popups |
+| places borderless layered windows around its windows to draw shadows | four Shadow windows around each window, Popups included |
+| shows a tray icon whose picture changes when something is unread, and a menu on it | two states and a three-item menu |
+| has text fields, opens links in the browser through the shell, and opens files through the file dialog | one of each |
+| updates itself, the new version taking effect at the next start | `update VERSION` and a restart |
+
+What it cannot reproduce belongs to the real-LINE layer (tickets 13 to 15 and 36):
+
+- anything of LINE's own UI toolkit: how it draws text and emoji, its own input fields and how
+  they talk to an input method, how it scales, and its defects under Wine;
+- the exact window styles, sizes and placement of LINE's Popups and Shadow windows, its tray
+  icon's pictures and any states beyond idle and unread, and its menu's items, until ticket 36
+  confirms them;
+- login, the network, LINE's content, calls, media and its embedded browser;
+- LINE's real updater, which downloads and replaces files, and its installer's own checks;
+- whatever makes real LINE exit at startup before the maintainer-supplied step is in place.

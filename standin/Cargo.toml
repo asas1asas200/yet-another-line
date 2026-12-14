@@ -1,0 +1,42 @@
+# The Stand-in: yal's own Windows test program (see docs/stand-in.md). A workspace of its own,
+# built for x86_64-pc-windows-gnu by scripts/build-stand-in.
+[workspace]
+resolver = "3"
+members = ["app", "common", "launcher", "setup"]
+
+[workspace.package]
+# The version the installer installs; a control command can make the Stand-in report another.
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.89"
+
+[workspace.dependencies]
+stand-in-common = { path = "common" }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
