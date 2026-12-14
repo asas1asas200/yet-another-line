@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The local check: formatting, lints and every test. It stops at the first part that fails and
+# exits non-zero; it exits zero only when every part passed.
+#
+#   scripts/check
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MUSL_TARGET=x86_64-unknown-linux-musl
+# Every part reads build output from one place, even when the caller set its own target dir.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+STATIC_YAL="$CARGO_TARGET_DIR/$MUSL_TARGET/release/yal"
+
+part() {
+    local name=$1
+    shift
+    printf '\n==> %s\n' "$name"
+    if ! "$@"; then
+        printf '\nFAILED: %s\n' "$name" >&2
+        exit 1
+    fi
+}
+
+part "rust formatting" cargo fmt --all -- --check
+part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
+part "rust tests" cargo test --workspace --locked
+part "static build of yal" cargo build --release --locked -p yal --target "$MUSL_TARGET"
+part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
+    cargo test --locked -p yal --test static_binary -- --ignored
+part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
+    cargo test --locked -p yal --test cli
+
+printf '\nAll checks passed.\n'

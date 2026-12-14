@@ -1,0 +1,183 @@
+//! The registry of error codes.
+//!
+//! Every failure a command can report carries one of these codes. A code is `area/slug`, stays
+//! stable once released, and comes with an English message and a remedy. The Launcher window
+//! translates by code; `docs/error-codes.md` is generated from this list by `yal codes
+//! --markdown`, and a test keeps the two in step.
+
+use crate::records::{Record, kind};
+
+/// One error code with its English message and remedy.
+///
+/// The fields are private: a `Code` exists only as one of the registry's constants, so no
+/// command can report a code the registry does not list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Code {
+    id: &'static str,
+    message: &'static str,
+    remedy: &'static str,
+}
+
+impl Code {
+    /// The stable identifier, `area/slug`.
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
+
+    /// What went wrong, in one sentence.
+    pub fn message(&self) -> &'static str {
+        self.message
+    }
+
+    /// What the user can do about it, in one or two sentences.
+    pub fn remedy(&self) -> &'static str {
+        self.remedy
+    }
+
+    /// The area: the part before the slash.
+    pub fn area(&self) -> &'static str {
+        self.id.split_once('/').map_or(self.id, |(area, _)| area)
+    }
+
+    /// The error record for this code, with an optional reason that qualifies it.
+    pub fn record(&self, reason: Option<&str>) -> Record {
+        let mut record = Record::new(kind::ERROR)
+            .field("code", self.id)
+            .field("message", self.message);
+        if let Some(reason) = reason.filter(|r| !r.is_empty()) {
+            record.push("reason", reason);
+        }
+        record
+    }
+}
+
+/// Looks a code up by its identifier.
+pub fn find(id: &str) -> Option<&'static Code> {
+    ALL.iter().find(|code| code.id == id)
+}
+
+macro_rules! registry {
+    ($($name:ident: $id:literal => $message:literal, $remedy:literal;)*) => {
+        $(
+            #[doc = $message]
+            pub const $name: Code = Code { id: $id, message: $message, remedy: $remedy };
+        )*
+        /// Every code, in the order the registry lists them.
+        pub const ALL: &[Code] = &[$($name),*];
+    };
+}
+
+registry! {
+    CLI_USAGE: "cli/usage" =>
+        "The command line could not be understood.",
+        "Run `yal --help` for the commands and their options.";
+    CONFIG_UNKNOWN_KEY: "config/unknown-key" =>
+        "There is no setting with that name.",
+        "Run `yal config get` to list every setting.";
+    CONFIG_INVALID_VALUE: "config/invalid-value" =>
+        "That value is not allowed for this setting.",
+        "Run `yal config get` to see the setting and use one of the values the reason names.";
+    CONFIG_UNREADABLE: "config/unreadable" =>
+        "The configuration file could not be read.",
+        "Correct the file named in the reason, or move it away to start again from the defaults.";
+    CONFIG_UNWRITABLE: "config/unwritable" =>
+        "The configuration file could not be written.",
+        "Check that the directory named in the reason is writable and the disk is not full.";
+    CONFIG_NEWER_SCHEMA: "config/newer-schema" =>
+        "The configuration file was written by a newer yal.",
+        "Use that newer yal, or move the file away to start again from the defaults.";
+    PATHS_NO_HOME: "paths/no-home" =>
+        "yal cannot tell where your home directory is.",
+        "Set HOME, or set YAL_ROOT to a directory yal may use.";
+    PATHS_RELATIVE_ROOT: "paths/relative-root" =>
+        "YAL_ROOT is set to a relative path.",
+        "Set YAL_ROOT to an absolute path, or unset it.";
+    INTERNAL_UNEXPECTED: "internal/unexpected" =>
+        "yal met a situation it does not handle.",
+        "Report it, with the command you ran and its output.";
+}
+
+/// The user documentation of every code, as Markdown.
+pub fn markdown() -> String {
+    let mut out = String::from(
+        "# Error codes\n\n\
+         Generated from the registry in `crates/yal/src/codes.rs` by `yal codes --markdown`. \
+         Do not edit by hand.\n\n\
+         Every failure yal reports carries one of these codes. Search for the code to find this \
+         page; quote it when you report a problem.\n",
+    );
+    let mut area = "";
+    for code in ALL {
+        if code.area() != area {
+            area = code.area();
+            out.push_str(&format!("\n## {area}\n"));
+        }
+        out.push_str(&format!(
+            "\n### `{}`\n\n{}\n\n**What to do:** {}\n",
+            code.id, code.message, code.remedy
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn codes_are_unique_and_well_formed() {
+        let mut seen = HashSet::new();
+        for code in ALL {
+            assert!(seen.insert(code.id), "{} is listed twice", code.id);
+            let (area, slug) = code.id.split_once('/').expect("area/slug");
+            let ok = |s: &str| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            };
+            assert!(ok(area) && ok(slug), "{} is not area/slug", code.id);
+            assert!(
+                code.message.ends_with('.'),
+                "{}: message is a sentence",
+                code.id
+            );
+            assert!(
+                code.remedy.ends_with('.'),
+                "{}: remedy is a sentence",
+                code.id
+            );
+        }
+    }
+
+    #[test]
+    fn codes_of_one_area_are_listed_together() {
+        let mut finished = HashSet::new();
+        let mut current = "";
+        for code in ALL {
+            if code.area() != current {
+                assert!(finished.insert(current), "area {current} is split");
+                current = code.area();
+            }
+        }
+        assert!(!finished.contains(current), "area {current} is split");
+    }
+
+    #[test]
+    fn the_error_record_carries_code_and_reason() {
+        let r = CONFIG_UNKNOWN_KEY.record(Some("no.such.key"));
+        assert_eq!(r.get("code"), Some("config/unknown-key"));
+        assert_eq!(r.get("reason"), Some("no.such.key"));
+        assert_eq!(CLI_USAGE.record(Some("")).get("reason"), None);
+    }
+
+    #[test]
+    fn the_documentation_is_generated_from_the_registry() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/error-codes.md");
+        let current = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(
+            current == markdown(),
+            "docs/error-codes.md is out of date: run `cargo run -q -p yal -- codes --markdown > docs/error-codes.md`"
+        );
+    }
+}

@@ -1,0 +1,560 @@
+//! The one configuration file and the registry of settings.
+//!
+//! Every setting has one home in `config.toml`, a TOML document with a `schema` version. Settings
+//! are named by dotted keys (`general.language` lives as `language` in the `[general]` table).
+//! A key may contain one `*` segment that stands for a name, such as an Environment's. The file is
+//! edited in place, so comments and keys written by a newer yal survive a `config set`.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike, Value, value};
+
+use crate::codes;
+use crate::out::Failure;
+use crate::paths::Paths;
+
+/// The schema version this build writes and understands.
+pub const SCHEMA: i64 = 1;
+
+/// The values a setting accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// One of a fixed list of words.
+    Choice(&'static [&'static str]),
+    /// `true` or `false`.
+    Bool,
+    /// A whole number in a range, inclusive.
+    Integer {
+        /// The smallest value allowed.
+        min: i64,
+        /// The largest value allowed.
+        max: i64,
+    },
+    /// Any single line of text.
+    Text,
+}
+
+/// One setting in the registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Setting {
+    /// The dotted key; one segment may be `*`.
+    pub key: &'static str,
+    /// What values it accepts.
+    pub kind: Kind,
+    /// Its value when the file does not set it.
+    pub default: &'static str,
+    /// Whether a change reaches a running application only after it restarts.
+    pub restart: bool,
+    /// What it does, in one sentence.
+    pub summary: &'static str,
+}
+
+/// Every setting yal knows.
+pub const SETTINGS: &[Setting] = &[Setting {
+    key: "general.language",
+    kind: Kind::Choice(&["system", "en", "zh-TW", "ja"]),
+    default: "system",
+    restart: false,
+    summary: "The Launcher window's language; system follows the Host's locale.",
+}];
+
+/// The names a `*` segment stands for that `config get` lists even when the file has none.
+pub const LISTED_NAMES: &[&str] = &["default"];
+
+/// The setting a concrete key belongs to.
+pub fn lookup(key: &str) -> Option<&'static Setting> {
+    SETTINGS.iter().find(|s| matches(s.key, key))
+}
+
+fn matches(pattern: &str, key: &str) -> bool {
+    let (mut p, mut k) = (pattern.split('.'), key.split('.'));
+    loop {
+        match (p.next(), k.next()) {
+            (None, None) => return true,
+            (Some("*"), Some(name)) if is_name(name) => {}
+            (Some(a), Some(b)) if a == b && a != "*" => {}
+            _ => return false,
+        }
+    }
+}
+
+/// Whether `name` can stand for a `*` segment: lowercase letters, digits and dashes.
+pub fn is_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('a'..='z' | '0'..='9'))
+        && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '-'))
+}
+
+impl Setting {
+    /// Checks a value given as text and returns its canonical text form.
+    pub fn validate(&self, raw: &str) -> Result<String, String> {
+        match self.kind {
+            Kind::Choice(words) => words
+                .iter()
+                .find(|w| **w == raw)
+                .map(|w| (*w).to_owned())
+                .ok_or_else(|| format!("{} takes one of: {}", self.key, words.join(", "))),
+            Kind::Bool => match raw {
+                "true" | "on" | "yes" => Ok("true".into()),
+                "false" | "off" | "no" => Ok("false".into()),
+                _ => Err(format!("{} takes true or false", self.key)),
+            },
+            Kind::Integer { min, max } => raw
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (min..=max).contains(n))
+                .map(|n| n.to_string())
+                .ok_or_else(|| format!("{} takes a whole number from {min} to {max}", self.key)),
+            Kind::Text => {
+                if raw.chars().any(char::is_control) {
+                    Err(format!("{} takes one line of text", self.key))
+                } else {
+                    Ok(raw.to_owned())
+                }
+            }
+        }
+    }
+
+    fn to_item(self, canonical: &str) -> Item {
+        match self.kind {
+            Kind::Bool => value(canonical == "true"),
+            Kind::Integer { .. } => value(canonical.parse::<i64>().unwrap_or_default()),
+            Kind::Choice(_) | Kind::Text => value(canonical),
+        }
+    }
+
+    fn read_item(self, item: &Item) -> Option<String> {
+        let text = match self.kind {
+            Kind::Bool => item.as_bool()?.to_string(),
+            Kind::Integer { .. } => item.as_integer()?.to_string(),
+            Kind::Choice(_) | Kind::Text => item.as_str()?.to_owned(),
+        };
+        self.validate(&text).ok()
+    }
+}
+
+/// One setting's current value, as `config get` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// The concrete key.
+    pub key: String,
+    /// The value in force.
+    pub value: String,
+    /// The registry entry.
+    pub setting: &'static Setting,
+    /// Whether the file sets it, as opposed to the default applying.
+    pub is_set: bool,
+}
+
+/// The configuration file, loaded.
+#[derive(Debug, Clone)]
+pub struct Config {
+    path: PathBuf,
+    doc: DocumentMut,
+}
+
+impl Config {
+    /// Loads the configuration file; a missing file means every default applies.
+    pub fn load(paths: &Paths) -> Result<Self, Failure> {
+        let path = paths.config_file();
+        let doc = match fs::read_to_string(&path) {
+            Ok(text) => text.parse::<DocumentMut>().map_err(|e| {
+                Failure::new(
+                    codes::CONFIG_UNREADABLE,
+                    format!("{}: {}", path.display(), e.message()),
+                )
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => new_document(),
+            Err(e) => {
+                return Err(Failure::new(
+                    codes::CONFIG_UNREADABLE,
+                    format!("{}: {e}", path.display()),
+                ));
+            }
+        };
+        match doc.get("schema") {
+            None => {}
+            Some(item) if item.as_integer().is_some_and(|n| n >= 1) => {}
+            Some(_) => {
+                return Err(Failure::new(
+                    codes::CONFIG_UNREADABLE,
+                    format!("{}: schema must be a whole number from 1", path.display()),
+                ));
+            }
+        }
+        Ok(Self { path, doc })
+    }
+
+    /// Changes one setting in the file: reads it, changes it and writes it back while holding a
+    /// lock, so two changes at once cannot lose either.
+    pub fn edit(paths: &Paths, key: &str, raw: &str) -> Result<Entry, Failure> {
+        let dir = paths.config.clone();
+        let _lock = lock_dir(&dir)?;
+        let mut config = Self::load(paths)?;
+        let entry = config.set(key, raw)?;
+        config.save()?;
+        Ok(entry)
+    }
+
+    /// The file's location.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The schema version the file declares.
+    pub fn schema(&self) -> i64 {
+        self.doc
+            .get("schema")
+            .and_then(Item::as_integer)
+            .unwrap_or(SCHEMA)
+    }
+
+    /// The value in force for a key.
+    pub fn get(&self, key: &str) -> Result<Entry, Failure> {
+        let setting =
+            lookup(key).ok_or_else(|| Failure::new(codes::CONFIG_UNKNOWN_KEY, key.to_owned()))?;
+        let stored = self.item(key).and_then(|item| setting.read_item(item));
+        Ok(Entry {
+            key: key.to_owned(),
+            is_set: stored.is_some(),
+            value: stored.unwrap_or_else(|| setting.default.to_owned()),
+            setting,
+        })
+    }
+
+    /// The value in force for a key, as text. Unknown keys are a programming error here.
+    pub fn value(&self, key: &str) -> String {
+        self.get(key).map(|e| e.value).unwrap_or_default()
+    }
+
+    /// Every setting: the fixed keys, and each `*` key for the listed names and the names the
+    /// file uses.
+    pub fn entries(&self) -> Vec<Entry> {
+        let mut keys = Vec::new();
+        for setting in SETTINGS {
+            if !setting.key.contains('*') {
+                keys.push(setting.key.to_owned());
+                continue;
+            }
+            let mut names: Vec<String> = LISTED_NAMES.iter().map(|n| (*n).to_owned()).collect();
+            names.extend(self.names_in_file(setting.key));
+            names.sort();
+            names.dedup();
+            keys.extend(names.iter().map(|n| setting.key.replace('*', n)));
+        }
+        keys.iter().filter_map(|k| self.get(k).ok()).collect()
+    }
+
+    /// Changes one setting in memory; [`Config::save`] writes it.
+    pub fn set(&mut self, key: &str, raw: &str) -> Result<Entry, Failure> {
+        let setting =
+            lookup(key).ok_or_else(|| Failure::new(codes::CONFIG_UNKNOWN_KEY, key.to_owned()))?;
+        if self.schema() > SCHEMA {
+            return Err(Failure::new(
+                codes::CONFIG_NEWER_SCHEMA,
+                format!(
+                    "the file has schema {}, this yal knows {SCHEMA}",
+                    self.schema()
+                ),
+            ));
+        }
+        let canonical = setting
+            .validate(raw)
+            .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
+        if self.doc.get("schema").is_none() {
+            self.doc.insert("schema", value(SCHEMA));
+        }
+        let (tables, leaf) = split_key(key);
+        let not_a_table = |name: &str| {
+            Failure::new(
+                codes::CONFIG_UNREADABLE,
+                format!("{}: {name} is not a table", self.path.display()),
+            )
+        };
+        let mut table: &mut dyn TableLike = self.doc.as_table_mut();
+        let mut inline = false;
+        for name in tables {
+            if !table.contains_key(name) {
+                if inline {
+                    table.insert(name, Item::Value(Value::InlineTable(InlineTable::new())));
+                } else {
+                    let mut new = Table::new();
+                    new.set_implicit(true);
+                    table.insert(name, Item::Table(new));
+                }
+            }
+            let item = table.get_mut(name).ok_or_else(|| not_a_table(name))?;
+            inline = item.is_inline_table();
+            table = item.as_table_like_mut().ok_or_else(|| not_a_table(name))?;
+        }
+        table.insert(leaf, setting.to_item(&canonical));
+        self.get(key)
+    }
+
+    /// Writes the file atomically: a reader sees the old file or the new one, never a mix. A
+    /// symbolic link is followed and the file keeps its permissions.
+    pub fn save(&self) -> Result<(), Failure> {
+        let target = fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+        let fail = |e: std::io::Error| {
+            Failure::new(
+                codes::CONFIG_UNWRITABLE,
+                format!("{}: {e}", target.display()),
+            )
+        };
+        let dir = target.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(dir).map_err(fail)?;
+        let tmp = dir.join(format!(".config.toml.{}", std::process::id()));
+        let result = (|| {
+            let mut file = fs::File::create(&tmp)?;
+            if let Ok(meta) = fs::metadata(&target) {
+                file.set_permissions(meta.permissions())?;
+            }
+            file.write_all(self.doc.to_string().as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&tmp, &target)?;
+            fs::File::open(dir)?.sync_all()
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        result.map_err(fail)
+    }
+
+    fn item(&self, key: &str) -> Option<&Item> {
+        let (tables, leaf) = split_key(key);
+        let mut table: &dyn TableLike = self.doc.as_table();
+        for name in tables {
+            table = table.get(name)?.as_table_like()?;
+        }
+        table.get(leaf)
+    }
+
+    /// The names the file uses where a pattern key has its `*`.
+    fn names_in_file(&self, pattern: &str) -> Vec<String> {
+        let (before, _) = pattern.split_once(".*").unwrap_or((pattern, ""));
+        let mut table: &dyn TableLike = self.doc.as_table();
+        for name in before.split('.') {
+            match table.get(name).and_then(Item::as_table_like) {
+                Some(t) => table = t,
+                None => return Vec::new(),
+            }
+        }
+        table
+            .iter()
+            .map(|(name, _)| name.to_owned())
+            .filter(|name| is_name(name) && lookup(&pattern.replace('*', name)).is_some())
+            .collect()
+    }
+}
+
+/// Holds an exclusive lock on a directory until the returned handle is dropped.
+fn lock_dir(dir: &Path) -> Result<fs::File, Failure> {
+    let fail = |e: std::io::Error| {
+        Failure::new(codes::CONFIG_UNWRITABLE, format!("{}: {e}", dir.display()))
+    };
+    fs::create_dir_all(dir).map_err(fail)?;
+    let handle = fs::File::open(dir).map_err(fail)?;
+    handle.lock().map_err(fail)?;
+    Ok(handle)
+}
+
+fn split_key(key: &str) -> (Vec<&str>, &str) {
+    let mut parts: Vec<&str> = key.split('.').collect();
+    let leaf = parts.pop().unwrap_or(key);
+    (parts, leaf)
+}
+
+fn new_document() -> DocumentMut {
+    let mut doc = DocumentMut::new();
+    doc.insert("schema", value(SCHEMA));
+    doc.decor_mut().set_prefix(
+        "# yal's settings. Change them with `yal config set <key> <value>`;\n\
+         # `yal config get` lists them all.\n",
+    );
+    doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(text: &str) -> Config {
+        Config {
+            path: PathBuf::from("/nonexistent/config.toml"),
+            doc: text.parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn defaults_apply_until_a_value_is_set() {
+        let mut c = config("schema = 1\n");
+        let e = c.get("general.language").unwrap();
+        assert_eq!((e.value.as_str(), e.is_set), ("system", false));
+        c.set("general.language", "ja").unwrap();
+        let e = c.get("general.language").unwrap();
+        assert_eq!((e.value.as_str(), e.is_set), ("ja", true));
+        assert!(c.doc.to_string().contains("[general]\nlanguage = \"ja\""));
+    }
+
+    #[test]
+    fn unknown_keys_and_bad_values_have_error_codes() {
+        let mut c = config("schema = 1\n");
+        assert_eq!(
+            c.get("no.such").unwrap_err().code,
+            codes::CONFIG_UNKNOWN_KEY
+        );
+        assert_eq!(
+            c.set("no.such", "x").unwrap_err().code,
+            codes::CONFIG_UNKNOWN_KEY
+        );
+        assert_eq!(
+            c.set("general.language", "fr").unwrap_err().code,
+            codes::CONFIG_INVALID_VALUE
+        );
+    }
+
+    #[test]
+    fn a_newer_schema_is_not_overwritten() {
+        let mut c = config("schema = 7\n");
+        assert_eq!(
+            c.set("general.language", "ja").unwrap_err().code,
+            codes::CONFIG_NEWER_SCHEMA
+        );
+    }
+
+    #[test]
+    fn keys_written_by_others_survive_a_change() {
+        let mut c = config("schema = 1\n# keep me\n[future]\nthing = 1\n");
+        c.set("general.language", "en").unwrap();
+        let text = c.doc.to_string();
+        assert!(
+            text.contains("# keep me") && text.contains("thing = 1"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_file_without_schema_gets_one_when_written() {
+        for text in ["", "[general]\nlanguage = \"en\"\n"] {
+            let mut c = config(text);
+            c.set("general.language", "ja").unwrap();
+            let written: DocumentMut = c.doc.to_string().parse().unwrap();
+            assert_eq!(
+                written.get("schema").and_then(Item::as_integer),
+                Some(SCHEMA),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_schema_that_is_not_a_whole_number_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        fs::create_dir_all(&paths.config).unwrap();
+        for text in ["schema = \"9\"\n", "schema = 0\n", "schema = 1.5\n"] {
+            fs::write(paths.config_file(), text).unwrap();
+            let err = Config::load(&paths).unwrap_err();
+            assert_eq!(err.code, codes::CONFIG_UNREADABLE, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn inline_tables_are_read_and_written() {
+        let mut c = config("schema = 1\ngeneral = { language = \"ja\" }\n");
+        assert_eq!(c.get("general.language").unwrap().value, "ja");
+        c.set("general.language", "en").unwrap();
+        assert_eq!(c.get("general.language").unwrap().value, "en");
+    }
+
+    #[test]
+    fn saving_follows_a_symlink_and_keeps_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        fs::create_dir_all(&paths.config).unwrap();
+        let real = dir.path().join("elsewhere.toml");
+        fs::write(&real, "schema = 1\n").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real, paths.config_file()).unwrap();
+        Config::edit(&paths, "general.language", "ja").unwrap();
+        assert!(
+            fs::symlink_metadata(paths.config_file())
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            fs::read_to_string(&real)
+                .unwrap()
+                .contains("language = \"ja\"")
+        );
+        let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn concurrent_edits_lose_nothing() {
+        // Two writers of different settings cannot overwrite each other's change.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let paths = paths.clone();
+                std::thread::spawn(move || {
+                    let value = ["en", "ja", "zh-TW", "system"][i % 4];
+                    Config::edit(&paths, "general.language", value).unwrap();
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let c = Config::load(&paths).unwrap();
+        assert!(c.get("general.language").unwrap().is_set);
+        assert_eq!(c.schema(), SCHEMA);
+    }
+
+    #[test]
+    fn a_hand_edited_invalid_value_reads_as_the_default() {
+        let c = config("schema = 1\n[general]\nlanguage = 3\n");
+        assert_eq!(c.get("general.language").unwrap().value, "system");
+    }
+
+    #[test]
+    fn patterns_match_one_name_segment() {
+        assert!(matches(
+            "environment.*.profile",
+            "environment.default.profile"
+        ));
+        assert!(matches(
+            "environment.*.profile",
+            "environment.work-2.profile"
+        ));
+        assert!(!matches("environment.*.profile", "environment.a.b.profile"));
+        assert!(!matches("environment.*.profile", "environment.Bad.profile"));
+        assert!(!matches("environment.*.profile", "environment.profile"));
+        assert!(!matches("environment.*.profile", "environment.*.profile"));
+    }
+
+    #[test]
+    fn kinds_validate_and_canonicalise() {
+        let s = |kind| Setting {
+            key: "k",
+            kind,
+            default: "",
+            restart: false,
+            summary: "",
+        };
+        assert_eq!(s(Kind::Bool).validate("on"), Ok("true".into()));
+        assert!(s(Kind::Bool).validate("maybe").is_err());
+        assert_eq!(
+            s(Kind::Integer { min: 1, max: 3 }).validate("3"),
+            Ok("3".into())
+        );
+        assert!(s(Kind::Integer { min: 1, max: 3 }).validate("4").is_err());
+        assert!(s(Kind::Text).validate("two\nlines").is_err());
+    }
+}

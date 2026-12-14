@@ -1,0 +1,174 @@
+//! The command line: every operation of the Launcher window is one of these commands.
+
+use std::process::ExitCode;
+
+use clap::error::ErrorKind;
+use clap::{Parser, Subcommand};
+
+use crate::codes;
+use crate::config::Config;
+use crate::out::{Failure, Out};
+use crate::paths::Paths;
+use crate::records::Record;
+use crate::{DEFAULT_ENVIRONMENT, status, version};
+
+/// yal installs and runs the official LINE for Windows client through Wine.
+///
+/// Every command reports through records on standard output: lines that start with `@@`.
+/// A command exits non-zero exactly when it reported an error code.
+#[derive(Debug, Parser)]
+#[command(name = "yal", version = version::VERSION, disable_help_subcommand = true)]
+pub struct Cli {
+    /// The command to run.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// The commands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Report the current truth about the Environment and its Session.
+    Status,
+    /// Read or change settings.
+    #[command(subcommand)]
+    Config(ConfigCommand),
+    /// List the error codes yal can report.
+    Codes {
+        /// Print the user documentation of the codes instead of records.
+        #[arg(long)]
+        markdown: bool,
+    },
+    /// Fails on purpose with an internal error; tests use it to prove the exit-status rule
+    /// holds when yal itself breaks.
+    #[command(hide = true, name = "debug-panic")]
+    DebugPanic,
+}
+
+/// `yal config`.
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Print one setting, or every setting.
+    Get {
+        /// The setting's key, such as `general.language`.
+        key: Option<String>,
+    },
+    /// Change one setting.
+    Set {
+        /// The setting's key.
+        key: String,
+        /// The new value.
+        value: String,
+    },
+}
+
+/// Runs the command line of this process.
+pub fn main() -> ExitCode {
+    install_panic_hook();
+    let mut out = Out::stdout();
+    match Cli::try_parse() {
+        Ok(cli) => {
+            if let Err(failure) = dispatch(cli.command, &mut out) {
+                out.failure(&failure);
+            }
+        }
+        Err(e) => usage(&e, &mut out),
+    }
+    out.exit_code()
+}
+
+/// A panic still keeps the rule that a failing command reports an error code: the hook writes
+/// `internal/unexpected` before the process exits non-zero.
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        let what = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        let mut out = Out::stdout();
+        out.error(
+            codes::INTERNAL_UNEXPECTED,
+            &format!("panic at {place}: {what}"),
+        );
+    }));
+}
+
+fn usage(e: &clap::Error, out: &mut Out) {
+    let rendered = e.render().to_string();
+    match e.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => out.text(&rendered),
+        ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            out.text(&rendered);
+            out.error(codes::CLI_USAGE, "a command is missing");
+        }
+        _ => {
+            let reason = rendered
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim_start_matches("error: ")
+                .to_owned();
+            out.text(&rendered);
+            out.error(codes::CLI_USAGE, &reason);
+        }
+    }
+}
+
+fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
+    match command {
+        Command::Codes { markdown } => {
+            codes_command(markdown, out);
+            Ok(())
+        }
+        Command::DebugPanic => panic!("debug-panic was asked for"),
+        Command::Status => status::run(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out),
+        Command::Config(action) => config_command(&Paths::from_env()?, action, out),
+    }
+}
+
+fn config_command(paths: &Paths, action: ConfigCommand, out: &mut Out) -> Result<(), Failure> {
+    match action {
+        ConfigCommand::Get { key: Some(key) } => {
+            out.record(&config_record(&Config::load(paths)?.get(&key)?));
+        }
+        ConfigCommand::Get { key: None } => {
+            for entry in Config::load(paths)?.entries() {
+                out.record(&config_record(&entry));
+            }
+        }
+        ConfigCommand::Set { key, value } => {
+            out.record(&config_record(&Config::edit(paths, &key, &value)?));
+        }
+    }
+    Ok(())
+}
+
+/// The record `config get` and `config set` report for one setting.
+pub fn config_record(entry: &crate::config::Entry) -> Record {
+    Record::new("config")
+        .field("key", &entry.key)
+        .field("value", &entry.value)
+        .field("default", entry.setting.default)
+        .field("set", if entry.is_set { "yes" } else { "no" })
+        .field("restart", if entry.setting.restart { "yes" } else { "no" })
+}
+
+fn codes_command(markdown: bool, out: &mut Out) {
+    if markdown {
+        out.text(&codes::markdown());
+        return;
+    }
+    for code in codes::ALL {
+        out.record(
+            &Record::new("code")
+                .field("code", code.id())
+                .field("message", code.message())
+                .field("remedy", code.remedy()),
+        );
+    }
+}
