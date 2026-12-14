@@ -21,6 +21,26 @@ part() {
     fi
 }
 
+launcher_deps() {
+    # Install the Launcher window's packages when they are missing or older than the package
+    # list or the lock file. `npm ci` itself refuses a lock file that no longer matches the list.
+    local installed=launcher/node_modules/.package-lock.json
+    if [ ! -f "$installed" ] ||
+        [ launcher/package.json -nt "$installed" ] ||
+        [ launcher/package-lock.json -nt "$installed" ]; then
+        npm --prefix launcher ci
+    fi
+}
+
+part "launcher packages" launcher_deps
+part "launcher formatting" npm --prefix launcher run --silent format:check
+part "launcher lints" npm --prefix launcher run --silent lint
+part "launcher types" npm --prefix launcher run --silent typecheck
+part "launcher unit tests" npm --prefix launcher run --silent test:unit
+# The Launcher window's Rust crate embeds the built frontend, so it is built before the Rust parts.
+# The Rust tests include the real window, driven through WebDriver in a Bench of each kind.
+part "launcher build" npm --prefix launcher run --silent build
+part "launcher browser tests" npm --prefix launcher run --silent test:e2e
 part "rust formatting" cargo fmt --all -- --check
 part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
 part "rust tests" cargo test --workspace --locked

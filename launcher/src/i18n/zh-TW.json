@@ -1,0 +1,59 @@
+{
+  "app": {
+    "name": "yal"
+  },
+  "status": {
+    "title": "LINE",
+    "loading": "檢查中…",
+    "state": {
+      "not-installed": "尚未安裝",
+      "stopped": "已安裝，未執行",
+      "running": "執行中",
+      "unknown": "未知"
+    },
+    "lost": "yal 停止回報狀態，正在重新檢查。"
+  },
+  "error": {
+    "code": "錯誤代碼：{code}",
+    "details": "詳細資訊：{reason}",
+    "noYal": "無法啟動 yal 指令。",
+    "codes": {
+      "cli/usage": {
+        "message": "無法理解此命令列。",
+        "remedy": "執行 yal --help 查看可用的指令與選項。"
+      },
+      "config/unknown-key": {
+        "message": "沒有這個名稱的設定。",
+        "remedy": "執行 yal config get 列出所有設定。"
+      },
+      "config/invalid-value": {
+        "message": "此設定不接受這個值。",
+        "remedy": "請從此設定提供的值中選擇一個。"
+      },
+      "config/unreadable": {
+        "message": "無法讀取設定檔。",
+        "remedy": "請修正詳細資訊中指出的檔案，或將它移走以從預設值重新開始。"
+      },
+      "config/unwritable": {
+        "message": "無法寫入設定檔。",
+        "remedy": "請確認其資料夾可寫入，且磁碟未滿。"
+      },
+      "config/newer-schema": {
+        "message": "設定檔是由較新版本的 yal 寫入的。",
+        "remedy": "請使用該較新版本的 yal，或將設定檔移走以從預設值重新開始。"
+      },
+      "paths/no-home": {
+        "message": "yal 無法判斷您的家目錄位置。",
+        "remedy": "請設定 HOME，或將 YAL_ROOT 設為 yal 可使用的目錄。"
+      },
+      "paths/relative-root": {
+        "message": "YAL_ROOT 被設為相對路徑。",
+        "remedy": "請將 YAL_ROOT 設為絕對路徑，或取消設定。"
+      },
+      "internal/unexpected": {
+        "message": "yal 遇到了無法處理的狀況。",
+        "remedy": "請回報此問題，並附上您執行的指令與其輸出。"
+      }
+    }
+  }
+}

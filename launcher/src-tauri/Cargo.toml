@@ -1,0 +1,37 @@
+[package]
+name = "yal-launcher"
+description = "The Launcher window: runs yal commands and shows what they report."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "yal-launcher"
+path = "src/main.rs"
+
+[lib]
+name = "yal_launcher"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.11", features = [] }
+
+[dev-dependencies]
+serde_json = "1"
+yal = { path = "../../crates/yal" }
+yal-bench = { path = "../../crates/bench" }
+
+[features]
+# Every plain build serves the built frontend from the binary, the way it ships; `tauri dev`
+# turns the feature off to use the development server.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

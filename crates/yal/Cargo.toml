@@ -13,9 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+rustix = { version = "1", features = ["event", "stdio"] }
 toml_edit = "0.25"
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"
 
 [lints]

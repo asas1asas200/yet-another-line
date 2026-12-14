@@ -1,0 +1,59 @@
+{
+  "app": {
+    "name": "yal"
+  },
+  "status": {
+    "title": "LINE",
+    "loading": "Checking…",
+    "state": {
+      "not-installed": "Not installed",
+      "stopped": "Installed, not running",
+      "running": "Running",
+      "unknown": "Unknown"
+    },
+    "lost": "yal stopped reporting; checking again."
+  },
+  "error": {
+    "code": "Error code: {code}",
+    "details": "Details: {reason}",
+    "noYal": "The yal command could not be started.",
+    "codes": {
+      "cli/usage": {
+        "message": "The command line could not be understood.",
+        "remedy": "Run yal --help for the commands and their options."
+      },
+      "config/unknown-key": {
+        "message": "There is no setting with that name.",
+        "remedy": "Run yal config get to list every setting."
+      },
+      "config/invalid-value": {
+        "message": "That value is not allowed for this setting.",
+        "remedy": "Choose one of the values the setting offers."
+      },
+      "config/unreadable": {
+        "message": "The configuration file could not be read.",
+        "remedy": "Correct the file named in the details, or move it away to start again from the defaults."
+      },
+      "config/unwritable": {
+        "message": "The configuration file could not be written.",
+        "remedy": "Check that its folder is writable and the disk is not full."
+      },
+      "config/newer-schema": {
+        "message": "The configuration file was written by a newer yal.",
+        "remedy": "Use that newer yal, or move the file away to start again from the defaults."
+      },
+      "paths/no-home": {
+        "message": "yal cannot tell where your home directory is.",
+        "remedy": "Set HOME, or set YAL_ROOT to a directory yal may use."
+      },
+      "paths/relative-root": {
+        "message": "YAL_ROOT is set to a relative path.",
+        "remedy": "Set YAL_ROOT to an absolute path, or unset it."
+      },
+      "internal/unexpected": {
+        "message": "yal met a situation it does not handle.",
+        "remedy": "Report it, with the command you ran and its output."
+      }
+    }
+  }
+}

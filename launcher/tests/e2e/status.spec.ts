@@ -1,0 +1,181 @@
+import { expect, test } from '@playwright/test'
+import { NOT_INSTALLED, endStatus, open, pushStatus } from './fake'
+
+const UNREADABLE =
+  '@@error code=config/unreadable message="The configuration file could not be read." reason="/home/u/.config/yal/config.toml: expected a table"'
+
+test.describe('in English', () => {
+  test.use({ locale: 'en-US' })
+
+  test('says it is loading until the status arrives, then shows it', async ({ page }) => {
+    await open(page, {})
+    await expect(page.getByTestId('status-loading')).toContainText('Checking')
+    await expect(page.getByTestId('status-state')).toHaveCount(0)
+    await pushStatus(page, NOT_INSTALLED)
+    await expect(page.getByTestId('status-loading')).toHaveCount(0)
+    const state = page.getByTestId('status-state')
+    await expect(state).toHaveAttribute('data-state', 'not-installed')
+    await expect(state).toHaveText('Not installed')
+  })
+
+  test('follows the stream as the state changes', async ({ page }) => {
+    await open(page, { status: [NOT_INSTALLED] })
+    await expect(page.getByTestId('status-state')).toHaveText('Not installed')
+    await pushStatus(page, '@@status state=running installed=yes session=running')
+    await expect(page.getByTestId('status-state')).toHaveText('Running')
+  })
+
+  test('a failure in the status stream shows its translated message and code, not a raw line', async ({
+    page,
+  }) => {
+    await open(page, {
+      status: [
+        '@@error code=paths/relative-root message="YAL_ROOT is set to a relative path." reason=YAL_ROOT=rel',
+      ],
+    })
+    await expect(page.getByTestId('status-error')).toHaveAttribute(
+      'data-code',
+      'paths/relative-root',
+    )
+    await expect(page.getByTestId('error-message')).toHaveText(
+      'YAL_ROOT is set to a relative path.',
+    )
+    await expect(page.getByTestId('error-code')).toHaveText('Error code: paths/relative-root')
+    await expect(page.getByTestId('error-reason')).toHaveText('Details: YAL_ROOT=rel')
+    await expect(page.getByText('@@error')).toHaveCount(0)
+  })
+
+  test('a failure of a command the window runs is shown too', async ({ page }) => {
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: { 'config get general.language': { lines: [UNREADABLE], exitCode: 1 } },
+    })
+    const failure = page.getByTestId('command-error')
+    await expect(failure).toHaveAttribute('data-code', 'config/unreadable')
+    await expect(failure.getByTestId('error-message')).toHaveText(
+      'The configuration file could not be read.',
+    )
+    await expect(failure.getByTestId('error-remedy')).toContainText('named in the details')
+    // The status is still shown beside the failure.
+    await expect(page.getByTestId('status-state')).toHaveText('Not installed')
+  })
+
+  test('a code this window does not know falls back to the message yal sent', async ({ page }) => {
+    await open(page, {
+      status: ['@@error code=future/thing message="Something new went wrong."'],
+    })
+    await expect(page.getByTestId('error-message')).toHaveText('Something new went wrong.')
+    await expect(page.getByTestId('error-code')).toHaveText('Error code: future/thing')
+  })
+
+  test('a state this window does not know is shown as unknown', async ({ page }) => {
+    await open(page, { status: ['@@status state=from-the-future'] })
+    await expect(page.getByTestId('status-state')).toHaveText('Unknown')
+  })
+
+  test('a status stream that ends turns the state to unknown, then follows again', async ({
+    page,
+  }) => {
+    await open(page, { status: ['@@status state=running installed=yes session=running'] })
+    await expect(page.getByTestId('status-state')).toHaveText('Running')
+    await endStatus(page)
+    await expect(page.getByTestId('status-state')).toHaveText('Unknown')
+    await expect(page.getByTestId('status-lost')).toBeVisible()
+    // The window subscribes again by itself, and the truth comes back.
+    await expect(page.getByTestId('status-state')).toHaveText('Running', { timeout: 10_000 })
+    await expect(page.getByTestId('status-lost')).toHaveCount(0)
+  })
+
+  test('nothing is shown in another language while the setting is on its way', async ({ page }) => {
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: {
+        'config get general.language': {
+          lines: ['@@config key=general.language value=ja default=system set=yes restart=no'],
+          delayMs: 800,
+        },
+      },
+    })
+    await expect(page.getByTestId('status-loading')).toBeVisible()
+    await expect(page.getByTestId('status-state')).toHaveText('未インストール')
+  })
+})
+
+test.describe('in Japanese', () => {
+  test.use({ locale: 'ja-JP' })
+
+  test('follows the system language', async ({ page }) => {
+    await open(page, { status: [NOT_INSTALLED] })
+    await expect(page.getByTestId('status-state')).toHaveText('未インストール')
+  })
+
+  test('translates failures', async ({ page }) => {
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: { 'config get general.language': { lines: [UNREADABLE], exitCode: 1 } },
+    })
+    await expect(page.getByTestId('error-message')).toHaveText(
+      '設定ファイルを読み込めませんでした。',
+    )
+    await expect(page.getByTestId('error-code')).toHaveText('エラーコード：config/unreadable')
+  })
+})
+
+test.describe('in Traditional Chinese', () => {
+  test.use({ locale: 'zh-TW' })
+
+  test('follows the system language', async ({ page }) => {
+    await open(page, { status: [NOT_INSTALLED] })
+    await expect(page.getByTestId('status-state')).toHaveText('尚未安裝')
+  })
+
+  test('loading and failures are translated', async ({ page }) => {
+    await open(page, {})
+    await expect(page.getByTestId('status-loading')).toHaveText('檢查中…')
+    await pushStatus(
+      page,
+      '@@error code=paths/relative-root message="YAL_ROOT is set to a relative path."',
+    )
+    await expect(page.getByTestId('error-message')).toHaveText('YAL_ROOT 被設為相對路徑。')
+  })
+})
+
+test.describe('the language setting', () => {
+  test.use({ locale: 'en-US' })
+
+  test('overrides the system language', async ({ page }) => {
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: {
+        'config get general.language': {
+          lines: ['@@config key=general.language value=ja default=system set=yes restart=no'],
+        },
+      },
+    })
+    await expect(page.getByTestId('status-state')).toHaveText('未インストール')
+  })
+
+  test('system keeps the system language', async ({ page }) => {
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: {
+        'config get general.language': {
+          lines: ['@@config key=general.language value=system default=system set=no restart=no'],
+        },
+      },
+    })
+    await expect(page.getByTestId('status-state')).toHaveText('Not installed')
+  })
+})
+
+test.describe('without the yal command', () => {
+  test.use({ locale: 'en-US' })
+
+  test('the window says so instead of loading forever', async ({ page }) => {
+    await open(page, { unavailable: true })
+    await expect(page.getByTestId('status-unavailable')).toHaveText(
+      'The yal command could not be started.',
+    )
+    await expect(page.getByTestId('status-loading')).toHaveCount(0)
+  })
+})

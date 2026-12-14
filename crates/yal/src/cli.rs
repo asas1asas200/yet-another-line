@@ -28,7 +28,11 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Report the current truth about the Environment and its Session.
-    Status,
+    Status {
+        /// Keep reporting: a new status record each time something changes.
+        #[arg(long)]
+        watch: bool,
+    },
     /// Read or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -126,7 +130,12 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::DebugPanic => panic!("debug-panic was asked for"),
-        Command::Status => status::run(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out),
+        Command::Status { watch: false } => {
+            status::run(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out)
+        }
+        Command::Status { watch: true } => {
+            status::watch(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out)
+        }
         Command::Config(action) => config_command(&Paths::from_env()?, action, out),
     }
 }

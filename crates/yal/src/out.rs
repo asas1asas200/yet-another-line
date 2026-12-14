@@ -51,6 +51,7 @@ pub struct Out {
     sink: Box<dyn Write + Send>,
     errored: bool,
     broken: bool,
+    watches_stdout: bool,
 }
 
 impl std::fmt::Debug for Out {
@@ -64,7 +65,9 @@ impl std::fmt::Debug for Out {
 impl Out {
     /// Output to standard output.
     pub fn stdout() -> Self {
-        Self::to(Box::new(std::io::stdout()))
+        let mut out = Self::to(Box::new(std::io::stdout()));
+        out.watches_stdout = true;
+        out
     }
 
     /// Output to any writer; used by tests and by the Supervisor's socket.
@@ -73,6 +76,7 @@ impl Out {
             sink,
             errored: false,
             broken: false,
+            watches_stdout: false,
         }
     }
 
@@ -102,6 +106,31 @@ impl Out {
     /// Writes a failure as an error record.
     pub fn failure(&mut self, failure: &Failure) {
         self.error(failure.code, &failure.reason);
+    }
+
+    /// Whether the reader has gone away: a write failed, or the standard output this `Out` writes
+    /// to is a pipe or socket whose other end is closed, or is not open at all.
+    pub fn reader_gone(&mut self) -> bool {
+        if self.broken {
+            return true;
+        }
+        if self.watches_stdout {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let stdout = rustix::stdio::stdout();
+            let mut fds = [PollFd::new(&stdout, PollFlags::empty())];
+            let now = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            if poll(&mut fds, Some(&now)).is_ok()
+                && fds[0]
+                    .revents()
+                    .intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL)
+            {
+                self.broken = true;
+            }
+        }
+        self.broken
     }
 
     /// Whether an error code was written.

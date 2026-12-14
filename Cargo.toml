@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/yal", "crates/bench"]
+members = ["crates/yal", "crates/bench", "launcher/src-tauri"]
+default-members = ["crates/yal", "crates/bench"]
 
 [workspace.package]
 version = "0.1.0"

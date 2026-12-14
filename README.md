@@ -20,15 +20,35 @@ of v1 follows its tickets. The design lives in:
 
 ## Building and checking
 
-You need Rust (stable) with the `x86_64-unknown-linux-musl` target and the musl C toolchain, because
-`yal` is built as a static binary:
+You need, on Debian or Ubuntu (other distributions have the same tools under similar names):
+
+- Rust 1.89 or newer with the `x86_64-unknown-linux-musl` target, and the musl C toolchain,
+  because `yal` is built as a static binary.
+- Node.js 22 with npm, for the Launcher window's frontend.
+- The libraries the Launcher window links against, which Tauri lists for Linux.
+- For the browser tests, Playwright's Chromium.
+- For the tests that run desktop sessions (Benches, see `docs/bench.md`) and drive the real
+  window: an X server, i3, sway with XWayland, a session bus, `tauri-driver` and
+  `WebKitWebDriver`.
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
 ```
 
 ```bash
-sudo apt-get install musl-tools
+sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver
+```
+
+```bash
+cargo install tauri-driver --locked
+```
+
+```bash
+npm --prefix launcher ci
+```
+
+```bash
+npx --prefix launcher playwright install chromium
 ```
 
 Build the command-line program as it ships, statically linked:
@@ -38,17 +58,19 @@ cargo build --release -p yal --target x86_64-unknown-linux-musl
 ```
 
 The result is `target/x86_64-unknown-linux-musl/release/yal`. A plain `cargo build -p yal` gives a
-quicker development build that links the C library dynamically.
+quicker development build that links the C library dynamically. The Launcher window embeds its
+built frontend, so build that first (`npm --prefix launcher run build`); a Rust build of the
+Launcher refuses a built frontend older than its sources.
 
-Run every check (formatting, lints, all tests and the static build) with one command. It stops at
-the first part that fails and exits non-zero:
+Run every check (formatting, lints, type checks, all tests and the static build) with one
+command. It stops at the first part that fails and exits non-zero:
 
 ```bash
 scripts/check
 ```
 
 The record format every command reports in is described in `docs/records.md`, and the error codes
-in `docs/error-codes.md`.
+in `docs/error-codes.md`. The Launcher window is described in `docs/launcher.md`.
 
 ## License
 

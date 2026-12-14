@@ -3,6 +3,8 @@
 //! Every value is derived from what can be checked now: the Environment's files and the process
 //! table. Nothing is read from a file a previous run left behind to describe itself.
 
+use std::time::Duration;
+
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
@@ -47,4 +49,25 @@ pub fn snapshot(paths: &Paths, environment: &str) -> Record {
 pub fn run(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
     out.record(&snapshot(paths, environment));
     Ok(())
+}
+
+/// How often `yal status --watch` looks again.
+pub const WATCH_INTERVAL: Duration = Duration::from_millis(500);
+
+/// `yal status --watch`: the status now, then a new status record each time it changes. It ends
+/// when its reader goes away, which it notices within one interval even while nothing changes.
+/// Like any watch, one whose output goes to a file or to `/dev/null` runs until it is stopped.
+pub fn watch(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
+    let mut last: Option<Record> = None;
+    loop {
+        let now = snapshot(paths, environment);
+        if last.as_ref() != Some(&now) {
+            out.record(&now);
+            last = Some(now);
+        }
+        if out.reader_gone() {
+            return Ok(());
+        }
+        std::thread::sleep(WATCH_INTERVAL);
+    }
 }

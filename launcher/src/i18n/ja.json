@@ -1,0 +1,59 @@
+{
+  "app": {
+    "name": "yal"
+  },
+  "status": {
+    "title": "LINE",
+    "loading": "確認中…",
+    "state": {
+      "not-installed": "未インストール",
+      "stopped": "インストール済み（停止中）",
+      "running": "実行中",
+      "unknown": "不明"
+    },
+    "lost": "yal からの状態報告が止まりました。再確認しています。"
+  },
+  "error": {
+    "code": "エラーコード：{code}",
+    "details": "詳細：{reason}",
+    "noYal": "yal コマンドを起動できませんでした。",
+    "codes": {
+      "cli/usage": {
+        "message": "コマンドラインを解釈できませんでした。",
+        "remedy": "yal --help でコマンドとオプションを確認してください。"
+      },
+      "config/unknown-key": {
+        "message": "その名前の設定はありません。",
+        "remedy": "yal config get で設定の一覧を表示してください。"
+      },
+      "config/invalid-value": {
+        "message": "この設定にその値は使えません。",
+        "remedy": "この設定で選べる値から選んでください。"
+      },
+      "config/unreadable": {
+        "message": "設定ファイルを読み込めませんでした。",
+        "remedy": "詳細に示されたファイルを修正するか、別の場所へ移して既定値からやり直してください。"
+      },
+      "config/unwritable": {
+        "message": "設定ファイルを書き込めませんでした。",
+        "remedy": "フォルダーが書き込み可能で、ディスクに空きがあるか確認してください。"
+      },
+      "config/newer-schema": {
+        "message": "設定ファイルは新しいバージョンの yal で書かれています。",
+        "remedy": "その新しい yal を使うか、ファイルを別の場所へ移して既定値からやり直してください。"
+      },
+      "paths/no-home": {
+        "message": "yal がホームディレクトリの場所を判断できません。",
+        "remedy": "HOME を設定するか、YAL_ROOT に yal が使えるディレクトリを設定してください。"
+      },
+      "paths/relative-root": {
+        "message": "YAL_ROOT に相対パスが設定されています。",
+        "remedy": "YAL_ROOT に絶対パスを設定するか、設定を解除してください。"
+      },
+      "internal/unexpected": {
+        "message": "yal が想定していない状況が発生しました。",
+        "remedy": "実行したコマンドとその出力を添えて報告してください。"
+      }
+    }
+  }
+}

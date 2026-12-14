@@ -52,13 +52,15 @@ pub struct Setting {
 }
 
 /// Every setting yal knows.
-pub const SETTINGS: &[Setting] = &[Setting {
-    key: "general.language",
-    kind: Kind::Choice(&["system", "en", "zh-TW", "ja"]),
-    default: "system",
-    restart: false,
-    summary: "The Launcher window's language; system follows the Host's locale.",
-}];
+pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "general.language",
+        kind: Kind::Choice(&["system", "en", "zh-TW", "ja"]),
+        default: "system",
+        restart: false,
+        summary: "The Launcher window's language; system follows the Host's locale.",
+    },
+];
 
 /// The names a `*` segment stands for that `config get` lists even when the file has none.
 pub const LISTED_NAMES: &[&str] = &["default"];

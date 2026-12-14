@@ -172,6 +172,28 @@ mod tests {
     }
 
     #[test]
+    fn the_launcher_window_translates_every_code() {
+        for language in ["en", "zh-TW", "ja"] {
+            let path = format!(
+                "{}/../../launcher/src/i18n/{language}.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let catalogue: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for code in ALL {
+                for part in ["message", "remedy"] {
+                    let entry = &catalogue["error"]["codes"][code.id][part];
+                    assert!(
+                        entry.as_str().is_some_and(|t| !t.trim().is_empty()),
+                        "{language}: no {part} for {}",
+                        code.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_documentation_is_generated_from_the_registry() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/error-codes.md");
         let current = std::fs::read_to_string(path).unwrap_or_default();

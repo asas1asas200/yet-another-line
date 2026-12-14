@@ -212,3 +212,97 @@ fn a_missing_command_says_so() {
         );
     }
 }
+
+/// A `yal status --watch` whose lines arrive on a channel, killed when dropped.
+struct Watch {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+}
+
+impl Watch {
+    fn start(dirs: &TestDirs) -> Self {
+        use std::io::{BufRead, BufReader};
+        let mut child = dirs
+            .yal()
+            .args(["status", "--watch"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { child, lines }
+    }
+
+    fn next(&self, within: std::time::Duration) -> Option<String> {
+        self.lines.recv_timeout(within).ok()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn status_watch_reports_now_and_again_only_on_a_change() {
+    use std::time::Duration;
+    let dirs = TestDirs::new();
+    let watch = Watch::start(&dirs);
+    let first = watch.next(Duration::from_secs(10)).expect("a first status");
+    assert!(first.contains("state=not-installed"), "{first}");
+    // Nothing changes, so nothing more is reported.
+    let quiet = yal::status::WATCH_INTERVAL * 3;
+    assert_eq!(watch.next(quiet), None, "a record without a change");
+    // Something changes: the Environment now carries a stamp.
+    let env = dirs.root().join("data/environments/default");
+    std::fs::create_dir_all(&env).unwrap();
+    std::fs::write(env.join("stamp.toml"), "").unwrap();
+    let second = watch
+        .next(Duration::from_secs(10))
+        .expect("a status after the change");
+    assert!(second.contains("state=stopped"), "{second}");
+    assert_eq!(watch.next(quiet), None, "a record without a change");
+}
+
+#[test]
+fn status_watch_ends_when_its_reader_goes_away() {
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+    let dirs = TestDirs::new();
+    let mut child = dirs
+        .yal()
+        .args(["status", "--watch"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    // The reader goes away while nothing changes, so the watch writes nothing more.
+    drop(reader);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let ended = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() > deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        ended.is_some_and(|s| s.success()),
+        "the watch did not end: {ended:?}"
+    );
+}
