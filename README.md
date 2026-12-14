@@ -30,13 +30,16 @@ You need, on Debian or Ubuntu (other distributions have the same tools under sim
 - For the tests that run desktop sessions (Benches, see `docs/bench.md`) and drive the real
   window: an X server, i3, sway with XWayland, a session bus, `tauri-driver` and
   `WebKitWebDriver`.
+- For the Runtime tests: MinGW-w64 for 64-bit and 32-bit Windows, and `curl`. The tests use no
+  network; `scripts/fetch-test-assets`, which `scripts/check` runs, downloads the pinned Runtime
+  once beforehand (see `docs/runtime.md`).
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
 ```
 
 ```bash
-sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver
+sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl
 ```
 
 ```bash

@@ -22,6 +22,8 @@ pub enum Trouble {
     Status(u16),
     /// Send this many body bytes, then drop the connection; once.
     CutAfter(u64),
+    /// Ignore a `Range` header and send the whole file with 200, as some servers do.
+    IgnoreRange,
 }
 
 /// The running server.
@@ -223,10 +225,13 @@ fn serve(
         return respond(&mut stream, 404, "Not Found", "Content-Length: 0\r\n");
     };
     let len = file.metadata()?.len();
-    let asked = headers
-        .get("range")
-        .and_then(Value::as_str)
-        .map_or(Asked::Whole, |r| range(r, len));
+    let asked = match planned {
+        Some(Trouble::IgnoreRange) => Asked::Whole,
+        _ => headers
+            .get("range")
+            .and_then(Value::as_str)
+            .map_or(Asked::Whole, |r| range(r, len)),
+    };
     let (status, start, end) = match asked {
         Asked::Whole => (200, 0, len.saturating_sub(1)),
         Asked::Part(s, e) => (206, s, e),

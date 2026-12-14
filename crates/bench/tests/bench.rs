@@ -517,6 +517,23 @@ fn the_http_server_serves_ranges_and_records_requests() {
     assert_eq!((whole, body.as_str()), (0, "0123456789"));
     let (suffix, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", "-r", "-3", &url]);
     assert_eq!((suffix, body.as_str()), (0, "789"));
+    // A server that ignores ranges sends the whole file with 200.
+    bench.http_trouble("/host/f", bench::fakes::http::Trouble::IgnoreRange);
+    let (_, answer) = run(
+        &bench,
+        "curl",
+        &[
+            "-sS",
+            "--noproxy",
+            "*",
+            "-r",
+            "4-",
+            "-w",
+            " %{http_code}",
+            &url,
+        ],
+    );
+    assert_eq!(answer, "0123456789 200");
     bench.stop().unwrap();
 
     let off = start(&Options::new(Kind::X11).only(&[]));

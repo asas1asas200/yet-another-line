@@ -9,6 +9,7 @@ use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
 use crate::records::{Record, kind};
+use crate::runtime::Probe;
 
 /// The overall states, as the `state` key reports them.
 pub mod state {
@@ -20,8 +21,8 @@ pub mod state {
     pub const RUNNING: &str = "running";
 }
 
-/// Builds the status record of one Environment.
-pub fn snapshot(paths: &Paths, environment: &str) -> Record {
+/// Builds the status record of one Environment and the Runtime it would run on.
+pub fn snapshot(paths: &Paths, environment: &str, probe: &mut Probe) -> Record {
     let dir = paths.environment(environment);
     let installed = dir.join("stamp.toml").is_file();
     let members = procs::members(&dir.join("prefix"));
@@ -37,17 +38,21 @@ pub fn snapshot(paths: &Paths, environment: &str) -> Record {
     } else {
         state::NOT_INSTALLED
     };
-    Record::new(kind::STATUS)
+    let mut record = Record::new(kind::STATUS)
         .field("environment", environment)
         .field("state", state)
         .field("installed", if installed { "yes" } else { "no" })
-        .field("session", session)
+        .field("session", session);
+    for (key, value) in probe.fields(paths) {
+        record = record.field(key, value);
+    }
+    record
 }
 
-/// `yal status`. It reads no settings yet, so a damaged configuration file cannot hide the
-/// state.
+/// `yal status`. A damaged configuration file cannot hide the state: only the keys that depend on
+/// a setting become unknown.
 pub fn run(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
-    out.record(&snapshot(paths, environment));
+    out.record(&snapshot(paths, environment, &mut Probe::default()));
     Ok(())
 }
 
@@ -59,8 +64,9 @@ pub const WATCH_INTERVAL: Duration = Duration::from_millis(500);
 /// Like any watch, one whose output goes to a file or to `/dev/null` runs until it is stopped.
 pub fn watch(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
     let mut last: Option<Record> = None;
+    let mut probe = Probe::default();
     loop {
-        let now = snapshot(paths, environment);
+        let now = snapshot(paths, environment, &mut probe);
         if last.as_ref() != Some(&now) {
             out.record(&now);
             last = Some(now);

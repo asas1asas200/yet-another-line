@@ -10,7 +10,7 @@ A record is one line that starts with `@@`, a kind, and then fields:
 
 ```text
 @@status environment=default state=not-installed installed=no session=stopped
-@@progress step=runtime done=1048576 total=97860312
+@@progress step=download done=1048576 total=97860312
 @@error code=config/unknown-key message="There is no setting with that name." reason=no.such.key
 ```
 
@@ -33,6 +33,8 @@ Any line that is not a well-formed record is text for a person.
 | `error` | A failure: `code` from the registry, its English `message`, and a `reason` for this occurrence. |
 | `config` | One setting: `key`, `value`, `default`, `set` (`yes` when the file sets it) and `restart` (`yes` when a change reaches a running application only after it restarts). |
 | `code` | One entry of the error-code registry, from `yal codes`. |
+| `runtime` | One Runtime, from `yal runtime list`, `use` and `update`: `id`, `source` (`managed`, `system` or `path`), `installed` and `recommended` (each `yes` or `no`), `selected` (`yes`, `no`, or `unknown` when the configuration cannot be read), `version` (its Wine version as it answers now, empty when it does not) and `path` (its `wine`, empty when absent). |
+| `manifest` | One Runtime the manifest names, from the hidden `yal runtime manifest` for build and test tools: `id`, `wine`, `url`, `sha256`, `size`, `unpacked`, `recommended`. |
 
 Later commands add kinds of their own; a reader ignores kinds it does not know. Text lines that
 would read as records, such as a command line echoed in an error message, are written with a
@@ -60,3 +62,19 @@ generated from it. A command exits non-zero exactly when it emitted an error rec
 | `state` | `not-installed`, `stopped` (installed, no Session) or `running`. |
 | `installed` | `yes` or `no`. |
 | `session` | `stopped` or `running`. |
+| `runtime.id` | The selected Runtime: a Managed runtime's identifier, `system`, or the path the user gave. |
+| `runtime.source` | `managed`, `system` or `path`. |
+| `runtime.state` | `ready` (present and answering with its version), `missing`, `broken` (present but not answering) or `unknown` (the selection cannot be read). |
+| `runtime.version` | The Wine version it answers with, such as `11.21`; empty unless `ready`. |
+
+Every status record carries every key, empty when there is no value, so a merging reader never
+keeps a value that is no longer true.
+
+## Progress steps
+
+| Step | Units |
+|---|---|
+| `download` | Bytes of the file received, counting what an earlier attempt kept. |
+| `verify` | Bytes checked against the SHA-256. |
+| `unpack` | Bytes of files written. |
+| `wait` | No numbers: another install of a Runtime is under way, and this one waits for it. |

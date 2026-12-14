@@ -50,6 +50,38 @@
         "message": "YAL_ROOT is set to a relative path.",
         "remedy": "Set YAL_ROOT to an absolute path, or unset it."
       },
+      "runtime/bad-manifest": {
+        "message": "The list of Runtimes yal can install could not be read.",
+        "remedy": "If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it."
+      },
+      "runtime/download-failed": {
+        "message": "The Runtime could not be downloaded.",
+        "remedy": "Check the network connection and any proxy settings, then try again. The download resumes where it stopped."
+      },
+      "runtime/cache-failed": {
+        "message": "The download could not be kept in the cache folder.",
+        "remedy": "Check that the disk is not full and the cache folder is writable, then try again."
+      },
+      "runtime/checksum-mismatch": {
+        "message": "The downloaded Runtime is not the one yal expects, so it was discarded.",
+        "remedy": "Try again. If it happens again, something between you and the server changes the file: report it."
+      },
+      "runtime/unsafe-archive": {
+        "message": "The Runtime's archive holds something yal does not unpack, such as a file or link that reaches outside the Runtime's folder, so nothing was installed.",
+        "remedy": "Report it, and do not use this archive."
+      },
+      "runtime/unpack-failed": {
+        "message": "The Runtime could not be unpacked.",
+        "remedy": "Check that the disk is not full and the data folder is writable, then try again."
+      },
+      "runtime/not-found": {
+        "message": "There is no such Runtime.",
+        "remedy": "Choose one of the Runtimes that are listed."
+      },
+      "runtime/not-runnable": {
+        "message": "That Runtime does not run on this system.",
+        "remedy": "Choose another Runtime. A Wine you chose by its path may not be a working Wine; a downloaded one may need a library this system lacks."
+      },
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."

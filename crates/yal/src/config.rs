@@ -34,6 +34,8 @@ pub enum Kind {
     },
     /// Any single line of text.
     Text,
+    /// A Runtime: `recommended`, `system`, a Managed runtime's identifier or an absolute path.
+    Runtime,
 }
 
 /// One setting in the registry.
@@ -59,6 +61,14 @@ pub const SETTINGS: &[Setting] = &[
         default: "system",
         restart: false,
         summary: "The Launcher window's language; system follows the Host's locale.",
+    },
+    Setting {
+        key: crate::runtime::SETTING,
+        kind: Kind::Runtime,
+        default: crate::runtime::RECOMMENDED,
+        restart: true,
+        summary: "The Runtime applications run on: recommended, system, the identifier of a \
+                  Managed runtime, or the absolute path of a Wine.",
     },
 ];
 
@@ -116,6 +126,12 @@ impl Setting {
                     Ok(raw.to_owned())
                 }
             }
+            Kind::Runtime => {
+                if raw.chars().any(char::is_control) {
+                    return Err(format!("{} takes one line of text", self.key));
+                }
+                crate::runtime::Choice::parse(raw).map(|_| raw.to_owned())
+            }
         }
     }
 
@@ -123,7 +139,7 @@ impl Setting {
         match self.kind {
             Kind::Bool => value(canonical == "true"),
             Kind::Integer { .. } => value(canonical.parse::<i64>().unwrap_or_default()),
-            Kind::Choice(_) | Kind::Text => value(canonical),
+            Kind::Choice(_) | Kind::Text | Kind::Runtime => value(canonical),
         }
     }
 
@@ -131,7 +147,7 @@ impl Setting {
         let text = match self.kind {
             Kind::Bool => item.as_bool()?.to_string(),
             Kind::Integer { .. } => item.as_integer()?.to_string(),
-            Kind::Choice(_) | Kind::Text => item.as_str()?.to_owned(),
+            Kind::Choice(_) | Kind::Text | Kind::Runtime => item.as_str()?.to_owned(),
         };
         self.validate(&text).ok()
     }
@@ -192,6 +208,12 @@ impl Config {
     /// Changes one setting in the file: reads it, changes it and writes it back while holding a
     /// lock, so two changes at once cannot lose either.
     pub fn edit(paths: &Paths, key: &str, raw: &str) -> Result<Entry, Failure> {
+        if let Some(setting) = lookup(key) {
+            let canonical = setting
+                .validate(raw)
+                .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
+            check_on_host(paths, setting, &canonical)?;
+        }
         let dir = paths.config.clone();
         let _lock = lock_dir(&dir)?;
         let mut config = Self::load(paths)?;
@@ -349,6 +371,14 @@ impl Config {
             .filter(|name| is_name(name) && lookup(&pattern.replace('*', name)).is_some())
             .collect()
     }
+}
+
+/// Checks a value against the Host as well as against its form: a Runtime must be there and run.
+fn check_on_host(paths: &Paths, setting: &Setting, value: &str) -> Result<(), Failure> {
+    if setting.kind == Kind::Runtime {
+        crate::runtime::check_choice(paths, value)?;
+    }
+    Ok(())
 }
 
 /// Holds an exclusive lock on a directory until the returned handle is dropped.
@@ -558,5 +588,23 @@ mod tests {
         );
         assert!(s(Kind::Integer { min: 1, max: 3 }).validate("4").is_err());
         assert!(s(Kind::Text).validate("two\nlines").is_err());
+        assert_eq!(
+            s(Kind::Runtime).validate("/opt/wine"),
+            Ok("/opt/wine".into())
+        );
+        for bad in ["Wine 9", "relative/path", "/two\nlines", ""] {
+            assert!(s(Kind::Runtime).validate(bad).is_err(), "{bad}");
+        }
+    }
+    #[test]
+    fn a_stored_value_that_does_not_fit_gives_way_to_the_default() {
+        let c = config(
+            "schema = 1\n[general]\nlanguage = \"klingon\"\n[runtime]\nselected = \"Wine 9\"\n",
+        );
+        for key in ["general.language", "runtime.selected"] {
+            let e = c.get(key).unwrap();
+            assert!(!e.is_set, "{key}");
+            assert_eq!(e.value, e.setting.default, "{key}");
+        }
     }
 }

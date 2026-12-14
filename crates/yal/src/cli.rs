@@ -10,7 +10,7 @@ use crate::config::Config;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{DEFAULT_ENVIRONMENT, status, version};
+use crate::{DEFAULT_ENVIRONMENT, runtime, status, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -36,6 +36,9 @@ pub enum Command {
     /// Read or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// List, select and install Runtimes: the Wine builds applications run on.
+    #[command(subcommand)]
+    Runtime(RuntimeCommand),
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -63,6 +66,25 @@ pub enum ConfigCommand {
         /// The new value.
         value: String,
     },
+}
+
+/// `yal runtime`.
+#[derive(Debug, Subcommand)]
+pub enum RuntimeCommand {
+    /// List the installed Runtimes, the recommended one, the System runtime and the selected
+    /// one, each with its Wine version.
+    List,
+    /// Select a Runtime: `recommended`, `system`, a Managed runtime's identifier, or the absolute
+    /// path of a Wine (its `wine` or the directory that holds `bin/wine`).
+    Use {
+        /// What to select.
+        runtime: String,
+    },
+    /// Download, verify and install the recommended Runtime unless it is installed already.
+    Update,
+    /// Print the manifest's Runtimes, for build and test tools.
+    #[command(hide = true)]
+    Manifest,
 }
 
 /// Runs the command line of this process.
@@ -137,6 +159,14 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             status::watch(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out)
         }
         Command::Config(action) => config_command(&Paths::from_env()?, action, out),
+        Command::Runtime(action) => match action {
+            RuntimeCommand::List => runtime::list(&Paths::from_env()?, out),
+            RuntimeCommand::Use { runtime: choice } => {
+                runtime::select(&Paths::from_env()?, &choice, out)
+            }
+            RuntimeCommand::Update => runtime::update(&Paths::from_env()?, out),
+            RuntimeCommand::Manifest => runtime::print_manifest(out),
+        },
     }
 }
 

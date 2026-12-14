@@ -1,0 +1,21 @@
+# The Runtimes this build of yal can install, and the one it recommends. yal embeds this file;
+# `docs/runtime.md` explains each field and how to move the pin.
+#
+# The first pin is Kron4ek's build of upstream Wine 11.21, flavour `amd64-wow64`:
+# - 64-bit with the new WoW64 mode, so 32-bit Windows programs run without any 32-bit library on
+#   the Host;
+# - plain upstream Wine with no patches, the same version the integration research examined;
+# - built to run on glibc 2.27 and later, older than the oldest supported Host (glibc 2.35);
+# - a single archive of about 98 MB that runs from any directory.
+# See ADR 0005 for why yal pins a Wine of its own.
+schema = 1
+recommended = "kron4ek-11.21-wow64"
+
+[[runtime]]
+id = "kron4ek-11.21-wow64"
+wine = "11.21"
+url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"
+sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"
+size = 97860312
+unpacked = 845216171
+root = "wine-11.21-amd64-wow64"

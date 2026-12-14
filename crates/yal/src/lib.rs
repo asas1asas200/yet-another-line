@@ -10,7 +10,9 @@ pub mod config;
 pub mod out;
 pub mod paths;
 pub mod procs;
+pub mod progress;
 pub mod records;
+pub mod runtime;
 pub mod status;
 pub mod version;
 

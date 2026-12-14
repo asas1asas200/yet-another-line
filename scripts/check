@@ -43,11 +43,13 @@ part "launcher build" npm --prefix launcher run --silent build
 part "launcher browser tests" npm --prefix launcher run --silent test:e2e
 part "rust formatting" cargo fmt --all -- --check
 part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
+# The Runtime tests serve archives from a local server; the first run downloads them once.
+part "test assets" scripts/fetch-test-assets
 part "rust tests" cargo test --workspace --locked
 part "static build of yal" cargo build --release --locked -p yal --target "$MUSL_TARGET"
 part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test static_binary -- --ignored
 part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
-    cargo test --locked -p yal --test cli
+    cargo test --locked -p yal --test cli --test runtime --test runtime_pinned
 
 printf '\nAll checks passed.\n'

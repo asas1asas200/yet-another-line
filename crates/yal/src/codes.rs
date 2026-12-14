@@ -92,6 +92,30 @@ registry! {
     PATHS_RELATIVE_ROOT: "paths/relative-root" =>
         "YAL_ROOT is set to a relative path.",
         "Set YAL_ROOT to an absolute path, or unset it.";
+    RUNTIME_BAD_MANIFEST: "runtime/bad-manifest" =>
+        "The list of Runtimes yal can install could not be read.",
+        "If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it.";
+    RUNTIME_DOWNLOAD_FAILED: "runtime/download-failed" =>
+        "The Runtime could not be downloaded.",
+        "Check the network connection and any proxy settings, then try again; the download resumes where it stopped.";
+    RUNTIME_CACHE_FAILED: "runtime/cache-failed" =>
+        "The download could not be kept in the cache directory.",
+        "Check that the disk is not full and the cache directory is writable, then try again.";
+    RUNTIME_CHECKSUM_MISMATCH: "runtime/checksum-mismatch" =>
+        "The downloaded Runtime is not the one yal expects, so it was discarded.",
+        "Try again. If it happens again, something between you and the server changes the file: report it.";
+    RUNTIME_UNSAFE_ARCHIVE: "runtime/unsafe-archive" =>
+        "The Runtime's archive holds something yal does not unpack, such as a file or link that reaches outside the Runtime's directory, so nothing was installed.",
+        "Report it; do not use this archive.";
+    RUNTIME_UNPACK_FAILED: "runtime/unpack-failed" =>
+        "The Runtime could not be unpacked.",
+        "Check that the disk is not full and the data directory is writable, then try again.";
+    RUNTIME_NOT_FOUND: "runtime/not-found" =>
+        "There is no such Runtime.",
+        "Run `yal runtime list` to see the Runtimes you can select.";
+    RUNTIME_NOT_RUNNABLE: "runtime/not-runnable" =>
+        "That Runtime does not run on this system.",
+        "Select another Runtime. A Wine you selected by path may not be a working Wine; a downloaded one may need a library this system lacks.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

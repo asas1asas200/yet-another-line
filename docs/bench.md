@@ -26,7 +26,7 @@ Each Bench carries fakes that record what they receive; each can be switched off
 | `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`) | registrations, each item's properties after every change, removals |
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
-| `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail or cut a transfer |
+| `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, cut a transfer or ignore ranges |
 
 Recordings live in the Bench's `rec` directory as JSON lines. The HTTP server serves the Bench's
 `www` directory; inside the Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches

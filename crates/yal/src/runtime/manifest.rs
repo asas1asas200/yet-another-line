@@ -1,0 +1,276 @@
+//! The manifest: the Runtimes this build can install, by identifier, address and checksum, and
+//! the one it recommends.
+//!
+//! yal embeds `manifest.toml`. `YAL_RUNTIME_MANIFEST` names another file instead, for trying a new
+//! pin before it is built in, and for tests.
+
+use std::path::Path;
+
+use toml_edit::{DocumentMut, Item};
+
+use crate::codes;
+use crate::out::Failure;
+
+/// The variable that names a manifest to use instead of the built-in one.
+pub const MANIFEST_VAR: &str = "YAL_RUNTIME_MANIFEST";
+
+/// The manifest this build carries.
+pub const BUILT_IN: &str = include_str!("manifest.toml");
+
+/// The schema version of the manifest format.
+pub const SCHEMA: i64 = 1;
+
+/// One Runtime the manifest names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Its identifier, which is also its directory's name once installed.
+    pub id: String,
+    /// The Wine version it carries, as `wine --version` reports it without the `wine-` prefix.
+    pub wine: String,
+    /// Where its archive is downloaded from: HTTPS only.
+    pub url: String,
+    /// The archive's SHA-256, in lowercase hexadecimal.
+    pub sha256: String,
+    /// The archive's size in bytes: a download that grows past it is stopped.
+    pub size: u64,
+    /// The total size of the files it unpacks to, when known.
+    pub unpacked: Option<u64>,
+    /// The one directory at the top of the archive that holds the Runtime.
+    pub root: String,
+}
+
+/// The parsed manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    /// The identifier of the Runtime this build recommends.
+    pub recommended: String,
+    /// Every Runtime it names.
+    pub runtimes: Vec<Entry>,
+}
+
+impl Manifest {
+    /// The manifest in effect: the file `YAL_RUNTIME_MANIFEST` names, else the built-in one.
+    pub fn load() -> Result<Self, Failure> {
+        match std::env::var_os(MANIFEST_VAR) {
+            Some(path) => Self::read(Path::new(&path)),
+            None => Self::parse(BUILT_IN).map_err(|e| {
+                Failure::new(
+                    codes::RUNTIME_BAD_MANIFEST,
+                    format!("built-in manifest: {e}"),
+                )
+            }),
+        }
+    }
+
+    /// Reads a manifest file.
+    pub fn read(path: &Path) -> Result<Self, Failure> {
+        let text = std::fs::read_to_string(path).map_err(|e| {
+            Failure::new(
+                codes::RUNTIME_BAD_MANIFEST,
+                format!("{}: {e}", path.display()),
+            )
+        })?;
+        Self::parse(&text).map_err(|e| {
+            Failure::new(
+                codes::RUNTIME_BAD_MANIFEST,
+                format!("{}: {e}", path.display()),
+            )
+        })
+    }
+
+    /// Parses a manifest's text.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let doc: DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| e.message().to_owned())?;
+        match doc.get("schema").and_then(Item::as_integer) {
+            Some(SCHEMA) => {}
+            Some(other) => return Err(format!("schema {other} is not {SCHEMA}")),
+            None => return Err("no schema".into()),
+        }
+        let recommended = string(doc.as_item(), "recommended")?;
+        let mut runtimes = Vec::new();
+        if let Some(list) = doc.get("runtime") {
+            let tables = list
+                .as_array_of_tables()
+                .ok_or("runtime must be an array of tables")?;
+            for table in tables {
+                runtimes.push(entry(&Item::Table(table.clone()))?);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for runtime in &runtimes {
+            if !seen.insert(runtime.id.as_str()) {
+                return Err(format!("{} is named twice", runtime.id));
+            }
+        }
+        if !runtimes.iter().any(|r| r.id == recommended) {
+            return Err(format!(
+                "the recommended Runtime {recommended} is not named"
+            ));
+        }
+        Ok(Self {
+            recommended,
+            runtimes,
+        })
+    }
+
+    /// The entry with this identifier.
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.runtimes.iter().find(|r| r.id == id)
+    }
+
+    /// The recommended entry.
+    pub fn recommended(&self) -> &Entry {
+        self.get(&self.recommended)
+            .expect("parse checks that the recommended Runtime is named")
+    }
+}
+
+fn string(item: &Item, key: &str) -> Result<String, String> {
+    item.get(key)
+        .and_then(Item::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{key} is missing or not text"))
+}
+
+fn size(item: &Item, key: &str) -> Result<Option<u64>, String> {
+    match item.get(key) {
+        None => Ok(None),
+        Some(value) => value
+            .as_integer()
+            .and_then(|n| u64::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be a number of bytes")),
+    }
+}
+
+fn entry(item: &Item) -> Result<Entry, String> {
+    let id = string(item, "id")?;
+    if !is_id(&id) {
+        return Err(format!(
+            "{id:?} is not an identifier: lowercase letters, digits, dots and dashes"
+        ));
+    }
+    let url = string(item, "url")?;
+    if !url.starts_with("https://") {
+        return Err(format!("{id}: the address must start with https://"));
+    }
+    let sha256 = string(item, "sha256")?;
+    if sha256.len() != 64
+        || !sha256
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(format!(
+            "{id}: sha256 must be 64 lowercase hexadecimal digits"
+        ));
+    }
+    let root = string(item, "root")?;
+    if root.is_empty() || root.contains('/') || root == "." || root == ".." {
+        return Err(format!("{id}: root must be one directory name"));
+    }
+    Ok(Entry {
+        wine: string(item, "wine")?,
+        size: size(item, "size")?.ok_or("size is missing: the archive's size in bytes")?,
+        unpacked: size(item, "unpacked")?,
+        id,
+        url,
+        sha256,
+        root,
+    })
+}
+
+/// Whether `id` can name a Managed runtime: it becomes a directory name.
+pub fn is_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    id.len() <= 64
+        && matches!(chars.next(), Some('a'..='z' | '0'..='9'))
+        && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '.' | '-'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"
+schema = 1
+recommended = "a-1.0"
+
+[[runtime]]
+id = "a-1.0"
+wine = "1.0"
+url = "https://example.org/a.tar.xz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+size = 1000
+root = "a"
+"#;
+
+    #[test]
+    fn the_built_in_manifest_parses_and_pins_one_runtime() {
+        let manifest = Manifest::parse(BUILT_IN).unwrap();
+        let pin = manifest.recommended();
+        assert!(pin.url.starts_with("https://"));
+        assert_eq!(pin.sha256.len(), 64);
+        assert!(pin.size > 0 && pin.unpacked.is_some());
+    }
+
+    #[test]
+    fn a_good_manifest_parses() {
+        let manifest = Manifest::parse(GOOD).unwrap();
+        assert_eq!(manifest.recommended().root, "a");
+        assert_eq!(manifest.recommended().size, 1000);
+        assert_eq!(manifest.recommended().unpacked, None);
+    }
+
+    #[test]
+    fn bad_manifests_are_refused_with_a_reason() {
+        let cases = [
+            (GOOD.replace("schema = 1", "schema = 2"), "schema 2"),
+            (GOOD.replace("https://", "http://"), "https://"),
+            (GOOD.replace("\"0000", "\"zz00"), "sha256"),
+            (
+                GOOD.replace("id = \"a-1.0\"", "id = \"../a\""),
+                "identifier",
+            ),
+            (GOOD.replace("root = \"a\"", "root = \"a/b\""), "root"),
+            (GOOD.replace("size = 1000\n", ""), "size is missing"),
+            (GOOD.replace("size = 1000", "size = -1"), "number of bytes"),
+            (
+                GOOD.replace("recommended = \"a-1.0\"", "recommended = \"b\""),
+                "not named",
+            ),
+            (
+                format!(
+                    "{GOOD}\n[[runtime]]\nid = \"a-1.0\"\nwine = \"1\"\nurl = \"https://e/a\"\nsha256 = \"{}\"\nsize = 1\nroot = \"a\"\n",
+                    "0".repeat(64)
+                ),
+                "twice",
+            ),
+        ];
+        for (text, want) in cases {
+            let err = Manifest::parse(&text).unwrap_err();
+            assert!(err.contains(want), "{err} lacks {want}");
+        }
+    }
+
+    #[test]
+    fn identifiers_are_safe_directory_names() {
+        for good in ["kron4ek-11.21-wow64", "a", "0.1"] {
+            assert!(is_id(good), "{good}");
+        }
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "A",
+            "a/b",
+            "a b",
+            "-a",
+            &"a".repeat(65),
+        ] {
+            assert!(!is_id(bad), "{bad}");
+        }
+    }
+}
