@@ -20,7 +20,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use bench::{Bench, Kind, Options};
-use common::{Run, yal_binary};
+use common::{Run, copy_program, write_program, yal_binary};
 use serde_json::Value;
 use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
@@ -862,9 +862,7 @@ fn yal_of_another_version(dir: &Path) -> (PathBuf, String) {
     patched.extend_from_slice(rest);
     assert_ne!(patched, bytes, "the version is in yal's program");
     let path = dir.join("yal-of-another-version");
-    fs::write(&path, patched).expect("written");
-    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("executable");
+    write_program(&path, &patched);
     assert_eq!(version_of(&path), other);
     (path, other)
 }
@@ -920,8 +918,8 @@ fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending
     // `AppRun`, which runs the image's yal with the arguments.
     let image = f.bench.dir().join("image");
     fs::create_dir_all(image.join("usr/bin")).expect("the image's directories");
-    fs::copy(yal_binary(), image.join("AppRun")).expect("the entry point");
-    fs::copy(yal_binary(), image.join("usr/bin/yal")).expect("the image's yal");
+    copy_program(&yal_binary(), &image.join("AppRun"));
+    copy_program(&yal_binary(), &image.join("usr/bin/yal"));
     let mut through_image = f.bench.command(image.join("AppRun"));
     through_image.arg("status").env("YAL_ROOT", &f.root);
     let run = finish(through_image, SOON);

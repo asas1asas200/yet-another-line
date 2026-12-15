@@ -14,7 +14,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use common::{TestDirs, yal_binary};
+use common::{TestDirs, copy_program, yal_binary};
 
 /// A program that prints its environment, `NAME=value` a line, or ended by NUL bytes with `-0`.
 const ENV: &str = "/usr/bin/env";
@@ -29,7 +29,7 @@ fn image(dirs: &TestDirs, yal: &Path, window: &Path) -> PathBuf {
     let root = dirs.path("image");
     fs::create_dir_all(root.join("usr/bin")).unwrap();
     fs::create_dir_all(root.join("usr/libexec/yal")).unwrap();
-    fs::copy(yal_binary(), root.join("AppRun")).unwrap();
+    copy_program(&yal_binary(), &root.join("AppRun"));
     symlink(yal, root.join("usr/bin/yal")).unwrap();
     symlink(window, root.join("usr/libexec/yal/start-window")).unwrap();
     root

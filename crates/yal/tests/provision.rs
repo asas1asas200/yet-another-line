@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use bench::fakes::http::Trouble;
 use bench::{Bench, Kind, Options};
-use common::{Run, yal_binary};
+use common::{Run, write_program, yal_binary};
 use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
@@ -818,9 +818,9 @@ fn a_directory_in_the_prefixs_place_is_left_alone() {
 fn fake_wine(dir: &Path) -> PathBuf {
     let wine = dir.join("fake-wine/bin/wine");
     fs::create_dir_all(wine.parent().expect("a directory")).expect("the fake's directory");
-    fs::write(
+    write_program(
         &wine,
-        "#!/bin/sh\n\
+        b"#!/bin/sh\n\
          case \"$1\" in\n\
          --version) echo wine-11.21 ;;\n\
          wineboot) mkdir -p \"$WINEPREFIX\" && printf 'WINE REGISTRY Version 2\\n#arch=win64\\n' \
@@ -828,10 +828,7 @@ fn fake_wine(dir: &Path) -> PathBuf {
          reg) exit \"${FAKE_REG_EXIT:-1}\" ;;\n\
          *) exit 1 ;;\n\
          esac\n",
-    )
-    .expect("the fake");
-    fs::set_permissions(&wine, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("the fake runs");
+    );
     wine
 }
 

@@ -77,6 +77,38 @@ impl TestDirs {
     }
 }
 
+/// Puts `bytes` at `path` as a program that anyone may run. The test process never holds `path`
+/// open for writing: a program a test writes and then runs can fail to start with `ETXTBSY`
+/// ("Text file busy") when another test's thread forks while the file is open, since the child
+/// holds the descriptor until it starts a program of its own. So the bytes go to a draft beside
+/// it, which is never run, and [`copy_program`] puts the program in place.
+pub fn write_program(path: &Path, bytes: &[u8]) {
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(".draft");
+    let draft = PathBuf::from(draft);
+    std::fs::write(&draft, bytes).expect("the program's draft is written");
+    copy_program(&draft, path);
+    std::fs::remove_file(&draft).expect("the program's draft is removed");
+}
+
+/// Copies the program at `from` to `to`, which anyone may run, through `install`, a process of
+/// its own, so that the test process never holds `to` open for writing ([`write_program`]).
+pub fn copy_program(from: &Path, to: &Path) {
+    let status = Command::new("install")
+        .arg("-m")
+        .arg("0755")
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("install runs");
+    assert!(
+        status.success(),
+        "install {} {}: {status}",
+        from.display(),
+        to.display()
+    );
+}
+
 /// What one run of `yal` produced.
 pub struct Run {
     pub status: i32,

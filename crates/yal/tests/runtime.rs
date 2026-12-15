@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
-use common::{Run, listing, yal_binary};
+use common::{Run, listing, write_program, yal_binary};
 use sha2::{Digest, Sha256};
 
 /// The host the test manifests name; the Bench's mirror serves it.
@@ -569,10 +569,7 @@ fn wine_dir(at: &Path, version: Option<&str>) -> PathBuf {
         Some(version) => fake_wine(version),
         None => b"#!/bin/sh\nexit 1\n".to_vec(),
     };
-    let wine = at.join("bin/wine");
-    let mut file = fs::File::create(&wine).unwrap();
-    file.write_all(&script).unwrap();
-    fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&at.join("bin/wine"), &script);
     at.to_owned()
 }
 
@@ -881,13 +878,11 @@ fn a_second_update_reports_that_it_waits_for_the_first() {
 /// A Wine whose `--version` is a shell fragment of the test's choosing.
 fn scripted_wine(at: &Path, version_answer: &str) -> PathBuf {
     fs::create_dir_all(at.join("bin")).unwrap();
-    let wine = at.join("bin/wine");
-    fs::write(
-        &wine,
-        format!("#!/bin/sh\nif [ \"$1\" = --version ]; then\n{version_answer}\nfi\nexit 3\n"),
-    )
-    .unwrap();
-    fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(
+        &at.join("bin/wine"),
+        format!("#!/bin/sh\nif [ \"$1\" = --version ]; then\n{version_answer}\nfi\nexit 3\n")
+            .as_bytes(),
+    );
     at.to_owned()
 }
 
