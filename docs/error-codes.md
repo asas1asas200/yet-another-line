@@ -162,6 +162,68 @@ A Provisioning step ran, but the Environment is still not as it should be.
 
 **What to do:** Report it with the reason: the step or the App profile needs a fix.
 
+## session
+
+### `session/no-display`
+
+There is no X display to show the application on.
+
+**What to do:** Start yal from your desktop session. On a Wayland desktop, check that XWayland is available.
+
+### `session/start-failed`
+
+The application could not be started.
+
+**What to do:** Try again. If it happens again, report it with the reason.
+
+### `session/no-window`
+
+The application did not show a window in time, so it was stopped.
+
+**What to do:** Try again. On a slow computer, allow it more time with `yal config set session.start_timeout SECONDS`.
+
+### `session/exited-early`
+
+The application ended before it showed a window.
+
+**What to do:** Try again. If it happens again, report it with the session log.
+
+### `session/not-running`
+
+The application is not running.
+
+**What to do:** Start it with `yal start`.
+
+### `session/show-failed`
+
+The application did not show its window.
+
+**What to do:** Try again. If the window still does not come, stop the application with `yal stop` and start it again.
+
+### `session/stop-failed`
+
+Some of the application's programs could not be ended.
+
+**What to do:** Run `yal stop` again. If programs remain, restart the computer.
+
+### `session/supervisor-failed`
+
+yal's Supervisor, which looks after the running application, could not be started or did not answer.
+
+**What to do:** Try again. If it happens again, report it with the reason.
+
+### `session/control-failed`
+
+yal could not reach the Supervisor through its control socket.
+
+**What to do:** Check that the directory named in the reason is writable, then try again.
+
+### `session/bad-request`
+
+The Supervisor was sent a request it does not understand.
+
+**What to do:** Send one of the requests the control socket takes: subscribe, start, show or stop.
+
 ## internal
 
 ### `internal/unexpected`

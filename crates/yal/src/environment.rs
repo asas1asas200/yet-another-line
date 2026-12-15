@@ -51,6 +51,16 @@ impl Environment {
         self.dir.join("stamp.toml")
     }
 
+    /// The lock a Provisioning of the Environment holds while it runs.
+    pub fn provision_lock(&self) -> PathBuf {
+        self.dir.join(".provision.lock")
+    }
+
+    /// Whether a Provisioning of the Environment runs now.
+    pub fn provisioning(&self) -> bool {
+        lock_held(&self.provision_lock())
+    }
+
     /// The App profile the configuration names for this Environment.
     pub fn profile(&self, config: &Config) -> Profile {
         let id = config.value(&profile_key(&self.name));
@@ -144,6 +154,13 @@ fn find_ignore_case(dir: &Path, name: &str) -> Option<PathBuf> {
         .filter_map(Result::ok)
         .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
         .map(|e| e.path())
+}
+
+/// Whether a process holds the lock file at `path`: another process, or this one through another
+/// open file. A file that is not there is held by nobody, and is not made.
+pub fn lock_held(path: &Path) -> bool {
+    fs::File::open(path)
+        .is_ok_and(|file| matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
 }
 
 /// Writes a file of the Environment whole or not at all: into `<name>.<pid>` beside it, synced,

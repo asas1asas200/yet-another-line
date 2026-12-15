@@ -1,0 +1,747 @@
+//! A Session under its Supervisor (ticket 07), with the Stand-in on the Managed runtime in both
+//! Bench kinds: `yal start` provisions and returns once a main window is seen; a second start
+//! shows the running application; windows are counted by class in `yal status`; an application
+//! closed to its tray is a running Session that `yal show` brings back; the control socket; an
+//! unrelated Prefix beside the Session; a killed Supervisor and the adoption of its Session; two
+//! Supervisors at once; `yal stop` by each of its levels; a start that sees no window; the clean
+//! child environment; and a session log without the window's title.
+//!
+//! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
+//! (`scripts/fetch-test-assets`); `scripts/check` provides both.
+
+mod common;
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::TcpStream;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use bench::{Bench, Kind, Options};
+use common::{Run, yal_binary};
+use serde_json::Value;
+use yal::records::Record;
+use yal::runtime::manifest::{BUILT_IN, Manifest};
+
+/// The address the Stand-in's profile downloads its installer from.
+const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
+/// How long anything a test waits for may take.
+const SOON: Duration = Duration::from_secs(30);
+/// How long a command that may provision may take.
+const LONG: Duration = Duration::from_secs(300);
+/// A window title that no Structural signal contains.
+const TITLE: &str = "Recognisable-Title-7f3a";
+/// A variable only yal's own process has, as an AppImage's hook would add one.
+const PLANTED: &str = "YAL_TEST_PLANTED=leaked";
+
+fn target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+}
+
+fn assets() -> PathBuf {
+    std::env::var_os("YAL_TEST_ASSETS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| target_dir().join("test-assets"))
+}
+
+/// A file of the built Stand-in.
+fn built(file: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/stand-in")
+        .join(file);
+    assert!(
+        path.is_file(),
+        "{} is missing: run scripts/build-stand-in --here",
+        path.display()
+    );
+    path
+}
+
+fn get<'a>(record: &'a Record, key: &str) -> &'a str {
+    record.get(key).unwrap_or_default()
+}
+
+fn eventually<T>(what: &str, check: impl FnMut() -> Option<T>) -> T {
+    within(SOON, what, check)
+}
+
+fn within<T>(limit: Duration, what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what} did not happen within {limit:?}"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Runs a command to its end, at most `limit`, its output in a file: the programs a Wine program
+/// starts, and the wine server, inherit its output and outlive it, so a pipe would not end.
+fn finish(mut command: Command, limit: Duration) -> Run {
+    let mut out = tempfile::tempfile().expect("a file for the output");
+    let mut child = command
+        .stdout(out.try_clone().expect("a second handle"))
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("the program starts");
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("the program can be waited for") {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{command:?} did not end within {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut stdout = Vec::new();
+    out.seek(SeekFrom::Start(0)).expect("readable");
+    out.read_to_end(&mut stdout).expect("readable");
+    let run = Run::from(Output {
+        status,
+        stdout,
+        stderr: Vec::new(),
+    });
+    run.assert_exit_matches_errors();
+    run
+}
+
+/// Whether a run reported a Session event.
+fn has_event(run: &Run, event: &str) -> bool {
+    run.of_kind("session")
+        .iter()
+        .any(|r| get(r, "event") == event)
+}
+
+/// Whether a process has `entry` (`NAME=value`) in its environment.
+fn environ_has(pid: u32, entry: &str) -> bool {
+    yal::procs::environ_has(pid, entry.as_bytes())
+}
+
+/// The processes whose command line's first two words are a program and `supervise`, with this
+/// root in their environment.
+fn supervisors(root: &Path) -> Vec<u32> {
+    let wanted = format!("YAL_ROOT={}", root.display());
+    let mut found: Vec<u32> = fs::read_dir("/proc")
+        .expect("/proc")
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            cmdline.split(|b| *b == 0).nth(1) == Some(b"supervise".as_slice())
+                && environ_has(*pid, &wanted)
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+fn kill(pid: u32) {
+    signal(pid, rustix::process::Signal::KILL);
+}
+
+fn signal(pid: u32, signal: rustix::process::Signal) {
+    if let Some(pid) = rustix::process::Pid::from_raw(pid as i32) {
+        let _ = rustix::process::kill_process(pid, signal);
+    }
+}
+
+/// Runs a command until it prints a line that begins with `marker` and then `ready` holds, then
+/// kills it; returns what it printed.
+fn kill_at(mut command: Command, marker: &str, ready: impl FnMut() -> Option<()>) -> String {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("the command starts");
+    let stdout = child.stdout.take().expect("its output");
+    let mut printed = String::new();
+    for line in BufReader::new(stdout).lines() {
+        let line = line.expect("a line");
+        printed.push_str(&line);
+        printed.push('\n');
+        if line.starts_with(marker) {
+            eventually("the moment to kill it", ready);
+            let _ = child.kill();
+            break;
+        }
+    }
+    let _ = child.wait();
+    printed
+}
+
+/// The hexadecimal form `YAL_LAUNCH_ENVIRONMENT` takes: `NAME=value` entries, each ended by a NUL.
+fn encode_environment(command: &Command) -> String {
+    let mut bytes = Vec::new();
+    for (name, value) in command.get_envs() {
+        if let Some(value) = value {
+            bytes.extend_from_slice(name.as_encoded_bytes());
+            bytes.push(b'=');
+            bytes.extend_from_slice(value.as_encoded_bytes());
+            bytes.push(0);
+        }
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.
+struct Fixture {
+    bench: Bench,
+    root: PathBuf,
+}
+
+impl Fixture {
+    fn new(kind: Kind) -> Self {
+        let bench = Bench::start(&Options::new(kind)).expect("a Bench");
+        let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+        let pin = manifest.recommended();
+        let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
+        assert!(
+            archive.is_file(),
+            "{} is missing: run scripts/fetch-test-assets",
+            archive.display()
+        );
+        let served = bench.www().join(pin.url.trim_start_matches("https://"));
+        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+        let installer = bench.www().join(INSTALLER);
+        fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
+        fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+        let root = bench.dir().join("yal-root");
+        // The Managed runtimes of earlier runs, so that this test does not unpack one again.
+        let shared = target_dir().join("test-runtime/data/runtimes");
+        fs::create_dir_all(&shared).expect("the shared runtimes");
+        fs::create_dir_all(root.join("data")).expect("the data directory");
+        std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+        Self { bench, root }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = self.bench.command(yal_binary());
+        command.args(args).env("YAL_ROOT", &self.root);
+        command
+    }
+
+    fn yal(&self, args: &[&str]) -> Run {
+        finish(self.command(args), LONG)
+    }
+
+    fn status(&self) -> Record {
+        self.yal(&["status"]).first("status").clone()
+    }
+
+    /// Waits until `yal status` satisfies `check`.
+    fn status_until(&self, what: &str, check: impl Fn(&Record) -> bool) -> Record {
+        eventually(what, || Some(self.status()).filter(|s| check(s)))
+    }
+
+    fn prefix(&self) -> PathBuf {
+        self.root.join("data/environments/default/prefix")
+    }
+
+    fn members(&self) -> Vec<u32> {
+        yal::procs::members(&self.prefix())
+            .iter()
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// The running `stand-in.exe` processes of the Session.
+    fn stand_in(&self) -> Vec<u32> {
+        self.members()
+            .into_iter()
+            .filter(|pid| {
+                yal::procs::image(*pid).is_some_and(|i| i.eq_ignore_ascii_case("stand-in.exe"))
+            })
+            .collect()
+    }
+
+    /// Asks the Stand-in one command on a connection of its own; it must succeed.
+    fn ask(&self, command: &str) -> Value {
+        let port_file = eventually("the Stand-in's control port", || {
+            let users = self.prefix().join("drive_c/users");
+            fs::read_dir(users)
+                .ok()?
+                .filter_map(Result::ok)
+                .map(|u| u.path().join("AppData/Local/YalStandIn/control.port"))
+                .find(|p| p.is_file())
+        });
+        let port: u16 = fs::read_to_string(port_file)
+            .expect("the port")
+            .trim()
+            .parse()
+            .expect("a port number");
+        let stream = eventually("the control interface to answer", || {
+            TcpStream::connect(("127.0.0.1", port)).ok()
+        });
+        stream.set_read_timeout(Some(SOON)).expect("a timeout");
+        let mut writer = stream.try_clone().expect("a second handle");
+        writeln!(writer, "{command}").expect("sent");
+        let mut line = String::new();
+        BufReader::new(stream)
+            .read_line(&mut line)
+            .expect("an answer");
+        let answer: Value = serde_json::from_str(&line).expect("JSON");
+        assert_eq!(answer["ok"], true, "{command}: {answer}");
+        answer
+    }
+
+    fn main_window(&self) -> String {
+        self.ask("state")["main"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The selected Runtime's `wine`.
+    fn wine(&self) -> PathBuf {
+        let list = self.yal(&["runtime", "list"]);
+        let selected = list
+            .of_kind("runtime")
+            .into_iter()
+            .find(|r| get(r, "selected") == "yes")
+            .expect("a selected Runtime");
+        PathBuf::from(get(selected, "path"))
+    }
+
+    /// A Wine command in `prefix`, outside yal, as a person would run one.
+    fn wine_in(&self, prefix: &Path) -> Command {
+        let mut command = self.bench.command(self.wine());
+        command
+            .env("WINEPREFIX", prefix)
+            .env("WINEDEBUG", "-all")
+            .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+    }
+
+    /// Whether a program with this image in `prefix` shows a window on the Bench's display.
+    fn window_of(&self, prefix: &Path, image: &str) -> Option<()> {
+        let windows = self.bench.x11_windows().ok()?;
+        windows
+            .iter()
+            .any(|w| {
+                w.viewable
+                    && w.pid.is_some_and(|pid| {
+                        yal::procs::image(pid).is_some_and(|i| i.eq_ignore_ascii_case(image))
+                            && yal::procs::environ_var(pid, "WINEPREFIX").as_deref()
+                                == Some(prefix.as_os_str().as_encoded_bytes())
+                    })
+            })
+            .then_some(())
+    }
+
+    /// Asks for a stop on the control socket, as a client of it does, and checks that the
+    /// Session ended by `level`.
+    fn stop_over_socket(&self, level: &str) {
+        let socket = self.root.join("run/default.sock");
+        let mut stream = UnixStream::connect(&socket).expect("the control socket");
+        writeln!(stream, "@@request action=stop").expect("sent");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(90)))
+            .expect("a timeout");
+        let mut seen = Vec::new();
+        for line in BufReader::new(stream).lines() {
+            let line = line.expect("a line");
+            let record = Record::parse(&line).unwrap_or_else(|| panic!("not a record: {line:?}"));
+            seen.push(line);
+            assert!(!record.is("error"), "{seen:?}");
+            if record.is("stop") && get(&record, "state") == "done" {
+                assert_eq!(get(&record, "level"), level, "{seen:?}");
+                assert!(self.members().is_empty(), "the Prefix still has programs");
+                return;
+            }
+        }
+        panic!("the Supervisor closed the connection without finishing: {seen:?}");
+    }
+
+    /// Runs `yal stop` and checks that it ended the Session by `level`.
+    fn stop_by(&self, level: &str) {
+        let run = self.yal(&["stop"]);
+        assert_eq!(run.status, 0, "{}", run.stdout);
+        assert!(self.members().is_empty(), "the Prefix still has programs");
+        let done = run
+            .of_kind("stop")
+            .into_iter()
+            .find(|r| get(r, "state") == "done")
+            .unwrap_or_else(|| panic!("no stop record in {}", run.stdout));
+        assert_eq!(get(done, "level"), level, "{}", run.stdout);
+    }
+
+    fn start(&self) -> Run {
+        let run = self.yal(&["start"]);
+        assert_eq!(run.status, 0, "{}", run.stdout);
+        run
+    }
+}
+
+fn exercise(kind: Kind) {
+    let f = Fixture::new(kind);
+
+    // A Provisioning interrupted while its installer runs leaves programs in the Prefix for a
+    // while. They are Provisioning's, not a Session: `yal status` neither counts nor adopts them.
+    let installer_runs = || {
+        yal::procs::of_prefix(&f.prefix())
+            .iter()
+            .any(|p| {
+                yal::procs::image(p.pid)
+                    .is_some_and(|i| i.eq_ignore_ascii_case("stand-in-setup.exe"))
+            })
+            .then_some(())
+    };
+    let interrupted = kill_at(
+        f.command(&["provision"]),
+        "@@progress step=install",
+        installer_runs,
+    );
+    assert!(
+        interrupted.contains("@@progress step=install"),
+        "{interrupted}"
+    );
+    let leftovers = eventually("the interrupted run's programs", || {
+        let left = yal::procs::of_prefix(&f.prefix());
+        (!left.is_empty()).then_some(left)
+    });
+    assert!(leftovers.iter().all(|p| p.provisioning), "{leftovers:?}");
+    let status = f.status();
+    assert_eq!(get(&status, "session"), "stopped", "{status:?}");
+    assert_eq!(get(&status, "supervisor"), "none", "{status:?}");
+    assert_eq!(get(&status, "processes"), "0", "{status:?}");
+    assert!(
+        !yal::procs::of_prefix(&f.prefix()).is_empty(),
+        "the leftovers ended before the status was taken"
+    );
+    assert!(
+        supervisors(&f.root).is_empty(),
+        "a Supervisor adopted Provisioning's programs"
+    );
+
+    // `yal start` finishes the Provisioning, starts a detached Supervisor, and answers once the
+    // first main window is seen. Its launch environment is the one YAL_LAUNCH_ENVIRONMENT holds,
+    // as the AppImage passes it; a variable only yal's own process has reaches nothing.
+    let mut command = f.command(&["start"]);
+    let launch = encode_environment(&command);
+    let (name, value) = PLANTED.split_once('=').expect("NAME=value");
+    command
+        .env(name, value)
+        .env("YAL_LAUNCH_ENVIRONMENT", launch);
+    let started = finish(command, LONG);
+    assert_eq!(started.status, 0, "{}", started.stdout);
+    assert!(has_event(&started, "started"), "{}", started.stdout);
+    assert!(
+        !started.of_kind("step").is_empty(),
+        "start did not provision"
+    );
+    let status = f.status();
+    assert_eq!(get(&status, "state"), "running", "{status:?}");
+    assert_eq!(get(&status, "supervisor"), "running", "{status:?}");
+    assert_eq!(get(&status, "windows.main"), "1", "{status:?}");
+    let stand_in = f.stand_in();
+    assert_eq!(stand_in.len(), 1, "{stand_in:?}");
+    let supervisor = supervisors(&f.root);
+    assert_eq!(supervisor.len(), 1, "{supervisor:?}");
+    for pid in f.members().into_iter().chain(supervisor.iter().copied()) {
+        assert!(
+            !environ_has(pid, PLANTED),
+            "process {pid} got the planted variable"
+        );
+    }
+    // A Host program the application starts: the opener, through Wine.
+    f.ask("link");
+    let opened = eventually("the opener to be called", || {
+        f.bench.opened().into_iter().next()
+    });
+    assert!(
+        !opened.env.iter().any(|e| e == PLANTED),
+        "the opener got it"
+    );
+    f.ask(&format!("title {TITLE}"));
+
+    // Windows are counted by class.
+    f.ask("popup");
+    f.status_until("a Popup to be counted", |s| get(s, "windows.popup") == "1");
+    f.ask("close-popups");
+    f.status_until("the Popup to go", |s| get(s, "windows.popup") == "0");
+
+    // A second start starts nothing and shows the window.
+    f.ask("hide");
+    f.status_until("the main window to hide", |s| get(s, "windows.main") == "0");
+    let again = f.start();
+    assert!(has_event(&again, "shown"), "{}", again.stdout);
+    assert_eq!(f.main_window(), "shown");
+    // Started again, the Stand-in hands over to the running one and ends.
+    eventually("the second Stand-in to hand over and end", || {
+        (f.stand_in() == stand_in).then_some(())
+    });
+    assert_eq!(supervisors(&f.root), supervisor, "a second Supervisor runs");
+
+    // Closed to its tray, the application is a running Session, and `yal show` brings it back.
+    f.ask("close");
+    let hidden = f.status_until("the main window to close", |s| {
+        get(s, "windows.main") == "0"
+    });
+    assert_eq!(get(&hidden, "state"), "running", "{hidden:?}");
+    let shown = f.yal(&["show"]);
+    assert_eq!(shown.status, 0, "{}", shown.stdout);
+    assert!(has_event(&shown, "shown"), "{}", shown.stdout);
+    assert_eq!(f.main_window(), "shown");
+
+    // The control socket speaks the record protocol: a subscription gets the status and each
+    // change; a request it does not know is refused with a code.
+    let socket = f.root.join("run/default.sock");
+    let mut subscription = UnixStream::connect(&socket).expect("the control socket");
+    writeln!(subscription, "@@request action=subscribe").expect("sent");
+    subscription
+        .set_read_timeout(Some(SOON))
+        .expect("a timeout");
+    let mut reader = BufReader::new(subscription.try_clone().expect("a second handle"));
+    let mut next = || {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("a record");
+        Record::parse(line.trim_end()).unwrap_or_else(|| panic!("not a record: {line:?}"))
+    };
+    let first = next();
+    assert!(first.is("status"), "{first:?}");
+    f.ask("popup");
+    let deadline = Instant::now() + SOON;
+    while get(&next(), "windows.popup") != "1" {
+        assert!(Instant::now() < deadline, "no status with the Popup");
+    }
+    f.ask("close-popups");
+    drop(subscription);
+    let mut bad = UnixStream::connect(&socket).expect("the control socket");
+    writeln!(bad, "@@request action=dance").expect("sent");
+    let mut line = String::new();
+    BufReader::new(bad).read_line(&mut line).expect("an answer");
+    let refusal = Record::parse(line.trim_end()).expect("a record");
+    assert_eq!(get(&refusal, "code"), "session/bad-request", "{line}");
+
+    // A program of the Session's Prefix that is not the application's: its process is the
+    // Session's, its window is not the application's.
+    let mut helper = f
+        .wine_in(&f.prefix())
+        .arg("notepad")
+        .spawn()
+        .expect("Notepad starts");
+    eventually("Notepad's window in the Session's Prefix", || {
+        f.window_of(&f.prefix(), "notepad.exe")
+    });
+    let with_helper = f.status_until("Notepad to be counted among the processes", |s| {
+        get(s, "processes") == f.members().len().to_string()
+    });
+    assert_eq!(get(&with_helper, "windows.main"), "1", "{with_helper:?}");
+    for process in yal::procs::members(&f.prefix()) {
+        if yal::procs::image(process.pid).is_some_and(|i| i.eq_ignore_ascii_case("notepad.exe")) {
+            kill(process.pid);
+        }
+    }
+    let _ = helper.wait();
+
+    // Beside the Session: the Stand-in itself in a Prefix whose path begins with the Session's
+    // Prefix's, so that only an exact match tells them apart; and a program that is no Wine
+    // program with the Session's Prefix in its environment, as a shell where a person exported
+    // WINEPREFIX. Neither is counted, and none of the stops below touches them.
+    let mut other = f.prefix().into_os_string();
+    other.push("-other");
+    let other = PathBuf::from(other);
+    let mut other_stand_in = f
+        .wine_in(&other)
+        .arg(built("stand-in.exe"))
+        .spawn()
+        .expect("the other Stand-in starts");
+    // Wine makes the other Prefix first, which takes a while.
+    within(LONG, "the other Stand-in's window", || {
+        f.window_of(&other, "stand-in.exe")
+    });
+    let others: Vec<u32> = yal::procs::of_prefix(&other)
+        .iter()
+        .filter(|p| {
+            p.comm.starts_with("wineserver")
+                || yal::procs::image(p.pid).is_some_and(|i| i.eq_ignore_ascii_case("stand-in.exe"))
+        })
+        .map(|p| p.pid)
+        .collect();
+    assert_eq!(others.len(), 2, "the other Stand-in and its wine server");
+    let mut exported = f
+        .bench
+        .command("sleep")
+        .arg("900")
+        .env("WINEPREFIX", f.prefix())
+        .spawn()
+        .expect("a program with the Prefix exported starts");
+    let beside = f.status_until("the Session's own processes to be counted", |s| {
+        get(s, "processes") == f.members().len().to_string()
+    });
+    assert_eq!(get(&beside, "windows.main"), "1", "{beside:?}");
+    assert_eq!(get(&beside, "windows.popup"), "0", "{beside:?}");
+    let members = f.members();
+    assert!(
+        members
+            .iter()
+            .all(|pid| !others.contains(pid) && *pid != exported.id()),
+        "a process beside the Session is counted as the Session's"
+    );
+    let mut untouched = |after: &str| {
+        for pid in &others {
+            assert!(
+                yal::procs::alive(*pid),
+                "{after}: the other Prefix's process {pid} was ended"
+            );
+        }
+        assert!(
+            exported.try_wait().expect("waitable").is_none(),
+            "{after}: the program with the Prefix exported was ended"
+        );
+    };
+
+    // A killed Supervisor leaves the application running; `yal status` adopts the Session.
+    kill(supervisor[0]);
+    eventually("the Supervisor to end", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+    assert_eq!(
+        f.stand_in(),
+        stand_in,
+        "the application ended with its Supervisor"
+    );
+    let adopted = f.status();
+    assert_eq!(get(&adopted, "supervisor"), "running", "{adopted:?}");
+    assert_eq!(get(&adopted, "state"), "running", "{adopted:?}");
+    let adopter = supervisors(&f.root);
+    assert_eq!(adopter.len(), 1, "{adopter:?}");
+    assert_ne!(adopter, supervisor);
+    assert_eq!(
+        f.stand_in(),
+        stand_in,
+        "adoption started the application again"
+    );
+    let log = fs::read_to_string(f.root.join("state/logs/default/session.log")).expect("a log");
+    assert!(log.contains("adopted=yes"), "{log}");
+
+    // So does `yal start`: it shows the window and starts nothing.
+    kill(adopter[0]);
+    eventually("the Supervisor to end", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+    let restarted = f.start();
+    assert!(has_event(&restarted, "shown"), "{}", restarted.stdout);
+    eventually("the second Stand-in to hand over and end", || {
+        (f.stand_in() == stand_in).then_some(())
+    });
+    let by_start = supervisors(&f.root);
+    assert_eq!(by_start.len(), 1, "{by_start:?}");
+    assert_ne!(by_start, adopter);
+
+    // Two Supervisors started at once: exactly one survives.
+    kill(by_start[0]);
+    eventually("the Supervisor to end", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+    let spawn = || -> Child {
+        f.command(&["supervise", "--environment", "default"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("a Supervisor starts")
+    };
+    let mut pair = [spawn(), spawn()];
+    let ended = eventually("one of the two to end", || {
+        pair.iter_mut()
+            .position(|c| matches!(c.try_wait(), Ok(Some(_))))
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(supervisors(&f.root).len(), 1, "not exactly one survived");
+    assert!(
+        pair[1 - ended].try_wait().expect("waitable").is_none(),
+        "the other ended too"
+    );
+    assert_eq!(get(&f.status(), "supervisor"), "running");
+
+    // A stop asked for on the control socket ends the Session by an end of session.
+    f.stop_over_socket("end-session");
+    for pair_child in &mut pair {
+        let _ = pair_child.wait();
+    }
+    untouched("after an end of session");
+
+    // The session log: records only, Structural signals only.
+    let log_dir = f.root.join("state/logs/default");
+    let log = fs::read_to_string(log_dir.join("session.log")).expect("the session log");
+    assert!(
+        !log.contains(TITLE),
+        "the window's title is in the session log"
+    );
+    assert!(log.contains("event=started"), "{log}");
+    assert!(log.contains("@@stop "), "{log}");
+    assert!(log.lines().all(|l| l.starts_with("@@")), "{log}");
+
+    // An application that refuses the end of the session is ended with the wine server; a new
+    // Session moved the earlier log along.
+    f.start();
+    assert!(log_dir.join("session.1.log").is_file());
+    f.ask("end-session refuse");
+    f.stop_by("wineserver");
+    untouched("after the wine server was ended");
+
+    // A wine server that does not answer: the Session is ended by force.
+    f.start();
+    let server = f
+        .members()
+        .into_iter()
+        .find(|pid| {
+            fs::read_to_string(format!("/proc/{pid}/comm"))
+                .is_ok_and(|c| c.starts_with("wineserver"))
+        })
+        .expect("the Session's wine server");
+    signal(server, rustix::process::Signal::STOP);
+    f.stop_by("force");
+    untouched("after the Session was ended by force");
+    let _ = exported.kill();
+    let _ = exported.wait();
+    for process in yal::procs::of_prefix(&other) {
+        kill(process.pid);
+    }
+    let _ = other_stand_in.wait();
+
+    // A start that sees no main window in time fails and leaves nothing running.
+    let set = f.yal(&["config", "set", "session.start_timeout", "5"]);
+    assert_eq!(set.status, 0, "{}", set.stdout);
+    let mut hidden = f.command(&["start"]);
+    hidden.env("YAL_STANDIN_START_HIDDEN", "1");
+    let failed = finish(hidden, LONG);
+    assert_ne!(failed.status, 0, "{}", failed.stdout);
+    assert_eq!(get(failed.first("error"), "code"), "session/no-window");
+    assert!(
+        f.members().is_empty(),
+        "the failed start left programs running"
+    );
+    eventually("the Supervisor to end", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
+    exercise(Kind::X11);
+}
+
+#[test]
+fn a_session_runs_under_its_supervisor_in_a_sway_bench() {
+    exercise(Kind::Sway);
+}

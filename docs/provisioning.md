@@ -23,6 +23,10 @@ record follows, and nothing after that step runs. Running the command again pick
 stopped: a killed run leaves nothing that the next run does not finish or remove.
 
 One Provisioning of an Environment runs at a time: another reports a `wait` step and waits for it.
+While the application runs (`docs/session.md`), `yal provision` changes nothing and fails with
+`provision/prefix-busy` at once; `yal start` provisions only when the application does not run.
+Every Wine process Provisioning starts carries `YAL_PROVISIONING`, so that neither it nor what an
+interrupted run left behind is taken for the application.
 
 Each run first ends and removes what an interrupted run left of a Prefix it was making, whether
 or not the `prefix` step needs applying: its programs are found in the process table by the
@@ -31,9 +35,8 @@ search is repeated until it finds nothing. The temporary files an interrupted ru
 wrote the stamp or `installed.toml` are removed too.
 
 Before the checks, and again before each step that changes the Prefix, the engine waits up to
-twenty seconds for the Prefix's programs to end (one an interrupted run left could still be
-changing what a check reads), and fails with `provision/prefix-busy` if they do not: Provisioning
-needs the application stopped. When programs of the Prefix have to be ended because they did not
+twenty seconds for the Prefix's Wine programs to end (one an interrupted run left could still be
+changing what a check reads), and fails with `provision/prefix-busy` if they do not. When programs of the Prefix have to be ended because they did not
 end in time after a step, the wine server is ended first, which writes the registry out; only
 then is what is left killed (under Wine 11 the programs a wine server served do not end with it).
 
@@ -147,6 +150,6 @@ application's version in `application.version`.
 | `application/redirect-refused` | The installer's server redirected to a host the profile does not list, or away from HTTPS. |
 | `download/cache-failed` | The download could not be written to the cache directory. |
 | `provision/install-failed` | The installer failed, did not finish within the profile's time limit, or its programs did not end within two minutes after it. |
-| `provision/prefix-busy` | Programs of the Prefix did not end within twenty seconds: one an interrupted run left, or the application itself. |
+| `provision/prefix-busy` | The application runs, or Wine programs an interrupted run left in the Prefix did not end within twenty seconds. |
 | `provision/step-unsatisfied` | A step was applied, and its check still finds it needed. |
 | `provision/environment-unwritable` | The Environment's directory, its stamp or its lock could not be written. |

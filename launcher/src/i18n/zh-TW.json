@@ -114,6 +114,46 @@
         "message": "佈建步驟已執行，但環境仍未達到應有的狀態。",
         "remedy": "請附上原因回報此問題：該步驟或 App 設定檔需要修正。"
       },
+      "session/no-display": {
+        "message": "沒有可顯示應用程式的 X 顯示器。",
+        "remedy": "請從桌面工作階段啟動 yal。若使用 Wayland 桌面，請確認可以使用 XWayland。"
+      },
+      "session/start-failed": {
+        "message": "無法啟動應用程式。",
+        "remedy": "請再試一次。若問題反覆發生，請附上詳細資訊回報。"
+      },
+      "session/no-window": {
+        "message": "應用程式未在時限內顯示視窗，因此已將其停止。",
+        "remedy": "請再試一次。若電腦較慢，請透過 session.start_timeout 設定延長等待時間。"
+      },
+      "session/exited-early": {
+        "message": "應用程式在顯示視窗前就結束了。",
+        "remedy": "請再試一次。若問題反覆發生，請附上工作階段記錄檔回報。"
+      },
+      "session/not-running": {
+        "message": "應用程式沒有在執行。",
+        "remedy": "請先啟動應用程式。"
+      },
+      "session/show-failed": {
+        "message": "應用程式沒有顯示視窗。",
+        "remedy": "請再試一次。若視窗仍未出現，請停止應用程式後重新啟動。"
+      },
+      "session/stop-failed": {
+        "message": "無法結束應用程式的部分程式。",
+        "remedy": "請再試一次。若仍有程式殘留，請重新啟動電腦。"
+      },
+      "session/supervisor-failed": {
+        "message": "負責照看執行中應用程式的 yal Supervisor 無法啟動，或沒有回應。",
+        "remedy": "請再試一次。若問題反覆發生，請附上詳細資訊回報。"
+      },
+      "session/control-failed": {
+        "message": "無法透過控制通訊端與 Supervisor 溝通。",
+        "remedy": "請確認詳細資訊中所列的目錄可以寫入，然後再試一次。"
+      },
+      "session/bad-request": {
+        "message": "Supervisor 收到無法理解的要求。",
+        "remedy": "請傳送控制通訊端接受的要求之一：subscribe、start、show 或 stop。"
+      },
       "internal/unexpected": {
         "message": "yal 遇到了無法處理的狀況。",
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"

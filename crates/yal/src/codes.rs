@@ -140,6 +140,36 @@ registry! {
     PROVISION_STEP_UNSATISFIED: "provision/step-unsatisfied" =>
         "A Provisioning step ran, but the Environment is still not as it should be.",
         "Report it with the reason: the step or the App profile needs a fix.";
+    SESSION_NO_DISPLAY: "session/no-display" =>
+        "There is no X display to show the application on.",
+        "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available.";
+    SESSION_START_FAILED: "session/start-failed" =>
+        "The application could not be started.",
+        "Try again. If it happens again, report it with the reason.";
+    SESSION_NO_WINDOW: "session/no-window" =>
+        "The application did not show a window in time, so it was stopped.",
+        "Try again. On a slow computer, allow it more time with `yal config set session.start_timeout SECONDS`.";
+    SESSION_EXITED_EARLY: "session/exited-early" =>
+        "The application ended before it showed a window.",
+        "Try again. If it happens again, report it with the session log.";
+    SESSION_NOT_RUNNING: "session/not-running" =>
+        "The application is not running.",
+        "Start it with `yal start`.";
+    SESSION_SHOW_FAILED: "session/show-failed" =>
+        "The application did not show its window.",
+        "Try again. If the window still does not come, stop the application with `yal stop` and start it again.";
+    SESSION_STOP_FAILED: "session/stop-failed" =>
+        "Some of the application's programs could not be ended.",
+        "Run `yal stop` again. If programs remain, restart the computer.";
+    SESSION_SUPERVISOR_FAILED: "session/supervisor-failed" =>
+        "yal's Supervisor, which looks after the running application, could not be started or did not answer.",
+        "Try again. If it happens again, report it with the reason.";
+    SESSION_CONTROL_FAILED: "session/control-failed" =>
+        "yal could not reach the Supervisor through its control socket.",
+        "Check that the directory named in the reason is writable, then try again.";
+    SESSION_BAD_REQUEST: "session/bad-request" =>
+        "The Supervisor was sent a request it does not understand.",
+        "Send one of the requests the control socket takes: subscribe, start, show or stop.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

@@ -11,7 +11,7 @@ use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{provision, runtime, status, version};
+use crate::{control, provision, runtime, supervisor, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -37,6 +37,20 @@ pub enum Command {
     /// Bring the Environment to the state this yal expects: the Runtime, the Prefix and the
     /// application, applying only the steps that need it. Safe to interrupt and run again.
     Provision,
+    /// Start the application, making the Environment ready first when it needs it; returns once
+    /// its window has been seen. When it runs already, show its window.
+    Start,
+    /// Show the window of the running application.
+    Show,
+    /// End the application and every program of its Environment: gently first, by force last.
+    Stop,
+    /// Be the Supervisor of an Environment's Session. `yal start` runs this; people do not.
+    #[command(hide = true)]
+    Supervise {
+        /// The Environment.
+        #[arg(long)]
+        environment: String,
+    },
     /// Read or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -156,9 +170,15 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::DebugPanic => panic!("debug-panic was asked for"),
-        Command::Status { watch: false } => status::run(&Paths::from_env()?, DEFAULT, out),
-        Command::Status { watch: true } => status::watch(&Paths::from_env()?, DEFAULT, out),
+        Command::Status { watch: false } => control::status(&Paths::from_env()?, DEFAULT, out),
+        Command::Status { watch: true } => control::watch(&Paths::from_env()?, DEFAULT, out),
         Command::Provision => provision::provision(&Paths::from_env()?, DEFAULT, out),
+        Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
+        Command::Show => control::show(&Paths::from_env()?, DEFAULT, out),
+        Command::Stop => control::stop(&Paths::from_env()?, DEFAULT, out),
+        Command::Supervise { environment } => {
+            supervisor::supervise(&Paths::from_env()?, &environment, out)
+        }
         Command::Config(action) => config_command(&Paths::from_env()?, action, out),
         Command::Runtime(action) => match action {
             RuntimeCommand::List => runtime::list(&Paths::from_env()?, out),

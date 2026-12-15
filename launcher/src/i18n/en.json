@@ -114,6 +114,46 @@
         "message": "A Provisioning step ran, but the Environment is still not as it should be.",
         "remedy": "Report it with the reason: the step or the App profile needs a fix."
       },
+      "session/no-display": {
+        "message": "There is no X display to show the application on.",
+        "remedy": "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available."
+      },
+      "session/start-failed": {
+        "message": "The application could not be started.",
+        "remedy": "Try again. If it happens again, report it with the details."
+      },
+      "session/no-window": {
+        "message": "The application did not show a window in time, so it was stopped.",
+        "remedy": "Try again. On a slow computer, allow it more time with the session.start_timeout setting."
+      },
+      "session/exited-early": {
+        "message": "The application ended before it showed a window.",
+        "remedy": "Try again. If it happens again, report it with the session log."
+      },
+      "session/not-running": {
+        "message": "The application is not running.",
+        "remedy": "Start it first."
+      },
+      "session/show-failed": {
+        "message": "The application did not show its window.",
+        "remedy": "Try again. If the window still does not come, stop the application and start it again."
+      },
+      "session/stop-failed": {
+        "message": "Some of the application's programs could not be ended.",
+        "remedy": "Try again. If programs remain, restart the computer."
+      },
+      "session/supervisor-failed": {
+        "message": "yal's Supervisor, which looks after the running application, could not be started or did not answer.",
+        "remedy": "Try again. If it happens again, report it with the details."
+      },
+      "session/control-failed": {
+        "message": "yal could not reach the Supervisor through its control socket.",
+        "remedy": "Check that the directory named in the details is writable, then try again."
+      },
+      "session/bad-request": {
+        "message": "The Supervisor was sent a request it does not understand.",
+        "remedy": "Send one of the requests the control socket takes: subscribe, start, show or stop."
+      },
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."

@@ -77,6 +77,14 @@ pub const SETTINGS: &[Setting] = &[
         restart: true,
         summary: "The App profile of an Environment: which application it installs and runs.",
     },
+    Setting {
+        key: crate::supervisor::START_TIMEOUT_SETTING,
+        kind: Kind::Integer { min: 5, max: 3600 },
+        default: "120",
+        restart: false,
+        summary: "How many seconds starting the application may take before its first window \
+                  shows; past that it is stopped and the start fails.",
+    },
 ];
 
 /// The names a `*` segment stands for that `config get` lists even when the file has none.

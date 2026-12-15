@@ -37,6 +37,10 @@ Any line that is not a well-formed record is text for a person.
 | `manifest` | One Runtime the manifest names, from the hidden `yal runtime manifest` for build and test tools: `id`, `wine`, `url`, `sha256`, `size`, `unpacked`, `recommended`. |
 | `step` | One Provisioning step, from `yal provision`: `id` (`runtime`, `prefix`, `graphics`, `application`; later tickets add theirs), `state` and `reason`. Every check is reported first, `satisfied`, `needed` or `unknown` (the check could not tell, so the step is applied); then each step applied reports `applying`, and `applied` or `failed`. When the list of Runtimes cannot be read, no check runs and the one record is `runtime` `failed`. `reason` says why a step is needed or why it failed. |
 | `provision` | The end of a successful `yal provision`: `environment` and `stamp`, the stamp's state as `yal status` reports it. |
+| `session` | A Session event, from `yal start` and `yal show` and in the session log: `environment` and `event`. `started` and `shown` answer a start and a show; the session log adds `supervisor` (with the Supervisor's `pid` and `adopted`), `launched`, `window`, `show`, `stop`, `ended`, `supervisor-end` and `log-continued` (`docs/session.md`). |
+| `stop` | A level of `yal stop`: `environment`, `level` (`end-session`, `wineserver`, `force`, or `none` when nothing ran) and `state`: `trying` as the level begins, with `processes`, how many processes the Session had then; `done` once the Session has ended. |
+| `request` | A client's request on the Supervisor's control socket: `action`, one of `subscribe`, `start`, `show` and `stop`. |
+| `supervisor` | From the hidden `yal supervise`: `state=elsewhere` when the Environment has a Supervisor already, and this one ends. |
 
 Later commands add kinds of their own; a reader ignores kinds it does not know. Text lines that
 would read as records, such as a command line echoed in an error message, are written with a
@@ -61,9 +65,12 @@ generated from it. A command exits non-zero exactly when it emitted an error rec
 | Key | Values |
 |---|---|
 | `environment` | The Environment's name. |
-| `state` | `not-installed`, `stopped` (installed, no Session), `running`, or `unknown` (no Session, and there is a Prefix but the configuration that names the App profile cannot be read). |
+| `state` | `not-installed`, `stopped` (installed, no Session), `running`, `provisioning` (a Provisioning runs; the Prefix's programs are its own), or `unknown` (no Session, and there is a Prefix but the configuration that names the App profile cannot be read). |
 | `installed` | `yes` when the application's entry point is in the Prefix, `no`, or `unknown` when there is a Prefix but the configuration cannot be read. |
-| `session` | `stopped` or `running`. |
+| `session` | `running` while a process of the Prefix runs, else `stopped`. An application hidden in its tray with no window is running. |
+| `supervisor` | `running` while a Supervisor looks after the Environment, else `none`. |
+| `processes` | How many processes the Session has. |
+| `windows.main`, `windows.popup`, `windows.shadow`, `windows.other` | How many windows of the application are shown (mapped, though a window manager may keep one out of sight on a workspace not shown) in each class of its App profile; `unknown` while a Session runs and its windows cannot be counted, such as without an X display. |
 | `stamp` | How the Environment was last provisioned: `fresh` (this yal build made it ready the first time), `refreshed` (this build applied steps to an Environment that had been ready), `current` (this build found nothing to do in an Environment another build or Runtime had made ready), `foreign` (another build or another Runtime provisioned it last), or `unknown` (no stamp, an unreadable one, or the selected Runtime cannot be told). |
 | `application.profile` | The App profile the Environment uses, such as `stand-in`; empty when the configuration cannot be read. |
 | `application.version` | The installed application's version, read as its App profile says; empty when it is not installed or its version cannot be read. |

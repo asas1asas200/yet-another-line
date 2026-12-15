@@ -108,6 +108,15 @@ impl Out {
         self.error(failure.code, &failure.reason);
     }
 
+    /// Passes on a record another process reported, such as the Supervisor's answer: an error
+    /// record among them makes this command fail too.
+    pub fn relay(&mut self, record: &Record) {
+        if record.is(crate::records::kind::ERROR) {
+            self.errored = true;
+        }
+        self.record(record);
+    }
+
     /// Whether the reader has gone away: a write failed, or the standard output this `Out` writes
     /// to is a pipe or socket whose other end is closed, or is not open at all.
     pub fn reader_gone(&mut self) -> bool {
@@ -193,6 +202,18 @@ mod tests {
             "@@status state=x\nhello\n@@error code=config/unknown-key \
              message=\"There is no setting with that name.\" reason=nope\n"
         );
+    }
+
+    #[test]
+    fn a_relayed_error_fails_the_command() {
+        let buf = Shared::default();
+        let mut out = Out::to(Box::new(buf.clone()));
+        out.relay(&Record::new("status").field("state", "running"));
+        assert!(!out.errored());
+        out.relay(&codes::INTERNAL_UNEXPECTED.record(Some("elsewhere")));
+        assert_eq!(out.exit_code(), ExitCode::FAILURE);
+        let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.lines().count(), 2, "{text}");
     }
 
     #[test]

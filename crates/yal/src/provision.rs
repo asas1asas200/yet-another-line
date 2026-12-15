@@ -94,10 +94,14 @@ impl Context<'_> {
         })
     }
 
-    /// A Wine command in `prefix`, with Wine's menu builder off and `overrides` added.
+    /// A Wine command in `prefix`, with Wine's menu builder off and `overrides` added. It carries
+    /// Provisioning's mark, so that neither it nor what it leaves running is taken for a Session.
     fn wine_command(&self, prefix: &Path, overrides: &str) -> Result<Command, Failure> {
         let mut command = childenv::wine_command(self.wine()?, prefix, overrides);
-        command.stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .env(procs::PROVISIONING_MARK, "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         Ok(command)
     }
 
@@ -149,7 +153,7 @@ fn set_value(
 fn wait_until_written(prefix: &Path, code: crate::codes::Code) -> Result<(), Failure> {
     let deadline = Instant::now() + REGISTRY_TIMEOUT;
     loop {
-        let left = procs::members(prefix);
+        let left = procs::of_prefix(prefix);
         if left.is_empty() {
             return Ok(());
         }
@@ -205,7 +209,7 @@ fn run(
 /// Ends every process of a Prefix, and waits until they are gone: first the wine server, which
 /// writes the registry out as it ends, then by force whatever is left.
 fn end_processes(prefix: &Path) {
-    let servers: Vec<procs::Process> = procs::members(prefix)
+    let servers: Vec<procs::Process> = procs::of_prefix(prefix)
         .into_iter()
         .filter(|p| p.comm.starts_with("wineserver"))
         .collect();
@@ -218,7 +222,7 @@ fn end_processes(prefix: &Path) {
     // it under Wine 11 (they wait inside their own processes), so only the server is waited for.
     if !servers.is_empty() {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while procs::members(prefix)
+        while procs::of_prefix(prefix)
             .iter()
             .any(|p| p.comm.starts_with("wineserver"))
             && Instant::now() < deadline
@@ -226,7 +230,7 @@ fn end_processes(prefix: &Path) {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    kill_and_wait(|| procs::members(prefix));
+    kill_and_wait(|| procs::of_prefix(prefix));
 }
 
 /// Kills the processes `find` finds, again for any that appear meanwhile, until it finds none or
@@ -660,15 +664,16 @@ fn step_record(id: &str, state: &str, reason: &str) -> Record {
         .field("reason", reason)
 }
 
-/// Waits, up to a limit, for the processes an interrupted run left in the Prefix to end.
+/// Waits, up to a limit, for the processes an interrupted run left in the Prefix to end: what
+/// Provisioning started, which is not a Session's.
 fn wait_until_idle(prefix: &Path, out: &mut Out) -> Result<(), Failure> {
-    if procs::members(prefix).is_empty() {
+    if procs::of_prefix(prefix).is_empty() {
         return Ok(());
     }
     Progress::new("wait", 0).set(0, out);
     let deadline = Instant::now() + IDLE_TIMEOUT;
     while Instant::now() < deadline {
-        if procs::members(prefix).is_empty() {
+        if procs::of_prefix(prefix).is_empty() {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -677,14 +682,39 @@ fn wait_until_idle(prefix: &Path, out: &mut Out) -> Result<(), Failure> {
         codes::PROVISION_PREFIX_BUSY,
         format!(
             "{} programs still run in {}",
-            procs::members(prefix).len(),
+            procs::of_prefix(prefix).len(),
             prefix.display()
         ),
     ))
 }
 
-/// `yal provision`: makes the Environment ready, then writes its stamp.
+/// What Provisioning does when it finds the Environment's application running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WhenRunning {
+    /// Fails: the Environment is not changed under a running application.
+    Refuse,
+    /// Leaves the Environment as it is: another `yal start` made it ready and started it.
+    Skip,
+}
+
+/// `yal provision`: makes the Environment ready, then writes its stamp. It does not change an
+/// Environment while its application runs.
 pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    provision_when(paths, name, out, WhenRunning::Refuse)
+}
+
+/// Provisioning for `yal start`: as `yal provision`, except that an Environment whose application
+/// runs, because another start got there first, is left to it.
+pub fn provision_for_start(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    provision_when(paths, name, out, WhenRunning::Skip)
+}
+
+fn provision_when(
+    paths: &Paths,
+    name: &str,
+    out: &mut Out,
+    when_running: WhenRunning,
+) -> Result<(), Failure> {
     let config = Config::load(paths)?;
     let environment = Environment::new(paths, name);
     fs::create_dir_all(&environment.dir).map_err(|e| {
@@ -694,6 +724,16 @@ pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         )
     })?;
     let _lock = lock(&environment, out)?;
+    // The Session's programs are not waited for: they end only when the application is stopped.
+    if !procs::members(&environment.prefix()).is_empty() {
+        return match when_running {
+            WhenRunning::Skip => Ok(()),
+            WhenRunning::Refuse => Err(Failure::new(
+                codes::PROVISION_PREFIX_BUSY,
+                "the application runs: stop it with `yal stop` first",
+            )),
+        };
+    }
     // Whatever an interrupted run left goes first, whether or not a step needs applying now: a
     // Prefix it was making, its temporary files, and the programs it left running in the Prefix,
     // which could still be changing what the checks are about to read.
@@ -824,7 +864,7 @@ fn write_stamp(cx: &Context<'_>, applied: bool) -> Result<Stamp, Failure> {
 
 /// One Provisioning of an Environment at a time; another reports that it waits, and waits.
 fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
-    let path = environment.dir.join(".provision.lock");
+    let path = environment.provision_lock();
     let fail = |e: std::io::Error| {
         Failure::new(
             codes::PROVISION_ENVIRONMENT_UNWRITABLE,

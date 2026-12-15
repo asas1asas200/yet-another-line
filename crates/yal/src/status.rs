@@ -11,13 +11,14 @@ use std::time::Duration;
 
 use crate::config::Config;
 use crate::environment::{self, Environment, Selection, Stamp};
-use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
 use crate::profile::Profile;
 use crate::records::{Record, kind};
 use crate::registry::Hive;
 use crate::runtime;
+use crate::session::{self, Windows};
+use crate::x11::Display;
 
 /// The overall states, as the `state` key reports them.
 pub mod state {
@@ -27,6 +28,8 @@ pub mod state {
     pub const STOPPED: &str = "stopped";
     /// A Session runs.
     pub const RUNNING: &str = "running";
+    /// A Provisioning runs; the Prefix's programs are its own, not a Session.
+    pub const PROVISIONING: &str = "provisioning";
     /// No Session runs, and whether the application is installed cannot be told: there is a
     /// Prefix, but the configuration that names its App profile cannot be read.
     pub const UNKNOWN: &str = "unknown";
@@ -66,8 +69,48 @@ impl Probe {
     }
 }
 
-/// Builds the status record of one Environment and the Runtime it would run on.
+/// What is known of the Session when a status record is built: the Supervisor knows it; a command
+/// without one looks for itself ([`look`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionView {
+    /// How many processes the Session has.
+    pub members: usize,
+    /// The application's mapped windows by class; `None` when they could not be counted.
+    pub windows: Option<Windows>,
+    /// Whether a Supervisor looks after the Environment.
+    pub supervisor: bool,
+}
+
+/// The Session as a command without a Supervisor sees it: from the process table and, while it
+/// has processes, the X display.
+pub fn look(paths: &Paths, name: &str) -> SessionView {
+    let environment = Environment::new(paths, name);
+    let supervisor = session::supervised(paths, name);
+    let members = procs::members(&environment.prefix());
+    let windows = if members.is_empty() {
+        Some(Windows::default())
+    } else {
+        Config::load(paths).ok().and_then(|config| {
+            let display = Display::open().ok()?;
+            Windows::count(&display, &members, &environment.profile(&config)).ok()
+        })
+    };
+    SessionView {
+        members: members.len(),
+        windows,
+        supervisor,
+    }
+}
+
+/// Builds the status record of one Environment and the Runtime it would run on, looking at the
+/// Session itself.
 pub fn snapshot(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
+    snapshot_with(paths, name, probe, &look(paths, name))
+}
+
+/// Builds the status record of one Environment and the Runtime it would run on, with what is
+/// known of its Session.
+pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &SessionView) -> Record {
     let environment = Environment::new(paths, name);
     let profile = Config::load(paths)
         .ok()
@@ -78,17 +121,15 @@ pub fn snapshot(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
     } else {
         Some(false)
     };
-    let members = procs::members(&environment.prefix());
-    let session = if members.is_empty() {
-        "stopped"
-    } else {
-        "running"
-    };
-    let state = match (members.is_empty(), installed) {
-        (false, _) => state::RUNNING,
-        (true, Some(true)) => state::STOPPED,
-        (true, Some(false)) => state::NOT_INSTALLED,
-        (true, None) => state::UNKNOWN,
+    let runs = view.members > 0;
+    let session = if runs { "running" } else { "stopped" };
+    let provisioning = !runs && environment.provisioning();
+    let state = match (runs, installed) {
+        _ if provisioning => state::PROVISIONING,
+        (true, _) => state::RUNNING,
+        (false, Some(true)) => state::STOPPED,
+        (false, Some(false)) => state::NOT_INSTALLED,
+        (false, None) => state::UNKNOWN,
     };
     let version = match (&profile, installed) {
         (Some(profile), Some(true)) => probe.version(&environment, profile),
@@ -123,6 +164,20 @@ pub fn snapshot(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
             },
         )
         .field("session", session)
+        .field(
+            "supervisor",
+            if view.supervisor { "running" } else { "none" },
+        )
+        .field("processes", view.members.to_string());
+    for (class, count) in [
+        ("windows.main", view.windows.map(|w| w.main)),
+        ("windows.popup", view.windows.map(|w| w.popup)),
+        ("windows.shadow", view.windows.map(|w| w.shadow)),
+        ("windows.other", view.windows.map(|w| w.other)),
+    ] {
+        record = record.field(class, count.map_or("unknown".to_owned(), |n| n.to_string()));
+    }
+    record = record
         .field("stamp", stamp)
         .field(
             "application.profile",
@@ -135,31 +190,5 @@ pub fn snapshot(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
     record
 }
 
-/// `yal status`. A damaged configuration file cannot hide the state: only the keys that depend on
-/// a setting become unknown.
-pub fn run(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
-    out.record(&snapshot(paths, environment, &mut Probe::default()));
-    Ok(())
-}
-
 /// How often `yal status --watch` looks again.
 pub const WATCH_INTERVAL: Duration = Duration::from_millis(500);
-
-/// `yal status --watch`: the status now, then a new status record each time it changes. It ends
-/// when its reader goes away, which it notices within one interval even while nothing changes.
-/// Like any watch, one whose output goes to a file or to `/dev/null` runs until it is stopped.
-pub fn watch(paths: &Paths, environment: &str, out: &mut Out) -> Result<(), Failure> {
-    let mut last: Option<Record> = None;
-    let mut probe = Probe::default();
-    loop {
-        let now = snapshot(paths, environment, &mut probe);
-        if last.as_ref() != Some(&now) {
-            out.record(&now);
-            last = Some(now);
-        }
-        if out.reader_gone() {
-            return Ok(());
-        }
-        std::thread::sleep(WATCH_INTERVAL);
-    }
-}

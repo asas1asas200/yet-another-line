@@ -5109,6 +5109,7 @@ dependencies = [
  "ureq",
  "url",
  "webpki-roots 0.26.11",
+ "x11rb",
  "yal-bench",
 ]
 

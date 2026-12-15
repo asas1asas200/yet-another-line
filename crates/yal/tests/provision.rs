@@ -162,14 +162,20 @@ impl Fixture {
     /// A program that runs in the Prefix until it is stopped (Notepad, waiting for its user), once
     /// the wine server it started runs.
     fn busy(&self) -> std::process::Child {
+        self.busy_with(&[])
+    }
+
+    /// [`Fixture::busy`] with more variables in its environment.
+    fn busy_with(&self, extra: &[(&str, &str)]) -> std::process::Child {
         let child = self
             .wine(&["notepad"])
+            .envs(extra.iter().copied())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("Notepad starts");
         let deadline = Instant::now() + Duration::from_secs(60);
-        while !yal::procs::members(&self.prefix())
+        while !yal::procs::of_prefix(&self.prefix())
             .iter()
             .any(|p| p.comm == "wineserver")
         {
@@ -642,6 +648,18 @@ fn a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run() {
 }
 
 /// The Environment is still ready, as after its first Provisioning.
+/// Waits until no Wine process of the Environment's Prefix is left.
+fn wait_until_gone(f: &Fixture) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !yal::procs::of_prefix(&f.prefix()).is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the Prefix's programs did not end"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn assert_ready_again(f: &Fixture) {
     let status = f.status();
     assert_eq!(get(&status, "installed"), "yes", "{status:?}");
@@ -983,7 +1001,8 @@ fn each_failure_names_its_step_and_carries_a_code() {
     );
     fs::remove_file(&config).expect("the default Runtime again");
 
-    // Programs that keep running in the Prefix stop a step that would change it.
+    // A program that runs in the Prefix is the application, or one a person started there: the
+    // Environment is not changed under it, and Provisioning says so at once.
     fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer again");
     let mut busy = f.busy();
     let started = Instant::now();
@@ -994,8 +1013,23 @@ fn each_failure_names_its_step_and_carries_a_code() {
         "{}",
         run.stdout
     );
-    assert!(started.elapsed() >= Duration::from_secs(15));
+    assert!(started.elapsed() < Duration::from_secs(10));
     let _ = busy.kill();
     let _ = busy.wait();
+    wait_until_gone(&f);
+    // One an interrupted Provisioning left is waited for, and stops a step that would change the
+    // Prefix when it keeps running.
+    let mut left = f.busy_with(&[(yal::procs::PROVISIONING_MARK, "1")]);
+    let started = Instant::now();
+    let run = f.provision();
+    assert_eq!(
+        run.error_codes(),
+        ["provision/prefix-busy"],
+        "{}",
+        run.stdout
+    );
+    assert!(started.elapsed() >= Duration::from_secs(15));
+    let _ = left.kill();
+    let _ = left.wait();
     f.bench.stop().expect("the Bench stops");
 }

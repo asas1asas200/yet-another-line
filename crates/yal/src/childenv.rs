@@ -1,24 +1,69 @@
 //! The environment of every child process, Wine and Host programs alike, is built here and
 //! nowhere else (spec, Session and Supervisor): it starts from the environment yal was launched
-//! with and adds an explicit list of variables. yal never changes its own environment, so the
-//! environment it was launched with is the one it has.
+//! with and adds an explicit list of variables. yal never changes its own environment. Whatever
+//! changes it before yal runs, as an AppImage's start-up does, passes the environment as it was
+//! before in [`LAUNCH_ENVIRONMENT`], and children start from that instead.
 
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// Variables that describe yal's own process and must not reach a child.
-const NEVER_PASSED: &[&str] = &[];
+/// The environment yal was launched with, when something changed it before yal ran: its
+/// `NAME=value` entries, each ended by a NUL byte, written as lowercase hexadecimal. It reaches no
+/// child itself.
+pub const LAUNCH_ENVIRONMENT: &str = "YAL_LAUNCH_ENVIRONMENT";
 
-/// The environment a child starts from.
+/// The environment a child starts from: the one [`LAUNCH_ENVIRONMENT`] holds, else yal's own.
 pub fn launch_environment() -> Vec<(OsString, OsString)> {
-    std::env::vars_os()
-        .filter(|(name, _)| !NEVER_PASSED.iter().any(|n| OsStr::new(n) == name))
+    launch_environment_of(std::env::vars_os())
+}
+
+/// [`launch_environment`] for a process whose environment is `own`. A value of
+/// [`LAUNCH_ENVIRONMENT`] that cannot be read counts as not set, and so does an empty one: no
+/// desktop program is launched with no environment at all, so it can only be a fault of whatever
+/// wrote it.
+fn launch_environment_of(
+    own: impl Iterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let own: Vec<(OsString, OsString)> = own.collect();
+    let passed = own
+        .iter()
+        .find(|(name, _)| name == LAUNCH_ENVIRONMENT)
+        .and_then(|(_, value)| decode(value.as_bytes()));
+    passed
+        .unwrap_or(own)
+        .into_iter()
+        .filter(|(name, _)| name != LAUNCH_ENVIRONMENT)
+        .collect()
+}
+
+/// Reads the value of [`LAUNCH_ENVIRONMENT`]; `None` when it is not one.
+fn decode(hex: &[u8]) -> Option<Vec<(OsString, OsString)>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let bytes: Vec<u8> = hex
+        .chunks(2)
+        .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+        .collect::<Option<_>>()?;
+    bytes
+        .strip_suffix(&[0])?
+        .split(|b| *b == 0)
+        .map(|entry| {
+            let at = entry.iter().position(|b| *b == b'=').filter(|at| *at > 0)?;
+            Some((
+                OsString::from_vec(entry[..at].to_vec()),
+                OsString::from_vec(entry[at + 1..].to_vec()),
+            ))
+        })
         .collect()
 }
 
 /// A command for `program` whose environment is the launch environment plus `extra`, with no
-/// standard input.
+/// standard input. It starts in the root directory, so that a child that outlives the command,
+/// such as the Supervisor or the application, never keeps the directory yal was started in busy.
 pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     program: impl AsRef<OsStr>,
     extra: impl IntoIterator<Item = (K, V)>,
@@ -28,7 +73,8 @@ pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
         .env_clear()
         .envs(launch_environment())
         .envs(extra)
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        .current_dir("/");
     command
 }
 
@@ -74,6 +120,68 @@ pub fn wine_tool_command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode(entries: &[(&str, &str)]) -> OsString {
+        let mut bytes = Vec::new();
+        for (name, value) in entries {
+            bytes.extend_from_slice(format!("{name}={value}").as_bytes());
+            bytes.push(0);
+        }
+        bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+            .into()
+    }
+
+    fn vars(entries: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        entries
+            .iter()
+            .map(|(n, v)| (OsString::from(n), OsString::from(v)))
+            .collect()
+    }
+
+    #[test]
+    fn children_start_from_the_environment_yal_was_launched_with() {
+        let before = [("PATH", "/usr/bin"), ("LANG", "C.UTF-8"), ("EMPTY", "")];
+        let own = vars(&[
+            ("PATH", "/tmp/.mount_yal/usr/bin:/usr/bin"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_yal/usr/lib"),
+            (LAUNCH_ENVIRONMENT, encode(&before).to_str().unwrap()),
+        ]);
+        assert_eq!(launch_environment_of(own.into_iter()), vars(&before));
+    }
+
+    #[test]
+    fn without_a_passed_environment_children_start_from_yals_own() {
+        let own = vars(&[("PATH", "/usr/bin"), ("HOME", "/home/someone")]);
+        assert_eq!(launch_environment_of(own.clone().into_iter()), own);
+    }
+
+    #[test]
+    fn a_passed_environment_that_cannot_be_read_counts_as_not_set_and_reaches_no_child() {
+        for bad in ["zz", "414", "41", "3d3100"] {
+            let own = vars(&[("PATH", "/usr/bin"), (LAUNCH_ENVIRONMENT, bad)]);
+            assert_eq!(
+                launch_environment_of(own.into_iter()),
+                vars(&[("PATH", "/usr/bin")]),
+                "{bad}"
+            );
+        }
+        // An empty one too.
+        let own = vars(&[("PATH", "/usr/bin"), (LAUNCH_ENVIRONMENT, "")]);
+        assert_eq!(
+            launch_environment_of(own.into_iter()),
+            vars(&[("PATH", "/usr/bin")])
+        );
+        // A value with `=` in it, and the variable itself passed inside, which is dropped.
+        let inner = encode(&[("A", "b=c"), (LAUNCH_ENVIRONMENT, "00")]);
+        let own = vars(&[(LAUNCH_ENVIRONMENT, inner.to_str().unwrap())]);
+        assert_eq!(
+            launch_environment_of(own.into_iter()),
+            vars(&[("A", "b=c")])
+        );
+    }
 
     #[test]
     fn a_command_carries_the_launch_environment_and_the_extra_variables() {

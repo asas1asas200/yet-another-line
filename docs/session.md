@@ -1,0 +1,143 @@
+# Sessions and the Supervisor
+
+A Session is the application running in an Environment. Its processes are Wine's processes whose
+environment names the Environment's Prefix in `WINEPREFIX`, exactly, and that Provisioning did not
+start. Its Supervisor is a `yal` process that starts the application, watches it, answers the
+commands that control it and writes its log. The code is `crates/yal/src/session.rs` (windows,
+starting, showing, stopping), `crates/yal/src/procs.rs` (membership),
+`crates/yal/src/supervisor.rs` (the Supervisor) and `crates/yal/src/control.rs` (the commands).
+
+## Membership
+
+A process belongs to the Session when all three hold:
+
+- its environment has `WINEPREFIX` equal to the Prefix's path, byte for byte (a Prefix whose path
+  merely begins the same way is another Prefix);
+- it runs one of Wine's own executables: a loader (`wine`, `wine64`, `wine-preloader` and the
+  like) or a wine server. A shell where a person exported `WINEPREFIX`, yal itself, and Host
+  programs the application started, such as the browser a link opened, are not the Session's:
+  they are neither counted nor ended;
+- it does not carry `YAL_PROVISIONING`, which every Wine process Provisioning starts gets. What
+  Provisioning runs, and what an interrupted run of it left, is never taken for a Session.
+
+## The commands
+
+```bash
+yal start
+```
+
+Provisions the Environment unless the application runs (`docs/provisioning.md`), starts a
+Supervisor and asks it to start the application. It returns once the application's first main
+window has been seen, with the `status` record and a `session` record with `event=started`. When no
+main window comes within `session.start_timeout` seconds (120 unless set), the Session is stopped,
+nothing of it is left running, and the command fails with `session/no-window`; when stopping it
+fails too, the command fails with `session/stop-failed` and the Supervisor goes on looking after
+what is left. An application that ends before it shows a window fails it with
+`session/exited-early`. A `yal start` while the application runs starts nothing and asks it to show
+its window (`event=shown`).
+
+```bash
+yal show
+```
+
+Asks the running application to show its window, the way its App profile says: for the Stand-in
+and LINE, by running its entry point again, which the running application answers by showing its
+window. It answers with the `status` record and `event=shown` once a main window is seen,
+`session/show-failed` when none comes within thirty seconds, and `session/not-running` when no
+Session runs.
+
+```bash
+yal stop
+```
+
+Ends the Session by the gentlest level that works, each with a time limit, and says which was
+needed: a `stop` record with `state=trying` as each level begins, with `processes`, how many the
+Session had then, and one with `state=done` and the `level` that ended it (`level=none` when
+nothing ran):
+
+| Level | What happens | Time |
+|---|---|---|
+| `end-session` | `wineboot --end-session`: every program is asked to end, as when Windows shuts down. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
+| `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
+| `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
+
+`end-session` is skipped when no wine server runs or the selected Runtime has no `wine`, and
+`wineserver` when no wine server runs. What remains after `force` is reported as
+`session/stop-failed`. A process is signalled only while it is still the Session's, through a
+process file descriptor, so a process id the system gave to another program meanwhile is never
+signalled. The Supervisor ends with the Session, and answers only after it has let go of the
+Environment, so a command run after `yal stop` returns never meets it.
+
+`yal status` reports the Session (below). A Session that runs without a Supervisor, because its
+Supervisor was killed, is adopted by the next `yal start`, `yal show` or `yal status`: a new
+Supervisor takes it over, and the application is not started again.
+
+`yal provision` does not change an Environment while its application runs: it fails with
+`provision/prefix-busy` at once. While a Provisioning runs, `yal status` reports
+`state=provisioning`, and a `yal start` waits for it to end.
+
+## The Supervisor
+
+One Supervisor per Environment, enforced by locks that the live process holds:
+`<runtime>/<environment>.lock`, beside its socket, where `<runtime>` is `$XDG_RUNTIME_DIR/yal`, or
+`$XDG_STATE_HOME/yal/run` without `XDG_RUNTIME_DIR` (`<root>/run` under `YAL_ROOT`); and
+`.supervisor.lock` in the Environment's directory, so that a command run with another runtime
+directory still finds the Environment supervised. A second Supervisor finds a lock taken, reports
+`supervisor state=elsewhere` and ends. A Supervisor that cannot read the configuration or the
+Runtime it needs ends before it opens its socket, so that no client waits on it.
+
+It runs from the copy of `yal` in the data directory (`<data>/bin/yal`, ADR 0003), without
+standard streams, in the root directory, and in a process group of its own, so it outlives the
+command, the terminal and the Launcher window that started it, and keeps no directory busy. The
+application starts in its entry point's directory, as a Windows shortcut would start it. The
+Supervisor ends when the Session has ended: when no process of the Session remains and no program
+it started is still on its way to becoming one. A Supervisor that finds no Session waits ten
+seconds for a `start`, then ends.
+
+It looks at the process table and the X display four times a second. Windows are the display's
+mapped windows that name a process (`_NET_WM_PID`) of the Session, made by one of the application's
+own programs (`processes.images` in the App profile, so that Wine's helpers do not count), and
+classified by the profile's window rules. A window on a workspace that is not shown is still
+mapped, and counts. Only Structural signals are read (ADR 0006).
+
+A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a `start`
+or `show` that comes during a stop waits for its end. As it ends, the Supervisor removes its socket
+and releases its locks before it answers and closes the connections it has: a client whose request
+came too late gets no answer at all, and sends the request once more, to a new Supervisor.
+
+## The control socket
+
+`<runtime>/<environment>.sock`, readable by the user only. A client sends one request per
+connection, a record of kind `request` with an `action`, and reads records back:
+
+| Action | Answer |
+|---|---|
+| `subscribe` | The current `status` record, then a new one each time it changes, until the client goes away or the Supervisor ends. |
+| `start` | Starts the application unless it runs, then the `status` record and `session event=started` once a main window is seen (`event=shown` when it ran already), or an error. |
+| `show` | The `status` record and `session event=shown` once a main window is seen, or an error. |
+| `stop` | A `stop` record with `state=trying` as each level begins, and one with `state=done` once the Supervisor has let go of the Environment, or an error. |
+
+A request it does not understand is answered with `session/bad-request`. `yal status --watch`
+follows a subscription while a Supervisor runs, and reads the status itself while none does.
+
+## The environment of child processes
+
+Every process yal starts, the Supervisor, Wine's programs and Host programs alike, gets an
+environment built in one place (`crates/yal/src/childenv.rs`): the environment yal was launched
+with, plus an explicit list of variables. When something changes yal's environment before yal runs,
+as an AppImage's start-up does, it passes the environment as it was before in
+`YAL_LAUNCH_ENVIRONMENT`: the `NAME=value` entries, each ended by a NUL byte, written as lowercase
+hexadecimal. yal then starts from that instead of its own, so nothing added for yal itself reaches
+its children; the variable itself reaches none of them either. A value that cannot be read, or an
+empty one, counts as not set.
+
+## The session log
+
+`<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/yal`: the records of
+the current Session, each with the time it was written (`time`), and nothing else. A new Session
+moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
+adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
+`window`, `started`, `show`, `stop`, `ended`, `supervisor-end`), its status records as they change,
+`stop` records and errors: Structural signals only, never a window's title or a program's output
+(ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
+on in a new one that begins with `event=log-continued`, so the newest records are the ones kept.

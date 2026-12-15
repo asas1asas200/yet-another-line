@@ -1,0 +1,938 @@
+//! The Supervisor (spec, Session and Supervisor): one per Environment, held by a lock that the live
+//! process holds, started detached from the copy of yal in the data directory (ADR 0003). It
+//! starts the application, or adopts a Session that runs without one; watches the process table
+//! and the X display; answers clients on its control socket in the record protocol; writes the
+//! session log; and ends when the Session has ended.
+//!
+//! The control socket takes one request per connection, a `request` record with an `action`:
+//!
+//! - `subscribe`: the current `status` record, then a new one each time it changes, until the
+//!   client goes away or the Supervisor ends.
+//! - `start`: starts the application unless it runs, then answers with the `status` record and
+//!   `session event=started` once a main window has been seen (`event=shown` when it already ran);
+//!   or with an error, after which nothing of the Session is left running.
+//! - `show`: asks the running application to show itself, and answers with the `status` record and
+//!   `session event=shown` once a main window is seen.
+//! - `stop`: ends the Session by the gentlest level that works, with a `stop` record as each level
+//!   begins and one when it is done. The Supervisor ends with the Session, and lets go of the
+//!   Environment before it sends that last record.
+//!
+//! A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a
+//! `start` or `show` that comes during a stop waits for its end. A Supervisor that ends lets go of
+//! the Environment first: it removes its socket and releases its locks, and only then answers and
+//! closes the connections it has, so that a client whose request came too late can turn to a new
+//! Supervisor at once.
+
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::codes::{self, Code};
+use crate::config::Config;
+use crate::environment::Environment;
+use crate::out::{Failure, Out};
+use crate::paths::Paths;
+use crate::procs;
+use crate::profile::Profile;
+use crate::records::Record;
+use crate::runtime;
+use crate::session::{self, Level, Windows};
+use crate::status::{self, Probe, SessionView};
+use crate::x11::Display;
+
+/// The setting that limits how long starting may take before a main window is seen.
+pub const START_TIMEOUT_SETTING: &str = "session.start_timeout";
+
+/// The record kind of a client's request.
+pub const REQUEST: &str = "request";
+/// The record kind of a Session's events, in answers and in the session log.
+pub const SESSION: &str = "session";
+/// The record kind of `stop`'s levels.
+pub const STOP: &str = "stop";
+
+/// How often the Supervisor looks at the process table and the display.
+const TICK: Duration = Duration::from_millis(250);
+/// How long a Supervisor that has no Session waits for a `start` before it ends. The command that
+/// starts a Supervisor sends its request as soon as the socket is there.
+const IDLE_LIMIT: Duration = Duration::from_secs(10);
+/// How long `show` waits for a main window.
+const SHOW_TIME: Duration = Duration::from_secs(30);
+/// How long a client may take to send its request, and to read an answer.
+const CLIENT_TIME: Duration = Duration::from_secs(10);
+/// How often, and how far apart, a new Supervisor tries for a lock: a command that only looks
+/// whether a lock is held holds it for that moment.
+const LOCK_TRIES: u32 = 10;
+const LOCK_PAUSE: Duration = Duration::from_millis(25);
+
+/// The most one session log holds; a Session that writes more goes on in a new one.
+const LOG_LIMIT: u64 = 4 << 20;
+/// How many earlier session logs are kept beside the current one.
+const KEPT_LOGS: usize = 9;
+
+/// How long starting the application may take before its first main window is seen.
+pub fn start_timeout(config: &Config) -> Duration {
+    Duration::from_secs(
+        config
+            .value(START_TIMEOUT_SETTING)
+            .parse::<u64>()
+            .unwrap_or(120),
+    )
+}
+
+/// The record of a Session event.
+pub fn event(name: &str, event: &str) -> Record {
+    Record::new(SESSION)
+        .field("environment", name)
+        .field("event", event)
+}
+
+/// A `stop` record.
+pub fn stop_record(name: &str, level: &str, state: &str) -> Record {
+    Record::new(STOP)
+        .field("environment", name)
+        .field("level", level)
+        .field("state", state)
+}
+
+/// A request from a client, with the way back to it.
+enum Request {
+    Subscribe(Sender<Record>),
+    Start(Sender<Record>),
+    Show(Sender<Record>),
+    Stop(Sender<Record>),
+}
+
+/// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
+/// last) to `session.9.log`. It holds records only, each with the time it was written, and only
+/// Structural signals (ADR 0006): nothing in it comes from a window's title or a program's output.
+#[derive(Debug)]
+pub struct SessionLog {
+    dir: PathBuf,
+    name: String,
+    file: Option<File>,
+    written: u64,
+}
+
+impl SessionLog {
+    /// Opens the log of the Environment `name`'s Session: a new Session moves the earlier logs
+    /// along first, an adopted one goes on writing its own. A log that cannot be written is left
+    /// out without stopping the Session.
+    pub fn open(dir: &Path, name: &str, new_session: bool) -> Self {
+        let mut log = Self {
+            dir: dir.to_owned(),
+            name: name.to_owned(),
+            file: None,
+            written: 0,
+        };
+        log.reopen(new_session);
+        log
+    }
+
+    fn reopen(&mut self, move_along: bool) {
+        let current = self.dir.join("session.log");
+        let opened = (|| {
+            fs::create_dir_all(&self.dir)?;
+            if move_along {
+                for i in (1..KEPT_LOGS).rev() {
+                    let _ = fs::rename(
+                        self.dir.join(format!("session.{i}.log")),
+                        self.dir.join(format!("session.{}.log", i + 1)),
+                    );
+                }
+                let _ = fs::rename(&current, self.dir.join("session.1.log"));
+            }
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&current)
+        })();
+        self.written = opened
+            .as_ref()
+            .ok()
+            .and_then(|f| f.metadata().ok())
+            .map_or(0, |m| m.len());
+        self.file = opened.ok();
+    }
+
+    /// Writes one record, with the time. A log that would grow past its limit is moved along
+    /// first, so that the newest records are the ones kept, and the new one says it goes on.
+    pub fn write(&mut self, record: &Record) {
+        let line = format!("{}\n", record.clone().field("time", utc_now()).to_line());
+        if self.file.is_some() && self.written + line.len() as u64 > LOG_LIMIT {
+            self.reopen(true);
+            let note = event(&self.name, "log-continued").field("time", utc_now());
+            self.append(&format!("{}\n", note.to_line()));
+        }
+        self.append(&line);
+    }
+
+    fn append(&mut self, line: &str) {
+        if let Some(file) = &mut self.file
+            && file.write_all(line.as_bytes()).is_ok()
+        {
+            self.written += line.len() as u64;
+        }
+    }
+}
+
+/// The time now, as `2026-12-15T01:02:03Z`.
+pub fn utc_now() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (year, month, day) = civil_from_days((secs / 86_400) as i64);
+    let rest = secs % 86_400;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+/// The date of a day counted from 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+/// The directory for locks and sockets, private to the user.
+pub fn runtime_dir(paths: &Paths) -> Result<PathBuf, Failure> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&paths.runtime)
+        .map_err(|e| {
+            Failure::new(
+                codes::SESSION_CONTROL_FAILED,
+                format!("{}: {e}", paths.runtime.display()),
+            )
+        })?;
+    Ok(paths.runtime.clone())
+}
+
+/// Takes a lock file, trying for a moment; `None` when another process holds it.
+fn take_lock(path: &Path) -> Result<Option<File>, Failure> {
+    let fail = |e: std::io::Error| {
+        Failure::new(
+            codes::SESSION_SUPERVISOR_FAILED,
+            format!("{}: {e}", path.display()),
+        )
+    };
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(fail)?;
+    for _ in 0..LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(LOCK_PAUSE),
+            Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+        }
+    }
+    Ok(None)
+}
+
+/// `yal supervise`: becomes the Environment's Supervisor, unless another is; then supervises until
+/// the Session has ended.
+pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    // What it needs first: one that cannot supervise leaves no socket behind for clients to wait
+    // on.
+    let config = Config::load(paths)?;
+    let environment = Environment::new(paths, name);
+    let profile = environment.profile(&config);
+    let wine = runtime::selected(paths, &config)?.wine;
+    let timeout = start_timeout(&config);
+    runtime_dir(paths)?;
+    fs::create_dir_all(&environment.dir).map_err(|e| {
+        Failure::new(
+            codes::SESSION_SUPERVISOR_FAILED,
+            format!("{}: {e}", environment.dir.display()),
+        )
+    })?;
+    // The lock in the runtime directory, beside the socket, and one in the Environment's
+    // directory: a command run without XDG_RUNTIME_DIR looks for the socket elsewhere, and must
+    // still find the Environment supervised.
+    let elsewhere = |out: &mut Out| {
+        out.record(
+            &Record::new("supervisor")
+                .field("environment", name)
+                .field("state", "elsewhere"),
+        );
+        Ok(())
+    };
+    let Some(lock) = take_lock(&session::lock_path(paths, name))? else {
+        return elsewhere(out);
+    };
+    let Some(environment_lock) = take_lock(&session::environment_lock_path(paths, name))? else {
+        return elsewhere(out);
+    };
+    // From here this process is the Environment's Supervisor; a socket another one left is stale.
+    let socket = session::socket_path(paths, name);
+    let _ = fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket).map_err(|e| {
+        Failure::new(
+            codes::SESSION_CONTROL_FAILED,
+            format!("{}: {e}", socket.display()),
+        )
+    })?;
+    let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
+    let (requests, incoming) = mpsc::channel();
+    let serving = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&serving);
+    std::thread::spawn(move || accept(&listener, &requests, &counted));
+
+    let adopted = !procs::members(&environment.prefix()).is_empty();
+    let mut log = SessionLog::open(&session::log_dir(paths, name), name, !adopted);
+    log.write(
+        &event(name, "supervisor")
+            .field("pid", std::process::id().to_string())
+            .field("adopted", if adopted { "yes" } else { "no" }),
+    );
+    let mut supervisor = Supervisor {
+        locks: Some((lock, environment_lock)),
+        socket,
+        paths: paths.clone(),
+        name: name.to_owned(),
+        environment,
+        profile,
+        wine,
+        timeout,
+        display: Display::open().ok(),
+        log,
+        subscribers: Vec::new(),
+        last: None,
+        probe: Probe::default(),
+        children: Vec::new(),
+        starting: None,
+        showing: Vec::new(),
+        stopping: None,
+        deferred: Vec::new(),
+        seen_main: false,
+        ever_members: adopted,
+        idle_since: Instant::now(),
+        farewell: Vec::new(),
+    };
+    supervisor.run(&incoming);
+    // Whatever still waits for an answer gets none now, and requests that came too late go
+    // unanswered: their connections close, and their clients turn to a new Supervisor.
+    drop(supervisor);
+    drop(incoming);
+    // The last answers are on their way to their clients; the process waits for them to be
+    // written, since its end would cut them off.
+    let deadline = Instant::now() + CLIENT_TIME;
+    while serving.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+/// Takes connections for as long as the process lives, each in a thread of its own; `serving`
+/// counts the threads that have not finished.
+fn accept(listener: &UnixListener, requests: &Sender<Request>, serving: &Arc<AtomicUsize>) {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else {
+            continue;
+        };
+        let requests = requests.clone();
+        serving.fetch_add(1, Ordering::SeqCst);
+        let serving = Arc::clone(serving);
+        std::thread::spawn(move || {
+            serve(stream, &requests);
+            serving.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+}
+
+/// Reads one request from a client, hands it to the Supervisor, and writes back what comes for
+/// it until the Supervisor has nothing more or the client is gone.
+fn serve(stream: UnixStream, requests: &Sender<Request>) {
+    let _ = stream.set_read_timeout(Some(CLIENT_TIME));
+    let _ = stream.set_write_timeout(Some(CLIENT_TIME));
+    let Ok(reading) = stream.try_clone() else {
+        return;
+    };
+    let mut line = String::new();
+    if BufReader::new(reading).read_line(&mut line).is_err() {
+        return;
+    }
+    let mut stream = stream;
+    let (answers, answer) = mpsc::channel();
+    let request = match Record::parse(line.trim_end()) {
+        Some(record) if record.is(REQUEST) => match record.get("action") {
+            Some("subscribe") => Some(Request::Subscribe(answers)),
+            Some("start") => Some(Request::Start(answers)),
+            Some("show") => Some(Request::Show(answers)),
+            Some("stop") => Some(Request::Stop(answers)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(request) = request else {
+        let refusal = codes::SESSION_BAD_REQUEST.record(Some(line.trim_end()));
+        let _ = write_record(&mut stream, &refusal);
+        return;
+    };
+    if requests.send(request).is_err() {
+        return;
+    }
+    for record in answer {
+        if write_record(&mut stream, &record).is_err() {
+            return;
+        }
+    }
+}
+
+/// Writes one record as one line, in one piece.
+fn write_record(stream: &mut UnixStream, record: &Record) -> std::io::Result<()> {
+    stream.write_all(format!("{}\n", record.to_line()).as_bytes())
+}
+
+/// A start that waits for its first main window.
+struct Starting {
+    since: Instant,
+    waiters: Vec<Sender<Record>>,
+}
+
+/// What the thread that runs a stop reports.
+enum StopEvent {
+    /// A level begins, with how many processes the Session has then.
+    Begun(Level, usize),
+    /// The stop is over.
+    Done(Result<Option<Level>, Failure>),
+}
+
+/// A stop under way, on a thread of its own.
+struct Stopping {
+    events: Receiver<StopEvent>,
+    /// The clients that asked for it.
+    requesters: Vec<Sender<Record>>,
+    /// The levels begun so far, for a client that asks while it runs.
+    begun: Vec<Record>,
+    /// When a start that saw no main window in time began it: why, and the starts to answer.
+    no_window: Option<(String, Vec<Sender<Record>>)>,
+}
+
+/// Whether the Supervisor goes on.
+#[derive(Debug, PartialEq, Eq)]
+enum Flow {
+    Continue,
+    End,
+}
+
+struct Supervisor {
+    /// The Environment's locks, held while this process is its Supervisor.
+    locks: Option<(File, File)>,
+    /// The control socket.
+    socket: PathBuf,
+    paths: Paths,
+    name: String,
+    environment: Environment,
+    profile: Profile,
+    wine: Option<PathBuf>,
+    timeout: Duration,
+    display: Option<Display>,
+    log: SessionLog,
+    subscribers: Vec<Sender<Record>>,
+    last: Option<Record>,
+    probe: Probe,
+    /// The programs this Supervisor started that have not ended yet.
+    children: Vec<Child>,
+    starting: Option<Starting>,
+    showing: Vec<(Instant, Sender<Record>)>,
+    stopping: Option<Stopping>,
+    /// Starts and shows that came during a stop, for after it.
+    deferred: Vec<Request>,
+    seen_main: bool,
+    ever_members: bool,
+    idle_since: Instant,
+    /// Answers sent once the Supervisor has let go of the Environment.
+    farewell: Vec<(Sender<Record>, Record)>,
+}
+
+impl Supervisor {
+    fn run(&mut self, incoming: &Receiver<Request>) {
+        let mut next_tick = Instant::now();
+        loop {
+            let wait = next_tick.saturating_duration_since(Instant::now());
+            match incoming.recv_timeout(wait) {
+                Ok(request) => {
+                    if self.handle(request) == Flow::End {
+                        break;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                // No more connections can come; the Session is still looked after.
+                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(wait),
+            }
+            // Requests that keep coming do not hold the look at the Session back.
+            if Instant::now() >= next_tick {
+                next_tick = Instant::now() + TICK;
+                if self.tick() == Flow::End {
+                    break;
+                }
+            }
+        }
+        self.end();
+    }
+
+    /// The Session now: its processes, and its application's windows when they can be counted.
+    fn look(&mut self) -> (Vec<procs::Process>, Option<Windows>) {
+        let members = procs::members(&self.environment.prefix());
+        if members.is_empty() {
+            return (members, Some(Windows::default()));
+        }
+        if self.display.is_none() {
+            self.display = Display::open().ok();
+        }
+        let windows = match &self.display {
+            Some(display) => match Windows::count(display, &members, &self.profile) {
+                Ok(windows) => Some(windows),
+                Err(_) => {
+                    // The display went away; the next look tries to reach it again.
+                    self.display = None;
+                    None
+                }
+            },
+            None => None,
+        };
+        (members, windows)
+    }
+
+    /// The status now, as subscribers and the log see it.
+    fn status(&mut self) -> (Record, Vec<procs::Process>, Option<Windows>) {
+        let (members, windows) = self.look();
+        let view = SessionView {
+            members: members.len(),
+            windows,
+            supervisor: self.locks.is_some(),
+        };
+        let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
+        (record, members, windows)
+    }
+
+    fn publish(&mut self, record: &Record) {
+        if self.last.as_ref() == Some(record) {
+            return;
+        }
+        self.subscribers.retain(|s| s.send(record.clone()).is_ok());
+        self.log.write(record);
+        self.last = Some(record.clone());
+    }
+
+    fn tick(&mut self) -> Flow {
+        if self.follow_stop() == Flow::End {
+            return Flow::End;
+        }
+        self.children
+            .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        let (record, members, windows) = self.status();
+        self.publish(&record);
+        if windows.is_some_and(|w| w.main > 0) {
+            if !self.seen_main {
+                self.seen_main = true;
+                self.log.write(&event(&self.name, "window"));
+            }
+            if let Some(starting) = self.starting.take() {
+                self.log.write(&event(&self.name, "started"));
+                for waiter in starting.waiters {
+                    let _ = waiter.send(record.clone());
+                    let _ = waiter.send(event(&self.name, "started"));
+                }
+            }
+            for (_, waiter) in self.showing.drain(..) {
+                let _ = waiter.send(record.clone());
+                let _ = waiter.send(event(&self.name, "shown"));
+            }
+        }
+        let now = Instant::now();
+        self.showing.retain(|(deadline, waiter)| {
+            if now < *deadline {
+                return true;
+            }
+            let _ = waiter.send(codes::SESSION_SHOW_FAILED.record(Some(&format!(
+                "no main window within {} seconds",
+                SHOW_TIME.as_secs()
+            ))));
+            false
+        });
+        if !members.is_empty() {
+            self.ever_members = true;
+        }
+        // A stop under way decides the end itself.
+        if self.stopping.is_some() {
+            return Flow::Continue;
+        }
+        // A program this Supervisor started that has not ended may be about to become the
+        // Session, between one program and the next it runs.
+        let gone = members.is_empty() && self.children.is_empty();
+        if let Some(starting) = &self.starting {
+            if gone {
+                self.fail_start(
+                    codes::SESSION_EXITED_EARLY,
+                    "no program of it runs any more",
+                );
+                return Flow::End;
+            }
+            if starting.since.elapsed() >= self.timeout {
+                let reason = format!(
+                    "no main window within {} seconds ({START_TIMEOUT_SETTING})",
+                    self.timeout.as_secs()
+                );
+                let waiters = self.starting.take().map(|s| s.waiters).unwrap_or_default();
+                self.begin_stop(Vec::new(), Some((reason, waiters)));
+            }
+            return Flow::Continue;
+        }
+        if gone {
+            if self.ever_members {
+                self.log.write(&event(&self.name, "ended"));
+                return Flow::End;
+            }
+            if self.idle_since.elapsed() >= IDLE_LIMIT {
+                return Flow::End;
+            }
+        }
+        Flow::Continue
+    }
+
+    /// Answers every waiting start with an error, once the Supervisor has let go of the
+    /// Environment.
+    fn fail_start(&mut self, code: Code, reason: &str) {
+        let error = code.record(Some(reason));
+        self.log.write(&error);
+        if let Some(starting) = self.starting.take() {
+            for waiter in starting.waiters {
+                self.farewell.push((waiter, error.clone()));
+            }
+        }
+    }
+
+    fn handle(&mut self, request: Request) -> Flow {
+        if let Some(stopping) = &mut self.stopping {
+            match request {
+                Request::Subscribe(subscriber) => self.subscribe(subscriber),
+                Request::Stop(waiter) => {
+                    for record in &stopping.begun {
+                        let _ = waiter.send(record.clone());
+                    }
+                    stopping.requesters.push(waiter);
+                }
+                other => self.deferred.push(other),
+            }
+            return Flow::Continue;
+        }
+        match request {
+            Request::Subscribe(subscriber) => {
+                self.subscribe(subscriber);
+                Flow::Continue
+            }
+            Request::Start(waiter) => self.start(waiter),
+            Request::Show(waiter) => {
+                self.show(waiter);
+                Flow::Continue
+            }
+            Request::Stop(waiter) => {
+                self.begin_stop(vec![waiter], None);
+                Flow::Continue
+            }
+        }
+    }
+
+    fn subscribe(&mut self, subscriber: Sender<Record>) {
+        let now = match &self.last {
+            Some(last) => last.clone(),
+            None => self.status().0,
+        };
+        if subscriber.send(now).is_ok() {
+            self.subscribers.push(subscriber);
+        }
+    }
+
+    fn show(&mut self, waiter: Sender<Record>) {
+        // A start under way shows the window by itself.
+        if self.starting.is_some() {
+            self.showing.push((Instant::now() + SHOW_TIME, waiter));
+            return;
+        }
+        if procs::members(&self.environment.prefix()).is_empty() {
+            let _ = waiter.send(codes::SESSION_NOT_RUNNING.record(None));
+            return;
+        }
+        self.ask_to_show(waiter);
+    }
+
+    fn ask_to_show(&mut self, waiter: Sender<Record>) {
+        let Some(wine) = self.wine.clone() else {
+            let _ = waiter.send(codes::RUNTIME_NOT_FOUND.record(Some("the Runtime is not there")));
+            return;
+        };
+        self.log.write(&event(&self.name, "show"));
+        match session::ask_to_show(&wine, &self.environment, &self.profile) {
+            Ok(child) => {
+                self.children.push(child);
+                self.showing.push((Instant::now() + SHOW_TIME, waiter));
+            }
+            Err(failure) => {
+                let _ = waiter.send(failure.code.record(Some(&failure.reason)));
+            }
+        }
+    }
+
+    fn start(&mut self, waiter: Sender<Record>) -> Flow {
+        // A start under way answers this one too: its window is the one asked for.
+        if let Some(starting) = &mut self.starting {
+            starting.waiters.push(waiter);
+            return Flow::Continue;
+        }
+        if !procs::members(&self.environment.prefix()).is_empty() {
+            // It runs: starting it again shows it.
+            self.ask_to_show(waiter);
+            return Flow::Continue;
+        }
+        if self.display.is_none() {
+            self.display = Display::open().ok();
+        }
+        let launched = if self.display.is_none() {
+            Err(Failure::new(
+                codes::SESSION_NO_DISPLAY,
+                format!("DISPLAY={}", std::env::var("DISPLAY").unwrap_or_default()),
+            ))
+        } else if let Some(wine) = self.wine.clone() {
+            session::launch(&wine, &self.environment, &self.profile)
+        } else {
+            Err(Failure::new(
+                codes::RUNTIME_NOT_FOUND,
+                "the Runtime is not there",
+            ))
+        };
+        match launched {
+            Ok(child) => {
+                self.children.push(child);
+                self.log.write(&event(&self.name, "launched"));
+                self.ever_members = true;
+                self.starting = Some(Starting {
+                    since: Instant::now(),
+                    waiters: vec![waiter],
+                });
+                Flow::Continue
+            }
+            Err(failure) => {
+                let error = failure.code.record(Some(&failure.reason));
+                self.log.write(&error);
+                self.farewell.push((waiter, error));
+                // A Supervisor that looks after no Session has nothing more to do.
+                if self.ever_members {
+                    Flow::Continue
+                } else {
+                    Flow::End
+                }
+            }
+        }
+    }
+
+    /// Begins ending the Session on a thread of its own; the loop goes on meanwhile and follows
+    /// it (`follow_stop`).
+    fn begin_stop(
+        &mut self,
+        requesters: Vec<Sender<Record>>,
+        no_window: Option<(String, Vec<Sender<Record>>)>,
+    ) {
+        self.log.write(&event(&self.name, "stop"));
+        let (events, received) = mpsc::channel();
+        let wine = self.wine.clone();
+        let prefix = self.environment.prefix();
+        std::thread::spawn(move || {
+            let result = session::stop(wine.as_deref(), &prefix, &mut |level, processes| {
+                let _ = events.send(StopEvent::Begun(level, processes));
+            });
+            let _ = events.send(StopEvent::Done(result));
+        });
+        self.stopping = Some(Stopping {
+            events: received,
+            requesters,
+            begun: Vec::new(),
+            no_window,
+        });
+    }
+
+    /// Passes on what the stop under way reports, and settles it once it is over.
+    fn follow_stop(&mut self) -> Flow {
+        let Some(stopping) = &mut self.stopping else {
+            return Flow::Continue;
+        };
+        let mut result = None;
+        loop {
+            match stopping.events.try_recv() {
+                Ok(StopEvent::Begun(level, processes)) => {
+                    let record = stop_record(&self.name, level.name(), "trying")
+                        .field("processes", processes.to_string());
+                    self.log.write(&record);
+                    for requester in &stopping.requesters {
+                        let _ = requester.send(record.clone());
+                    }
+                    stopping.begun.push(record);
+                }
+                Ok(StopEvent::Done(done)) => {
+                    result = Some(done);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    result = Some(Err(Failure::new(
+                        codes::INTERNAL_UNEXPECTED,
+                        "the stop ended without a result",
+                    )));
+                    break;
+                }
+            }
+        }
+        let Some(result) = result else {
+            return Flow::Continue;
+        };
+        let Some(stopping) = self.stopping.take() else {
+            return Flow::Continue;
+        };
+        match result {
+            Ok(level) => {
+                let done = stop_record(&self.name, level.map_or("none", Level::name), "done");
+                self.log.write(&done);
+                if let Some((reason, waiters)) = stopping.no_window {
+                    let error = codes::SESSION_NO_WINDOW.record(Some(&reason));
+                    self.log.write(&error);
+                    for waiter in waiters {
+                        self.farewell.push((waiter, error.clone()));
+                    }
+                }
+                self.log.write(&event(&self.name, "ended"));
+                for requester in stopping.requesters {
+                    self.farewell.push((requester, done.clone()));
+                }
+                Flow::End
+            }
+            Err(failure) => {
+                // Programs of the Session are left: the Supervisor goes on looking after them.
+                let error = match stopping.no_window {
+                    Some((reason, waiters)) => {
+                        let error = codes::SESSION_STOP_FAILED.record(Some(&format!(
+                            "the application showed {reason}, and stopping it failed: {}",
+                            failure.reason
+                        )));
+                        for waiter in waiters {
+                            let _ = waiter.send(error.clone());
+                        }
+                        error
+                    }
+                    None => failure.code.record(Some(&failure.reason)),
+                };
+                self.log.write(&error);
+                for requester in stopping.requesters {
+                    let _ = requester.send(error.clone());
+                }
+                for request in std::mem::take(&mut self.deferred) {
+                    if self.handle(request) == Flow::End {
+                        return Flow::End;
+                    }
+                }
+                Flow::Continue
+            }
+        }
+    }
+
+    /// Lets go of the Environment, then sends the last status to every subscriber and the answers
+    /// that wait for the end, and closes the log.
+    fn end(&mut self) {
+        let _ = fs::remove_file(&self.socket);
+        self.locks = None;
+        let (last, _, _) = self.status();
+        self.publish(&last);
+        self.log.write(&event(&self.name, "supervisor-end"));
+        self.subscribers.clear();
+        for (waiter, answer) in self.farewell.drain(..) {
+            let _ = waiter.send(answer);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(19_723), (2024, 1, 1));
+        assert_eq!(civil_from_days(20_802), (2026, 12, 15));
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        // A leap day.
+        assert_eq!(civil_from_days(19_782), (2024, 2, 29));
+    }
+
+    #[test]
+    fn a_new_session_moves_the_earlier_logs_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = SessionLog::open(dir.path(), "default", true);
+        log.write(&Record::new(SESSION).field("event", "first"));
+        drop(log);
+        // An adopted Session goes on in the same log.
+        let mut log = SessionLog::open(dir.path(), "default", false);
+        log.write(&Record::new(SESSION).field("event", "adopted"));
+        drop(log);
+        let current = fs::read_to_string(dir.path().join("session.log")).unwrap();
+        assert!(current.contains("event=first") && current.contains("event=adopted"));
+        assert!(current.lines().all(|l| l.contains(" time=")), "{current}");
+        for _ in 0..KEPT_LOGS + 3 {
+            SessionLog::open(dir.path(), "default", true).write(&Record::new(SESSION));
+        }
+        let mut names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), KEPT_LOGS + 1, "{names:?}");
+        assert!(names.contains(&"session.9.log".to_owned()));
+        assert!(!names.contains(&"session.10.log".to_owned()));
+    }
+
+    #[test]
+    fn a_full_log_goes_on_in_a_new_one_and_keeps_the_newest_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = SessionLog::open(dir.path(), "default", true);
+        let big = Record::new(SESSION).field("filler", "x".repeat(64 * 1024));
+        let lines = LOG_LIMIT / (64 * 1024) + 8;
+        for _ in 0..lines {
+            log.write(&big);
+        }
+        log.write(&Record::new(SESSION).field("event", "last"));
+        drop(log);
+        let current = fs::read_to_string(dir.path().join("session.log")).unwrap();
+        let earlier = fs::read_to_string(dir.path().join("session.1.log")).unwrap();
+        assert!(current.len() as u64 <= LOG_LIMIT && earlier.len() as u64 <= LOG_LIMIT);
+        assert!(
+            current.starts_with("@@session environment=default event=log-continued "),
+            "{}",
+            &current[..80]
+        );
+        assert!(current.contains("event=last"));
+        let written = current.lines().count() + earlier.lines().count();
+        assert_eq!(written as u64, lines + 2);
+    }
+}

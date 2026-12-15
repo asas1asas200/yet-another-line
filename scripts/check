@@ -55,6 +55,7 @@ part "static build of yal" cargo build --release --locked -p yal --target "$MUSL
 part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test static_binary -- --ignored
 part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
-    cargo test --locked -p yal --test cli --test runtime --test runtime_pinned --test provision
+    cargo test --locked -p yal --test cli --test runtime --test runtime_pinned --test provision \
+    --test session
 
 printf '\nAll checks passed.\n'

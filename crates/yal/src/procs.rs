@@ -2,12 +2,17 @@
 //!
 //! Membership of a Session is decided here and nowhere else: a process belongs to an
 //! Environment's Session when its environment names exactly that Environment's Prefix in
-//! `WINEPREFIX`. There are no process-id files.
+//! `WINEPREFIX`, it runs one of Wine's own executables, and Provisioning did not start it. There
+//! are no process-id files.
 
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+
+/// The variable Provisioning puts in the environment of every Wine process it starts, so that what
+/// it runs, and what an interrupted run of it left, is never taken for a Session.
+pub const PROVISIONING_MARK: &str = "YAL_PROVISIONING";
 
 /// One process seen in the process table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,16 +21,43 @@ pub struct Process {
     pub pid: u32,
     /// Its command name as the kernel reports it (`/proc/<pid>/comm`).
     pub comm: String,
+    /// Whether Provisioning started it: it has [`PROVISIONING_MARK`] in its environment.
+    pub provisioning: bool,
 }
 
-/// The processes whose environment has `WINEPREFIX` equal to `prefix`, byte for byte.
-pub fn members(prefix: &Path) -> Vec<Process> {
+/// Every Wine process of a Prefix, the Session's and Provisioning's: its environment has
+/// `WINEPREFIX` equal to `prefix`, byte for byte, and it runs one of Wine's own executables, a
+/// loader or a wine server. A shell, yal itself or a Host program with that variable in its
+/// environment is none of them.
+pub fn of_prefix(prefix: &Path) -> Vec<Process> {
     let wanted = prefix.as_os_str().as_bytes();
     with_wine_prefix(|value| value == wanted)
+        .into_iter()
+        .filter(|p| runs_wine(p.pid))
+        .collect()
+}
+
+/// The processes of the Prefix's Session: its Wine processes that Provisioning did not start.
+pub fn members(prefix: &Path) -> Vec<Process> {
+    of_prefix(prefix)
+        .into_iter()
+        .filter(|p| !p.provisioning)
+        .collect()
+}
+
+/// Whether a process runs one of Wine's own executables: its loader (`wine`, `wine64`,
+/// `wine-preloader` and the like) or its server (`wineserver`). A Wine program's command name is
+/// its Windows image, so the executable is what tells.
+fn runs_wine(pid: u32) -> bool {
+    fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .and_then(|exe| exe.file_name().map(|n| n.as_bytes().starts_with(b"wine")))
+        .unwrap_or(false)
 }
 
 /// The processes whose `WINEPREFIX` begins with `start`, byte for byte: the Prefixes a name
-/// begins, whether or not their directories exist yet.
+/// begins, whether or not their directories exist yet. Any program counts, Wine's or not: such a
+/// name is Provisioning's own, and a Wine program that is just starting may run a shell first.
 pub fn members_of_prefixes_starting(start: &Path) -> Vec<Process> {
     let start = start.as_os_str().as_bytes();
     with_wine_prefix(|value| value.starts_with(start))
@@ -39,12 +71,16 @@ fn with_wine_prefix(wanted: impl Fn(&[u8]) -> bool) -> Vec<Process> {
     let mut found: Vec<Process> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| environ_var(*pid, "WINEPREFIX").is_some_and(|v| wanted(&v)))
-        .map(|pid| Process {
-            pid,
-            comm: fs::read_to_string(format!("/proc/{pid}/comm"))
-                .map(|c| c.trim_end().to_owned())
-                .unwrap_or_default(),
+        .filter_map(|pid| {
+            let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
+            let prefix = value_in(&env, "WINEPREFIX")?;
+            wanted(prefix).then(|| Process {
+                pid,
+                comm: fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .map(|c| c.trim_end().to_owned())
+                    .unwrap_or_default(),
+                provisioning: value_in(&env, PROVISIONING_MARK).is_some(),
+            })
         })
         .collect();
     found.sort_by_key(|p| p.pid);
@@ -62,10 +98,16 @@ pub fn environ_has(pid: u32, entry: &[u8]) -> bool {
 /// The value of one variable in a process's environment.
 pub fn environ_var(pid: u32, name: &str) -> Option<Vec<u8>> {
     let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
-    let mut prefix = name.as_bytes().to_vec();
-    prefix.push(b'=');
-    env.split(|b| *b == 0)
-        .find_map(|e| e.strip_prefix(prefix.as_slice()).map(<[u8]>::to_vec))
+    value_in(&env, name).map(<[u8]>::to_vec)
+}
+
+/// The value of one variable in an environment block (`NAME=value` entries, each ended by a NUL).
+fn value_in<'a>(env: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    env.split(|b| *b == 0).find_map(|entry| {
+        entry
+            .strip_prefix(name.as_bytes())
+            .and_then(|rest| rest.strip_prefix(b"="))
+    })
 }
 
 /// Whether a process with this id exists now.
@@ -111,28 +153,56 @@ mod tests {
         }
     }
 
+    /// A copy of `sleep` whose file name is that of one of Wine's executables.
+    fn wine_named_sleep(dir: &Path) -> std::path::PathBuf {
+        let sleep = ["/usr/bin/sleep", "/bin/sleep"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file())
+            .expect("sleep");
+        let copy = dir.join("wine-preloader");
+        fs::copy(sleep, &copy).unwrap();
+        copy
+    }
+
     #[test]
-    fn membership_is_an_exact_match_of_the_prefix() {
+    fn membership_is_an_exact_match_of_the_prefix_by_wines_own_processes() {
         let dir = tempfile::tempdir().unwrap();
+        let wine = wine_named_sleep(dir.path());
         let prefix = dir.path().join("prefix");
-        let spawn = |value: &Path| {
-            Command::new("sleep")
-                .arg("30")
-                .env("WINEPREFIX", value)
-                .spawn()
-                .unwrap()
+        let spawn = |program: &Path, value: &Path, mark: bool| {
+            let mut command = Command::new(program);
+            command.arg("30").env("WINEPREFIX", value);
+            if mark {
+                command.env(PROVISIONING_MARK, "1");
+            }
+            command.spawn().unwrap()
         };
-        let mut member = spawn(&prefix);
-        let mut longer = spawn(&dir.path().join("prefix2"));
-        let mut slash = spawn(&dir.path().join("prefix/"));
-        let want = vec![member.id()];
-        let pids = settled(&want, || members(&prefix).iter().map(|p| p.pid).collect());
-        let others = [longer.id(), slash.id()];
-        for child in [&mut member, &mut longer, &mut slash] {
+        let mut member = spawn(&wine, &prefix, false);
+        let mut provisioning = spawn(&wine, &prefix, true);
+        let mut longer = spawn(&wine, &dir.path().join("prefix2"), false);
+        let mut slash = spawn(&wine, &dir.path().join("prefix/"), false);
+        // A shell or any other program with the Prefix in its environment, as one where a person
+        // exported WINEPREFIX.
+        let mut not_wine = spawn(Path::new("sleep"), &prefix, false);
+        let mut want = vec![member.id(), provisioning.id()];
+        want.sort_unstable();
+        let all = settled(&want, || of_prefix(&prefix).iter().map(|p| p.pid).collect());
+        let session = settled(&vec![member.id()], || {
+            members(&prefix).iter().map(|p| p.pid).collect()
+        });
+        let others = [longer.id(), slash.id(), not_wine.id()];
+        for child in [
+            &mut member,
+            &mut provisioning,
+            &mut longer,
+            &mut slash,
+            &mut not_wine,
+        ] {
             let _ = child.kill();
             let _ = child.wait();
         }
-        assert_eq!(pids, want, "the others were {others:?}");
+        assert_eq!(all, want, "the others were {others:?}");
+        assert_eq!(session, vec![member.id()]);
     }
 
     #[test]
