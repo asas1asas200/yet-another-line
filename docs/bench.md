@@ -26,7 +26,7 @@ Each Bench carries fakes that record what they receive; each can be switched off
 | `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`) | registrations, each item's properties after every change, removals |
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
-| `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer or ignore ranges |
+| `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer, ignore ranges or send slowly enough that a download can be watched |
 
 Recordings live in the Bench's `rec` directory as JSON lines. The HTTP server serves the Bench's
 `www` directory; inside the Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches
@@ -79,8 +79,13 @@ and of yal's own windows only, never of LINE's other windows.
 ## Driving the Launcher window
 
 `bench::webdriver` starts `tauri-driver` inside a Bench and opens the built Launcher through
-WebDriver: find elements by CSS selector, read their text and attributes, take a screenshot of
-the window. `launcher/src-tauri/tests/window.rs` uses it.
+WebDriver: find elements by CSS selector, read their text and attributes, click them, run a
+script in the page, take a screenshot of the window. The Launcher's window tests in
+`launcher/src-tauri/tests/` use it. A WebDriver click is delivered by the browser engine at the
+element's centre, so whatever covers that point receives it; it does not go through the
+compositor's pointer. To close the window as a person would, ask the compositor to close it, and
+pick the window by a structural criterion (its class on i3, its `app_id` or process on sway), never
+by its title: a title criterion is matched against the title of every window, LINE's included.
 
 ## Teardown
 

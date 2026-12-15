@@ -554,6 +554,28 @@ fn the_http_server_serves_ranges_and_records_requests() {
         ],
     );
     assert_eq!(answer, "302 https://elsewhere.example/f");
+    // A slow body arrives whole, at about the rate asked for.
+    let big: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(bench.www().join("host/big"), &big).unwrap();
+    bench.http_trouble("/host/big", bench::fakes::http::Trouble::Slow(40_000));
+    let began = std::time::Instant::now();
+    let (_, size) = run(
+        &bench,
+        "curl",
+        &[
+            "-sS",
+            "--noproxy",
+            "*",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{size_download}",
+            &format!("{}/host/big", bench.http_url().unwrap()),
+        ],
+    );
+    assert_eq!(size, "20000");
+    let took = began.elapsed();
+    assert!(took >= std::time::Duration::from_millis(400), "{took:?}");
     // Cleared, the path is served again.
     bench.http_clear_trouble("/host/f");
     let (_, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", &url]);

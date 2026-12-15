@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
@@ -26,6 +27,8 @@ pub enum Trouble {
     IgnoreRange,
     /// Answer 302 with this `Location`.
     Redirect(&'static str),
+    /// Send the body at about this many bytes a second, so that a download can be watched.
+    Slow(u64),
 }
 
 /// The running server.
@@ -299,7 +302,15 @@ fn serve(
     }
     file.seek(SeekFrom::Start(start))?;
     let mut remaining = cut.map_or(body_len, |c| c.min(body_len));
-    let mut buf = vec![0u8; 64 * 1024];
+    let rate = match planned {
+        Some(Trouble::Slow(rate)) => Some(rate.max(1)),
+        _ => None,
+    };
+    // A slow body goes out in tenths of a second's worth, each when its time has come.
+    let chunk = rate.map_or(64 * 1024, |r| (r / 10).clamp(1, 64 * 1024));
+    let mut buf = vec![0u8; usize::try_from(chunk).unwrap_or(64 * 1024)];
+    let began = Instant::now();
+    let mut sent = 0u64;
     while remaining > 0 {
         let want = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
         let n = file.read(&mut buf[..want])?;
@@ -308,6 +319,13 @@ fn serve(
         }
         stream.write_all(&buf[..n])?;
         remaining -= n as u64;
+        sent += n as u64;
+        if let Some(rate) = rate {
+            let due = Duration::from_secs_f64(sent as f64 / rate as f64);
+            if let Some(early) = due.checked_sub(began.elapsed()) {
+                std::thread::sleep(early);
+            }
+        }
     }
     stream.flush()?;
     if cut.is_some() {

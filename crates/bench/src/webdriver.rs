@@ -221,6 +221,26 @@ impl Window {
         Ok(value.as_str().map(str::to_owned))
     }
 
+    /// Clicks an element: the page receives a click at the element's centre.
+    pub fn click(&self, element: &Element) -> Result<()> {
+        self.client
+            .call(
+                "POST",
+                &self.path(&format!("/element/{}/click", element.0)),
+                Some(json!({})),
+            )
+            .map(|_| ())
+    }
+
+    /// Runs a script in the page as the body of a function and returns what it returns.
+    pub fn execute(&self, script: &str) -> Result<Value> {
+        self.client.call(
+            "POST",
+            &self.path("/execute/sync"),
+            Some(json!({ "script": script, "args": [] })),
+        )
+    }
+
     /// A PNG of the window.
     pub fn screenshot(&self) -> Result<Vec<u8>> {
         use base64::Engine as _;
