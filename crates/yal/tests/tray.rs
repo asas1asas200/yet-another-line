@@ -37,26 +37,17 @@
 mod common;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
-use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-use bench::{Bench, Fake, Kind, Options};
-use common::stand_in::{SOON, assets, built, eventually, finish, target_dir};
+use bench::{Fake, Kind};
+use common::fixture::{Fixture, get};
+use common::stand_in::{SOON, eventually};
 use common::tray::{Watch, items, picture_state, registrations, signals, snapshot};
 use common::{Run, write_program};
 use serde_json::Value;
-use yal::profile::Profile;
 use yal::records::Record;
 use yal::registry::{Hive, Value as RegistryValue};
-use yal::runtime::manifest::{BUILT_IN, Manifest};
 
-/// The address the Stand-in's profile downloads its installer from.
-const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
-/// How long a command that may provision may take.
-const LONG: Duration = Duration::from_secs(300);
 /// The item's title and id: the application's name and the profile's identifier.
 const TITLE: &str = "Stand-in";
 const ID: &str = "yal-stand-in";
@@ -70,170 +61,15 @@ const GRACE: Duration = Duration::from_secs(2);
 /// How soon `yal status` reports the Unread indicator of a new icon state.
 const UNREAD_LIMIT: Duration = Duration::from_secs(1);
 
-fn get<'a>(record: &'a Record, key: &str) -> &'a str {
-    record.get(key).unwrap_or_default()
+/// What the tray tests ask of a Fixture.
+trait Tray {
+    fn one_item(&self, state: &str) -> (String, Value);
+    fn one_item_unknown(&self) -> (String, Value);
+    fn no_item(&self, why: &str);
+    fn docked(&self) -> Vec<u64>;
 }
 
-/// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.
-struct Fixture {
-    bench: Bench,
-    root: PathBuf,
-    profile: Profile,
-}
-
-impl Fixture {
-    fn new(kind: Kind) -> Self {
-        let bench = Bench::start(&Options::new(kind)).expect("a Bench");
-        let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
-        let pin = manifest.recommended();
-        let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
-        assert!(
-            archive.is_file(),
-            "{} is missing: run scripts/fetch-test-assets",
-            archive.display()
-        );
-        let served = bench.www().join(pin.url.trim_start_matches("https://"));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
-        let installer = bench.www().join(INSTALLER);
-        fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
-        fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
-        let root = bench.dir().join("yal-root");
-        // The Managed runtimes of earlier runs, so that this test does not unpack one again.
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(&shared).expect("the shared runtimes");
-        fs::create_dir_all(root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
-        Self {
-            bench,
-            root,
-            profile: Profile::built_in("stand-in").expect("the Stand-in's profile"),
-        }
-    }
-
-    fn yal(&self, args: &[&str]) -> Run {
-        let mut command: Command = self.bench.command(common::yal_binary());
-        command.args(args).env("YAL_ROOT", &self.root);
-        let finished = finish(command, LONG);
-        Run::from(Output {
-            status: finished.status,
-            stdout: finished.stdout.into_bytes(),
-            stderr: Vec::new(),
-        })
-    }
-
-    /// Runs a command that must succeed.
-    fn succeed(&self, args: &[&str]) -> Run {
-        let run = self.yal(args);
-        assert_eq!(run.status, 0, "yal {}:\n{}", args.join(" "), run.stdout);
-        run
-    }
-
-    fn status(&self) -> Record {
-        self.yal(&["status"]).first("status").clone()
-    }
-
-    /// Waits until `yal status` reports `key=value`.
-    fn status_until(&self, key: &str, value: &str) -> Record {
-        let deadline = Instant::now() + SOON;
-        loop {
-            let status = self.status();
-            if get(&status, key) == value {
-                return status;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "yal status did not report {key}={value} within {SOON:?}; it reported {}",
-                status.to_line()
-            );
-            std::thread::sleep(Duration::from_millis(250));
-        }
-    }
-
-    /// Waits until `yal status` reports `key=value`, at most `limit`, and gives how long it took.
-    fn status_within(&self, key: &str, value: &str, limit: Duration) -> Duration {
-        let start = Instant::now();
-        loop {
-            let status = self.status();
-            if get(&status, key) == value {
-                let took = start.elapsed();
-                assert!(
-                    took < limit,
-                    "yal status reported {key}={value} only after {took:?}, later than {limit:?}"
-                );
-                return took;
-            }
-            assert!(
-                start.elapsed() < limit,
-                "yal status did not report {key}={value} within {limit:?}; it reported {}",
-                status.to_line()
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    fn prefix(&self) -> PathBuf {
-        self.root.join("data/environments/default/prefix")
-    }
-
-    fn members(&self) -> Vec<u32> {
-        yal::procs::members(&self.prefix())
-            .iter()
-            .map(|p| p.pid)
-            .collect()
-    }
-
-    /// The session log as it is now.
-    fn log(&self) -> String {
-        fs::read_to_string(self.root.join("state/logs/default/session.log")).unwrap_or_default()
-    }
-
-    /// Asks the Stand-in one command on a connection of its own; it must succeed.
-    fn ask(&self, command: &str) -> Value {
-        let port_file = eventually("the Stand-in's control port", || {
-            let users = self.prefix().join("drive_c/users");
-            fs::read_dir(users)
-                .ok()?
-                .filter_map(Result::ok)
-                .map(|u| u.path().join("AppData/Local/YalStandIn/control.port"))
-                .find(|p| p.is_file())
-        });
-        let port: u16 = fs::read_to_string(port_file)
-            .expect("the port")
-            .trim()
-            .parse()
-            .expect("a port number");
-        let stream = eventually("the control interface to answer", || {
-            TcpStream::connect(("127.0.0.1", port)).ok()
-        });
-        stream.set_read_timeout(Some(SOON)).expect("a timeout");
-        let mut writer = stream.try_clone().expect("a second handle");
-        writeln!(writer, "{command}").expect("sent");
-        let mut line = String::new();
-        BufReader::new(stream)
-            .read_line(&mut line)
-            .expect("an answer");
-        let answer: Value = serde_json::from_str(&line).expect("JSON");
-        assert_eq!(answer["ok"], true, "{command}: {answer}");
-        answer
-    }
-
-    /// Whether the Stand-in's main window is `shown` or `hidden`.
-    fn main(&self) -> String {
-        self.ask("state")["main"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned()
-    }
-
-    /// Waits until the Stand-in's main window is `state`, and `yal status` agrees.
-    fn main_until(&self, state: &str) {
-        eventually(&format!("the main window to be {state}"), || {
-            (self.main() == state).then_some(())
-        });
-        self.status_until("windows.main", if state == "shown" { "1" } else { "0" });
-    }
-
+impl Tray for Fixture {
     /// Waits until the StatusNotifierItem host has exactly one item, read, whose picture shows
     /// `state` by the Stand-in's tray rules, and gives the item and its snapshot.
     fn one_item(&self, state: &str) -> (String, Value) {
