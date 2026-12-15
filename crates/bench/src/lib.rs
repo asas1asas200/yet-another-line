@@ -893,6 +893,25 @@ impl Bench {
         Ok(())
     }
 
+    /// Starts an XEmbed tray that takes the selection from the one that holds it, as a panel that
+    /// starts after another tray does. Fails while the Bench's own tray runs.
+    pub fn take_over_xembed(&mut self) -> Result<()> {
+        if self.xembed.is_some() {
+            return err("the Bench's XEmbed tray runs already");
+        }
+        let recorder = Recorder::create(&self.dir.join(layout::REC).join("xembed.jsonl"))?;
+        self.xembed = Some(XEmbedTray::take_over(&self.display, recorder)?);
+        Ok(())
+    }
+
+    /// Activates a registered StatusNotifierItem, as a click on it in a panel does.
+    pub fn activate_sni(&self, item: &str, x: i32, y: i32) -> Result<()> {
+        match &self.sni {
+            Some(host) => host.activate(item, x, y),
+            None => err("the Bench has no StatusNotifierItem host"),
+        }
+    }
+
     /// Stops the StatusNotifierItem host, as a panel that exits would.
     pub fn stop_sni(&mut self) {
         if let Some(host) = self.sni.take() {

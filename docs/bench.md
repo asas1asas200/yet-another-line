@@ -23,14 +23,15 @@ Each Bench carries fakes that record what they receive; each can be switched off
 | Fake | Stands in for | Recording |
 |---|---|---|
 | `notifications` | `org.freedesktop.Notifications` | every `Notify` call; tests can invoke an action as a click |
-| `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`); it can be stopped and started again, or started as a watcher that no host has registered with | registrations, each item's properties after every change, removals |
-| `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again |
+| `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`); it can be stopped and started again, or started as a watcher that no host has registered with; tests can activate an item as a click on it does | registrations, each item's properties after every change, its pictures among them, removals |
+| `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again, or, once stopped, started taking the selection from the tray that holds it |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
 | `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer, ignore ranges or send slowly enough that a download can be watched |
 
-Recordings live in the Bench's `rec` directory as JSON lines. The HTTP server serves the Bench's
-`www` directory; inside the Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches
-`https://HOST/PATH` from `MIRROR/HOST/PATH` instead.
+Recordings live in the Bench's `rec` directory as JSON lines; `bench::fakes::sni::pictures` decodes
+the pictures of a recorded item. The HTTP server serves the Bench's `www` directory; inside the
+Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches `https://HOST/PATH` from
+`MIRROR/HOST/PATH` instead.
 
 ## Running one
 

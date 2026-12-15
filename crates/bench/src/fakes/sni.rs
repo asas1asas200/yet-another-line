@@ -21,7 +21,7 @@ use zbus::message::{Header, Type};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::record::Recorder;
 
 /// The well-known name of the watcher.
@@ -140,6 +140,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub struct SniHost {
     connection: Connection,
+    items: Arc<Mutex<Vec<Item>>>,
     events: Sender<Event>,
     stopping: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
@@ -160,6 +161,24 @@ fn pixmaps(found: Vec<(i32, i32, Vec<u8>)>) -> Value {
             })
             .collect(),
     )
+}
+
+/// The pictures of a recorded snapshot's `icon` or `attention_icon`, decoded: width, height and
+/// the ARGB32 pixels as the item sent them.
+pub fn pictures(recorded: &Value) -> Vec<(u32, u32, Vec<u8>)> {
+    recorded
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|picture| {
+            let width = u32::try_from(picture["width"].as_u64()?).ok()?;
+            let height = u32::try_from(picture["height"].as_u64()?).ok()?;
+            let argb = base64::engine::general_purpose::STANDARD
+                .decode(picture["argb"].as_str()?)
+                .ok()?;
+            Some((width, height, argb))
+        })
+        .collect()
 }
 
 /// Every property of an item, read with one call so a silent item costs one timeout.
@@ -251,10 +270,12 @@ impl SniHost {
         threads.push({
             let connection = connection.clone();
             let recorder = recorder.clone();
+            let items = Arc::clone(&items);
             std::thread::spawn(move || work(&connection, &items, &inbox, &recorder))
         });
         Ok(Self {
             connection,
+            items,
             events,
             stopping,
             threads,
@@ -267,6 +288,25 @@ impl SniHost {
         Proxy::new(&self.connection, WATCHER, WATCHER_PATH, WATCHER)
             .and_then(|p| p.get_property("RegisteredStatusNotifierItems"))
             .unwrap_or_default()
+    }
+
+    /// Activates the item registered as `id`, as a click on it in a panel does, at `x`, `y` on
+    /// the screen.
+    pub fn activate(&self, id: &str, x: i32, y: i32) -> Result<()> {
+        let item = self
+            .items
+            .lock()
+            .ok()
+            .and_then(|items| items.iter().find(|i| i.id == id).cloned())
+            .ok_or_else(|| Error(format!("no item {id} is registered")))?;
+        let proxy = Proxy::new(
+            &self.connection,
+            item.bus.as_str(),
+            item.path.as_str(),
+            ITEM,
+        )?;
+        proxy.call::<_, _, ()>("Activate", &(x, y))?;
+        Ok(())
     }
 
     /// Stops the host as a panel that exits would: its connection closes, which gives up the

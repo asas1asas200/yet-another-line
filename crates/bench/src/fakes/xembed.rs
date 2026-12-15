@@ -66,6 +66,16 @@ pub struct XEmbedTray {
 impl XEmbedTray {
     /// Takes the tray selection on `display`. Fails when another tray already holds it.
     pub fn start(display: &str, recorder: Recorder) -> Result<Self> {
+        Self::start_with(display, recorder, false)
+    }
+
+    /// Takes the tray selection on `display` from the tray that holds it, if one does, as a
+    /// panel that starts after another tray does.
+    pub fn take_over(display: &str, recorder: Recorder) -> Result<Self> {
+        Self::start_with(display, recorder, true)
+    }
+
+    fn start_with(display: &str, recorder: Recorder, take_over: bool) -> Result<Self> {
         let (conn, screen_num) = x11rb::connect(Some(display))?;
         let screen = conn.setup().roots[screen_num].clone();
         let atoms = Atoms {
@@ -78,7 +88,7 @@ impl XEmbedTray {
             pid: intern(&conn, "_NET_WM_PID")?,
         };
         let owner = conn.get_selection_owner(atoms.selection)?.reply()?.owner;
-        if owner != NONE {
+        if owner != NONE && !take_over {
             return err("another XEmbed tray owns the selection");
         }
         let manager = conn.generate_id()?;
