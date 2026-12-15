@@ -282,5 +282,47 @@
         "remedy": "実行したコマンドとその出力を添えて報告してください。"
       }
     }
+  },
+  "settings": {
+    "open": "設定",
+    "title": "設定",
+    "close": "閉じる",
+    "tabs": {
+      "general": "一般",
+      "notifications": "通知",
+      "input": "入力",
+      "display": "表示",
+      "files": "ファイル",
+      "runtime": "ランタイム",
+      "maintenance": "メンテナンス",
+      "about": "情報"
+    },
+    "empty": {
+      "title": "まだ利用できません",
+      "text": "この設定は今後のバージョンの yal で追加されます。"
+    },
+    "restart": "アプリケーションの再起動後に反映されます。",
+    "general": {
+      "language": "言語",
+      "languages": {
+        "system": "システムの言語",
+        "en": "English",
+        "zh-TW": "繁體中文",
+        "ja": "日本語"
+      },
+      "places": {
+        "title": "yal がファイルを保存する場所",
+        "config": "設定ファイル",
+        "data": "データ",
+        "cache": "キャッシュ",
+        "logs": "ログ"
+      },
+      "loading": "読み込んでいます…",
+      "size": {
+        "measuring": "計測しています…",
+        "absent": "まだありません",
+        "unknown": "不明"
+      }
+    }
   }
 }

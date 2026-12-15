@@ -21,8 +21,8 @@ use bench::fakes::http::Trouble;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, attribute_of, keep_evidence, launcher_binary, slow_yal, text_of, translated,
-    translations, wait_until, wait_within, yal_binary,
+    WAIT, attribute_of, click, content_of, keep_evidence, launcher_binary, slow_yal, text_of,
+    translated, translations, wait_for, wait_until, wait_within, yal_binary,
 };
 use serde_json::Value;
 use yal::records::{Line, Record, parse_line};
@@ -229,34 +229,8 @@ fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
 }
 
-/// The text an element holds, read in the page: WebDriver's rendered text of an element in a
-/// line-clamped box, such as a list item's title, comes back empty.
-fn content_of(window: &Window, css: &str) -> Option<String> {
-    let selector = serde_json::to_string(css).expect("a selector");
-    let script = format!(
-        "const e = document.querySelector({selector}); return e ? e.textContent.trim() : null;"
-    );
-    window.execute(&script).ok()?.as_str().map(str::to_owned)
-}
-
 fn primary_action(window: &Window) -> Option<String> {
     attribute_of(window, "[data-testid=action-primary]", "data-action")
-}
-
-fn click(window: &Window, css: &str) {
-    let element = window
-        .wait_for(css, WAIT)
-        .unwrap_or_else(|e| panic!("{css}: {e}; {}", keep_evidence(window, css)));
-    window
-        .click(&element)
-        .unwrap_or_else(|e| panic!("clicking {css}: {e}"));
-}
-
-/// Waits until an element matches `css`, keeping evidence if none does in time.
-fn wait_for(window: &Window, limit: Duration, css: &str) {
-    if window.wait_for(css, limit).is_err() {
-        panic!("nothing matched {css}; {}", keep_evidence(window, css));
-    }
 }
 
 fn observe(window: &Window) {

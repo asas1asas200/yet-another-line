@@ -282,5 +282,47 @@
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"
       }
     }
+  },
+  "settings": {
+    "open": "設定",
+    "title": "設定",
+    "close": "關閉",
+    "tabs": {
+      "general": "一般",
+      "notifications": "通知",
+      "input": "輸入",
+      "display": "顯示",
+      "files": "檔案",
+      "runtime": "執行環境",
+      "maintenance": "維護",
+      "about": "關於"
+    },
+    "empty": {
+      "title": "尚未提供",
+      "text": "這些設定將在之後的 yal 版本中提供。"
+    },
+    "restart": "應用程式重新啟動後才會生效。",
+    "general": {
+      "language": "語言",
+      "languages": {
+        "system": "系統語言",
+        "en": "English",
+        "zh-TW": "繁體中文",
+        "ja": "日本語"
+      },
+      "places": {
+        "title": "yal 存放檔案的位置",
+        "config": "設定檔",
+        "data": "資料",
+        "cache": "快取",
+        "logs": "記錄檔"
+      },
+      "loading": "載入中…",
+      "size": {
+        "measuring": "正在計算…",
+        "absent": "尚無內容",
+        "unknown": "未知"
+      }
+    }
   }
 }

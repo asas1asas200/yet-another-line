@@ -282,5 +282,47 @@
         "remedy": "Report it, with the command you ran and its output."
       }
     }
+  },
+  "settings": {
+    "open": "Settings",
+    "title": "Settings",
+    "close": "Close",
+    "tabs": {
+      "general": "General",
+      "notifications": "Notifications",
+      "input": "Input",
+      "display": "Display",
+      "files": "Files",
+      "runtime": "Runtime",
+      "maintenance": "Maintenance",
+      "about": "About"
+    },
+    "empty": {
+      "title": "Not available yet",
+      "text": "These settings come in a later version of yal."
+    },
+    "restart": "Takes effect when the application restarts.",
+    "general": {
+      "language": "Language",
+      "languages": {
+        "system": "System language",
+        "en": "English",
+        "zh-TW": "繁體中文",
+        "ja": "日本語"
+      },
+      "places": {
+        "title": "Where yal keeps its files",
+        "config": "Configuration",
+        "data": "Data",
+        "cache": "Cache",
+        "logs": "Logs"
+      },
+      "loading": "Loading…",
+      "size": {
+        "measuring": "Measuring…",
+        "absent": "Nothing yet",
+        "unknown": "Unknown"
+      }
+    }
   }
 }

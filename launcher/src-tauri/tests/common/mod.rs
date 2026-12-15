@@ -147,3 +147,29 @@ pub fn state_of(window: &Window) -> Option<String> {
 pub fn state_text(window: &Window) -> Option<String> {
     text_of(window, "[data-testid=status-state]")
 }
+
+/// The text an element holds, read in the page: WebDriver's rendered text of an element in a
+/// line-clamped box, such as a list item's title, comes back empty.
+pub fn content_of(window: &Window, css: &str) -> Option<String> {
+    let selector = serde_json::to_string(css).expect("a selector");
+    let script = format!(
+        "const e = document.querySelector({selector}); return e ? e.textContent.trim() : null;"
+    );
+    window.execute(&script).ok()?.as_str().map(str::to_owned)
+}
+
+pub fn click(window: &Window, css: &str) {
+    let element = window
+        .wait_for(css, WAIT)
+        .unwrap_or_else(|e| panic!("{css}: {e}; {}", keep_evidence(window, css)));
+    window
+        .click(&element)
+        .unwrap_or_else(|e| panic!("clicking {css}: {e}"));
+}
+
+/// Waits until an element matches `css`, keeping evidence if none does in time.
+pub fn wait_for(window: &Window, limit: Duration, css: &str) {
+    if window.wait_for(css, limit).is_err() {
+        panic!("nothing matched {css}; {}", keep_evidence(window, css));
+    }
+}

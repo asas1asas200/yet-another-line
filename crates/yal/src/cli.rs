@@ -11,7 +11,7 @@ use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{control, doctor, provision, runtime, supervisor, version};
+use crate::{control, doctor, places, provision, runtime, supervisor, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -65,6 +65,9 @@ pub enum Command {
         #[arg(long)]
         markdown: bool,
     },
+    /// Show where yal keeps its configuration, data, cache and logs, and the disk space each
+    /// takes: every place at once, then each again once measured.
+    Paths,
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -189,6 +192,10 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         Command::Status { watch: false } => control::status(&Paths::from_env()?, DEFAULT, out),
         Command::Status { watch: true } => control::watch(&Paths::from_env()?, DEFAULT, out),
         Command::Provision => provision::provision(&Paths::from_env()?, DEFAULT, out),
+        Command::Paths => {
+            places::report(&Paths::from_env()?, out);
+            Ok(())
+        }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
         Command::Show => control::show(&Paths::from_env()?, DEFAULT, out),
         Command::Stop => control::stop(&Paths::from_env()?, DEFAULT, out),

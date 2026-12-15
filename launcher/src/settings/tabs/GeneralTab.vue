@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { Adapter } from '../../adapter/types'
+import { failureText } from '../../composables/failureText'
+import { PLACES, createPlaces } from '../../composables/places'
+import { createSetting } from '../../composables/setting'
+import { formatBytes } from '../../format/bytes'
+import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
+
+/** General: the window's language, and where yal keeps its files with the space each takes. */
+const props = defineProps<{ adapter: Adapter }>()
+const { t, te, locale } = useI18n()
+
+const language = createSetting(props.adapter, 'general.language')
+const places = createPlaces(props.adapter)
+
+const LANGUAGES = ['system', ...LOCALES] as const
+const languages = computed(() =>
+  LANGUAGES.map((value) => ({ value, title: t(`settings.general.languages.${value}`) })),
+)
+
+const languageMessages = computed(() => (language.state.restart ? [t('settings.restart')] : []))
+const languageErrors = computed(() =>
+  language.state.failure ? [failureText(language.state.failure, t, te)] : [],
+)
+const placesFailure = computed(() =>
+  places.state.failure ? failureText(places.state.failure, t, te) : '',
+)
+
+/** A path in pieces that end at each slash, so that a long one wraps between its folders. */
+function segments(path: string | undefined): string[] {
+  return (path ?? '').split(/(?<=\/)/)
+}
+
+async function choose(value: string): Promise<void> {
+  if (await language.change(value)) {
+    setLocale(resolveLocale(language.state.value, systemLanguages()))
+  }
+}
+
+onMounted(() => {
+  void language.load()
+  void places.load()
+})
+</script>
+
+<template>
+  <div class="pa-6">
+    <v-select
+      :label="t('settings.general.language')"
+      :items="languages"
+      :model-value="language.state.value"
+      :loading="language.state.loading || language.state.saving"
+      :disabled="language.state.loading || language.state.saving"
+      :messages="languageMessages"
+      :error-messages="languageErrors"
+      variant="outlined"
+      data-testid="setting-language"
+      @update:model-value="choose"
+    />
+
+    <div class="text-subtitle-1 mt-4 mb-1">{{ t('settings.general.places.title') }}</div>
+    <v-alert
+      v-if="placesFailure"
+      type="error"
+      variant="tonal"
+      density="compact"
+      class="mb-2"
+      data-testid="places-error"
+    >
+      {{ placesFailure }}
+    </v-alert>
+    <v-table density="compact" data-testid="places">
+      <tbody>
+        <tr
+          v-for="name in PLACES"
+          :key="name"
+          :data-testid="`place-${name}`"
+          :data-state="places.state.places[name].state"
+        >
+          <th class="text-no-wrap">{{ t(`settings.general.places.${name}`) }}</th>
+          <td class="text-break" data-testid="place-path">
+            <code v-if="places.state.places[name].path"
+              ><template v-for="(part, i) in segments(places.state.places[name].path)" :key="i"
+                >{{ part }}<wbr /></template
+            ></code>
+            <span v-else class="text-medium-emphasis">{{ t('settings.general.loading') }}</span>
+          </td>
+          <td class="text-no-wrap text-right" data-testid="place-size">
+            <template v-if="places.state.places[name].state === 'measuring'">
+              <v-progress-circular indeterminate size="14" width="2" class="mr-1" />
+              {{ t('settings.general.size.measuring') }}
+            </template>
+            <template v-else-if="places.state.places[name].state === 'measured'">
+              {{ formatBytes(places.state.places[name].size ?? 0, locale) }}
+            </template>
+            <template v-else-if="places.state.places[name].state === 'absent'">
+              {{ t('settings.general.size.absent') }}
+            </template>
+            <template v-else>{{ t('settings.general.size.unknown') }}</template>
+          </td>
+        </tr>
+      </tbody>
+    </v-table>
+  </div>
+</template>

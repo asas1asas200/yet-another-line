@@ -15,6 +15,7 @@ pub mod http;
 pub mod installer;
 pub mod out;
 pub mod paths;
+pub mod places;
 pub mod procs;
 pub mod profile;
 pub mod progress;

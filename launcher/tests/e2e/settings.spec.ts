@@ -1,0 +1,250 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
+import { formatBytes } from '../../src/format/bytes'
+import { LANGUAGES, STATUS, count, open, reached, release, tr } from './fake'
+
+/** The settings dialog against the fake adapter: its tabs, and General, in each language. */
+
+const TABS = [
+  'general',
+  'notifications',
+  'input',
+  'display',
+  'files',
+  'runtime',
+  'maintenance',
+  'about',
+]
+
+/** The other tabs this build has no content for yet. */
+const EMPTY = TABS.filter((tab) => tab !== 'general')
+
+const language = (value: string, extra = 'restart=no'): string =>
+  `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
+
+const PLACES = {
+  config: '/home/someone/.config/yal',
+  data: '/home/someone/.local/share/yal',
+  cache: '/home/someone/.cache/yal',
+  logs: '/home/someone/.local/state/yal/logs',
+}
+
+const measuring = (name: keyof typeof PLACES) =>
+  `@@place name=${name} path=${PLACES[name]} state=measuring`
+
+/** `yal paths`: every place at once, then their sizes once the test lets it measure. */
+const PATHS: FakeResponse = {
+  script: [
+    { out: measuring('config') },
+    { out: measuring('data') },
+    { out: measuring('cache') },
+    { out: measuring('logs') },
+    { hold: 'measure' },
+    { out: `@@place name=config path=${PLACES.config} state=measured size=8192` },
+    { out: `@@place name=data path=${PLACES.data} state=measured size=943216000` },
+    { out: `@@place name=cache path=${PLACES.cache} state=absent size=0` },
+    {
+      out: `@@place name=logs path=${PLACES.logs} state=unknown reason="permission denied"`,
+    },
+  ],
+}
+
+function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
+  return {
+    status: [STATUS.stopped],
+    responses: {
+      'config get general.language': { lines: [language('system')] },
+      paths: PATHS,
+      ...responses,
+    },
+  }
+}
+
+async function openSettings(page: Page): Promise<void> {
+  await page.getByTestId('open-settings').click()
+  await expect(page.getByTestId('settings')).toBeVisible()
+}
+
+async function choose(page: Page, title: string): Promise<void> {
+  await page.getByTestId('setting-language').click()
+  await page.getByRole('option', { name: title, exact: true }).click()
+}
+
+const messagesOf = (page: Page) => page.getByTestId('setting-language').locator('.v-messages')
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+  /** The window's own name for this language, as `general.language` and the i18n use it. */
+  const code = lang.locale.startsWith('ja') ? 'ja' : lang.locale.startsWith('zh') ? 'zh-TW' : 'en'
+  /** Another language to change to, and its translations. */
+  const other = LANGUAGES[(LANGUAGES.indexOf(lang) + 1) % LANGUAGES.length]
+  const otherCode = other.locale.startsWith('ja')
+    ? 'ja'
+    : other.locale.startsWith('zh')
+      ? 'zh-TW'
+      : 'en'
+
+  test.describe(`in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test('the dialog has the eight tabs at one height, and a tab without content says so', async ({
+      page,
+    }) => {
+      await open(page, scenario())
+      await openSettings(page)
+      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      const ids = await page
+        .locator('[data-testid="settings"] [role="tab"]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))
+      expect(ids).toEqual(TABS.map((id) => `tab-${id}`))
+      const heights = new Set<number>()
+      for (const id of TABS) {
+        await page.getByTestId(`tab-${id}`).click()
+        await expect(page.getByTestId(`tab-${id}`)).toHaveText(t(`settings.tabs.${id}`))
+        const panel = page.getByTestId(`panel-${id}`)
+        await expect(panel).toBeVisible()
+        if (EMPTY.includes(id)) {
+          await expect(panel.getByTestId('tab-empty')).toContainText(t('settings.empty.title'))
+          await expect(panel.getByTestId('tab-empty')).toContainText(t('settings.empty.text'))
+        } else {
+          await expect(panel.getByTestId('tab-empty')).toHaveCount(0)
+        }
+        const box = await page.getByTestId('settings').boundingBox()
+        heights.add(Math.round(box!.height))
+      }
+      expect([...heights]).toHaveLength(1)
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('settings')).toHaveCount(0)
+    })
+
+    test('General changes the language through yal config set, and it takes effect at once', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          [`config set general.language ${otherCode}`]: { lines: [language(otherCode)] },
+          'config set general.language system': { lines: [language('system')] },
+        }),
+      )
+      await openSettings(page)
+      const select = page.getByTestId('setting-language')
+      await expect(select).toContainText(t('settings.general.languages.system'))
+      await expect(select).toContainText(t('settings.general.language'))
+      await choose(page, tr(lang.messages, `settings.general.languages.${otherCode}`))
+      expect(await count(page, `config set general.language ${otherCode}`)).toBe(1)
+      // The window speaks the other language at once, the dialog included.
+      await expect(page.getByTestId('settings')).toContainText(tr(other.messages, 'settings.title'))
+      await expect(page.getByTestId('tab-general')).toHaveText(
+        tr(other.messages, 'settings.tabs.general'),
+      )
+      await expect(page.locator('html')).toHaveAttribute('lang', otherCode)
+      await expect(page.getByTestId('action-primary')).toHaveText(
+        tr(other.messages, 'action.start'),
+      )
+      // Back to the system's language, which is this test's.
+      await choose(page, tr(other.messages, 'settings.general.languages.system'))
+      expect(await count(page, 'config set general.language system')).toBe(1)
+      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      await expect(page.locator('html')).toHaveAttribute('lang', code)
+      // Neither change needs a restart, so neither says so.
+      await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+    })
+
+    test('a change that needs the application restarted says so beside the control', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          [`config set general.language ${code}`]: { lines: [language(code, 'restart=yes')] },
+        }),
+      )
+      await openSettings(page)
+      await expect(page.getByTestId('setting-language')).toContainText(
+        t('settings.general.languages.system'),
+      )
+      await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+      await choose(page, t(`settings.general.languages.${code}`))
+      await expect(messagesOf(page)).toHaveText(t('settings.restart'))
+    })
+
+    test("a value yal refuses shows the code's message beside the control and changes nothing", async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          [`config set general.language ${otherCode}`]: {
+            exitCode: 1,
+            lines: [
+              '@@error code=config/unwritable message="The configuration file could not be written." reason="/home/someone/.config/yal/config.toml: read-only file system"',
+            ],
+          },
+        }),
+      )
+      await openSettings(page)
+      await choose(page, t(`settings.general.languages.${otherCode}`))
+      await expect(messagesOf(page)).toHaveText(t('error.codes.config/unwritable.message'))
+      // yal kept the old value, and so does the window.
+      await expect(page.getByTestId('setting-language')).toContainText(
+        t('settings.general.languages.system'),
+      )
+      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      await expect(page.locator('html')).toHaveAttribute('lang', code)
+    })
+
+    test('General shows where yal keeps its files, measuring each and then its size', async ({
+      page,
+    }) => {
+      await open(page, scenario())
+      await openSettings(page)
+      await reached(page, 'measure')
+      for (const name of Object.keys(PLACES) as (keyof typeof PLACES)[]) {
+        const row = page.getByTestId(`place-${name}`)
+        await expect(row).toContainText(t(`settings.general.places.${name}`))
+        await expect(row.getByTestId('place-path')).toHaveText(PLACES[name])
+        await expect(row.getByTestId('place-size')).toHaveText(t('settings.general.size.measuring'))
+        await expect(row).toHaveAttribute('data-state', 'measuring')
+      }
+      await release(page, 'measure')
+      await expect(page.getByTestId('place-config').getByTestId('place-size')).toHaveText(
+        formatBytes(8192, code),
+      )
+      await expect(page.getByTestId('place-data').getByTestId('place-size')).toHaveText(
+        formatBytes(943216000, code),
+      )
+      await expect(page.getByTestId('place-cache').getByTestId('place-size')).toHaveText(
+        t('settings.general.size.absent'),
+      )
+      await expect(page.getByTestId('place-logs').getByTestId('place-size')).toHaveText(
+        t('settings.general.size.unknown'),
+      )
+      await expect(page.getByTestId('places-error')).toHaveCount(0)
+    })
+
+    test('a list of places yal could not give says why, and no size is guessed', async ({
+      page,
+    }) => {
+      await open(page, scenario({ paths: { unavailable: true } }))
+      await openSettings(page)
+      await expect(page.getByTestId('places-error')).toHaveText(t('error.noYal'))
+      for (const name of Object.keys(PLACES)) {
+        const row = page.getByTestId(`place-${name}`)
+        await expect(row.getByTestId('place-size')).toHaveText(t('settings.general.size.unknown'))
+      }
+    })
+
+    test('without yal the settings cannot be opened, and the button says why', async ({ page }) => {
+      await open(page, { unavailable: true })
+      const button = page.getByTestId('open-settings')
+      await expect(button).toBeDisabled()
+      await page.mouse.move(0, 0)
+      const area = page.getByTestId('open-settings-area')
+      await area.hover()
+      await expect(area).toHaveAttribute('aria-describedby', /.+/)
+      const id = await area.getAttribute('aria-describedby')
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('action.why.noYal'))
+    })
+  })
+}

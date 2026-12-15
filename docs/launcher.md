@@ -71,6 +71,32 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
 - Closing the window stops only its own `yal status --watch`. A Session runs under its
   Supervisor, which is not a child of the window (`docs/session.md`).
 
+## The settings dialog
+
+The gear in the title bar opens it; while yal cannot be run the gear is disabled and its tooltip
+says why. Its tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance and
+About, in that order, and its body keeps one height whichever tab is shown.
+
+A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
+`launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
+property: a ticket that fills a tab adds that one file and touches no other. A tab without one
+says its settings are not available yet. A unit test fails for a content file whose name matches
+no tab.
+
+Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`, nothing
+else (`launcher/src/composables/setting.ts`). The control shows the value yal reported. A change
+yal refuses keeps the old value and shows the error code's translated message beside the control;
+a change whose record says `restart=yes` shows, beside the control, that it takes effect when the
+application restarts.
+
+General holds:
+
+- The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
+  change takes effect in the whole window at once.
+- Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
+  each takes. Each place says it is being measured until its size is known, and says unknown when
+  it could not be measured or yal could not be run.
+
 ## Words
 
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that
