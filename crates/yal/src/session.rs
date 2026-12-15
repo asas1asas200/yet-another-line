@@ -71,26 +71,9 @@ impl Windows {
         members: &[Process],
         profile: &Profile,
     ) -> Result<Self, String> {
-        let pids: HashSet<u32> = members.iter().map(|p| p.pid).collect();
-        let mut application: HashMap<u32, bool> = HashMap::new();
         let mut counts = Self::default();
-        for window in display.windows()? {
-            if !window.mapped || !pids.contains(&window.pid) {
-                continue;
-            }
-            let ours = *application.entry(window.pid).or_insert_with(|| {
-                procs::image(window.pid).is_some_and(|image| profile.is_application_image(&image))
-            });
-            if !ours {
-                continue;
-            }
-            let facts = WindowFacts {
-                override_redirect: window.override_redirect,
-                transient: window.transient,
-                width: window.width,
-                height: window.height,
-            };
-            match profile.classify(&facts) {
+        for (_, class) in classified(display, members, profile)? {
+            match class {
                 WindowClass::Main => counts.main += 1,
                 WindowClass::Popup => counts.popup += 1,
                 WindowClass::Shadow => counts.shadow += 1,
@@ -99,6 +82,49 @@ impl Windows {
         }
         Ok(counts)
     }
+}
+
+/// The application's mapped main windows, the ones [`Windows::count`] counts as such.
+pub fn main_windows(
+    display: &Display,
+    members: &[Process],
+    profile: &Profile,
+) -> Result<Vec<u32>, String> {
+    Ok(classified(display, members, profile)?
+        .into_iter()
+        .filter(|(_, class)| *class == WindowClass::Main)
+        .map(|(window, _)| window)
+        .collect())
+}
+
+/// The application's mapped windows, each with the class the profile gives it.
+fn classified(
+    display: &Display,
+    members: &[Process],
+    profile: &Profile,
+) -> Result<Vec<(u32, WindowClass)>, String> {
+    let pids: HashSet<u32> = members.iter().map(|p| p.pid).collect();
+    let mut application: HashMap<u32, bool> = HashMap::new();
+    let mut windows = Vec::new();
+    for window in display.windows()? {
+        if !window.mapped || !pids.contains(&window.pid) {
+            continue;
+        }
+        let ours = *application.entry(window.pid).or_insert_with(|| {
+            procs::image(window.pid).is_some_and(|image| profile.is_application_image(&image))
+        });
+        if !ours {
+            continue;
+        }
+        let facts = WindowFacts {
+            override_redirect: window.override_redirect,
+            transient: window.transient,
+            width: window.width,
+            height: window.height,
+        };
+        windows.push((window.id, profile.classify(&facts)));
+    }
+    Ok(windows)
 }
 
 /// Starts the application's entry point under the Runtime's Wine, with the clean child

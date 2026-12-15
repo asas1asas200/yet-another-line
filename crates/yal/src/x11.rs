@@ -1,13 +1,17 @@
 //! The X display as yal sees it: the client windows of the display with their Structural signals
-//! (ADR 0006): process id, override-redirect, transient, mapped, place and size. A window's title
-//! and pixels are never read here.
+//! (ADR 0006): process id, override-redirect, transient, mapped, place and size; and who holds the
+//! XEmbed tray selection. A window's title and pixels are never read here. Asked to, it asks a
+//! window to close, as the close button of its frame does.
 //!
 //! Requests are sent in batches and their replies read afterwards, so a look at a display with a
 //! hundred windows costs a few round trips, not hundreds: the Supervisor looks often.
 
 use x11rb::connection::Connection;
 use x11rb::cookie::Cookie;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, Window as XId};
+use x11rb::errors::ReplyError;
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState, Window as XId,
+};
 use x11rb::rust_connection::RustConnection;
 
 /// How many levels below the root windows are looked for: a window manager's frame holds the
@@ -45,6 +49,20 @@ pub struct Display {
     root: XId,
     pid_atom: u32,
     xembed_atom: u32,
+    protocols_atom: u32,
+    delete_atom: u32,
+}
+
+/// Who holds the screen's XEmbed tray selection (`_NET_SYSTEM_TRAY_S<n>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayOwner {
+    /// Nobody: no XEmbed tray runs on the screen.
+    Nobody,
+    /// A Tray bridge of yal's, told by its windows' class: it shows icons only at a
+    /// StatusNotifierItem host.
+    Bridge,
+    /// An XEmbed tray of the Host's, such as a panel's: icons dock there and show.
+    Host,
 }
 
 /// One output's place on the X screen, as RandR names it.
@@ -90,12 +108,16 @@ impl Display {
         };
         let pid_atom = intern("_NET_WM_PID")?;
         let xembed_atom = intern("_XEMBED_INFO")?;
+        let protocols_atom = intern("WM_PROTOCOLS")?;
+        let delete_atom = intern("WM_DELETE_WINDOW")?;
         Ok(Self {
             conn,
             screen,
             root,
             pid_atom,
             xembed_atom,
+            protocols_atom,
+            delete_atom,
         })
     }
 
@@ -123,6 +145,12 @@ impl Display {
     /// Whether a program owns the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): an
     /// XEmbed tray docks icons on this screen.
     pub fn tray_owned(&self) -> Result<bool, String> {
+        Ok(self.tray_owner()? != TrayOwner::Nobody)
+    }
+
+    /// Who holds the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): nobody, a Tray
+    /// bridge, or an XEmbed tray of the Host's.
+    pub fn tray_owner(&self) -> Result<TrayOwner, String> {
         let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
         // An atom no program has made yet names a selection nobody owns; asking does not make it.
         let atom = self
@@ -133,7 +161,7 @@ impl Display {
             .map_err(failed)?
             .atom;
         if atom == x11rb::NONE {
-            return Ok(false);
+            return Ok(TrayOwner::Nobody);
         }
         let owner = self
             .conn
@@ -142,7 +170,38 @@ impl Display {
             .reply()
             .map_err(failed)?
             .owner;
-        Ok(owner != x11rb::NONE)
+        if owner == x11rb::NONE {
+            return Ok(TrayOwner::Nobody);
+        }
+        let class = self
+            .conn
+            .get_property(false, owner, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)
+            .map_err(failed)?
+            .reply();
+        match class {
+            Ok(class) if class.value == crate::tray::CLASS => Ok(TrayOwner::Bridge),
+            Ok(_) => Ok(TrayOwner::Host),
+            // The owner's window went as it was asked about, and the selection with it.
+            Err(ReplyError::X11Error(_)) => Ok(TrayOwner::Nobody),
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    /// Asks the client window `window` to close, as the close button of its window manager's
+    /// frame does: with `WM_DELETE_WINDOW` (ICCCM). What it does then is its program's to choose:
+    /// an application that lives in the tray hides its window there.
+    pub fn close(&self, window: u32) -> Result<(), String> {
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            self.protocols_atom,
+            [self.delete_atom, x11rb::CURRENT_TIME, 0, 0, 0],
+        );
+        self.conn
+            .send_event(false, window, EventMask::NO_EVENT, event)
+            .map_err(failed)?
+            .check()
+            .map_err(failed)
     }
 
     /// The size of the screen.
