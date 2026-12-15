@@ -107,7 +107,8 @@ thread.
 | `close` | closes the main window, as its close button does (it hides) | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
-| `popup [SECONDS]` | raises a Popup, closed after SECONDS when given; fails when it cannot be made | `popups`, the number open |
+| `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
+| `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
 | `tray idle` / `tray unread` / `tray other` | sets the tray icon's look: a teal disc, the disc with a red dot, or a grey disc that no rule of the Stand-in's profile knows; fails while there is no icon, which then shows that look when it comes | |
 | `tray-click` | does what a left click on the tray icon does, without counting as a click | |

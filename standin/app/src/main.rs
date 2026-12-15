@@ -970,7 +970,9 @@ fn paint_text(window: HWND, text: &str, framed: bool) {
 
 // Popups.
 
-fn raise_popup(seconds: u32) -> Result<usize, String> {
+/// Raises a Popup that shows `text`, or its number when there is none, closed after `seconds`
+/// when that is not 0.
+fn raise_popup(seconds: u32, text: &str) -> Result<usize, String> {
     let (instance, serial, index) = with(|s| {
         s.popup_serial += 1;
         // The lowest place no Popup holds, so a Popup never covers another.
@@ -991,7 +993,12 @@ fn raise_popup(seconds: u32) -> Result<usize, String> {
         let popup = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             wide(POPUP_CLASS).as_ptr(),
-            wide(&format!("Popup {serial}")).as_ptr(),
+            wide(&if text.is_empty() {
+                format!("Popup {serial}")
+            } else {
+                text.to_owned()
+            })
+            .as_ptr(),
             WS_POPUP,
             x,
             y,
@@ -1013,6 +1020,29 @@ fn raise_popup(seconds: u32) -> Result<usize, String> {
         }
     }
     Ok(with(|s| s.popups.len()))
+}
+
+/// Hides every open Popup, moves it a little up and shows it again, as an application that stacks
+/// its Popups anew may.
+fn move_popups() {
+    let popups: Vec<HWND> = with(|s| s.popups.iter().map(|(popup, _)| *popup).collect());
+    for popup in popups {
+        // SAFETY: the windows belong to this thread; the rectangle is written by GetWindowRect.
+        unsafe {
+            let mut rect: RECT = std::mem::zeroed();
+            GetWindowRect(popup, &mut rect);
+            ShowWindow(popup, SW_HIDE);
+            MoveWindow(
+                popup,
+                rect.left,
+                rect.top - 8,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                1,
+            );
+            ShowWindow(popup, SW_SHOWNOACTIVATE);
+        }
+    }
 }
 
 fn close_popups() {
@@ -1287,13 +1317,19 @@ fn run(
             done(Answer::new())
         }
         "popup" => {
-            let seconds = if word.is_empty() {
+            let (first, text) = word.split_once(' ').unwrap_or((word, ""));
+            let seconds = if first.is_empty() {
                 0
             } else {
-                word.parse::<u32>()
-                    .map_err(|_| "popup takes a number of seconds, or nothing".to_owned())?
+                first.parse::<u32>().map_err(|_| {
+                    "popup takes a number of seconds and a text, or nothing".to_owned()
+                })?
             };
-            done(Answer::new().number("popups", raise_popup(seconds)?))
+            done(Answer::new().number("popups", raise_popup(seconds, text.trim())?))
+        }
+        "popup-move" => {
+            move_popups();
+            done(Answer::new().number("popups", with(|s| s.popups.len())))
         }
         "close-popups" => {
             close_popups();
