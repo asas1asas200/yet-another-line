@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
+use rustix::process::{PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use sha2::{Digest, Sha256};
 
 use crate::childenv;
@@ -27,6 +28,7 @@ use crate::runtime;
 use crate::session;
 use crate::status::{self, Probe};
 use crate::supervisor::{self, REQUEST, SESSION, STOP};
+use crate::version::VERSION;
 
 /// How long a new Supervisor may take to open its control socket.
 const SUPERVISOR_START: Duration = Duration::from_secs(15);
@@ -36,6 +38,8 @@ const STOP_TIME: Duration = Duration::from_secs(90);
 const SHOW_TIME: Duration = Duration::from_secs(45);
 /// How long `yal status` waits for the Supervisor's status.
 const CLIENT_WAIT: Duration = Duration::from_secs(10);
+/// How long a Supervisor that was told to end may take to go.
+const SUPERVISOR_END: Duration = Duration::from_secs(10);
 
 /// The copy of yal that long-lived processes run (ADR 0003).
 pub fn copy_path(paths: &Paths) -> PathBuf {
@@ -257,6 +261,7 @@ fn relay(
     loop {
         match records.next()? {
             Next::Record(record) => {
+                let record = reported(record, true);
                 out.relay(&record);
                 let finished = done(&record) || record.is(kind::ERROR);
                 last = Some(record);
@@ -395,6 +400,30 @@ fn subscription(paths: &Paths, name: &str, wait: Duration) -> Result<Option<Reco
     Ok(Some(Records::new(stream, wait)))
 }
 
+/// A status record as this yal reports it, with whether the Supervisor that runs is of this
+/// yal's version (`supervisor.current`): `yes`, `no`, `unknown` when the record was read here
+/// without its answer, or empty when none runs. A Supervisor too old to name its version is of
+/// another one. Other records pass unchanged.
+fn reported(mut record: Record, from_supervisor: bool) -> Record {
+    if !record.is(kind::STATUS) {
+        return record;
+    }
+    let runs = record.get("supervisor") == Some("running");
+    let version = record
+        .get("supervisor.version")
+        .unwrap_or_default()
+        .to_owned();
+    let current = match (runs, from_supervisor) {
+        (false, _) => "",
+        (true, true) if version == VERSION => "yes",
+        (true, true) => "no",
+        (true, false) => "unknown",
+    };
+    record.set("supervisor.version", version);
+    record.set("supervisor.current", current);
+    record
+}
+
 /// The status now: the Supervisor's, else read here. Alongside, the failure to start a Supervisor
 /// for a Session that runs without one.
 fn status_now(paths: &Paths, name: &str, probe: &mut Probe) -> (Record, Option<Failure>) {
@@ -403,14 +432,17 @@ fn status_now(paths: &Paths, name: &str, probe: &mut Probe) -> (Record, Option<F
             if let Ok(Next::Record(record)) = records.next()
                 && record.is(kind::STATUS)
             {
-                return (record, None);
+                return (reported(record, true), None);
             }
             None
         }
         Ok(None) => None,
         Err(failure) => Some(failure),
     };
-    (status::snapshot(paths, name, probe), failure)
+    (
+        reported(status::snapshot(paths, name, probe), false),
+        failure,
+    )
 }
 
 /// `yal status`.
@@ -440,7 +472,9 @@ pub fn watch(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
                 failed = None;
                 loop {
                     match records.next() {
-                        Ok(Next::Record(record)) if record.is(kind::STATUS) => show(record, out),
+                        Ok(Next::Record(record)) if record.is(kind::STATUS) => {
+                            show(reported(record, true), out);
+                        }
                         Ok(Next::Record(_) | Next::Nothing) => {}
                         Ok(Next::Closed) | Err(_) => break,
                     }
@@ -457,10 +491,209 @@ pub fn watch(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
                 }
             }
         }
-        show(status::snapshot(paths, name, &mut probe), out);
+        show(
+            reported(status::snapshot(paths, name, &mut probe), false),
+            out,
+        );
         if out.reader_gone() {
             return Ok(());
         }
         std::thread::sleep(status::WATCH_INTERVAL);
+    }
+}
+
+/// Whether the process held by `held` ends within `limit`.
+fn ends_within(held: &rustix::fd::OwnedFd, limit: Duration) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let deadline = Instant::now() + limit;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let wait = Timespec {
+            tv_sec: i64::try_from(left.as_secs()).unwrap_or(i64::MAX),
+            tv_nsec: i64::from(left.subsec_nanos()),
+        };
+        let mut fds = [PollFd::new(held, PollFlags::IN)];
+        match poll(&mut fds, Some(&wait)) {
+            Ok(_) if fds[0].revents().contains(PollFlags::IN) => return true,
+            Err(rustix::io::Errno::INTR) => {}
+            // A wait that cannot be made tells nothing more when it is made again.
+            Err(_) => return false,
+            Ok(_) if Instant::now() >= deadline => return false,
+            Ok(_) => {}
+        }
+    }
+}
+
+/// `yal restart-supervisor`: ends the Environment's Supervisor, whichever yal it runs, without
+/// ending the Session, and starts one from this yal's copy, which adopts the Session (docs/
+/// session.md). It is how a Supervisor of another version is replaced after yal was updated.
+/// The Supervisor is ended by SIGTERM, which no version of it handles, so that it ends at once
+/// and leaves the Session as Adoption expects; it is found as the process at the other end of its
+/// control socket, and is held while it still answers there, so that no other process that came
+/// to have its id is signalled. With no Session, no Supervisor is started.
+pub fn restart_supervisor(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    let control = |reason: String| Failure::new(codes::SESSION_CONTROL_FAILED, reason);
+    let failed = |reason: String| Failure::new(codes::SESSION_SUPERVISOR_FAILED, reason);
+    // A new Supervisor must be able to start before the one that runs is ended: this yal's copy is
+    // put in place and run once, so that a data directory where none could start (full, read-only
+    // or not allowed to run programs) leaves the running one be.
+    let copy = install_copy(paths)?;
+    if !runs(&copy) {
+        return Err(failed(format!(
+            "{} cannot run, so the Supervisor that runs was left running",
+            copy.display()
+        )));
+    }
+    let mut previous = None;
+    if let Some(mut stream) = connect(paths, name) {
+        let pid = rustix::net::sockopt::socket_peercred(&stream)
+            .map_err(|e| control(format!("the Supervisor's process could not be told: {e}")))?
+            .pid;
+        let held = pidfd_open(pid, PidfdFlags::empty())
+            .map_err(|e| control(format!("the Supervisor's process could not be held: {e}")))?;
+        send(&mut stream, "subscribe")?;
+        let mut records = Records::new(stream, CLIENT_WAIT);
+        let status = loop {
+            match records.next()? {
+                Next::Record(record) if record.is(kind::STATUS) => break record,
+                Next::Record(_) => {}
+                Next::Nothing | Next::Closed => {
+                    return Err(Failure::new(
+                        codes::SESSION_SUPERVISOR_FAILED,
+                        "the Supervisor did not answer",
+                    ));
+                }
+            }
+        };
+        previous = Some(
+            status
+                .get("supervisor.version")
+                .unwrap_or_default()
+                .to_owned(),
+        );
+        let fail = |e: rustix::io::Errno| {
+            Failure::new(
+                codes::SESSION_SUPERVISOR_FAILED,
+                format!("the Supervisor could not be ended: {e}"),
+            )
+        };
+        // A Supervisor that has ended by itself meanwhile is as good as ended.
+        let signal = |signal| match pidfd_send_signal(&held, signal) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(e) => Err(fail(e)),
+        };
+        signal(Signal::TERM)?;
+        if !ends_within(&held, SUPERVISOR_END) {
+            signal(Signal::KILL)?;
+            if !ends_within(&held, SUPERVISOR_END) {
+                return Err(Failure::new(
+                    codes::SESSION_SUPERVISOR_FAILED,
+                    format!(
+                        "the Supervisor did not end within {} seconds",
+                        2 * SUPERVISOR_END.as_secs()
+                    ),
+                ));
+            }
+        }
+    }
+    let mut record = Record::new("supervisor").field("environment", name);
+    if let Some(previous) = &previous {
+        record.push("previous", previous);
+    }
+    if !session_runs(&Environment::new(paths, name)) {
+        out.record(&record.field("state", "ended"));
+        return Ok(());
+    }
+    let mut stream = supervisor(paths, name)?;
+    send(&mut stream, "subscribe")?;
+    let mut records = Records::new(stream, CLIENT_WAIT);
+    let status = match records.next()? {
+        Next::Record(record) if record.is(kind::STATUS) => reported(record, true),
+        _ => {
+            return Err(Failure::new(
+                codes::SESSION_SUPERVISOR_FAILED,
+                "the new Supervisor did not answer",
+            ));
+        }
+    };
+    let version = status
+        .get("supervisor.version")
+        .unwrap_or_default()
+        .to_owned();
+    out.record(&status);
+    // Another yal can take the Session over at the same moment, such as the window of an older
+    // AppImage, whose status stream adopts a Session that has no Supervisor.
+    if status.get("supervisor.current") != Some("yes") {
+        return Err(failed(format!(
+            "a Supervisor of another version of yal ({version}) took the Session over"
+        )));
+    }
+    out.record(&record.field("state", "restarted").field("version", version));
+    Ok(())
+}
+
+/// Whether the program at `path`, a copy of yal, runs: it answers `--version`.
+fn runs(path: &Path) -> bool {
+    let mut command = childenv::command(path, std::iter::empty::<(&str, &str)>());
+    command
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    spawn_written(&mut command)
+        .and_then(|mut child| child.wait())
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status(supervisor: &str, version: Option<&str>) -> Record {
+        let mut record = Record::new(kind::STATUS).field("supervisor", supervisor);
+        if let Some(version) = version {
+            record.push("supervisor.version", version);
+        }
+        record
+    }
+
+    fn current(record: Record, from_supervisor: bool) -> (String, String) {
+        let record = reported(record, from_supervisor);
+        (
+            record
+                .get("supervisor.version")
+                .unwrap_or("absent")
+                .to_owned(),
+            record
+                .get("supervisor.current")
+                .unwrap_or("absent")
+                .to_owned(),
+        )
+    }
+
+    #[test]
+    fn the_status_says_whether_the_supervisor_is_of_this_version() {
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(
+            current(status("running", Some(VERSION)), true),
+            pair(VERSION, "yes")
+        );
+        assert_eq!(
+            current(status("running", Some("0.0.9+000000000000")), true),
+            pair("0.0.9+000000000000", "no")
+        );
+        // A Supervisor too old to name its version is of another.
+        assert_eq!(current(status("running", None), true), pair("", "no"));
+        // Read here, without its answer, it cannot be told.
+        assert_eq!(
+            current(status("running", Some("")), false),
+            pair("", "unknown")
+        );
+        assert_eq!(current(status("none", Some("")), false), pair("", ""));
+        // Each key once, in place.
+        let line = reported(status("running", Some(VERSION)), true).to_line();
+        assert_eq!(line.matches("supervisor.version=").count(), 1, "{line}");
+        // Other records pass as they are.
+        let other = Record::new("session").field("event", "started");
+        assert_eq!(reported(other.clone(), true), other);
     }
 }

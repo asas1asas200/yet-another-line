@@ -802,3 +802,150 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
 fn a_session_runs_under_its_supervisor_in_a_sway_bench() {
     exercise(Kind::Sway);
 }
+
+/// What `yal --version` prints after `yal `, such as `0.1.0+1a2b3c4d5e6f`.
+fn version_of(yal: &Path) -> String {
+    let out = Command::new(yal)
+        .arg("--version")
+        .output()
+        .expect("yal --version runs");
+    String::from_utf8(out.stdout)
+        .expect("text")
+        .trim()
+        .strip_prefix("yal ")
+        .expect("yal's banner")
+        .to_owned()
+}
+
+/// A copy of this yal that is of another version: the build identifier in its version written
+/// over with zeros, as a yal built from another commit would carry another. Returns the copy and
+/// its version.
+fn yal_of_another_version(dir: &Path) -> (PathBuf, String) {
+    let yal = yal_binary();
+    let version = version_of(&yal);
+    let (release, build) = version.split_once('+').expect("a build identifier");
+    let other = format!("{release}+{}", "0".repeat(build.len()));
+    let bytes = fs::read(&yal).expect("yal");
+    let mut patched = Vec::with_capacity(bytes.len());
+    let mut rest = bytes.as_slice();
+    while let Some(at) = rest
+        .windows(version.len())
+        .position(|w| w == version.as_bytes())
+    {
+        patched.extend_from_slice(&rest[..at]);
+        patched.extend_from_slice(other.as_bytes());
+        rest = &rest[at + version.len()..];
+    }
+    patched.extend_from_slice(rest);
+    assert_ne!(patched, bytes, "the version is in yal's program");
+    let path = dir.join("yal-of-another-version");
+    fs::write(&path, patched).expect("written");
+    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("executable");
+    assert_eq!(version_of(&path), other);
+    (path, other)
+}
+
+/// A Supervisor of another version, such as the one an AppImage that was since replaced started,
+/// is reported as such, is left running by this yal's start and by the AppImage's own start, and
+/// is replaced only on request, by one of this version that takes the Session over: the
+/// application's processes go on as they were (ADR 0003).
+#[test]
+fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending_the_session() {
+    let f = Fixture::new(Kind::X11);
+    let this = version_of(&yal_binary());
+    let (other_yal, other) = yal_of_another_version(f.bench.dir());
+    let mut start = f.bench.command(&other_yal);
+    start.arg("start").env("YAL_ROOT", &f.root);
+    let run = finish(start, LONG);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let [old] = supervisors(&f.root)[..] else {
+        panic!("one Supervisor runs");
+    };
+    let application = f.stand_in();
+    assert!(!application.is_empty(), "the application runs");
+
+    let status = f.status();
+    assert_eq!(get(&status, "supervisor"), "running");
+    assert_eq!(get(&status, "supervisor.version"), other);
+    assert_eq!(get(&status, "supervisor.current"), "no");
+    let watched = kill_at(f.command(&["status", "--watch"]), "@@status", || Some(()));
+    assert!(watched.contains(" supervisor.current=no"), "{watched}");
+
+    // A restart that could not start a new Supervisor, here because this yal's copy cannot be
+    // written, leaves the one that runs be.
+    let bin = f.root.join("data/bin");
+    let set_mode = |mode| {
+        fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(mode))
+            .expect("the copy's directory");
+    };
+    set_mode(0o555);
+    let refused = f.yal(&["restart-supervisor"]);
+    set_mode(0o755);
+    assert_ne!(refused.status, 0, "{}", refused.stdout);
+    assert_eq!(
+        refused.error_codes(),
+        ["session/supervisor-failed"],
+        "{}",
+        refused.stdout
+    );
+    assert_eq!(supervisors(&f.root), [old], "the Supervisor runs on");
+    assert_eq!(f.stand_in(), application);
+
+    // The AppImage's start puts this yal's copy in place of the other; neither it nor a start
+    // touches the Supervisor that runs. The AppImage's entry point is a copy of yal named
+    // `AppRun`, which runs the image's yal with the arguments.
+    let image = f.bench.dir().join("image");
+    fs::create_dir_all(image.join("usr/bin")).expect("the image's directories");
+    fs::copy(yal_binary(), image.join("AppRun")).expect("the entry point");
+    fs::copy(yal_binary(), image.join("usr/bin/yal")).expect("the image's yal");
+    let mut through_image = f.bench.command(image.join("AppRun"));
+    through_image.arg("status").env("YAL_ROOT", &f.root);
+    let run = finish(through_image, SOON);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    assert_eq!(
+        fs::read(f.root.join("data/bin/yal")).expect("the copy"),
+        fs::read(yal_binary()).expect("yal"),
+    );
+    let run = f.start();
+    assert!(has_event(&run, "shown"), "{}", run.stdout);
+    assert_eq!(supervisors(&f.root), [old]);
+    assert_eq!(get(&f.status(), "supervisor.version"), other);
+
+    let run = f.yal(&["restart-supervisor"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let record = run.first("supervisor");
+    assert_eq!(get(record, "state"), "restarted", "{}", run.stdout);
+    assert_eq!(get(record, "previous"), other);
+    assert_eq!(get(record, "version"), this);
+    assert_eq!(get(run.first("status"), "supervisor.current"), "yes");
+    let [new] = supervisors(&f.root)[..] else {
+        panic!("one Supervisor runs: {:?}", supervisors(&f.root));
+    };
+    assert_ne!(new, old);
+    assert_eq!(
+        f.stand_in(),
+        application,
+        "the application went on as it was"
+    );
+    assert!(!f.main_window().is_empty(), "the application answers");
+    let status = f.status();
+    assert_eq!(get(&status, "state"), "running");
+    assert_eq!(get(&status, "supervisor.version"), this);
+    assert_eq!(get(&status, "supervisor.current"), "yes");
+
+    // Without a Session no Supervisor is started again.
+    f.stop_by("end-session");
+    eventually("the Supervisor to end with the Session", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+    let run = f.yal(&["restart-supervisor"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let record = run.first("supervisor");
+    assert_eq!(get(record, "state"), "ended", "{}", run.stdout);
+    assert_eq!(record.get("previous"), None, "{}", run.stdout);
+    assert!(supervisors(&f.root).is_empty());
+    assert_eq!(get(&f.status(), "supervisor.current"), "");
+
+    f.bench.stop().expect("the Bench stops");
+}

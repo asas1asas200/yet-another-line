@@ -81,6 +81,9 @@ pub struct SessionView {
     pub windows: Option<Windows>,
     /// Whether a Supervisor looks after the Environment.
     pub supervisor: bool,
+    /// The version of the Supervisor that looks after it, when that is known: the Supervisor
+    /// knows its own; a command without its answer cannot tell.
+    pub supervisor_version: Option<&'static str>,
 }
 
 /// The Session as a command without a Supervisor sees it: from the process table and, while it
@@ -101,6 +104,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         members: members.len(),
         windows,
         supervisor,
+        supervisor_version: None,
     }
 }
 
@@ -169,6 +173,10 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
         .field(
             "supervisor",
             if view.supervisor { "running" } else { "none" },
+        )
+        .field(
+            "supervisor.version",
+            view.supervisor_version.unwrap_or_default(),
         )
         .field("processes", view.members.to_string());
     for (class, count) in [

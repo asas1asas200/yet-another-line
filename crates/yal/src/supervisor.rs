@@ -523,6 +523,7 @@ impl Supervisor {
             members: members.len(),
             windows,
             supervisor: self.locks.is_some(),
+            supervisor_version: self.locks.is_some().then_some(crate::version::VERSION),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
         (record, members, windows)

@@ -42,7 +42,7 @@ Any line that is not a well-formed record is text for a person.
 | `session` | A Session event, from `yal start` and `yal show` and in the session log: `environment` and `event`. `started` and `shown` answer a start and a show; the session log adds `supervisor` (with the Supervisor's `pid` and `adopted`), `launched`, `window`, `show`, `stop`, `ended`, `supervisor-end` and `log-continued` (`docs/session.md`). |
 | `stop` | A level of `yal stop`: `environment`, `level` (`end-session`, `wineserver`, `force`, or `none` when nothing ran) and `state`: `trying` as the level begins, with `processes`, how many processes the Session had then; `done` once the Session has ended. |
 | `request` | A client's request on the Supervisor's control socket: `action`, one of `subscribe`, `start`, `show` and `stop`. |
-| `supervisor` | From the hidden `yal supervise`: `state=elsewhere` when the Environment has a Supervisor already, and this one ends. |
+| `supervisor` | From the hidden `yal supervise`: `state=elsewhere` when the Environment has a Supervisor already, and this one ends. From `yal restart-supervisor`: `environment`, `previous` (the version of the Supervisor that was ended, empty when it did not name one; absent when none ran), and `state`: `restarted` with `version`, the new Supervisor's, after the status it reports; or `ended` when no Session ran, so that none was started. |
 
 Later commands add kinds of their own; a reader ignores kinds it does not know. Text lines that
 would read as records, such as a command line echoed in an error message, are written with a
@@ -71,6 +71,8 @@ generated from it. A command exits non-zero exactly when it emitted an error rec
 | `installed` | `yes` when the application's entry point is in the Prefix, `no`, or `unknown` when there is a Prefix but the configuration cannot be read. |
 | `session` | `running` while a process of the Prefix runs, else `stopped`. An application hidden in its tray with no window is running. |
 | `supervisor` | `running` while a Supervisor looks after the Environment, else `none`. |
+| `supervisor.version` | The version of the Supervisor that runs, as `yal --version` prints it without `yal ` (`0.1.0+1a2b3c4d5e6f`); empty when none runs, when the record was read without the Supervisor's answer, or when the Supervisor is too old to name it. |
+| `supervisor.current` | `yes` when the Supervisor that runs is of the version of the `yal` that reports the status, `no` when it is of another (the AppImage was replaced while it ran), `unknown` when the record was read without its answer, empty when none runs. |
 | `processes` | How many processes the Session has. |
 | `windows.main`, `windows.popup`, `windows.shadow`, `windows.other` | How many windows of the application are shown (mapped, though a window manager may keep one out of sight on a workspace not shown) in each class of its App profile; `unknown` while a Session runs and its windows cannot be counted, such as without an X display. |
 | `stamp` | How the Environment was last provisioned: `fresh` (this yal build made it ready the first time), `refreshed` (this build applied steps to an Environment that had been ready), `current` (this build found nothing to do in an Environment another build or Runtime had made ready), `foreign` (another build or another Runtime provisioned it last), or `unknown` (no stamp, an unreadable one, or the selected Runtime cannot be told). |

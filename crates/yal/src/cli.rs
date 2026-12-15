@@ -44,6 +44,10 @@ pub enum Command {
     Show,
     /// End the application and every program of its Environment: gently first, by force last.
     Stop,
+    /// Restart the Supervisor, which looks after the running application, without ending the
+    /// application: the one that runs ends, whichever version of yal it is, and one of this yal
+    /// takes the application over. For a Supervisor of another version, after yal was updated.
+    RestartSupervisor,
     /// Be the Supervisor of an Environment's Session. `yal start` runs this; people do not.
     #[command(hide = true)]
     Supervise {
@@ -201,6 +205,9 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
+        Command::RestartSupervisor => {
+            control::restart_supervisor(&Paths::from_env()?, DEFAULT, out)
+        }
         Command::Show => control::show(&Paths::from_env()?, DEFAULT, out),
         Command::Stop => control::stop(&Paths::from_env()?, DEFAULT, out),
         Command::Supervise { environment } => {

@@ -76,6 +76,18 @@ impl Record {
             .push((key.to_owned(), value.as_ref().to_owned()));
     }
 
+    /// Sets a field: the value of the first one with `key` when there is one, else a new field
+    /// at the end.
+    ///
+    /// # Panics
+    /// When `key` is not a valid key name; keys are fixed in the code.
+    pub fn set(&mut self, key: &str, value: impl AsRef<str>) {
+        match self.fields.iter_mut().find(|(k, _)| k == key) {
+            Some((_, v)) => value.as_ref().clone_into(v),
+            None => self.push(key, value),
+        }
+    }
+
     /// The record's kind.
     pub fn kind(&self) -> &str {
         &self.kind
@@ -347,6 +359,16 @@ mod tests {
             "@@status state=not-installed environment=default"
         );
         assert_eq!(record(&r.to_line()), r);
+    }
+
+    #[test]
+    fn a_field_set_again_keeps_its_place_and_a_new_one_goes_last() {
+        let mut r = Record::new("status")
+            .field("state", "running")
+            .field("a", "1");
+        r.set("state", "stopped");
+        r.set("b", "2");
+        assert_eq!(r.to_line(), "@@status state=stopped a=1 b=2");
     }
 
     #[test]

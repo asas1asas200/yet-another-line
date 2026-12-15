@@ -107,6 +107,36 @@ or `show` that comes during a stop waits for its end. As it ends, the Supervisor
 and releases its locks before it answers and closes the connections it has: a client whose request
 came too late gets no answer at all, and sends the request once more, to a new Supervisor.
 
+### Another version's Supervisor
+
+A Supervisor keeps running the `yal` it started from while a newer one replaces the copy in the
+data directory (the AppImage's start does, `docs/appimage.md`): a Supervisor is never replaced
+underneath a running Session. Its status names its version (`supervisor.version`), and the `yal`
+that reports the status says whether it is its own (`supervisor.current`, `docs/records.md`); the
+Launcher window then says so and offers a restart.
+
+```bash
+yal restart-supervisor
+```
+
+Ends the Supervisor that runs, whichever version of `yal` it is, and starts one from this `yal`'s
+copy, which adopts the Session: the application goes on running, its processes untouched. First it
+puts this `yal`'s copy in place and runs it once (`--version`): when no new Supervisor could start,
+as from a full or read-only data directory, it fails with `session/supervisor-failed` and leaves
+the running one be. The Supervisor is found as the process at the other end of its control socket,
+held by a process file descriptor while it still answers there, and ended with SIGTERM, which no
+version of it handles, so it ends at once and leaves its locks and the Session as Adoption
+expects. It prints the new Supervisor's status and
+`supervisor state=restarted previous=VERSION version=VERSION`; with no Session running it starts
+none (`state=ended`). When the Supervisor that takes the Session over is not of this `yal`, as when
+an older AppImage's window adopted it at the same moment, it fails with
+`session/supervisor-failed`.
+
+A start or a stop under way when it is run is cut short with its Supervisor: the start fails,
+though the application runs on under the new Supervisor, and the stop goes on without one. The
+Launcher window offers the restart only while none of its own actions is under way; the status
+does not say whether another client's is.
+
 ## The control socket
 
 `<runtime>/<environment>.sock`, readable by the user only. A client sends one request per
@@ -129,9 +159,13 @@ environment built in one place (`crates/yal/src/childenv.rs`): the environment y
 with, plus an explicit list of variables. When something changes yal's environment before yal runs,
 as an AppImage's start-up does, it passes the environment as it was before in
 `YAL_LAUNCH_ENVIRONMENT`: the `NAME=value` entries, each ended by a NUL byte, written as lowercase
-hexadecimal. yal then starts from that instead of its own, so nothing added for yal itself reaches
-its children; the variable itself reaches none of them either. A value that cannot be read, or an
-empty one, counts as not set.
+hexadecimal. A long one is split into parts of at most 65536 digits, the first in
+`YAL_LAUNCH_ENVIRONMENT` and the rest in `YAL_LAUNCH_ENVIRONMENT_1`, `YAL_LAUNCH_ENVIRONMENT_2`
+and on, since Linux refuses to start a program with one variable longer than 128 KiB. yal then
+starts from that instead of its own, so nothing added for yal itself reaches its children; the
+variables themselves reach none of them either. A value that cannot be read, or an empty one,
+counts as not set. Nor does any child get a file descriptor yal inherited beyond its standard
+streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 
 ## The session log
 
