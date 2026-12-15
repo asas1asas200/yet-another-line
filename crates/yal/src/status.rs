@@ -37,13 +37,45 @@ pub mod state {
     pub const ALL: [&str; 5] = [NOT_INSTALLED, STOPPED, RUNNING, PROVISIONING, UNKNOWN];
 }
 
+/// Where the application's tray icon shows, as the `tray` key reports it (ADR 0007).
+pub mod tray {
+    use crate::x11::TrayOwner;
+
+    /// In an XEmbed tray of the Host's, where Wine docks it.
+    pub const XEMBED: &str = "xembed";
+    /// At a StatusNotifierItem host, where the Tray bridge presents it.
+    pub const STATUSNOTIFIER: &str = "statusnotifier";
+    /// Nowhere: the desktop has neither, or a StatusNotifierItem host only and the Tray bridge is
+    /// switched off.
+    pub const NONE: &str = "none";
+    /// It cannot be told: the X display or the session bus could not be asked.
+    pub const UNKNOWN: &str = "unknown";
+    /// Every value.
+    pub const ALL: [&str; 4] = [XEMBED, STATUSNOTIFIER, NONE, UNKNOWN];
+
+    /// The value for who holds the XEmbed tray selection, `None` when the display could not be
+    /// asked, and whether the Tray bridge presents the icon at a StatusNotifierItem host, `None`
+    /// when that could not be told.
+    pub fn of(owner: Option<TrayOwner>, presented: Option<bool>) -> &'static str {
+        match (owner, presented) {
+            (Some(TrayOwner::Host), _) => XEMBED,
+            (_, Some(true)) => STATUSNOTIFIER,
+            (Some(_), Some(false)) => NONE,
+            _ => UNKNOWN,
+        }
+    }
+}
+
 /// What a status stream remembers between looks, so it neither runs Wine nor reads the registry
 /// each time it looks: the Runtime's version by its loader's identity, and the user hive by its
-/// file's.
+/// file's; and the connections to the X display and the session bus through which it asks after
+/// the tray.
 #[derive(Debug, Default)]
 pub struct Probe {
     runtime: runtime::Probe,
     hive: Option<(Identity, Hive)>,
+    display: Option<Display>,
+    bus: Option<zbus::blocking::Connection>,
 }
 
 type Identity = (u64, u64, i64, i64, u64);
@@ -69,6 +101,46 @@ impl Probe {
         let hive = self.user_hive(&environment.prefix().join("user.reg"))?;
         environment::version_in(hive, profile)
     }
+
+    /// The `tray` key's value as a command without a Supervisor tells it: from the display, and
+    /// with the Tray bridge switched on (`bridge`), from the session bus. A connection that fails
+    /// is made anew at the next look.
+    fn tray(&mut self, bridge: bool) -> &'static str {
+        if self.display.is_none() {
+            self.display = within(Display::open);
+        }
+        let owner = self.display.as_ref().map(Display::tray_owner);
+        if matches!(owner, Some(Err(_))) {
+            self.display = None;
+        }
+        let presented = if bridge {
+            if self.bus.is_none() {
+                self.bus = within(crate::tray::session_bus);
+            }
+            let host = self.bus.as_ref().map(crate::tray::host_registered);
+            if matches!(host, Some(Err(_))) {
+                self.bus = None;
+            }
+            host.and_then(Result::ok)
+        } else {
+            Some(false)
+        };
+        tray::of(owner.and_then(Result::ok), presented)
+    }
+}
+
+/// How long a status may wait for a connection to the X display or the session bus.
+const CONNECT_LIMIT: Duration = Duration::from_secs(2);
+
+/// What `connect` gives, unless it fails or takes longer than [`CONNECT_LIMIT`]: a display or bus
+/// that does not answer must not hold a status up. One that answers too late is left to its
+/// thread.
+fn within<T: Send + 'static>(connect: fn() -> Result<T, String>) -> Option<T> {
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = answer.send(connect());
+    });
+    answered.recv_timeout(CONNECT_LIMIT).ok()?.ok()
 }
 
 /// What is known of the Session when a status record is built: the Supervisor knows it; a command
@@ -84,6 +156,9 @@ pub struct SessionView {
     /// The version of the Supervisor that looks after it, when that is known: the Supervisor
     /// knows its own; a command without its answer cannot tell.
     pub supervisor_version: Option<&'static str>,
+    /// Where the application's tray icon shows ([`tray`]), when the Supervisor tells it from its
+    /// Tray bridge; a command without a Supervisor asks for itself.
+    pub tray: Option<&'static str>,
 }
 
 /// The Session as a command without a Supervisor sees it: from the process table and, while it
@@ -105,6 +180,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         windows,
         supervisor,
         supervisor_version: None,
+        tray: None,
     }
 }
 
@@ -118,9 +194,14 @@ pub fn snapshot(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
 /// known of its Session.
 pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &SessionView) -> Record {
     let environment = Environment::new(paths, name);
-    let profile = Config::load(paths)
-        .ok()
-        .map(|config| environment.profile(&config));
+    let config = Config::load(paths).ok();
+    let profile = config.as_ref().map(|config| environment.profile(config));
+    let tray = view.tray.unwrap_or_else(|| {
+        let bridge = config
+            .as_ref()
+            .is_none_or(|config| config.value(crate::tray::SETTING) == "true");
+        probe.tray(bridge)
+    });
     // Without a Prefix nothing is installed, whatever the configuration says.
     let installed = if environment.prefix().is_dir() {
         profile.as_ref().map(|p| environment.entry(p).is_some())
@@ -187,6 +268,7 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
     ] {
         record = record.field(class, count.map_or("unknown".to_owned(), |n| n.to_string()));
     }
+    record = record.field("tray", tray);
     record = record
         .field("stamp", stamp)
         .field(

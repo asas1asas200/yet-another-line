@@ -103,9 +103,47 @@ classified by the profile's window rules. A window on a workspace that is not sh
 mapped, and counts. Only Structural signals are read (ADR 0006).
 
 A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a `start`
-or `show` that comes during a stop waits for its end. As it ends, the Supervisor removes its socket
-and releases its locks before it answers and closes the connections it has: a client whose request
-came too late gets no answer at all, and sends the request once more, to a new Supervisor.
+or `show` that comes during a stop waits for its end, and what the tray asks for during a stop is
+dropped. As it ends, the Supervisor removes its socket and releases its locks before it answers and
+closes the connections it has: a client whose request came too late gets no answer at all, and sends
+the request once more, to a new Supervisor.
+
+### The Tray bridge
+
+Unless the `tray.bridge` setting is `false`, the Supervisor starts the Tray bridge before it starts
+the application (ADR 0007): where no XEmbed tray of the Host's holds the display's tray selection
+and a StatusNotifierItem host shows items, the bridge holds the selection, and presents the
+application's tray icon as a StatusNotifierItem. It holds only icons of the Session's processes,
+and takes the selection over from a bridge of the same Environment, as a Supervisor that replaces
+another finds one; another Environment's bridge, and a tray of the Host's, are never taken from.
+Where an XEmbed tray of the Host's holds the selection, Wine docks the icon there and the bridge
+presents nothing. When that tray goes, the bridge leaves the selection to it for two seconds, so
+that a panel that starts again gets it back, also one that would not take it from an owner; then
+it takes it if a StatusNotifierItem host shows items. Without a host it leaves the selection free:
+the icon could show nowhere, and the selection held would only keep a panel's tray from it. Once
+it holds the selection, it keeps it until it ends or a tray takes it; a tray that takes it gets
+the icon.
+
+The item's title is the application's name and its id `yal-<profile>`, the same in every
+Session; its picture is the icon's, the one part of the application's windows yal reads (ADR
+0006). Activating it hides the application when a main window is shown, by asking each main window
+to close, as its close button does, which an application that lives in the tray takes as hiding
+there; otherwise it shows the application as `yal show` does. A window in a modal state ignores the
+request, as it ignores its close button, and stays shown. A main window on a workspace that is not
+shown counts as shown. Its menu offers three
+entries, in the Launcher window's language (`general.language`, or the Host's from `LC_ALL`,
+`LC_MESSAGES`, `LANG` and `LANGUAGE` for `system`): Show, as `yal show`; Open yal, which runs the
+AppImage yal was last started from (`docs/appimage.md`) to open the Launcher window, and does
+nothing but say so in the session log when no AppImage is known; and Quit, which ends the Session
+as `yal stop` does. The item registers again with a StatusNotifierItem watcher that starts again,
+as a panel that restarts brings one, and goes with the Session: the Supervisor stops the bridge as
+it ends, before it answers the stop.
+
+The session log holds what the tray did: `event=tray` with `bridge=started`, `off` or `failed`
+(and why); with `note`, what the bridge did, in Structural signals only (window and process ids);
+with `action=activate`, `show`, `open` or `quit` as the item is used; and `event=hide` when the
+application's windows are asked to close. `yal status` says where the icon shows (`tray`,
+`docs/records.md`), and so does Doctor (`host/tray`).
 
 ### Another version's Supervisor
 

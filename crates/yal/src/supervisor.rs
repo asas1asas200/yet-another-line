@@ -1,8 +1,9 @@
 //! The Supervisor (spec, Session and Supervisor): one per Environment, held by a lock that the live
 //! process holds, started detached from the copy of yal in the data directory (ADR 0003). It
 //! starts the application, or adopts a Session that runs without one; watches the process table
-//! and the X display; answers clients on its control socket in the record protocol; writes the
-//! session log; and ends when the Session has ended.
+//! and the X display; runs the Tray bridge (ADR 0007), whose item shows or hides the application
+//! and whose menu shows it, opens the Launcher window and quits it; answers clients on its control
+//! socket in the record protocol; writes the session log; and ends when the Session has ended.
 //!
 //! The control socket takes one request per connection, a `request` record with an `action`:
 //!
@@ -34,6 +35,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::appimage;
 use crate::codes::{self, Code};
 use crate::config::Config;
 use crate::environment::Environment;
@@ -45,6 +47,7 @@ use crate::records::Record;
 use crate::runtime;
 use crate::session::{self, Level, Windows};
 use crate::status::{self, Probe, SessionView};
+use crate::tray::{self, Bridge, menu};
 use crate::x11::Display;
 
 /// The setting that limits how long starting may take before a main window is seen.
@@ -101,12 +104,14 @@ pub fn stop_record(name: &str, level: &str, state: &str) -> Record {
         .field("state", state)
 }
 
-/// A request from a client, with the way back to it.
+/// A request from a client, with the way back to it, or from the Tray bridge.
 enum Request {
     Subscribe(Sender<Record>),
     Start(Sender<Record>),
     Show(Sender<Record>),
     Stop(Sender<Record>),
+    /// What a StatusNotifierItem host did with the bridge's item.
+    Tray(tray::Event),
 }
 
 /// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
@@ -295,6 +300,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     })?;
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
     let (requests, incoming) = mpsc::channel();
+    let from_tray = requests.clone();
     let serving = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&serving);
     std::thread::spawn(move || accept(&listener, &requests, &counted));
@@ -306,6 +312,9 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("pid", std::process::id().to_string())
             .field("adopted", if adopted { "yes" } else { "no" }),
     );
+    // Before the application starts, so that Wine finds a tray for its icon: without one it
+    // would keep the icon hidden.
+    let bridge = start_bridge(&config, &environment, &profile, name, from_tray, &mut log);
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -329,6 +338,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         ever_members: adopted,
         idle_since: Instant::now(),
         farewell: Vec::new(),
+        bridge,
+        tray_noted: 0,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -342,6 +353,59 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         std::thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// Starts the Tray bridge unless it is switched off (ADR 0007). It holds the icons of this
+/// Session's processes only, presents them under the application's name with a menu in the
+/// Launcher window's language, takes the tray selection over from a bridge of this Environment's
+/// earlier Supervisor, and passes what a StatusNotifierItem host does with the item on to the
+/// Supervisor as requests. One that cannot start is noted in the session log, and the Session
+/// goes on without it.
+fn start_bridge(
+    config: &Config,
+    environment: &Environment,
+    profile: &Profile,
+    name: &str,
+    requests: Sender<Request>,
+    log: &mut SessionLog,
+) -> Option<Bridge> {
+    if config.value(tray::SETTING) != "true" {
+        log.write(&event(name, "tray").field("bridge", "off"));
+        return None;
+    }
+    let language = menu::language(&config.value("general.language"), |variable| {
+        std::env::var(variable).ok()
+    });
+    let prefix = environment.prefix();
+    let options = tray::Options {
+        display: None,
+        bus: None,
+        id: format!("yal-{}", profile.id),
+        title: profile.name.clone(),
+        accept: Box::new(move |pid| {
+            pid.is_some_and(|pid| procs::members(&prefix).iter().any(|p| p.pid == pid))
+        }),
+        take_over: true,
+        environment: name.to_owned(),
+        menu: menu::labels(language, &profile.name),
+        events: Some(Arc::new(move |happened| {
+            let _ = requests.send(Request::Tray(happened));
+        })),
+    };
+    match Bridge::start(options) {
+        Ok(bridge) => {
+            log.write(&event(name, "tray").field("bridge", "started"));
+            Some(bridge)
+        }
+        Err(reason) => {
+            log.write(
+                &event(name, "tray")
+                    .field("bridge", "failed")
+                    .field("reason", reason),
+            );
+            None
+        }
+    }
 }
 
 /// Takes connections for as long as the process lives, each in a thread of its own; `serving`
@@ -465,6 +529,10 @@ struct Supervisor {
     idle_since: Instant,
     /// Answers sent once the Supervisor has let go of the Environment.
     farewell: Vec<(Sender<Record>, Record)>,
+    /// The Tray bridge, while it runs.
+    bridge: Option<Bridge>,
+    /// How many of the bridge's events the session log has.
+    tray_noted: u64,
 }
 
 impl Supervisor {
@@ -524,9 +592,44 @@ impl Supervisor {
             windows,
             supervisor: self.locks.is_some(),
             supervisor_version: self.locks.is_some().then_some(crate::version::VERSION),
+            tray: Some(self.tray()),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
         (record, members, windows)
+    }
+
+    /// Where the application's tray icon shows: in an XEmbed tray of the Host's, which the display
+    /// tells, or at a StatusNotifierItem host, which the bridge tells.
+    fn tray(&mut self) -> &'static str {
+        if self.display.is_none() {
+            self.display = Display::open().ok();
+        }
+        let owner = self.display.as_ref().map(Display::tray_owner);
+        if matches!(owner, Some(Err(_))) {
+            self.display = None;
+        }
+        let mut presented = Some(false);
+        if let Some(bridge) = &self.bridge {
+            let state = bridge.state();
+            // Another Environment's bridge that holds the selection leaves this Session's icon
+            // undocked.
+            presented = Some(state.host && state.manager);
+            self.log_bridge(&state);
+        }
+        status::tray::of(owner.and_then(Result::ok), presented)
+    }
+
+    /// Writes what the bridge did since the last time into the session log; it is Structural
+    /// signals only.
+    fn log_bridge(&mut self, state: &tray::State) {
+        let new = usize::try_from(state.noted.saturating_sub(self.tray_noted))
+            .unwrap_or(usize::MAX)
+            .min(state.events.len());
+        for note in &state.events[state.events.len() - new..] {
+            self.log
+                .write(&event(&self.name, "tray").field("note", note.as_str()));
+        }
+        self.tray_noted = state.noted;
     }
 
     fn publish(&mut self, record: &Record) {
@@ -636,6 +739,8 @@ impl Supervisor {
                     }
                     stopping.requesters.push(waiter);
                 }
+                // The Session is ending: what the tray asked of it is moot.
+                Request::Tray(_) => {}
                 other => self.deferred.push(other),
             }
             return Flow::Continue;
@@ -654,7 +759,78 @@ impl Supervisor {
                 self.begin_stop(vec![waiter], None);
                 Flow::Continue
             }
+            Request::Tray(happened) => {
+                self.act_on_tray(happened);
+                Flow::Continue
+            }
         }
+    }
+
+    /// Does what the bridge's item was asked: an activation shows the application when it is
+    /// hidden and hides it when it is shown; the menu shows it, opens the Launcher window, or
+    /// ends the Session as `yal stop` does.
+    fn act_on_tray(&mut self, happened: tray::Event) {
+        let entry = match happened {
+            tray::Event::Activated(_) => None,
+            tray::Event::Chosen(index) => match menu::Entry::at(index) {
+                Some(entry) => Some(entry),
+                None => return,
+            },
+        };
+        let action = match entry {
+            None => "activate",
+            Some(menu::Entry::Show) => "show",
+            Some(menu::Entry::Open) => "open",
+            Some(menu::Entry::Quit) => "quit",
+        };
+        self.log
+            .write(&event(&self.name, "tray").field("action", action));
+        match entry {
+            None => self.toggle(),
+            Some(menu::Entry::Show) => self.show_from_tray(),
+            Some(menu::Entry::Open) => {
+                if let Err(reason) = appimage::open_window(&self.paths) {
+                    self.log.write(
+                        &event(&self.name, "tray")
+                            .field("action", "open")
+                            .field("failed", reason),
+                    );
+                }
+            }
+            Some(menu::Entry::Quit) => {
+                if !procs::members(&self.environment.prefix()).is_empty() {
+                    self.begin_stop(Vec::new(), None);
+                }
+            }
+        }
+    }
+
+    /// Hides the application's main windows when any is shown, as their close buttons do, which
+    /// an application that lives in the tray takes as hiding there; shows the application
+    /// otherwise.
+    fn toggle(&mut self) {
+        let members = procs::members(&self.environment.prefix());
+        if members.is_empty() {
+            return;
+        }
+        let shown = self.display.as_ref().map(|display| {
+            session::main_windows(display, &members, &self.profile).unwrap_or_default()
+        });
+        match (shown, &self.display) {
+            (Some(shown), Some(display)) if !shown.is_empty() => {
+                self.log.write(&event(&self.name, "hide"));
+                for window in shown {
+                    let _ = display.close(window);
+                }
+            }
+            _ => self.show_from_tray(),
+        }
+    }
+
+    /// Shows the application as `yal show` does, with nobody waiting for the answer.
+    fn show_from_tray(&mut self) {
+        let (nobody, _) = mpsc::channel();
+        self.show(nobody);
     }
 
     fn subscribe(&mut self, subscriber: Sender<Record>) {
@@ -879,6 +1055,11 @@ impl Supervisor {
     /// Lets go of the Environment, then sends the last status to every subscriber and the answers
     /// that wait for the end, and closes the log.
     fn end(&mut self) {
+        // Its item goes with the Session, before the clients waiting for the end are answered.
+        if let Some(bridge) = self.bridge.take() {
+            let last = bridge.stop();
+            self.log_bridge(&last);
+        }
         let _ = fs::remove_file(&self.socket);
         self.locks = None;
         let (last, _, _) = self.status();
