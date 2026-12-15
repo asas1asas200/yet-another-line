@@ -105,12 +105,20 @@ scripts/build-appimage
 scripts/check-appimage
 ```
 
+Play a new user who installs and starts that AppImage on a clean machine, a container of a
+distribution's default desktop installation (`docs/fresh-install.md`):
+
+```bash
+scripts/fresh-install-run ubuntu-22.04
+scripts/fresh-install-run arch --kind sway --keep 5901
+```
+
 The record format every command reports in is described in `docs/records.md`, the error codes in
 `docs/error-codes.md`, and Doctor's checks (`yal doctor`) in `docs/doctor.md`. The Launcher window
 is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, Provisioning in
 `docs/provisioning.md`, Sessions and the Supervisor in `docs/session.md`, App profiles in
-`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, Benches in `docs/bench.md`, and the
-AppImage in `docs/appimage.md`.
+`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, Benches in `docs/bench.md`, the
+AppImage in `docs/appimage.md`, and Fresh-install runs in `docs/fresh-install.md`.
 
 ## License
 

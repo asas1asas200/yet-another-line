@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# A Fresh-install run (docs/fresh-install.md): a new user downloads yal's AppImage onto a clean
+# machine, a new container of a distribution's default desktop installation, installs it, starts it
+# and stops it. It exits 0 only when a Session ran and then stopped cleanly; a failed run leaves its
+# records and logs in a directory it names. It runs in the check container, which first builds what
+# the run needs: a static yal-bench, the Stand-in and the pinned Runtime's archive.
+#
+#   scripts/fresh-install-run DISTRIBUTION [APPIMAGE] [OPTION...]
+#   scripts/fresh-install-run --list        the distributions of container/desktop/images
+#
+# APPIMAGE is the newest in target/appimage/ when none is named. The options:
+#   --kind x11|sway          the kind of Bench, x11 by default
+#   --profile ID             the App profile to choose; the Stand-in's when none is named
+#   --network                download from the real addresses instead of the Bench's local server
+#   --keep [ADDRESS:]PORT    once the Session runs, keep it and serve its desktop by VNC on the
+#                            Host's PORT (on 127.0.0.1 unless an ADDRESS is named), until Enter or
+#                            an interrupt
+#   --timeout MINUTES        how long the run may take, 30 by default
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ "${1:-}" = --here ]; then
+    shift
+    # A yal-bench that runs on any distribution, for the Bench in the run's container.
+    cargo build -q --locked --release -p yal-bench --target x86_64-unknown-linux-musl
+    cargo build -q --locked -p yal-fresh-install
+    [ -f target/stand-in/stand-in-setup.exe ] || scripts/build-stand-in --here
+    scripts/fetch-test-assets >/dev/null
+    export YAL_BENCH_STATIC="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/yal-bench"
+    exec "$CARGO_TARGET_DIR/debug/yal-fresh-install" "$@"
+fi
+
+if [ "${1:-}" = --list ]; then
+    exec scripts/build-desktop-image --list
+fi
+distribution=${1:?usage: scripts/fresh-install-run DISTRIBUTION [APPIMAGE] [OPTION...] | --list}
+shift
+if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+    image=$1
+    shift
+else
+    image=$(ls -t target/appimage/*.AppImage 2>/dev/null | head -n 1 || true)
+fi
+if [ -z "$image" ] || [ ! -f "$image" ]; then
+    echo "No AppImage to run: build one with scripts/build-appimage, or name one" >&2
+    exit 2
+fi
+# The check container sees this checkout only: an AppImage from elsewhere is copied into it, under
+# its checksum, so that a run never sees another run's copy change.
+image=$(realpath "$image")
+case "$image" in
+"$PWD"/*) ;;
+*)
+    sum=$(sha256sum "$image" | cut -c1-16)
+    copy=target/fresh-install/appimage/$sum/${image##*/}
+    if [ ! -f "$copy" ]; then
+        mkdir -p "${copy%/*}"
+        cp --reflink=auto "$image" "$copy.part"
+        mv "$copy.part" "$copy"
+    fi
+    image=$PWD/$copy
+    ;;
+esac
+exec scripts/check-in-container scripts/fresh-install-run --here "$distribution" \
+    "$(realpath --relative-to="$PWD" "$image")" "$@"

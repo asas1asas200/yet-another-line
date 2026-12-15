@@ -5130,6 +5130,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "yal-fresh-install"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "signal-hook",
+ "yal",
+]
+
+[[package]]
 name = "yal-launcher"
 version = "0.1.0"
 dependencies = [

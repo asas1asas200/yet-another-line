@@ -1,0 +1,142 @@
+# Fresh-install runs
+
+A Fresh-install run plays a new user on a clean machine. A new container of a distribution's
+default desktop installation, with an empty home and no Wine, gets the built AppImage as if just
+downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, installs
+(`yal provision`), starts (`yal start`), sees that a Session runs (`yal status`) and stops it
+(`yal stop`). The run passes only when all of this holds:
+
+- a Session runs after Start;
+- every library of the Host that the Session's Wine programs map comes from a package of the
+  default desktop, or from the list of what the image adds for yal (see below);
+- after Stop, `yal status` reports the Session stopped with no process, and no process runs any of
+  Wine's executables.
+
+```bash
+scripts/fresh-install-run ubuntu-22.04
+scripts/fresh-install-run arch target/appimage/yal-0.1.0-x86_64.AppImage --kind sway
+scripts/fresh-install-run --list
+```
+
+The AppImage is the newest in `target/appimage/` when none is named (`docs/appimage.md`); one
+outside the checkout is copied into `target/fresh-install/appimage/` first, under its checksum. The
+command runs in the check container (`scripts/check-in-container`), which first builds what the run
+needs: a static `yal-bench`, the Stand-in's installer (`docs/stand-in.md`) and the pinned Runtime's
+archive (`scripts/fetch-test-assets`). Docker is all the Host needs. The run itself is
+`yal-fresh-install` (`crates/fresh-install/`); the user's steps are the script
+`crates/fresh-install/run-inside`, which runs in the Bench.
+
+`yal-fresh-install` exits 0 when the run passed, 1 when it failed, was interrupted or timed out,
+and 2 when it could not be made: a distribution or an App profile that does not exist, a part that
+is missing, or a container that could not be created or started. When what comes before it fails,
+such as a build, the command exits with that failure's status.
+
+The run's container is as close to a desktop as Docker makes it: no system call is refused, its
+shared memory is 2 GB, and it can mount FUSE file systems. Its entry point runs every program as
+the caller's user ID, with an entry in the user database that only root can change.
+
+## Options
+
+| Option | Effect |
+|---|---|
+| `--kind x11\|sway` | The kind of Bench; `x11` by default. |
+| `--profile ID` | The App profile, chosen in the configuration (`environment.default.profile`, `docs/app-profile.md`) before the install, as a user would choose it. Without it the run uses the Stand-in's, whatever yal's default is. |
+| `--network` | Download from the real addresses. |
+| `--keep [ADDRESS:]PORT` | Once the Session runs, or once the run failed, keep it, and serve the Bench's desktop by VNC on the Host's `PORT`, on `127.0.0.1` unless an `ADDRESS` is named. |
+| `--timeout MINUTES` | How long the run may take before it is ended, from 1 to 1440 minutes; 30 by default. |
+
+### Downloads
+
+Without `--network`, every download goes to the Bench's local server (`YAL_DOWNLOAD_MIRROR`),
+which serves the pinned Runtime's archive and the Stand-in's installer at the paths of their
+addresses, and the container has no network at all: the run needs none. With `--network` the
+container has Docker's network and yal downloads from the real addresses. The Stand-in's
+installer has no real address (`stand-in.yal.invalid`), so a run with `--network` needs another
+App profile; the local server has no installer but the Stand-in's, so a run with another profile
+needs `--network`.
+
+LINE's App profile is not built yet. Once it is, `--profile line --network` installs real LINE in
+the container, which the project's rules allow only to the tickets that say so.
+
+### Keeping a run to watch it
+
+With `--keep`, the run waits once a Session runs, or once it failed, and says how to attach:
+
+```text
+The Session runs. Attach by VNC to 127.0.0.1 port 5901, for example: vncviewer 127.0.0.1::5901.
+The server asks for no password.
+Press Enter to end the run.
+```
+
+A viewer attached there sees the Bench's desktop and can take it over: the server takes input.
+Enter at the terminal, or an interrupt (SIGINT or SIGTERM), ends the run: a kept Session is
+stopped, and the run then passes or fails as any other. The timeout does not count while the run
+waits.
+
+Publishing the port takes Docker's network, so a kept run's container has one. Without
+`--network` it resolves no names, so its downloads still cannot reach the real network. The VNC
+server listens on the container's own address, which the Host and other containers on Docker's
+network can reach; publishing on `127.0.0.1` keeps it off the Host's other interfaces, and
+`--keep 0.0.0.0:5901` serves on all of them. The server asks for no password: whoever reaches it
+can use the desktop.
+
+### Ending a run
+
+An interrupt (SIGINT, SIGTERM, SIGHUP or SIGQUIT) or the timeout ends a run that is not kept: the
+user's steps are asked to end, and they keep what they have, yal's logs among them, within 60
+seconds. A further interrupt ends the run at once.
+
+## The distributions
+
+`container/desktop/images` lists them, each with the package manager that installs it and the
+packages of its default desktop installation:
+
+| Distribution | Why | Its desktop |
+|---|---|---|
+| `ubuntu-22.04` | The oldest yal supports: glibc 2.35. | `ubuntu-desktop-minimal`, with what it recommends: the installer's minimal installation. |
+| `arch` | A current rolling one. | The `gnome` group. |
+
+Adding a distribution is one `distribution` line in the list when its package manager has a
+Dockerfile beside it (`apt.Dockerfile`, `pacman.Dockerfile`). Another package manager needs its
+Dockerfile, which installs the three lists below in that order, and its `bench` and `yal` lines.
+
+Beyond the desktop, an image holds two lists of the same file:
+
+- `bench`: what a Bench runs (Xvfb, Xvnc, i3, sway, XWayland, wayvnc). The tests need it; yal does
+  not.
+- `yal`: what yal needs that the default desktop installation lacks. It is empty: both desktops
+  have FUSE, which the AppImage mounts with, and the libraries Wine takes from the Host. Doctor's
+  remedies must name each package it holds (`crates/yal/tests/doctor.rs`), since a user's machine
+  can lack it as the default desktop does.
+
+The image records the packages of its desktop before the other two lists come in, and those of
+the `yal` list, in `/usr/local/share/yal-desktop/`. That is how a run tells a library of the
+desktop from one that only a Bench's packages bring, which would hide a need of yal's.
+
+`scripts/build-desktop-image NAME` builds an image as `yal-desktop:NAME`, and reuses it while the
+list and the Dockerfile stay the same; `scripts/build-desktop-image --refresh NAME` builds it again
+from the newest base image and packages, which keeps a rolling distribution's image current. The
+tests of the AppImage's window (`scripts/check-appimage`) use the same images.
+
+## What a run leaves
+
+A run that passed leaves nothing but the copy of an AppImage from outside the checkout. A run that
+failed, was interrupted or timed out leaves its records and logs in
+`target/fresh-install/DISTRIBUTION-KIND-TIME/`, which the command names:
+
+| File | What it holds |
+|---|---|
+| `steps.log` | The steps of the run, and why it failed. |
+| `NAME.log`, `NAME.err` | The records of each command (`profile`, `install`, `start`, `running`, `stop`, `stopped`), and what else it printed. |
+| `doctor.log` | `yal doctor` at the failure. |
+| `session-logs/` | yal's logs (`docs/session.md`). |
+| `bench-recordings/` | What the Bench's fakes recorded, the requests to the local server among them; with the Stand-in's profile only, since with another one they hold the application's Content (ADR 0006). |
+| `bench.log` | What the Bench said, such as a process it found left after its teardown. |
+| `container.log` | The steps as the run showed them. |
+
+The run's container is created, then started, and removed by its identifier when the run ends,
+whatever ended it, also when it could not start; the command says so when it could not be removed.
+The other processes it starts are its own `docker` commands, each waited for. Once the container
+exists, an interrupt typed at the terminal reaches the command alone, which then ends the run as
+above. Every container a run starts carries the label `yal.fresh-install`: one that a run killed
+outright (SIGKILL) left behind is found with `docker ps -a --filter label=yal.fresh-install`.

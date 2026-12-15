@@ -1,0 +1,222 @@
+#!/bin/sh
+# Plays a new user inside a Fresh-install run (docs/fresh-install.md): in a Bench of the run's
+# container, the user has just downloaded yal's AppImage, makes it executable, installs, starts,
+# looks at the status and stops. yal-fresh-install runs this; it exits 0 only when a Session ran,
+# took nothing from the Host that the default desktop lacks, and then stopped with nothing of Wine
+# left. The records of every command and the logs of the run go to /evidence. The steps are said on
+# the standard output, which the run shows; the standard error is the Bench's log
+# (/evidence/bench.log).
+#
+#   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP
+#
+# RUNTIME-PATH and INSTALLER-PATH are where the local server serves the Runtime's archive and the
+# installer (their addresses without `https://`); PROFILE is the App profile to choose, empty for
+# yal's default; NETWORK is `yes` to download from the real addresses instead; KEEP is `yes` to
+# wait, once the Session runs or the run failed, until /evidence/release appears.
+set -u
+runtime_path=$1
+installer_path=$2
+profile=$3
+network=$4
+keep=$5
+
+evidence=/evidence
+app=$HOME/Downloads/yal-x86_64.AppImage
+# What the image recorded of the default desktop's packages and of those the list adds for yal
+# (container/desktop/images).
+recorded=/usr/local/share/yal-desktop
+
+say() {
+    printf '%s\n' "$*" | tee -a "$evidence/steps.log"
+}
+
+# Whatever happened, the logs of the run go to the evidence. The Bench's recordings hold what the
+# application sent to its fakes, such as a notification's text: they are kept for the Stand-in
+# alone, whose text is the project's own (ADR 0006).
+finish() {
+    logs=${XDG_STATE_HOME:-$HOME/.local/state}/yal/logs
+    if [ -d "$logs" ]; then
+        cp -R "$logs" "$evidence/session-logs"
+    fi
+    if [ -d "${YAL_BENCH_DIR:-}/rec" ]; then
+        case "$profile" in
+        "" | stand-in) cp -R "$YAL_BENCH_DIR/rec" "$evidence/bench-recordings" ;;
+        *) say "The Bench's recordings are not kept: with the $profile profile they hold Content." ;;
+        esac
+    fi
+    exit "$1"
+}
+
+# Waits until the run is released, when it is kept.
+kept() {
+    if [ "$keep" = yes ] && [ "$stopping" = no ]; then
+        echo "$1" >"$evidence/ready"
+        while [ ! -e "$evidence/release" ]; do
+            sleep 1
+        done
+    fi
+}
+
+failing=no
+stopping=no
+fail() {
+    if [ "$failing" = yes ]; then
+        finish 1
+    fi
+    failing=yes
+    say "FAILED: $*"
+    # Bounded, so that a yal that hangs still leaves the run its logs.
+    if [ -x "$app" ]; then
+        timeout 30 "$app" doctor >"$evidence/doctor.log" 2>&1
+    fi
+    kept failed
+    finish 1
+}
+
+# Asked to end, the run says so and keeps what it has: the logs above all, which a run that hangs
+# needs most.
+trap 'stopping=yes; fail "the run was ended from outside"' TERM INT HUP
+
+# Runs the AppImage with ARGS; its records go to NAME.log, anything else it says to NAME.err.
+run() {
+    name=$1
+    shift
+    say "yal $*"
+    "$app" "$@" >"$evidence/$name.log" 2>"$evidence/$name.err"
+}
+
+# The last record of KIND in NAME.log, with its fields.
+record() {
+    grep "^@@$2 " "$evidence/$1.log" | tail -n 1
+}
+
+# Why the command NAME failed: its error record, else the last line it printed on the standard
+# error.
+why() {
+    said=$(record "$1" error)
+    if [ -z "$said" ]; then
+        said=$(tail -n 1 "$evidence/$1.err" 2>/dev/null)
+    fi
+    printf '%s\n' "${said:-it said nothing}"
+}
+
+# Whether the last status record in NAME.log has FIELD (`key=value`).
+has() {
+    case " $(record "$1" status) " in
+    *" $2 "*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+# The processes that run one of Wine's own executables (`wine`, `wine64-preloader`, `wineserver`
+# and the like), as yal tells them: a Wine program's command name is its Windows image.
+wine_processes() {
+    for dir in /proc/[0-9]*; do
+        exe=$(readlink "$dir/exe" 2>/dev/null) || continue
+        case "${exe##*/}" in
+        wine*) echo "${dir#/proc/}" ;;
+        esac
+    done
+}
+
+# The package that owns FILE, without its architecture; nothing for a file no package owns.
+owner() {
+    if command -v dpkg-query >/dev/null 2>&1; then
+        # Ubuntu 22.04 records some libraries under /lib, which its /usr/lib shows too.
+        for path in "$1" "/${1#/usr/}"; do
+            name=$(dpkg-query -S "$path" 2>/dev/null | sed -n '1s/^\([^:,]*\).*/\1/p')
+            if [ -n "$name" ]; then
+                echo "$name"
+                return 0
+            fi
+        done
+    elif command -v pacman >/dev/null 2>&1; then
+        pacman -Qoq "$1" 2>/dev/null | head -n 1
+    fi
+}
+
+# What the Session's Wine programs map of the Host's libraries comes from the default desktop's
+# packages, or from those the list adds for yal: a package that only a Bench brings must not stand
+# in for one a desktop lacks.
+host_libraries_are_the_desktops() {
+    for list in desktop-packages yal-packages; do
+        if [ ! -f "$recorded/$list" ]; then
+            fail "the image records no $list: build it again with scripts/build-desktop-image"
+        fi
+    done
+    files=$(for pid in $(wine_processes); do
+        awk '$6 ~ /^\/(usr\/)?lib/ { print $6 }' "/proc/$pid/maps" 2>/dev/null
+    done | sort -u)
+    owned=0
+    for file in $files; do
+        package=$(owner "$file")
+        [ -n "$package" ] || continue
+        owned=$((owned + 1))
+        if ! grep -qxF "$package" "$recorded/desktop-packages" "$recorded/yal-packages"; then
+            fail "the Session maps $file, of $package, which the default desktop does not have"
+        fi
+    done
+    if [ "$owned" -eq 0 ]; then
+        fail "the Session maps no library of the Host's packages, which cannot be"
+    fi
+    say "The Session maps $owned files of the Host's packages, all of the default desktop's."
+}
+
+# A clean machine: no Wine, and nothing of yal yet.
+for wine in wine wine64; do
+    if command -v "$wine" >/dev/null 2>&1; then
+        fail "the machine has a Wine: $(command -v "$wine")"
+    fi
+done
+if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/yal" ]; then
+    fail "yal's data directory is there before yal ran"
+fi
+
+# Downloaded and made executable, as a user does.
+mkdir -p "$HOME/Downloads" || fail "no Downloads folder"
+cp /test/yal.AppImage "$app" && chmod +x "$app" || fail "the AppImage could not be downloaded"
+
+# The downloads: from the Bench's local server, unless the real network was asked for.
+if [ "$network" = yes ]; then
+    unset YAL_DOWNLOAD_MIRROR
+else
+    www=$YAL_BENCH_DIR/www
+    mkdir -p "$(dirname "$www/$runtime_path")" "$(dirname "$www/$installer_path")" &&
+        cp /test/runtime-archive "$www/$runtime_path" &&
+        cp /test/installer "$www/$installer_path" ||
+        fail "the local server cannot serve the downloads"
+fi
+
+if [ -n "$profile" ]; then
+    run profile config set environment.default.profile "$profile" ||
+        fail "the App profile $profile could not be chosen: $(why profile)"
+fi
+run install provision || fail "Install failed: $(why install)"
+run start start || fail "Start failed: $(why start)"
+run running status || fail "the status could not be read: $(why running)"
+has running state=running || fail "no Session runs after Start: $(record running status)"
+say "A Session runs."
+host_libraries_are_the_desktops
+
+kept running
+
+run stop stop || fail "Stop failed: $(why stop)"
+run stopped status || fail "the status could not be read: $(why stopped)"
+if ! has stopped state=stopped || ! has stopped processes=0; then
+    fail "something runs after Stop: $(record stopped status)"
+fi
+# Checked here as well, by Wine's executables: the Bench's teardown would end a leftover without a
+# word. A process that is just exiting gets two seconds.
+left=$(wine_processes)
+i=0
+while [ -n "$left" ] && [ "$i" -lt 4 ]; do
+    sleep 0.5
+    left=$(wine_processes)
+    i=$((i + 1))
+done
+if [ -n "$left" ]; then
+    names=$(for pid in $left; do readlink "/proc/$pid/exe"; done | sed 's|.*/||' | sort | uniq -c)
+    fail "Wine still runs after Stop: $(echo $names)"
+fi
+say "The Session stopped, and nothing of it runs."
+finish 0
