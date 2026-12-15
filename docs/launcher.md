@@ -131,18 +131,26 @@ cd launcher && YAL_BIN=../target/debug/yal npx tauri dev
 `scripts/check` runs the frontend's formatting, lint, type check, unit tests (Vitest) and browser
 tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.ts` runs every
 state and transition of the main view in each of the three languages, with the expected words
-read from the translation files. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that
-every state, Provisioning step, progress step and stop level yal reports has a translation.
+read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
+dialog. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state, Provisioning
+step, progress step, stop level, place and place state yal reports has a translation.
 
-The real window is tested by `launcher/src-tauri/tests/window.rs` and `flow.rs`, part of the
-Rust tests. They open the built Launcher in a Bench of each kind through `tauri-driver` and
-`WebKitWebDriver`, with the real `yal` and a root inside the Bench. `window.rs` compares what the
-window shows with what `yal status` reports there: the loading state first, the state, a change
-of state, the language setting, the system's language and a real failure. `flow.rs` installs,
-starts, closes the window through the compositor, opens it again and stops, with the Stand-in in
-LINE's place; a script in the page notes everything the window shows as it changes, so that a
-state shown in passing is not missed. When they fail they keep a screenshot and the page's markup
-in `target/debug/window-test/`.
+The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs` and `settings.rs`,
+part of the Rust tests. They open the built Launcher in a Bench of each kind through
+`tauri-driver` and `WebKitWebDriver`, with the real `yal` and a root inside the Bench. `window.rs`
+compares what the window shows with what `yal status` reports there: the loading state first, the
+state, a change of state, the language setting, the system's language and a real failure.
+`flow.rs` installs, starts, closes the window through the compositor, opens it again and stops,
+with the Stand-in in LINE's place; a script in the page notes everything the window shows as it
+changes, so that a state shown in passing is not missed. `settings.rs` opens the settings, finds
+the places `yal paths` reports measured, and changes the language through `yal config set`.
+
+Their clicks wait until a person could click: the element is shown, nothing covers its centre and
+it has kept its place for a moment (`click` in `tests/common/mod.rs`). Being in the page is not
+enough: a dialog that is still opening is transparent and lets the pointer through, and a
+WebDriver click lands on whatever is at the element's centre. A disabled control takes no pointer
+events, so a click waits for it to be enabled. When they fail they keep a screenshot and the
+page's markup in `window-test/` beside the test's build of `yal` (`target/debug/window-test/`).
 
 A Rust build of the Launcher embeds `launcher/dist` and refuses one older than the frontend's
 sources; `tauri dev` turns that off and uses the development server.

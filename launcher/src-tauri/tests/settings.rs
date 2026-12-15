@@ -12,8 +12,8 @@ use std::path::Path;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, attribute_of, click, content_of, keep_evidence, launcher_binary, translated,
-    translations, wait_for, wait_until, yal_binary,
+    WAIT, attribute_of, click, click_found, content_of, launcher_binary, translated, translations,
+    wait_for, wait_until, yal_binary,
 };
 use yal::records::{Line, parse_line};
 
@@ -37,21 +37,17 @@ fn setting(bench: &Bench, root: &Path, key: &str) -> String {
         .unwrap_or_else(|| panic!("no value in the output of yal config get: {stdout}"))
 }
 
-/// Clicks the option of the open list whose text is `text`.
+/// Clicks the option of the open list whose text is `text`, as a person would.
 fn choose_option(window: &Window, text: &str) {
     let wanted = serde_json::to_string(text).expect("a string");
-    let script = format!(
-        "const o = [...document.querySelectorAll('[role=option]')]\
-         .find((e) => e.textContent.trim() === {wanted}); if (o) o.click(); return !!o;"
+    click_found(
+        window,
+        &format!("the option {text}"),
+        &format!(
+            "[...document.querySelectorAll('[role=option]')]\
+             .find((e) => e.textContent.trim() === {wanted})"
+        ),
     );
-    let deadline = std::time::Instant::now() + WAIT;
-    while std::time::Instant::now() < deadline {
-        if window.execute(&script).ok().and_then(|v| v.as_bool()) == Some(true) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    panic!("no option {text:?}; {}", keep_evidence(window, "option"));
 }
 
 fn settings_in(kind: Kind) {
@@ -103,11 +99,12 @@ fn settings_in(kind: Kind) {
         &window,
         translated(&english, &["settings", "general", "languages", "ja"]),
     );
+    // The field's own label, which differs in each of the three languages.
     wait_until(
         &window,
-        "the dialog's title in Japanese",
-        translated(&japanese, &["settings", "tabs", "general"]),
-        |w| content_of(w, "[data-testid=tab-general]"),
+        "the language field's label in Japanese",
+        translated(&japanese, &["settings", "general", "language"]),
+        |w| content_of(w, "[data-testid=setting-language] .v-field label"),
     );
     wait_until(&window, "the page's language", "ja", |w| {
         attribute_of(w, "html", "lang")

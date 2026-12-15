@@ -159,13 +159,73 @@ pub fn content_of(window: &Window, css: &str) -> Option<String> {
     window.execute(&script).ok()?.as_str().map(str::to_owned)
 }
 
+/// Clicks the first element that matches `css`, once a person could: see [`click_found`].
 pub fn click(window: &Window, css: &str) {
-    let element = window
-        .wait_for(css, WAIT)
-        .unwrap_or_else(|e| panic!("{css}: {e}; {}", keep_evidence(window, css)));
-    window
-        .click(&element)
-        .unwrap_or_else(|e| panic!("clicking {css}: {e}"));
+    let selector = serde_json::to_string(css).expect("a selector");
+    click_found(window, css, &format!("document.querySelector({selector})"));
+}
+
+/// Clicks the element that the script expression `find` yields, once a person could: when it is
+/// shown, nothing covers its centre, and it has kept its place for a moment. Being in the page is
+/// not enough: an overlay that is still opening is transparent, lets the pointer through to what
+/// lies under it and moves, and a WebDriver click lands wherever the element's centre is, so an
+/// early click presses something else. A disabled control takes no pointer events, so this waits
+/// for it to be enabled. Fails at once when `find` is a broken script, and otherwise, when no such
+/// moment comes within [`WAIT`], with the last reason it could not click, keeping evidence.
+pub fn click_found(window: &Window, what: &str, find: &str) {
+    // "at X Y WIDTH HEIGHT" when the element can be clicked, else why it cannot.
+    let probe = format!(
+        "const e = {find}; if (!e) return 'it is not in the page'; \
+         e.scrollIntoView({{ block: 'nearest', inline: 'nearest' }}); \
+         for (let a = e; a; a = a.parentElement) {{ \
+           const s = getComputedStyle(a); \
+           if (s.display === 'none') return 'it is not displayed'; \
+           if (s.visibility === 'hidden') return 'it is hidden'; \
+           if (s.opacity === '0') return 'it is transparent'; \
+         }} \
+         const r = e.getBoundingClientRect(); \
+         if (!r.width || !r.height) return 'it has no size'; \
+         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); \
+         if (!hit) return 'nothing takes the pointer at its centre'; \
+         if (!e.contains(hit)) {{ \
+           const c = typeof hit.className === 'string' ? hit.className.trim() : ''; \
+           return 'its centre goes to ' + hit.tagName.toLowerCase() + \
+             (c ? '.' + c.split(/\\s+/).join('.') : ''); \
+         }} \
+         return 'at ' + [r.x, r.y, r.width, r.height].join(' ');"
+    );
+    let deadline = Instant::now() + WAIT;
+    let mut last: Option<String> = None;
+    loop {
+        let seen = match window.execute(&probe) {
+            Ok(value) => value.as_str().unwrap_or_default().to_owned(),
+            Err(e) if e.to_string().contains("javascript error") => {
+                panic!("looking for {what} failed: {e}");
+            }
+            // The page may be loading; try again.
+            Err(e) => e.to_string(),
+        };
+        let place = seen.strip_prefix("at ").map(str::to_owned);
+        let why = if place.is_some() && place == last {
+            match window.find_by_script(&format!("return {find};")) {
+                Some(element) => match window.click(&element) {
+                    Ok(()) => return,
+                    Err(e) => format!("the click was refused: {e}"),
+                },
+                None => "it went away".to_owned(),
+            }
+        } else if place.is_some() {
+            "it moves".to_owned()
+        } else {
+            seen
+        };
+        if Instant::now() > deadline {
+            let kept = keep_evidence(window, what);
+            panic!("{what} could not be clicked: {why}; {kept}");
+        }
+        last = place;
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Waits until an element matches `css`, keeping evidence if none does in time.

@@ -14,6 +14,8 @@ use crate::error::{Error, Result, err};
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one request may wait for an answer; opening a window waits for its page to load.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(90);
+/// The key under which WebDriver passes an element (W3C WebDriver, "web element identifier").
+const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
 
 /// A `tauri-driver` running inside a Bench.
 #[derive(Debug)]
@@ -183,6 +185,16 @@ impl Window {
         value
             .as_object()
             .and_then(|o| o.values().next())
+            .and_then(Value::as_str)
+            .map(|id| Element(id.to_owned()))
+    }
+
+    /// The element a script returns, if it returns one: for an element no CSS selector can name,
+    /// such as the list item with a given text.
+    pub fn find_by_script(&self, script: &str) -> Option<Element> {
+        let value = self.execute(script).ok()?;
+        value
+            .get(ELEMENT_KEY)
             .and_then(Value::as_str)
             .map(|id| Element(id.to_owned()))
     }
