@@ -96,6 +96,16 @@ on the screen, `WM_TRANSIENT_FOR` and window type. Never a title. `bench.screen_
 screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixels of a tray icon
 and of yal's own windows only, never of LINE's other windows.
 
+A command that runs in a Bench, as a test inside a container does, lists the same windows of the
+display `DISPLAY` names with `yal-bench windows`, one a line, by those signals only:
+
+```text
+id=0x400003 pid=412 class=yal-launcher viewable=yes width=520 height=600
+```
+
+`yal-bench` is built statically for that (`--target x86_64-unknown-linux-musl`), so it runs on
+any distribution (`scripts/check-appimage`).
+
 ## Driving the Launcher window
 
 `bench::webdriver` starts `tauri-driver` inside a Bench and opens the built Launcher through

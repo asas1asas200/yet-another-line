@@ -2,7 +2,13 @@
 //!
 //! ```text
 //! yal-bench run --kind x11|sway [--vnc] [--without FAKE,...] [-- COMMAND ARGS...]
+//! yal-bench windows
 //! ```
+//!
+//! `windows` prints the client windows of the X display `DISPLAY` names, one a line, by their
+//! Structural signals only (ADR 0006): `id=0x… pid=… class=… viewable=yes|no width=… height=…`,
+//! with `pid` and `class` empty when the window does not say. A command run in a Bench, such as
+//! a test inside a container, looks with it.
 //!
 //! With a command, it runs in the caller's working directory and the exit status is the
 //! command's. Without one, the Bench stays up until Enter is pressed at a terminal or the
@@ -22,6 +28,7 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 const USAGE: &str =
     "usage: yal-bench run --kind x11|sway [--vnc] [--without FAKE,...] [-- COMMAND ARGS...]
+       yal-bench windows
 fakes: notifications, sni, xembed, opener, http";
 
 /// The exit status for a failure of `yal-bench` itself, as `env` and `timeout` use it.
@@ -54,8 +61,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         None => (args, &args[args.len()..]),
     };
     let mut it = ours.iter();
-    if it.next().map(String::as_str) != Some("run") {
-        return Err("the only command is `run`".into());
+    match it.next().map(String::as_str) {
+        Some("run") => {}
+        Some("windows") if ours.len() == 1 => return windows(),
+        _ => return Err("the commands are `run` and `windows`".into()),
     }
     let mut kind = None;
     let mut vnc = false;
@@ -207,4 +216,22 @@ fn wait_for_stop(interrupted: &AtomicUsize) {
     while interrupted.load(Ordering::SeqCst) == 0 && entered.load(Ordering::SeqCst) == 0 {
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// `yal-bench windows`.
+fn windows() -> Result<ExitCode, String> {
+    let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
+    let windows = bench::x11::windows(&display).map_err(|e| e.to_string())?;
+    for w in windows {
+        println!(
+            "id={:#x} pid={} class={} viewable={} width={} height={}",
+            w.id,
+            w.pid.map(|p| p.to_string()).unwrap_or_default(),
+            w.class.unwrap_or_default(),
+            if w.viewable { "yes" } else { "no" },
+            w.width,
+            w.height
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
