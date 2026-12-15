@@ -749,18 +749,71 @@ impl Bench {
 
     /// The client windows on the Bench's display, with their Structural signals only.
     pub fn x11_windows(&self) -> Result<Vec<x11::XWindow>> {
-        x11::windows(&self.display)
+        self.display_lives()?;
+        x11::windows(&self.display).map_err(|e| self.explain(e))
     }
 
     /// The size of the Bench's screen.
     pub fn screen_size(&self) -> Result<(u32, u32)> {
-        x11::screen_size(&self.display)
+        self.display_lives()?;
+        x11::screen_size(&self.display).map_err(|e| self.explain(e))
+    }
+
+    /// The Bench's own programs that have ended, and how: its display server, its window manager
+    /// or compositor, and the programs its fakes started. A display that refuses connections
+    /// usually means one of them ended; a test can say which.
+    pub fn ended_programs(&self) -> Vec<String> {
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+        self.children
+            .iter()
+            .filter_map(|(name, child)| {
+                let pid = Pid::from_raw(i32::try_from(child.id()).ok()?)?;
+                // Looked at without reaping, so that the teardown still finds it.
+                let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+                let status = waitid(WaitId::Pid(pid), options).ok()??;
+                Some(match (status.exit_status(), status.terminating_signal()) {
+                    (Some(code), _) => format!("{name} ended with status {code}"),
+                    (None, Some(signal)) => format!("{name} ended by signal {signal}"),
+                    (None, None) => format!("{name} ended"),
+                })
+            })
+            .collect()
+    }
+
+    /// Fails when the program that serves the Bench's display has ended: the display's number may
+    /// already be another Bench's, whose windows a look would find.
+    fn display_lives(&self) -> Result<()> {
+        let ended = self.ended_programs();
+        let server = ended
+            .iter()
+            .any(|e| e.starts_with("x ended") || e.starts_with("sway ended"));
+        if server {
+            return err(format!(
+                "the Bench's display is gone: of the Bench's programs, {}",
+                ended.join(", ")
+            ));
+        }
+        Ok(())
+    }
+
+    /// `e`, with the Bench's programs that have ended, if any.
+    fn explain(&self, e: Error) -> Error {
+        let ended = self.ended_programs();
+        if ended.is_empty() {
+            e
+        } else {
+            Error(format!(
+                "{e}; of the Bench's programs, {}",
+                ended.join(", ")
+            ))
+        }
     }
 
     /// The pixels of a window on the Bench's display; for tray icons, the one kind of picture
     /// a test may look at (ADR 0006).
     pub fn pixels(&self, window: u32) -> Result<x11::Pixels> {
-        x11::pixels(&self.display, window)
+        self.display_lives()?;
+        x11::pixels(&self.display, window).map_err(|e| self.explain(e))
     }
 
     /// The session bus address.

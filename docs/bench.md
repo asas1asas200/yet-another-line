@@ -101,6 +101,12 @@ on the screen, `WM_TRANSIENT_FOR` and window type. Never a title. `bench.screen_
 screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixels of a tray icon
 and of yal's own windows only, never of LINE's other windows.
 
+A display that refuses connections usually means that one of the Bench's own programs ended: the
+errors of `x11_windows`, `screen_size` and `pixels` then say which, and how (`sway ended by signal
+11`), and `bench.ended_programs()` gives the same list to a test that connects to the display
+itself. Once the program serving the display has ended, those three fail without looking: the
+display's number may already be another Bench's.
+
 A command that runs in a Bench, as a test inside a container does, lists the same windows of the
 display `DISPLAY` names with `yal-bench windows`, one a line, by those signals only:
 
@@ -156,6 +162,9 @@ each Bench holds a lock on its directory for as long as it lives.
 - After `add_locale` compiles a locale into a Bench, glibc no longer reads the Host's locale
   archive there: only `C`, `C.UTF-8`, the added locales and locales installed as directories
   remain.
+- The sway Bench's compositor, sway 1.9 with wlroots 0.17.1 on Ubuntu 24.04, ends when as few as
+  ten X windows are mapped and destroyed within a few milliseconds, and every time with thirty;
+  the display goes with it. A test that makes windows that fast ends its Bench.
 
 - Pointer coordinates are unreliable in a nested or headless compositor. Tests drive windows by
   keyboard (`xdotool key`) and through the compositor's IPC (`i3-msg`, `swaymsg`), not by clicking

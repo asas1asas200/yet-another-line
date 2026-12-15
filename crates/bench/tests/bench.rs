@@ -74,6 +74,46 @@ fn a_sway_bench_starts_runs_and_stops() {
     smoke(Kind::Sway);
 }
 
+/// Ends the Bench's own `program`, as a crash would, and checks that the Bench says so, alone and
+/// in the error of a look at its display.
+fn says_which_program_ended(kind: Kind, programs: &[&str], name: &str) {
+    let bench = start(&Options::new(kind));
+    assert!(
+        bench.ended_programs().is_empty(),
+        "{:?}",
+        bench.ended_programs()
+    );
+    let pid = bench
+        .processes()
+        .into_iter()
+        .find(|pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                .is_ok_and(|comm| programs.contains(&comm.trim()))
+        })
+        .unwrap_or_else(|| panic!("the Bench runs none of {programs:?}"));
+    let killed = Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let ended = format!("{name} ended by signal 9");
+    eventually(&ended, || bench.ended_programs().contains(&ended));
+    let error = bench.x11_windows().expect_err("the display is gone");
+    assert!(error.to_string().contains(&ended), "{error}");
+    let teardown = bench.stop().unwrap();
+    assert!(teardown.left.is_empty(), "left: {:?}", teardown.left);
+}
+
+#[test]
+fn an_x11_bench_whose_display_server_ended_says_so() {
+    says_which_program_ended(Kind::X11, &["Xvfb", "Xvnc"], "x");
+}
+
+#[test]
+fn a_sway_bench_whose_compositor_ended_says_so() {
+    says_which_program_ended(Kind::Sway, &["sway"], "sway");
+}
+
 /// A Bench started from inside another one, with nothing but the environment it inherits: its
 /// windows and its bus are its own, and nothing of the outer session leaks into it.
 #[test]
