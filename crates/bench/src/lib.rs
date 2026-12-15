@@ -191,6 +191,8 @@ pub struct Teardown {
     pub stopped: Vec<u32>,
     /// Processes still there afterwards (should be empty).
     pub left: Vec<u32>,
+    /// What its processes left mounted inside it, unmounted before its directory was removed.
+    pub unmounted: Vec<PathBuf>,
 }
 
 /// A running Bench.
@@ -1001,6 +1003,7 @@ impl Bench {
             return Ok(Teardown {
                 stopped: Vec::new(),
                 left: Vec::new(),
+                unmounted: Vec::new(),
             });
         }
         self.stopped = true;
@@ -1035,7 +1038,14 @@ impl Bench {
         let late = self.processes();
         stopped.extend(self.stop_members(&late));
         let left = self.processes();
-        let removed = fs::remove_dir_all(&self.dir);
+        let unmounted = unmount_inside(&self.dir);
+        // What is still mounted inside would lose its files to the removal: the directory stays.
+        let mounted = mounts_inside(&self.dir);
+        let removed = if mounted.is_empty() {
+            fs::remove_dir_all(&self.dir).map_err(|e| e.to_string())
+        } else {
+            Err(format!("still mounted inside it: {mounted:?}"))
+        };
         // Only now may another Bench's cleanup consider this directory.
         drop(self.lock.take());
         stopped.sort_unstable();
@@ -1045,8 +1055,84 @@ impl Bench {
         {
             return err(format!("could not remove {}: {e}", self.dir.display()));
         }
-        Ok(Teardown { stopped, left })
+        Ok(Teardown {
+            stopped,
+            left,
+            unmounted,
+        })
     }
+}
+
+/// The mount points inside `dir`, the deepest first, from this process's mount table.
+fn mounts_inside(dir: &Path) -> Vec<PathBuf> {
+    fs::read("/proc/self/mountinfo")
+        .map(|table| mount_points_inside(&table, dir))
+        .unwrap_or_default()
+}
+
+/// The mount points inside `dir` that a mount table (`/proc/self/mountinfo`) lists, the deepest
+/// first; a point mounted over more than once is there once for each mount. A path in the table
+/// need not be text.
+fn mount_points_inside(table: &[u8], dir: &Path) -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = table
+        .split(|b| *b == b'\n')
+        .filter_map(|line| line.split(|b| *b == b' ').nth(4))
+        .map(|field| PathBuf::from(unescape_mount_field(field)))
+        .filter(|point| point.starts_with(dir) && point != dir)
+        .collect();
+    points.sort_by_key(|point| std::cmp::Reverse(point.components().count()));
+    points
+}
+
+/// A field of the mount table, where a space, a tab, a newline and a backslash are written as
+/// three octal digits after a backslash.
+fn unescape_mount_field(bytes: &[u8]) -> OsString {
+    use std::os::unix::ffi::OsStringExt as _;
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let octal = bytes
+            .get(i + 1..i + 4)
+            .filter(|d| bytes[i] == b'\\' && d.iter().all(|b| (b'0'..=b'7').contains(b)));
+        match octal.and_then(|d| u8::from_str_radix(std::str::from_utf8(d).ok()?, 8).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                i += 4;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    OsString::from_vec(out)
+}
+
+/// Unmounts what is mounted inside `dir` and returns the mount points it unmounted, as teardown
+/// does before it removes a Bench's directory: the image of an AppImage whose program teardown
+/// does not find, or stopped before the image was unmounted (the runtime's own watchdog unmounts
+/// it a moment later, too late for the removal), keeps the directory from being removed. A user's
+/// own FUSE mount is unmounted by the user's `fusermount3` or `fusermount`, lazily, since a
+/// process may still hold it.
+pub fn unmount_inside(dir: &Path) -> Vec<PathBuf> {
+    // Never a relative path, which every mount point would be inside, nor the root.
+    if !dir.is_absolute() || dir.parent().is_none() {
+        return Vec::new();
+    }
+    mounts_inside(dir)
+        .into_iter()
+        .filter(|point| {
+            ["fusermount3", "fusermount"].iter().any(|tool| {
+                Command::new(tool)
+                    .args(["-u", "-z"])
+                    .arg(point)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+            })
+        })
+        .collect()
 }
 
 /// Every Bench directory's name starts with this.
@@ -1092,7 +1178,11 @@ fn remove_stale(parent: &Path) {
             || procs::members(scope),
             procs::GRACE,
         );
-        let _ = fs::remove_dir_all(&dir);
+        // As teardown does: what is still mounted inside goes first, or the directory stays.
+        unmount_inside(&dir);
+        if mounts_inside(&dir).is_empty() {
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }
 
@@ -1124,3 +1214,38 @@ fn user() -> String {
         .unwrap_or_else(|_| "tester".to_owned())
 }
 
+#[cfg(test)]
+mod mount_tests {
+    use super::*;
+
+    #[test]
+    fn the_mounts_inside_a_bench_are_found_in_the_mount_table_deepest_first() {
+        let table = b"\
+22 1 0:20 / / rw - overlay overlay rw
+35 22 0:31 / /tmp/yb-1/tmp/.mount_app rw,nosuid - fuse.app app ro,user_id=7
+36 35 0:32 / /tmp/yb-1/tmp/.mount_app/inner rw - tmpfs tmpfs rw
+37 22 0:33 / /tmp/yb-1/a\\040space rw - fuse.x x rw
+38 22 0:34 / /tmp/yb-10/elsewhere rw - fuse.y y rw
+39 22 0:35 / /tmp/yb-1 rw - tmpfs tmpfs rw
+40 22 0:36 / /media/not\xfftext rw - fuse.z z rw
+41 35 0:37 / /tmp/yb-1/tmp/.mount_app rw - fuse.app app ro
+";
+        assert_eq!(
+            mount_points_inside(table, Path::new("/tmp/yb-1")),
+            [
+                PathBuf::from("/tmp/yb-1/tmp/.mount_app/inner"),
+                PathBuf::from("/tmp/yb-1/tmp/.mount_app"),
+                PathBuf::from("/tmp/yb-1/tmp/.mount_app"),
+                PathBuf::from("/tmp/yb-1/a space"),
+            ]
+        );
+        assert_eq!(unescape_mount_field(b"a\\134b\\011c\\9"), "a\\b\tc\\9");
+    }
+
+    #[test]
+    fn nothing_is_unmounted_for_a_relative_path_or_the_root() {
+        assert!(unmount_inside(Path::new("")).is_empty());
+        assert!(unmount_inside(Path::new("relative")).is_empty());
+        assert!(unmount_inside(Path::new("/")).is_empty());
+    }
+}

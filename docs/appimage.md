@@ -177,6 +177,8 @@ in the check container, with FUSE so that the image is mounted as on a desktop
   Each image is the distribution's default desktop installation with what a Bench runs
   (`docs/fresh-install.md`); nothing of the window itself. The Benches there run from a static
   `yal-bench`, and `yal-bench windows` finds the window.
+- What is left mounted inside a Bench, such as the image of an AppImage whose program was stopped
+  before the image was unmounted, is unmounted before the Bench's directory is removed.
 
 The tests start the Session through the AppImage with the window's environment rather than by
 pressing Start: WebDriver cannot drive the WebKit the image carries. The browser tests

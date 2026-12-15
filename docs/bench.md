@@ -133,12 +133,17 @@ is found.
 Teardown stops what runs inside first, then the fakes, then the Bench's own compositor, display
 and bus, and removes the Bench's directory. Each process is pinned with a pidfd and checked again
 before it is signalled (a polite signal, then a forced one), so a process id that was reused
-meanwhile is never signalled. Nothing else is touched.
+meanwhile is never signalled. Once the processes are stopped and before the directory is
+removed, what is still mounted inside it is unmounted, lazily, with the user's own `fusermount3`
+or `fusermount` (`bench::unmount_inside`), and teardown reports it in `unmounted`: an AppImage's
+runtime has its image unmounted by a watchdog of its own a moment after its program was stopped,
+which can be too late for the removal. Should a mount remain, the directory stays, since removing
+it would remove the mount's files too, and teardown fails. Nothing else is touched.
 
 `yal-bench` tears its Bench down when it is interrupted, and passes the interrupt on to the
 command first. A Bench whose owner died without a teardown (a killed test run, for example) is
-stopped and removed by the next Bench that starts: each Bench holds a lock on its directory for
-as long as it lives.
+stopped and removed by the next Bench that starts, its mounts unmounted first as teardown does:
+each Bench holds a lock on its directory for as long as it lives.
 
 ## Known limits
 

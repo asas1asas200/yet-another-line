@@ -1,8 +1,9 @@
 //! The built AppImage (ticket 11, `docs/appimage.md`): a Session started from it gets the
 //! environment the AppImage was started with, and outlives the Launcher window and the AppImage
 //! file; a newer AppImage leaves a Supervisor of another version running, reports it and restarts
-//! it on request; and the Launcher window opens from it on the oldest supported distribution and
-//! on a current rolling one, in both kinds of Bench, and closing it unmounts the image.
+//! it on request; the Launcher window opens from it on the oldest supported distribution and on a
+//! current rolling one, in both kinds of Bench, and closing it unmounts the image; and what is left
+//! mounted inside a Bench is unmounted before the Bench's directory is removed.
 //!
 //! These need a built AppImage, `YAL_APPIMAGE`, with FUSE to mount it, the built Stand-in, the
 //! pinned Runtime's archive, a static `yal-bench` (`YAL_BENCH_STATIC`) and the distributions'
@@ -583,6 +584,43 @@ fn a_newer_appimage_leaves_a_supervisor_of_another_version_running_and_restarts_
     });
     f.stop();
     f.bench.stop().expect("the Bench stops");
+}
+
+/// What is left mounted inside a Bench, such as the image of an AppImage whose program teardown
+/// does not find, or stopped before the image was unmounted, is unmounted by the function teardown
+/// uses before it removes the Bench's directory; it leaves the program serving it alone.
+#[test]
+#[ignore = "needs a built AppImage; scripts/check-appimage runs it"]
+fn what_is_left_mounted_inside_a_bench_is_unmounted_before_its_directory_is_removed() {
+    let dir = common::target_dir().join(format!("unmount-{}", std::process::id()));
+    let tmp = dir.join("tmp");
+    fs::create_dir_all(&tmp).expect("a directory");
+    // The AppImage's runtime mounts the image in its TMPDIR, says where, and serves it until it is
+    // stopped.
+    let mut runtime = Command::new(appimage())
+        .arg("--appimage-mount")
+        .env("TMPDIR", &tmp)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the AppImage starts");
+    let mut line = String::new();
+    BufReader::new(runtime.stdout.take().expect("its output"))
+        .read_line(&mut line)
+        .expect("it says where it mounted the image");
+    let point = PathBuf::from(line.trim());
+    assert_eq!(mounted(&tmp), std::slice::from_ref(&point));
+    let unmounted = bench::unmount_inside(&dir);
+    let left = mounted(&tmp);
+    let serving = runtime.try_wait().expect("the runtime").is_none();
+    // Stopped and removed before anything is asserted, so that a failure leaves nothing behind.
+    let _ = runtime.kill();
+    let _ = runtime.wait();
+    eventually("the directory to be removed", SOON, || {
+        fs::remove_dir_all(&dir).ok()
+    });
+    assert_eq!(unmounted, std::slice::from_ref(&point));
+    assert_eq!(left, Vec::<PathBuf>::new());
+    assert!(serving, "the runtime ended");
 }
 
 /// The distributions the Launcher window must open on: those of `container/desktop/images`, the
