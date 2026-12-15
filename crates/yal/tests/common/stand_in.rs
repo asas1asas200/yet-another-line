@@ -186,6 +186,30 @@ impl<'a> StandIn<'a> {
         );
     }
 
+    /// Turns off Wine's stand-alone tray window in the Prefix (`ShowSystray`), as the Tray bridge
+    /// asks of a Prefix (ADR 0007), and waits until the Prefix's programs have ended, so that the
+    /// registry is written out and the next start reads it.
+    pub fn turn_off_wine_tray_window(&self) {
+        let mut command = self.wine();
+        command.args([
+            "reg",
+            "add",
+            r"HKCU\Software\Wine\Explorer",
+            "/v",
+            "ShowSystray",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "0",
+            "/f",
+        ]);
+        let output = finish(command, SOON);
+        assert!(output.status.success(), "reg add: {}", output.status);
+        eventually("the Prefix's programs to end", || {
+            yal::procs::of_prefix(&self.prefix).is_empty().then_some(())
+        });
+    }
+
     /// `%LOCALAPPDATA%` of the Prefix, on the Host.
     pub fn local_app_data(&self) -> PathBuf {
         let users = self.prefix.join("drive_c/users");

@@ -27,5 +27,6 @@ pub mod runtime;
 pub mod session;
 pub mod status;
 pub mod supervisor;
+pub mod tray;
 pub mod version;
 pub mod x11;
