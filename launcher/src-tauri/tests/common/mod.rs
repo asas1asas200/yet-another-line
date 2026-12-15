@@ -48,6 +48,78 @@ pub fn launcher_binary() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_yal-launcher"))
 }
 
+/// The address the Stand-in's profile downloads its installer from.
+pub const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
+
+/// The directory Cargo builds into.
+pub fn target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+}
+
+/// The downloaded test assets (`scripts/fetch-test-assets`).
+pub fn assets() -> PathBuf {
+    std::env::var_os("YAL_TEST_ASSETS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| target_dir().join("test-assets"))
+}
+
+/// A file of the built Stand-in, in the checkout's `target/stand-in` where
+/// `scripts/build-stand-in` puts it, whatever directory Cargo builds into.
+pub fn built(file: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/stand-in")
+        .join(file);
+    assert!(
+        path.is_file(),
+        "{} is missing: run scripts/build-stand-in --here",
+        path.display()
+    );
+    path
+}
+
+/// Makes `bench` serve the pinned Runtime's archive and the Stand-in's installer from where
+/// their manifest and App profile download them, and returns a yal root in the Bench whose data
+/// directory has the pinned Runtime installed already: it is installed once, with `yal`, for every
+/// test that shares it (a run that finds it installed changes nothing), so that Provisioning finds
+/// its step satisfied.
+pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
+    use yal::runtime::manifest::{BUILT_IN, Manifest};
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    let pin = manifest.recommended();
+    let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
+    assert!(
+        archive.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        archive.display()
+    );
+    let served = bench.www().join(pin.url.trim_start_matches("https://"));
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+    let installer = bench.www().join(INSTALLER);
+    fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
+    fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+    let installed = bench
+        .command(yal)
+        .args(["runtime", "update"])
+        .env("YAL_ROOT", target_dir().join("test-runtime"))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .expect("yal runtime update runs");
+    assert!(
+        installed.status.success(),
+        "the pinned Runtime: {}",
+        String::from_utf8_lossy(&installed.stdout)
+    );
+    let root = bench.dir().join("yal-root");
+    let shared = target_dir().join("test-runtime/data/runtimes");
+    fs::create_dir_all(root.join("data")).expect("the data directory");
+    std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+    root
+}
+
 /// The Launcher's translations, as the frontend ships them.
 pub fn translations(locale: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

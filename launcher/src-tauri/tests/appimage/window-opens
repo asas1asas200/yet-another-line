@@ -1,0 +1,68 @@
+#!/bin/sh
+# Opens the AppImage's Launcher window in the Bench this runs in, and waits until the window is on
+# the screen and its page has asked yal for the status, which only the page's own script does:
+# the page loaded in WebKit's web process and reached the window's Rust side. Exits 0 when both
+# happen within two minutes, then closes the window. launcher/src-tauri/tests/appimage.rs runs
+# this in containers of several distributions.
+#
+#   window-opens APPIMAGE YAL_BENCH
+set -u
+appimage=$1
+bench=$2
+
+# The process that runs PROGRAM (by the end of its path), if one does.
+process_of() {
+    for dir in /proc/[0-9]*; do
+        case "$(readlink "$dir/exe" 2>/dev/null)" in
+        */"$1") echo "${dir#/proc/}" && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Whether a child of process $1 runs `yal status --watch`.
+watches_status() {
+    for dir in /proc/[0-9]*; do
+        [ "$(sed -n 's/^PPid:[[:space:]]*//p' "$dir/status" 2>/dev/null)" = "$1" ] || continue
+        case "$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null)" in
+        */usr/bin/yal\ status\ --watch*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+"$appimage" >"${TMPDIR:-/tmp}/appimage.log" 2>&1 &
+started=$!
+window=no
+status=no
+launcher=
+i=0
+while [ "$i" -lt 240 ]; do
+    i=$((i + 1))
+    if ! kill -0 "$started" 2>/dev/null; then
+        echo "The AppImage ended:" >&2
+        cat "${TMPDIR:-/tmp}/appimage.log" >&2
+        exit 1
+    fi
+    [ -n "$launcher" ] || launcher=$(process_of usr/bin/yal-launcher) || launcher=
+    if [ -n "$launcher" ]; then
+        if "$bench" windows | grep -q "pid=$launcher .*viewable=yes"; then
+            window=yes
+        fi
+        if watches_status "$launcher"; then
+            status=yes
+        fi
+    fi
+    if [ "$window" = yes ] && [ "$status" = yes ]; then
+        "$bench" windows | grep "pid=$launcher "
+        echo "The Launcher window is open, and its page asked for the status."
+        kill "$launcher"
+        wait "$started"
+        exit 0
+    fi
+    sleep 0.5
+done
+echo "Within two minutes: window=$window, status asked=$status. The AppImage said:" >&2
+cat "${TMPDIR:-/tmp}/appimage.log" >&2
+kill "$started" 2>/dev/null
+exit 1

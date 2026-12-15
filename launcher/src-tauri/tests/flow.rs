@@ -21,15 +21,13 @@ use bench::fakes::http::Trouble;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, attribute_of, click, content_of, keep_evidence, launcher_binary, slow_yal, text_of,
-    translated, translations, wait_for, wait_until, wait_within, yal_binary,
+    INSTALLER, WAIT, attribute_of, click, content_of, keep_evidence, launcher_binary,
+    serve_stand_in, slow_yal, text_of, translated, translations, wait_for, wait_until, wait_within,
+    yal_binary,
 };
 use serde_json::Value;
 use yal::records::{Line, Record, parse_line};
-use yal::runtime::manifest::{BUILT_IN, Manifest};
 
-/// The address the Stand-in's profile downloads its installer from.
-const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
 /// How fast the installer is served, in bytes a second: slow enough to watch its download.
 const INSTALLER_RATE: u64 = 150_000;
 /// How long a step that provisions or starts the application may take.
@@ -72,32 +70,6 @@ new MutationObserver(look).observe(document, {
 return true;
 "#;
 
-fn target_dir() -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
-}
-
-fn assets() -> PathBuf {
-    std::env::var_os("YAL_TEST_ASSETS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| target_dir().join("test-assets"))
-}
-
-/// A file of the built Stand-in, in the checkout's `target/stand-in` where
-/// `scripts/build-stand-in` puts it, whatever directory Cargo builds into.
-fn built(file: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/stand-in")
-        .join(file);
-    assert!(
-        path.is_file(),
-        "{} is missing: run scripts/build-stand-in --here",
-        path.display()
-    );
-    path
-}
-
 /// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.
 struct Fixture {
     bench: Bench,
@@ -108,40 +80,8 @@ struct Fixture {
 impl Fixture {
     fn new(kind: Kind) -> Self {
         let bench = Bench::start(&Options::new(kind)).expect("a Bench");
-        let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
-        let pin = manifest.recommended();
-        let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
-        assert!(
-            archive.is_file(),
-            "{} is missing: run scripts/fetch-test-assets",
-            archive.display()
-        );
-        let served = bench.www().join(pin.url.trim_start_matches("https://"));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
-        let installer = bench.www().join(INSTALLER);
-        fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
-        fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
-        let root = bench.dir().join("yal-root");
-        // The pinned Runtime, installed once for every test that shares it (a run that finds it
-        // installed changes nothing), so that Provisioning finds its step satisfied.
         let yal = yal_binary();
-        let installed = bench
-            .command(&yal)
-            .args(["runtime", "update"])
-            .env("YAL_ROOT", target_dir().join("test-runtime"))
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .expect("yal runtime update runs");
-        assert!(
-            installed.status.success(),
-            "the pinned Runtime: {}",
-            String::from_utf8_lossy(&installed.stdout)
-        );
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+        let root = serve_stand_in(&bench, &yal);
         Self { bench, root, yal }
     }
 
