@@ -67,6 +67,8 @@ const DEFAULTS: Record<string, string> = {
   'windows.popup': '0',
   'windows.shadow': '0',
   'windows.other': '0',
+  tray: 'unknown',
+  unread: 'unknown',
   stamp: 'unknown',
   'application.profile': 'stand-in',
   'application.version': '',

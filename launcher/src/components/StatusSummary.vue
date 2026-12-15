@@ -5,8 +5,8 @@ import { mdiCheckCircle, mdiCircleOutline, mdiHelpCircleOutline } from '@mdi/js'
 import type { YalState } from '../composables/yal'
 
 /**
- * The status summary: the state, the application's version and the Runtime's version. Each says
- * unknown until a status record has confirmed it.
+ * The status summary: the state, the Unread indicator, the application's version and the
+ * Runtime's version. Each says unknown until a status record has confirmed it.
  */
 const props = defineProps<{ yal: YalState }>()
 const { t } = useI18n()
@@ -33,6 +33,14 @@ interface Shown {
 }
 
 const unknown = (): Shown => ({ text: t('status.summary.unknown'), known: false })
+
+/** Whether something is unread: a yes or no only when yal says so, never a count. */
+const unread = computed<Shown>(() => {
+  const value = props.yal.status.unread
+  if (value === 'yes') return { text: t('status.summary.unreadYes'), known: true }
+  if (value === 'no') return { text: t('status.summary.unreadNo'), known: true }
+  return unknown()
+})
 
 const version = computed<Shown>(() => {
   const status = props.yal.status
@@ -76,6 +84,12 @@ const runtime = computed<Shown>(() => {
             <v-icon :icon="stateIcon" :color="stateColor" size="small" />
             <span>{{ t(`status.state.${state}`) }}</span>
           </div>
+        </td>
+      </tr>
+      <tr>
+        <th scope="row" style="width: 40%">{{ t('status.summary.unread') }}</th>
+        <td data-testid="unread" :data-known="unread.known ? 'yes' : 'no'">
+          {{ unread.text }}
         </td>
       </tr>
       <tr>

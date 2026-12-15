@@ -15,6 +15,9 @@
     "lost": "yal からの状態報告が止まりました。再確認しています。",
     "summary": {
       "state": "状態",
+      "unread": "未読メッセージ",
+      "unreadYes": "あり",
+      "unreadNo": "なし",
       "version": "バージョン",
       "runtime": "ランタイム",
       "unknown": "不明",

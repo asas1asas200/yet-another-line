@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { NOT_INSTALLED, endStatus, open, pushStatus } from './fake'
+import {
+  LANGUAGES,
+  NOT_INSTALLED,
+  STATUS,
+  endStatus,
+  open,
+  pushStatus,
+  statusLine,
+  tr,
+} from './fake'
 
 const UNREADABLE =
   '@@error code=config/unreadable message="The configuration file could not be read." reason="/home/u/.config/yal/config.toml: expected a table"'
@@ -179,3 +188,50 @@ test.describe('without the yal command', () => {
     await expect(page.getByTestId('status-loading')).toHaveCount(0)
   })
 })
+
+for (const lang of LANGUAGES) {
+  const t = (key: string) => tr(lang.messages, key)
+
+  test.describe(`the Unread indicator in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test('says yes or no as yal reports it, and anything else as unknown, never as no', async ({
+      page,
+    }) => {
+      const running = (unread: string) =>
+        statusLine({ state: 'running', installed: 'yes', session: 'running', unread })
+      await open(page, { status: [running('yes')] })
+      const unread = page.getByTestId('unread')
+      await expect(unread).toHaveText(t('status.summary.unreadYes'))
+      await expect(unread).toHaveAttribute('data-known', 'yes')
+      await pushStatus(page, running('no'))
+      await expect(unread).toHaveText(t('status.summary.unreadNo'))
+      await expect(unread).toHaveAttribute('data-known', 'yes')
+      await pushStatus(page, running('unknown'))
+      await expect(unread).toHaveText(t('status.summary.unknown'))
+      await expect(unread).toHaveAttribute('data-known', 'no')
+      // A value this window does not know is unknown too.
+      await pushStatus(page, running('maybe'))
+      await expect(unread).toHaveText(t('status.summary.unknown'))
+      await expect(unread).toHaveAttribute('data-known', 'no')
+    })
+
+    test('is unknown from a yal whose records have no such key', async ({ page }) => {
+      await open(page, { status: ['@@status state=running installed=yes session=running'] })
+      await expect(page.getByTestId('status-state')).toHaveAttribute('data-state', 'running')
+      const unread = page.getByTestId('unread')
+      await expect(unread).toHaveText(t('status.summary.unknown'))
+      await expect(unread).toHaveAttribute('data-known', 'no')
+    })
+
+    test('is unknown while the status is on its way, and while nothing runs', async ({ page }) => {
+      await open(page, {})
+      const unread = page.getByTestId('unread')
+      await expect(unread).toHaveText(t('status.summary.unknown'))
+      await pushStatus(page, STATUS.stopped)
+      await expect(page.getByTestId('status-state')).toHaveAttribute('data-state', 'stopped')
+      await expect(unread).toHaveText(t('status.summary.unknown'))
+      await expect(unread).not.toHaveText(t('status.summary.unreadNo'))
+    })
+  })
+}

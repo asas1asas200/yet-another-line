@@ -37,8 +37,9 @@ as the Rust reader, `crates/yal/tests/vectors/records.json`.
 
 ## The main view
 
-One card: a summary (the state, the application's version, the Runtime's version, each unknown
-until a status record confirms it), the steps of an installation under way, what failed, and the
+One card: a summary (the state, the Unread indicator, the application's version, the Runtime's
+version, each unknown until a status record confirms it, and the Unread indicator a yes or no only
+while `yal status` says so), the steps of an installation under way, what failed, and the
 actions. Each action has exactly one command behind it:
 
 | State | Primary action | Beside it |

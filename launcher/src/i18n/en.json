@@ -15,6 +15,9 @@
     "lost": "yal stopped reporting; checking again.",
     "summary": {
       "state": "State",
+      "unread": "Unread messages",
+      "unreadYes": "Yes",
+      "unreadNo": "None",
       "version": "Version",
       "runtime": "Runtime",
       "unknown": "Unknown",

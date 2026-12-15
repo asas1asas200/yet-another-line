@@ -15,6 +15,9 @@
     "lost": "yal 停止回報狀態，正在重新檢查。",
     "summary": {
       "state": "狀態",
+      "unread": "未讀訊息",
+      "unreadYes": "有",
+      "unreadNo": "沒有",
       "version": "版本",
       "runtime": "執行環境",
       "unknown": "未知",
