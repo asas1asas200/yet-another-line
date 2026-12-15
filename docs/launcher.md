@@ -70,6 +70,12 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   `session/stopped` (`docs/session.md`), which the window does not show as a failure.
 - Closing the window stops only its own `yal status --watch`. A Session runs under its
   Supervisor, which is not a child of the window (`docs/session.md`).
+- While the status says the Supervisor is of another version of yal (`supervisor.current=no`), as
+  after the AppImage was replaced while the application ran, a notice names that version and
+  offers Restart: `yal restart-supervisor`, which leaves the application running
+  (`docs/appimage.md`). Restart waits, with a tooltip that says why, while another action is under
+  way; Show and Stop wait while it runs, and it stays under way until the status no longer says
+  `no`. The notice is `launcher/src/components/SupervisorNotice.vue`.
 
 ## The settings dialog
 

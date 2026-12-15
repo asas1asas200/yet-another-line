@@ -54,7 +54,7 @@ const primary = computed<Button>(() => {
   if (state === 'stopped') return enabled('start', t('action.start'), flow.stop)
   if (state === 'running') {
     if (flow.show) return busy('show', t('action.showing'))
-    return enabled('show', t('action.show'), flow.stop)
+    return enabled('show', t('action.show'), flow.stop || flow.restart)
   }
   return none(t('status.state.unknown'), false, t('action.why.unknown'))
 })
@@ -63,7 +63,7 @@ const stop = computed<Button | null>(() => {
   const flow = props.flow.busy
   if (flow.stop) return busy('stop', t('action.stopping'))
   if (checking.value || props.yal.status.state !== 'running') return null
-  return enabled('stop', t('action.stop'), flow.install)
+  return enabled('stop', t('action.stop'), flow.install || flow.restart)
 })
 
 function press(button: Button): void {

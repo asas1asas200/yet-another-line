@@ -32,6 +32,8 @@
     "showing": "正在顯示…",
     "stop": "停止",
     "stopping": "正在停止…",
+    "restart": "重新啟動",
+    "restarting": "正在重新啟動…",
     "retry": "重試",
     "why": {
       "checking": "yal 正在檢查狀態。",
@@ -70,6 +72,10 @@
     "end-session": "正在請應用程式關閉",
     "wineserver": "正在結束 Wine",
     "force": "正在強制結束應用程式"
+  },
+  "supervisor": {
+    "other": "照看執行中應用程式的是另一個版本的 yal（{version}）。重新啟動即可改用這個版本，應用程式會繼續執行。",
+    "otherUnnamed": "照看執行中應用程式的是另一個版本的 yal。重新啟動即可改用這個版本，應用程式會繼續執行。"
   },
   "error": {
     "code": "錯誤代碼：{code}",

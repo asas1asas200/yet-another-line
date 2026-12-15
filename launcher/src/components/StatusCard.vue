@@ -9,6 +9,7 @@ import ErrorAlert from './ErrorAlert.vue'
 import FailureAlert from './FailureAlert.vue'
 import StatusSummary from './StatusSummary.vue'
 import StepList from './StepList.vue'
+import SupervisorNotice from './SupervisorNotice.vue'
 
 /**
  * The main view: the status summary, the steps of an installation under way, what failed, and
@@ -37,6 +38,13 @@ const showSteps = computed(
       </div>
       <template v-else>
         <StatusSummary :yal="yal" />
+        <SupervisorNotice
+          v-if="!yal.lost && yal.status['supervisor.current'] === 'no'"
+          class="mt-4"
+          :yal="yal"
+          :flow="flow"
+          @run="(a) => emit('run', a)"
+        />
         <div v-if="yal.lost" class="text-caption mt-2" data-testid="status-lost">
           {{ t('status.lost') }}
         </div>

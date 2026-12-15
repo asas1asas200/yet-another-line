@@ -32,6 +32,8 @@
     "showing": "Showing…",
     "stop": "Stop",
     "stopping": "Stopping…",
+    "restart": "Restart",
+    "restarting": "Restarting…",
     "retry": "Try again",
     "why": {
       "checking": "yal is checking the state.",
@@ -70,6 +72,10 @@
     "end-session": "Asking the application to close",
     "wineserver": "Ending Wine",
     "force": "Forcing the application to end"
+  },
+  "supervisor": {
+    "other": "Another version of yal ({version}) looks after the running application. Restart it to use this version; the application keeps running.",
+    "otherUnnamed": "Another version of yal looks after the running application. Restart it to use this version; the application keeps running."
   },
   "error": {
     "code": "Error code: {code}",

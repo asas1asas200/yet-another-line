@@ -60,6 +60,8 @@ const DEFAULTS: Record<string, string> = {
   installed: 'no',
   session: 'stopped',
   supervisor: 'none',
+  'supervisor.version': '',
+  'supervisor.current': '',
   processes: '0',
   'windows.main': '0',
   'windows.popup': '0',
@@ -82,6 +84,9 @@ export function statusLine(fields: Record<string, string> = {}): string {
 }
 
 const READY = { 'runtime.state': 'ready', 'runtime.version': '11.21' }
+
+/** The version of the yal the window runs, as the fake's Supervisor of that yal names it. */
+export const THIS_VERSION = '0.1.0+1a2b3c4d5e6f'
 const INSTALLED = { ...READY, installed: 'yes', stamp: 'fresh', 'application.version': '1.0.0' }
 
 export const STATUS = {
@@ -92,6 +97,8 @@ export const STATUS = {
     state: 'running',
     session: 'running',
     supervisor: 'running',
+    'supervisor.version': THIS_VERSION,
+    'supervisor.current': 'yes',
     processes: '6',
     'windows.main': '1',
     ...INSTALLED,

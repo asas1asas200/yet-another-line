@@ -4,13 +4,14 @@ import { errorOf, get, parseLine, type YalError, type YalRecord } from '../adapt
 import type { YalState } from './yal'
 
 /** What the main view's buttons do; each has exactly one command behind it. */
-export type Activity = 'install' | 'start' | 'show' | 'stop'
+export type Activity = 'install' | 'start' | 'show' | 'stop' | 'restart'
 
 export const COMMANDS: Record<Activity, string[]> = {
   install: ['provision'],
   start: ['start'],
   show: ['show'],
   stop: ['stop'],
+  restart: ['restart-supervisor'],
 }
 
 /**
@@ -19,14 +20,16 @@ export const COMMANDS: Record<Activity, string[]> = {
  */
 export const SETTLE_MS = 10_000
 
-type Outcome = (state: string | undefined) => boolean
+/** Whether the status, as the stream reports it, shows what a command was waiting for. */
+type Outcome = (status: Record<string, string>) => boolean
 
 /** Whether the status shows the outcome of a command that succeeded. */
 const OUTCOME: Record<Activity, Outcome> = {
-  install: (state) => state === 'stopped' || state === 'running',
-  start: (state) => state === 'running',
+  install: ({ state }) => state === 'stopped' || state === 'running',
+  start: ({ state }) => state === 'running',
   show: () => true,
-  stop: (state) => state !== undefined && state !== 'running' && state !== 'unknown',
+  stop: ({ state }) => state !== undefined && state !== 'running' && state !== 'unknown',
+  restart: (status) => status['supervisor.current'] !== 'no',
 }
 
 /**
@@ -34,10 +37,11 @@ const OUTCOME: Record<Activity, Outcome> = {
  * while it provisioned leaves the stream saying `provisioning` until its next look.
  */
 const AFTER_FAILURE: Record<Activity, Outcome> = {
-  install: (state) => state !== 'provisioning',
-  start: (state) => state !== 'provisioning',
+  install: ({ state }) => state !== 'provisioning',
+  start: ({ state }) => state !== 'provisioning',
   show: () => true,
   stop: () => true,
+  restart: () => true,
 }
 
 /** One Provisioning step as the last install or start reported it. */
@@ -91,7 +95,7 @@ function count(value: string | undefined): number | undefined {
 /** The window's actions and what their commands report, beside the status `yal` follows. */
 export function createFlow(yal: YalState): Flow {
   const state = reactive<FlowState>({
-    busy: { install: false, start: false, show: false, stop: false },
+    busy: { install: false, start: false, show: false, stop: false, restart: false },
     steps: [],
     progress: null,
     stopLevel: null,
@@ -120,7 +124,7 @@ export function createFlow(yal: YalState): Flow {
   }
 
   watch(
-    () => yal.status.state,
+    () => yal.status,
     (now) => {
       for (const [activity, { until }] of [...settling]) {
         if (until(now)) finish(activity)
@@ -189,7 +193,7 @@ export function createFlow(yal: YalState): Flow {
     const failed = error !== null || exitCode !== 0
     if (failed) state.failure = { activity, error, exitCode }
     const until = failed ? AFTER_FAILURE[activity] : OUTCOME[activity]
-    if (until(yal.status.state)) {
+    if (until(yal.status)) {
       finish(activity)
     } else {
       settling.set(activity, { until, timer: setTimeout(() => finish(activity), SETTLE_MS) })
