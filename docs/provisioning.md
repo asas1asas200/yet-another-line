@@ -34,8 +34,8 @@ Before the checks, and again before each step that changes the Prefix, the engin
 twenty seconds for the Prefix's programs to end (one an interrupted run left could still be
 changing what a check reads), and fails with `provision/prefix-busy` if they do not: Provisioning
 needs the application stopped. When programs of the Prefix have to be ended because they did not
-end in time after a step, the wine server is ended first, which writes the registry out and takes
-the programs connected to it along; only what is left after that is killed.
+end in time after a step, the wine server is ended first, which writes the registry out; only
+then is what is left killed (under Wine 11 the programs a wine server served do not end with it).
 
 A second run on a ready Environment checks every step, finds each satisfied and changes nothing,
 not even a file's time.

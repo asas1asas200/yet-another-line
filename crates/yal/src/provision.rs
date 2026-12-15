@@ -203,8 +203,7 @@ fn run(
 }
 
 /// Ends every process of a Prefix, and waits until they are gone: first the wine server, which
-/// writes the registry out as it ends and takes the programs connected to it along, then by
-/// force whatever is left.
+/// writes the registry out as it ends, then by force whatever is left.
 fn end_processes(prefix: &Path) {
     let servers: Vec<procs::Process> = procs::members(prefix)
         .into_iter()
@@ -215,9 +214,15 @@ fn end_processes(prefix: &Path) {
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         }
     }
+    // The wine server writes the registry out as it ends. The programs it served do not end with
+    // it under Wine 11 (they wait inside their own processes), so only the server is waited for.
     if !servers.is_empty() {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !procs::members(prefix).is_empty() && Instant::now() < deadline {
+        while procs::members(prefix)
+            .iter()
+            .any(|p| p.comm.starts_with("wineserver"))
+            && Instant::now() < deadline
+        {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
