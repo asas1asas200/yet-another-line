@@ -1,0 +1,12 @@
+#!/bin/sh
+# Opens the Launcher window of yal's AppImage (docs/appimage.md). The image's entry point, AppRun,
+# is a copy of yal: it has recorded the environment the AppImage was started with, for every
+# program yal starts, and put its copy into the data directory before it runs this. What is set
+# here reaches the window alone.
+#
+# The window uses the GTK and WebKit the image carries, set up by the GTK plugin's hook. WebKit
+# finds its helper programs by paths relative to the working directory, which the GTK plugin made
+# of /usr in its library, so the window runs in usr/.
+. "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+cd "$APPDIR/usr" || exit 1
+exec "$APPDIR/usr/bin/yal-launcher"

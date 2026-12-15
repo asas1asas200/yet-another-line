@@ -97,11 +97,20 @@ command. It stops at the first part that fails and exits non-zero:
 scripts/check
 ```
 
+Build the AppImage, as it ships, from the last commit, in an Ubuntu 22.04 container that needs only
+Docker on the Host, and run its tests (`docs/appimage.md`):
+
+```bash
+scripts/build-appimage
+scripts/check-appimage
+```
+
 The record format every command reports in is described in `docs/records.md`, the error codes in
 `docs/error-codes.md`, and Doctor's checks (`yal doctor`) in `docs/doctor.md`. The Launcher window
 is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, Provisioning in
 `docs/provisioning.md`, Sessions and the Supervisor in `docs/session.md`, App profiles in
-`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, and Benches in `docs/bench.md`.
+`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, Benches in `docs/bench.md`, and the
+AppImage in `docs/appimage.md`.
 
 ## License
 

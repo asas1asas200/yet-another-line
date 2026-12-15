@@ -1,0 +1,182 @@
+# The AppImage
+
+yal ships as one AppImage for x86_64, `yal-VERSION-x86_64.AppImage`. It carries `yal`, built
+statically with musl, and the Launcher window with the GTK and WebKit libraries it needs. It
+downloads the Runtime the first time a user installs (`docs/runtime.md`).
+
+## Building it
+
+```bash
+scripts/build-appimage
+```
+
+The script builds the image from the checkout's last commit, all of it again from source, in the
+build container (`container/Dockerfile`): Ubuntu 22.04, so nothing the image carries needs a glibc
+newer than 2.35, the oldest yal supports. The commit's own `scripts/build-container` makes the
+container from the commit's own Dockerfile, with Docker's classic builder; Docker is all the Host
+needs. Changes not committed are not built, the build container's included, and the script says
+so; `scripts/build-appimage COMMIT` builds another commit. The image lands in
+`target/appimage/`, beside its SHA-256 checksum, the places its build fetched from
+(`*.inputs.txt`), and the libraries it takes from the Host (`*.host-libraries.txt`): every library
+a file in the image needs that the image does not carry, by the name it asks for.
+
+The build runs in two containers.
+
+1. **Fetching.** `packaging/check` (`yal-package inputs`) reads where the build fetches from: the
+   crates of `Cargo.lock`, the npm packages of `launcher/package-lock.json`, the addresses, the
+   pulled image and the tools' own downloads of `container/Dockerfile` and
+   `scripts/build-container`, and any file that would send Cargo or npm elsewhere (`.cargo/config`,
+   `.npmrc`). Every address must be at a place it allows: Ubuntu's archive and image, Rust's and
+   Node.js's downloads, the repositories of the four AppImage tools on GitHub, and the crate and
+   npm registries. None may be LINE's. The check needs the build container to run, so the
+   container's own downloads come first; they are pinned, each checked against its checksum, and
+   named in the files the check reads, and a refused place fails the build before any crate or
+   package is fetched and before any image is made. Then the crates and packages are fetched,
+   npm's without running any package's scripts. The places and what each gave are written beside
+   the image (`*.inputs.txt`): the build fetches nothing of LINE's.
+2. **Building**, in a container without any network, which the script checks: the frontend, `yal`
+   and the Launcher window are compiled, linuxdeploy gathers the window's libraries into an
+   AppDir, `yal-package appdir` checks the AppDir, appimagetool makes the image, and the image
+   must report the version of the commit it was built from (`yal 0.1.0+` and the commit's first
+   12 hexadecimal digits). The build fails at the first step that fails. `yal` and `AppRun` go
+   into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
+   which breaks the static `yal`, and it puts an `AppRun` of its own in front of any other once
+   the GTK plugin has added its hook, which would change the environment before `yal` records it.
+
+Both containers work in `/yal-build`, a directory no other build uses, so that the image can be
+checked for any path of its build (below). Downloads are kept in `target/appimage-cache/` between
+builds; nothing that was built is.
+
+### The tools, pinned
+
+The build container holds fixed releases of the AppImage tools, each checked against its SHA-256
+checksum when the container is made: linuxdeploy `1-alpha-20251107-1`, the GTK plugin of Tauri's
+fork of `linuxdeploy-plugin-gtk` at commit `dda522bc`, appimagetool `1.9.1`, and the AppImage
+runtime `20251108`, which appimagetool is given instead of downloading one. Tauri's own bundler is
+not used: it downloads linuxdeploy and its plugins at build time from moving addresses (a plugin's
+`master` branch, a `continuous` release), and its AppRun puts the AppImage's libraries on the
+search path of every program the window starts.
+
+To move a pin, change the release and its checksum in `container/Dockerfile` together, build, and
+run the AppImage's tests (below).
+
+### What the image may carry
+
+The image must work for any user on any machine. `yal-package appdir` fails the build when a file
+in the AppDir:
+
+- needs a glibc newer than 2.35, or glibc's private interface, read from the versions the file
+  requires in its dynamic section, the way the dynamic loader reads them;
+- is a library of the Host's graphics stack: the OpenGL, EGL, GLX, Vulkan, GBM, DRM and video
+  acceleration libraries and drivers of Mesa, NVIDIA and libglvnd, the Wayland and X11 libraries
+  they speak to the display with, and what the drivers are built against (C++ runtime, LLVM,
+  compression, ELF, XML and FFI libraries). The Host's drivers load into the window's process,
+  and an older copy found first would break them. The list is `GRAPHICS_STACK` in
+  `packaging/check/src/appdir.rs`; the build also gives it to linuxdeploy, which leaves these
+  libraries out, in `LINUXDEPLOY_EXCLUDED_LIBRARIES` so that the GTK plugin's own run of
+  linuxdeploy leaves them out too;
+- names a path of the machine that built it, in its content or where a link leads: the containers'
+  `/yal-build`, or the Host's home or checkout, which the script passes in (`--forbid PATH`). Such
+  a path, like a cache file that names the AppDir where it was built, works there and nowhere
+  else. Ubuntu's libraries carry paths of Ubuntu's own builds, under `/build`, which name nothing
+  on any machine;
+- is a link that leads out of the image, to an absolute path or above the image's root;
+- is not for every user: a file not everyone can read, a program not everyone can run, or a
+  directory not everyone can open, as when someone else unpacks the image for all users of a
+  machine.
+
+## Inside the image
+
+```text
+AppRun                          yal, static: the entry point
+apprun-hooks/                   the GTK plugin's variables for the window
+usr/bin/yal                     yal, static
+usr/bin/yal-launcher            the Launcher window
+usr/libexec/yal/start-window    packaging/appimage/start-window: opens the window
+usr/lib/                        the window's libraries, GTK's modules, WebKit and its helpers
+usr/share/                      GLib's schemas, the desktop entry and the icon
+```
+
+### Starting
+
+The AppImage's runtime mounts the image, adds `APPDIR`, `APPIMAGE`, `ARGV0` and `OWD` to the
+environment, and runs `AppRun`:
+
+```bash
+./yal-0.1.0-x86_64.AppImage              # opens the Launcher window
+./yal-0.1.0-x86_64.AppImage --version    # prints yal's version; --help prints its help
+./yal-0.1.0-x86_64.AppImage start        # runs `yal start`; any yal command works this way
+```
+
+`AppRun` is a copy of `yal`, which takes that role when its file is named `AppRun`
+(`crates/yal/src/appimage.rs`). So no other program runs before it, not even a shell, which would
+add `PWD`, and under bash `SHLVL` and `_`, to the environment. Unless asked only for its version or
+help, it does two things before it runs anything:
+
+- It puts a copy of `yal` into the data directory, `$XDG_DATA_HOME/yal/bin/yal`, when the copy
+  there is missing or is not this `yal`. Long-lived processes run from that copy, not from the
+  image, since the image is unmounted when the AppImage's process ends and a Session outlives the
+  window and the AppImage file (ADR 0003). A Supervisor that runs is never replaced: the copy is
+  written beside it and renamed into place, and a running program keeps the file it started
+  from.
+- It passes the environment the AppImage was started with on in `YAL_LAUNCH_ENVIRONMENT`
+  (`docs/session.md`), without the four variables of the runtime or any other whose value names
+  the mounted image, which nothing could have set before the mount. Every program `yal` starts,
+  Wine and the Host's alike, starts from that environment (`crates/yal/src/childenv.rs`), so
+  neither the runtime's variables nor the GTK plugin's reach them. An AppImage started without
+  any environment does not start, since an empty one cannot be passed on.
+
+Then it runs the image's `yal` with the command it was given, or `start-window`, which adds the
+GTK plugin's variables (GTK's modules and schemas inside the image, the X11 backend, the Adwaita
+theme) and starts the window in `usr/`, since the GTK plugin rewrote the paths of WebKit's helper
+programs in its library to be relative to the working directory.
+
+The runtime also passes two file descriptors on to what it starts: a pipe, and the directory where
+it mounted the image. It keeps the image mounted while any process holds that pipe, so the window
+and every `yal` command it runs, which inherit both, keep it mounted: a `yal start` that is still
+installing when the window closes finishes from the image. No program `yal` starts gets them:
+`yal` marks every descriptor it inherited beyond its standard streams to close when it starts a
+program (`crates/yal/src/childenv.rs`). The Supervisor, Wine and the Host's programs, which
+outlive the command, hold nothing of the image, and the image is unmounted once the last process
+of the AppImage ends.
+
+### Another version's Supervisor
+
+A newer AppImage can find a Supervisor of an older `yal` still running, started by the AppImage it
+replaced. It leaves it running: `yal status` reports its version (`supervisor.version`) and that it
+is not this `yal`'s (`supervisor.current=no`), the Launcher window says so and offers a restart,
+and `yal restart-supervisor` restarts it (`docs/session.md`).
+
+## Testing it
+
+```bash
+scripts/build-appimage
+scripts/check-appimage
+```
+
+`scripts/check-appimage` runs the tests of a built AppImage (`launcher/src-tauri/tests/appimage.rs`)
+in the check container, with FUSE so that the image is mounted as on a desktop
+(`YAL_CHECK_FUSE` of `scripts/check-in-container`):
+
+- A Session started as the window starts one, with the window's environment and working
+  directory, from a process of an image, gets the environment the AppImage was started with in
+  every program: the Supervisor's is that environment exactly, and Wine's programs and the Host's
+  opener, which the Stand-in starts through Wine, have none of the runtime's or the GTK plugin's
+  variables, and no value that names the image. The Supervisor runs from the copy in the data
+  directory, and no program of the Session runs, works in, maps or holds a descriptor of anything
+  in an image: each image is unmounted once the process that mounted it ends, and the Session goes
+  on after the window is closed and after the AppImage file is deleted.
+- A newer AppImage leaves a Supervisor of another version running, though its start puts its own
+  copy of `yal` in place; `status` through the AppImage reports the other version, and
+  `restart-supervisor` through it replaces the Supervisor while the application runs on, with a
+  Supervisor that holds nothing of the image.
+- The Launcher window opens on Ubuntu 22.04 and on Arch Linux, in both kinds of Bench, for a user
+  other than the one who built the image: its window is on the screen and its page has asked
+  `yal` for the status. Their images
+  (`container/desktop/`) hold what the image takes from the Host, as a desktop has it, and what a
+  Bench runs; nothing of the window itself. The Benches there run from a static `yal-bench`, and
+  `yal-bench windows` finds the window.
+
+The tests start the Session through the AppImage with the window's environment rather than by
+pressing Start: WebDriver cannot drive the WebKit the image carries. The browser tests
+(`launcher/tests/e2e/`) cover the window's notice of another version and its restart.

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Builds yal's AppImage (docs/appimage.md) from the checkout's last commit, every part again from
+# source, in the build container: Ubuntu 22.04, so that nothing the image carries needs a glibc
+# newer than 2.35. scripts/build-container makes the container; Docker is all the Host needs.
+#
+#   scripts/build-appimage           builds the last commit into
+#                                    target/appimage/yal-VERSION-x86_64.AppImage
+#   scripts/build-appimage COMMIT    builds COMMIT instead
+#
+# The build runs in two containers, made by the commit's own scripts/build-container from its own
+# Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
+# allowed ones, none of LINE's), the build container's own downloads included, before it fetches
+# the crates and npm packages the lock files name. The second has no network at all: it builds
+# the frontend, yal (static, with musl) and the Launcher window, gathers the window's libraries
+# with linuxdeploy, checks what the image carries (no glibc newer than 2.35, nothing of the Host's
+# graphics stack, no path of the machine that built it, no link out of it, all of it for every
+# user), makes the image with appimagetool, and checks that it reports the version of the commit
+# it was built from. Downloads are kept in target/appimage-cache between builds;
+# nothing that was built is. The container steps are this script with --fetch and --build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+IMAGE=yal-build:22.04
+# Where the containers work: a directory no other build uses, so that the image can be checked for
+# any path of this build (Ubuntu's own packages carry paths of theirs under /build).
+ROOT=/yal-build
+WORK=target/appimage-build
+CACHE=target/appimage-cache
+OUT=target/appimage
+CHECKER=packaging/check/Cargo.toml
+
+case "${1:-}" in
+--fetch)
+    # In the container, in the exported source, with the network.
+    CARGO_NET_OFFLINE=true cargo build --locked --release --manifest-path "$CHECKER" \
+        --target-dir "$ROOT/checker"
+    "$ROOT/checker/release/yal-package" inputs . | tee "$ROOT/inputs.txt"
+    cargo fetch --locked
+    npm ci --prefix launcher --ignore-scripts --no-audit --no-fund
+    exit 0
+    ;;
+--build)
+    # In the container, in the exported source, without any network.
+    if [ "$(ls /sys/class/net)" != lo ]; then
+        echo "The build must run without a network, and this container has one" >&2
+        exit 1
+    fi
+    export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
+    : "${YAL_BUILD_ID:?the commit the source was exported from}"
+    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+    name="yal-$version-x86_64.AppImage"
+
+    npm --prefix launcher run build
+    cargo build --locked --release --target x86_64-unknown-linux-musl -p yal
+    cargo build --locked --release -p yal-launcher
+    cargo build --locked --release --manifest-path "$CHECKER" --target-dir "$ROOT/checker"
+    checker="$ROOT/checker/release/yal-package"
+
+    appdir="$ROOT/yal.AppDir"
+    rm -rf "$appdir"
+    install -D -m 755 "$CARGO_TARGET_DIR/release/yal-launcher" "$appdir/usr/bin/yal-launcher"
+    install -D -m 644 packaging/appimage/yal.desktop \
+        "$appdir/usr/share/applications/yal.desktop"
+    install -D -m 644 launcher/src-tauri/icons/128x128.png \
+        "$appdir/usr/share/icons/hicolor/128x128/apps/yal.png"
+    # WebKit's helper programs and the bundle it loads into its web process, at the path its
+    # library names once the GTK plugin has made that path relative.
+    webkit=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
+    mkdir -p "$appdir$webkit"
+    cp -a "$webkit/." "$appdir$webkit/"
+    # The Host's graphics stack stays out, also of what the GTK plugin's own run of linuxdeploy
+    # deploys, which takes the patterns from here and not from the command line.
+    LINUXDEPLOY_EXCLUDED_LIBRARIES=$("$checker" excludes | paste -sd ';')
+    export LINUXDEPLOY_EXCLUDED_LIBRARIES
+    linuxdeploy --appdir "$appdir" \
+        --executable "$appdir/usr/bin/yal-launcher" \
+        --deploy-deps-only "$appdir$webkit" \
+        --desktop-file "$appdir/usr/share/applications/yal.desktop" \
+        --icon-file "$appdir/usr/share/icons/hicolor/128x128/apps/yal.png" \
+        --plugin gtk
+    # After linuxdeploy, which would set a library path in every program it finds, breaking the
+    # static yal, and which puts an AppRun of its own in front of any other once a plugin adds a
+    # hook, so that the hook would change the environment before yal could record it. The entry
+    # point is yal itself, so that no program, not even a shell, runs before it.
+    yal="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/yal"
+    install -D -m 755 "$yal" "$appdir/usr/bin/yal"
+    rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
+    install -m 755 "$yal" "$appdir/AppRun"
+    install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/yal/start-window"
+    # Nothing in the image may name a path of the machine that built it: of the containers, of the
+    # Host's home or of the checkout. Such a path works there and nowhere else.
+    forbid=(--forbid "$ROOT")
+    for path in "${YAL_HOST_HOME:-}" "${YAL_HOST_CHECKOUT:-}"; do
+        if [ "${#path}" -gt 1 ]; then
+            forbid+=(--forbid "$path")
+        fi
+    done
+    "$checker" appdir "$appdir" "${forbid[@]}"
+    "$checker" host-libraries "$appdir" >"$ROOT/host-libraries.txt"
+
+    mkdir -p "$ROOT/out"
+    ARCH=x86_64 appimagetool --no-appstream --runtime-file /opt/appimage/runtime-x86_64 \
+        "$appdir" "$ROOT/out/$name"
+    # The image reports the version of the commit it was built from.
+    expected="yal $version+$YAL_BUILD_ID"
+    reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$ROOT/out/$name" --version)
+    if [ "$reported" != "$expected" ]; then
+        echo "The image reports \"$reported\", not \"$expected\"" >&2
+        exit 1
+    fi
+    echo "The image reports \"$reported\""
+    exit 0
+    ;;
+-*)
+    echo "usage: scripts/build-appimage [COMMIT]" >&2
+    exit 2
+    ;;
+esac
+
+ref=${1:-HEAD}
+commit=$(git rev-parse --verify --short=12 "$ref^{commit}")
+if [ "$ref" = HEAD ] && ! git diff-index --quiet HEAD --; then
+    echo "Note: the working tree has changes; the AppImage is built from the last commit," \
+        "$commit, without them." >&2
+fi
+rm -rf "$WORK"
+mkdir -p "$WORK/src" "$WORK/home" "$CACHE/cargo" "$CACHE/npm" "$OUT"
+git archive --format=tar "$commit" | tar -x -C "$WORK/src"
+# The commit's own script makes the build container from the commit's own Dockerfile, so that the
+# tools the commit names are the ones that build it, and the check below reads what was fetched.
+"$WORK/src/scripts/build-container" --if-stale
+
+args=(--rm --user "$(id -u):$(id -g)" -e HOME="$ROOT/home" -e npm_config_cache="$ROOT/npm-cache"
+    -v "$PWD/$WORK:$ROOT" -v "$PWD/$CACHE/cargo:/opt/cargo/registry"
+    -v "$PWD/$CACHE/npm:$ROOT/npm-cache" -w "$ROOT/src")
+proxies=()
+for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    if [ -n "${!var:-}" ]; then
+        proxies+=(-e "$var")
+    fi
+done
+docker run "${args[@]}" "${proxies[@]}" --network host "$IMAGE" scripts/build-appimage --fetch
+docker run "${args[@]}" --network none -e YAL_BUILD_ID="$commit" \
+    -e YAL_HOST_HOME="$HOME" -e YAL_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage --build
+
+built=$(ls "$WORK"/out/*.AppImage)
+cp "$built" "$OUT/"
+cp "$WORK/inputs.txt" "$OUT/$(basename "$built" .AppImage).inputs.txt"
+cp "$WORK/host-libraries.txt" "$OUT/$(basename "$built" .AppImage).host-libraries.txt"
+(cd "$OUT" && sha256sum "$(basename "$built")" >"$(basename "$built").sha256")
+echo "Built $OUT/$(basename "$built") ($(du -h "$built" | cut -f1)) from $commit"

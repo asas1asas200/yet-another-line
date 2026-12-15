@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=yal
+Comment=Unofficial launcher for the LINE for Windows client
+Exec=yal-launcher
+Icon=yal
+Terminal=false
+Categories=Network;InstantMessaging;
