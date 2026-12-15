@@ -229,12 +229,19 @@ mod layout {
     pub const LOG: &str = "log";
 }
 
+/// Numbers the Benches a process starts, so that two started at once never share an id: the
+/// clock alone told them apart only to its resolution, and a test that starts Benches on several
+/// threads at once had two in one directory.
+static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An id no other Bench has: the process's, the Bench's number in it, and the time, apart.
 fn random_id() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
-    format!("{:x}{:x}", std::process::id(), nanos)
+    let number = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{:x}-{number:x}-{nanos:x}", std::process::id())
 }
 
 fn wait_for(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) -> Result<()> {
@@ -314,7 +321,8 @@ impl Bench {
     }
 
     fn start_inner(&mut self, options: &Options) -> Result<()> {
-        fs::create_dir_all(&self.dir)?;
+        // A directory of its own: one that is there already is another Bench's.
+        fs::create_dir(&self.dir)?;
         self.lock = Some(lock_bench_dir(&self.dir)?);
         for sub in [
             layout::HOME,
