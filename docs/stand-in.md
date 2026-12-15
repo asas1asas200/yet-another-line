@@ -74,7 +74,11 @@ was built without its programs, 5 a shortcut could not be made.
 - **A version.** It reports the installed version (`DisplayVersion`); a control command schedules
   another version, which becomes the installed one at the next start, as a self-update does.
 - It ends on Exit, on the control command `exit` (within three seconds, whatever dialog is open),
-  and at the end of a Windows session (`WM_ENDSESSION`), removing its tray icon each time.
+  and at the end of a Windows session (`WM_ENDSESSION`), removing its tray icon each time. Told to
+  (`end-session refuse`), it refuses the end of a session instead, as a program with unsaved work
+  does.
+- Started with `YAL_STANDIN_START_HIDDEN=1` in its environment, it shows only its tray icon, as an
+  application started on login does; its main window comes when it is shown.
 
 ## The control interface
 
@@ -92,6 +96,7 @@ thread.
 |---|---|---|
 | `ping` | nothing | |
 | `version` | | `version` |
+| `end-session refuse` / `end-session accept` | refuses or accepts the end of a Windows session from now on (it accepts at first) | |
 | `state` | | everything below at once |
 | `show` | shows the main window, as starting again does | |
 | `hide` | hides the main window | |

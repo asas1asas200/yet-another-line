@@ -124,6 +124,8 @@ struct State {
     tray_added: bool,
     tray_clicks: u32,
     links: u32,
+    /// Whether it refuses the end of a Windows session, as a program with unsaved work does.
+    refuse_end_session: bool,
     menu_open: bool,
     menu_choice: Option<u32>,
     menu_last: String,
@@ -166,6 +168,7 @@ impl State {
             tray_added: false,
             tray_clicks: 0,
             links: 0,
+            refuse_end_session: false,
             menu_open: false,
             menu_choice: None,
             menu_last: String::new(),
@@ -236,8 +239,11 @@ fn main() {
         }
         ensure_shadows(main);
         add_tray();
-        ShowWindow(main, SW_SHOW);
-        SetForegroundWindow(main);
+        // Started hidden, as on login, it shows only its tray icon.
+        if std::env::var("YAL_STANDIN_START_HIDDEN").as_deref() != Ok("1") {
+            ShowWindow(main, SW_SHOW);
+            SetForegroundWindow(main);
+        }
         let mut message: MSG = std::mem::zeroed();
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
             TranslateMessage(&message);
@@ -430,9 +436,9 @@ unsafe extern "system" fn main_proc(
                 watch();
                 0
             }
-            WM_QUERYENDSESSION => 1,
+            WM_QUERYENDSESSION => isize::from(!with(|s| s.refuse_end_session)),
             WM_ENDSESSION => {
-                if wparam != 0 {
+                if wparam != 0 && !with(|s| s.refuse_end_session) {
                     remove_tray();
                     std::process::exit(0);
                 }
@@ -1239,6 +1245,13 @@ fn run(
     match name {
         "ping" => done(Answer::new()),
         "version" => done(Answer::new().text("version", &with(|s| s.version.clone()))),
+        "end-session" => match word {
+            "refuse" | "accept" => {
+                with(|s| s.refuse_end_session = word == "refuse");
+                done(Answer::new())
+            }
+            _ => Err("end-session takes refuse or accept".into()),
+        },
         "state" => done(state()),
         "show" => {
             show_main();
