@@ -1,0 +1,133 @@
+//! `yal-package`: the checks the AppImage's build runs.
+//!
+//! ```text
+//! yal-package inputs CHECKOUT   lists every place the build fetches from, and fails when one is
+//!                               not allowed or is LINE's
+//! yal-package appdir APPDIR [--forbid PATH]...
+//!                               fails when a file needs a glibc newer than 2.35, is a library of
+//!                               the Host's graphics stack, or is not for every user; when a link
+//!                               leads out of the AppDir; or when a file or link names a PATH, a
+//!                               path of the machine that builds it
+//! yal-package excludes          prints the graphics stack's file name patterns, one a line, for
+//!                               linuxdeploy's --exclude-library
+//! yal-package host-libraries APPDIR
+//!                               prints the libraries the AppDir takes from the Host, one a line
+//! ```
+//!
+//! Exit status 1 means a check failed, 2 that it could not run.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use package::{appdir, inputs};
+
+const USAGE: &str = "usage: yal-package inputs CHECKOUT | appdir APPDIR [--forbid PATH]... \
+                     | excludes | host-libraries APPDIR";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["inputs", checkout] => check_inputs(Path::new(checkout)),
+        ["appdir", dir, rest @ ..] => match forbidden(rest) {
+            Some(machine) => check_appdir(Path::new(dir), &machine),
+            None => {
+                eprintln!("{USAGE}");
+                ExitCode::from(2)
+            }
+        },
+        ["host-libraries", dir] => match appdir::host_libraries(Path::new(dir)) {
+            Ok(libraries) => {
+                for library in libraries {
+                    println!("{library}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("yal-package: cannot read {dir}: {e}");
+                ExitCode::from(2)
+            }
+        },
+        ["excludes"] => {
+            for pattern in appdir::GRAPHICS_STACK {
+                println!("{pattern}");
+            }
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn check_inputs(checkout: &Path) -> ExitCode {
+    let found = match inputs::read(checkout) {
+        Ok(found) => found,
+        Err(e) => {
+            eprintln!("yal-package: cannot read what the build fetches: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    print!("{found}");
+    let refused = found.refused();
+    if refused.is_empty() {
+        println!("Every place is allowed, and none is LINE's.");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!(
+            "yal-package: the build would fetch from {}",
+            refused.join(", ")
+        );
+        ExitCode::from(1)
+    }
+}
+
+/// The paths `--forbid PATH` arguments name; `None` for other arguments, or a path that is empty
+/// or the root, which every path would contain.
+fn forbidden(args: &[&str]) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for pair in args.chunks(2) {
+        match pair {
+            ["--forbid", path] if !path.is_empty() && *path != "/" => {
+                paths.push((*path).to_owned())
+            }
+            _ => return None,
+        }
+    }
+    Some(paths)
+}
+
+fn check_appdir(dir: &Path, machine: &[String]) -> ExitCode {
+    let rules = appdir::Rules {
+        floor: appdir::GLIBC_FLOOR,
+        machine,
+    };
+    let problems = match appdir::check(dir, &rules) {
+        Ok(problems) => problems,
+        Err(e) => {
+            eprintln!("yal-package: cannot read {}: {e}", dir.display());
+            return ExitCode::from(2);
+        }
+    };
+    let (major, minor) = appdir::GLIBC_FLOOR;
+    if problems.is_empty() {
+        println!(
+            "No file needs a glibc newer than {major}.{minor} or is of the Host's graphics stack, \
+             nothing names {} path{} of the machine that built it, no link leads out, and \
+             everything is for every user.",
+            machine.len(),
+            if machine.len() == 1 { "" } else { "s" }
+        );
+        return ExitCode::SUCCESS;
+    }
+    for problem in &problems {
+        eprintln!("{problem}");
+    }
+    eprintln!(
+        "yal-package: {} problems in {}",
+        problems.len(),
+        dir.display()
+    );
+    ExitCode::from(1)
+}
