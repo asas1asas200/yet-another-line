@@ -607,6 +607,16 @@ fn distributions() -> Vec<String> {
         .collect()
 }
 
+/// Whether the Docker daemon confines containers with AppArmor, whose default profile refuses the
+/// FUSE mount an AppImage makes. The daemon is asked: from inside a container, this file system
+/// does not show whether the Host has AppArmor.
+fn docker_confines_with_apparmor() -> bool {
+    Command::new("docker")
+        .args(["info", "--format", "{{json .SecurityOptions}}"])
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("name=apparmor"))
+}
+
 /// Opens the window from the AppImage in a container of `image`, in a Bench of `kind`.
 fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
     let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/appimage/window-opens");
@@ -634,7 +644,7 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
         .args(["-v", &mount(&appimage(), "/test/yal.AppImage")])
         .args(["-v", &mount(&bench, "/test/yal-bench")])
         .args(["-v", &mount(&probe, "/test/window-opens")]);
-    if Path::new("/sys/kernel/security/apparmor").exists() {
+    if docker_confines_with_apparmor() {
         command.args(["--security-opt", "apparmor=unconfined"]);
     }
     let out = command

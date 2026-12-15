@@ -58,7 +58,8 @@ fi
 # (scripts/check-appimage).
 if [ -n "${YAL_CHECK_FUSE:-}" ]; then
     args+=(--device /dev/fuse --cap-add SYS_ADMIN)
-    if [ -d /sys/kernel/security/apparmor ]; then
+    # AppArmor's default profile for containers refuses the mount; the daemon says if it applies.
+    if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'name=apparmor'; then
         args+=(--security-opt apparmor=unconfined)
     fi
 fi
