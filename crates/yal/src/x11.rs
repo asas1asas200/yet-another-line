@@ -41,9 +41,23 @@ pub struct Window {
 /// A connection to the X display.
 pub struct Display {
     conn: RustConnection,
+    screen: usize,
     root: XId,
     pid_atom: u32,
     xembed_atom: u32,
+}
+
+/// One output's place on the X screen, as RandR names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Monitor {
+    /// Where it starts on the screen.
+    pub x: i32,
+    /// See `x`.
+    pub y: i32,
+    /// Its size in pixels.
+    pub width: u32,
+    /// See `width`.
+    pub height: u32,
 }
 
 impl std::fmt::Debug for Display {
@@ -78,10 +92,57 @@ impl Display {
         let xembed_atom = intern("_XEMBED_INFO")?;
         Ok(Self {
             conn,
+            screen,
             root,
             pid_atom,
             xembed_atom,
         })
+    }
+
+    /// The outputs of the screen, from RandR 1.5's monitors: one for each active output.
+    pub fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        use x11rb::protocol::randr::ConnectionExt as _;
+        let reply = self
+            .conn
+            .randr_get_monitors(self.root, true)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        Ok(reply
+            .monitors
+            .iter()
+            .map(|m| Monitor {
+                x: i32::from(m.x),
+                y: i32::from(m.y),
+                width: u32::from(m.width),
+                height: u32::from(m.height),
+            })
+            .collect())
+    }
+
+    /// Whether a program owns the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): an
+    /// XEmbed tray docks icons on this screen.
+    pub fn tray_owned(&self) -> Result<bool, String> {
+        let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
+        // An atom no program has made yet names a selection nobody owns; asking does not make it.
+        let atom = self
+            .conn
+            .intern_atom(true, name.as_bytes())
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?
+            .atom;
+        if atom == x11rb::NONE {
+            return Ok(false);
+        }
+        let owner = self
+            .conn
+            .get_selection_owner(atom)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?
+            .owner;
+        Ok(owner != x11rb::NONE)
     }
 
     /// The size of the screen.

@@ -56,6 +56,17 @@ part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test static_binary -- --ignored
 part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test cli --test runtime --test runtime_pinned --test provision \
+    --test doctor \
     --test session
+# Doctor's checks on other distributions' files run in their containers, when Docker answers.
+# Without Docker they are skipped, and the last line says so.
+skipped=""
+if docker info >/dev/null 2>&1; then
+    part "container tests" env YAL_STATIC_BINARY="$STATIC_YAL" \
+        cargo test --locked -p yal --test doctor_containers -- --ignored
+else
+    printf '\n==> container tests\nskipped: Docker does not answer\n'
+    skipped=", except the container tests, skipped because Docker does not answer"
+fi
 
-printf '\nAll checks passed.\n'
+printf '\nAll checks passed%s.\n' "$skipped"

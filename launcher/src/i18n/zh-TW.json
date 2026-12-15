@@ -217,6 +217,66 @@
         "message": "Supervisor 收到無法理解的要求。",
         "remedy": "請傳送控制通訊端接受的要求之一：subscribe、start、show 或 stop。"
       },
+      "host/architecture": {
+        "message": "yal 無法在這部電腦的處理器上執行：yal 需要 64 位元 x86 處理器（x86_64）。",
+        "remedy": "請在搭載 64 位元 x86 處理器的電腦上使用 yal。"
+      },
+      "host/c-library": {
+        "message": "系統的 C 程式庫不是 glibc 2.35 或更新的版本。",
+        "remedy": "請使用搭載 glibc 2.35 或更新版本的發行版，例如 Ubuntu 22.04、Fedora 36 或更新的版本。"
+      },
+      "host/display": {
+        "message": "找不到會回應的 X 顯示器，因此應用程式無處顯示視窗。",
+        "remedy": "請在 DISPLAY 指向顯示器的桌面工作階段中執行 yal。"
+      },
+      "host/xwayland": {
+        "message": "桌面在沒有 XWayland 的 Wayland 上執行，而應用程式的視窗需要 XWayland。",
+        "remedy": "請用顯示的指令安裝 XWayland，或在桌面設定中開啟它，然後重新登入。"
+      },
+      "host/origin-output": {
+        "message": "沒有從桌面左上角開始的螢幕，有些視窗可能會開在看不到的地方。",
+        "remedy": "請在顯示設定中排列螢幕，讓其中一個從左上角開始。"
+      },
+      "host/libraries": {
+        "message": "缺少 Wine 執行應用程式所需的程式庫。",
+        "remedy": "請用顯示的指令安裝缺少的套件，然後再試一次。"
+      },
+      "host/optional-libraries": {
+        "message": "缺少部分 Wine 用於字型、輸入、螢幕、圖形或音效的程式庫。",
+        "remedy": "若要完整使用應用程式，請用顯示的指令安裝缺少的套件。"
+      },
+      "host/session-bus": {
+        "message": "沒有通知與系統匣所用的 D-Bus 工作階段匯流排。",
+        "remedy": "請在會啟動 D-Bus 工作階段匯流排的桌面工作階段中執行 yal。"
+      },
+      "host/notifications": {
+        "message": "沒有執行中的通知服務，桌面無法顯示通知。",
+        "remedy": "請使用會顯示通知的桌面，或啟動 dunst、mako 等通知服務。"
+      },
+      "host/tray": {
+        "message": "桌面沒有系統匣，應用程式的圖示無處顯示。",
+        "remedy": "若需要圖示，請在面板中加入系統匣。沒有系統匣時，可用「顯示」按鈕或 yal show 叫回應用程式。"
+      },
+      "host/disk-space": {
+        "message": "可用磁碟空間不足，無法安裝應用程式所需的檔案。",
+        "remedy": "請在 yal 存放資料的位置釋出磁碟空間，然後再試一次。"
+      },
+      "environment/runtime": {
+        "message": "所選的執行環境不存在或沒有回應。",
+        "remedy": "請用「安裝」按鈕或 yal provision 安裝，或選擇其他執行環境。"
+      },
+      "environment/stamp": {
+        "message": "此環境不是由這個版本的 yal 以所選的執行環境準備好的。",
+        "remedy": "請用「安裝」按鈕或 yal provision 準備環境。"
+      },
+      "environment/step": {
+        "message": "有佈建步驟尚未滿足。",
+        "remedy": "請用「安裝」按鈕或 yal provision 套用。"
+      },
+      "environment/application": {
+        "message": "應用程式尚未安裝，或無法讀取其版本。",
+        "remedy": "請用「安裝」按鈕或 yal provision 安裝。"
+      },
       "internal/unexpected": {
         "message": "yal 遇到了無法處理的狀況。",
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"

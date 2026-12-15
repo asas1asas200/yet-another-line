@@ -11,7 +11,7 @@ use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{control, provision, runtime, supervisor, version};
+use crate::{control, doctor, provision, runtime, supervisor, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -57,6 +57,14 @@ pub enum Command {
     /// List, select and install Runtimes: the Wine builds applications run on.
     #[command(subcommand)]
     Runtime(RuntimeCommand),
+    /// Check whether this computer, the Environment and the application are in a working state:
+    /// one record per finding, each with its code, severity, result and, when it failed, what to
+    /// do. Fails when a blocker failed.
+    Doctor {
+        /// Print the user documentation of the checks instead of running them.
+        #[arg(long)]
+        markdown: bool,
+    },
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -170,6 +178,14 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::DebugPanic => panic!("debug-panic was asked for"),
+        Command::Doctor { markdown: true } => {
+            out.text(&doctor::markdown());
+            Ok(())
+        }
+        Command::Doctor { markdown: false } => {
+            doctor::doctor(&Paths::from_env()?, DEFAULT, out);
+            Ok(())
+        }
         Command::Status { watch: false } => control::status(&Paths::from_env()?, DEFAULT, out),
         Command::Status { watch: true } => control::watch(&Paths::from_env()?, DEFAULT, out),
         Command::Provision => provision::provision(&Paths::from_env()?, DEFAULT, out),

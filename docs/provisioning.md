@@ -16,7 +16,12 @@ places are `crates/yal/src/environment.rs`.
 yal provision
 ```
 
-Reports each step's check as a `step` record, then for each step it applies `applying` and
+Doctor's blocker checks run first, once the command holds the Environment's lock
+(`docs/doctor.md`): a Host that cannot run the application, such as one without an X display, the
+libraries Wine needs or the disk space Provisioning still needs, stops the command before it
+downloads or installs anything. Each blocker that failed is reported as its `check` record, and the
+command fails with the first one's code, its reason carrying the command that installs what is
+missing when that is the remedy. Then it reports each step's check as a `step` record, then for each step it applies `applying` and
 `applied`, with `progress` records while it works, and ends with a `provision` record that names
 the stamp's state. When a step fails, its `step` record says `failed` with the reason, the error
 record follows, and nothing after that step runs. Running the command again picks up where it

@@ -217,6 +217,66 @@
         "message": "The Supervisor was sent a request it does not understand.",
         "remedy": "Send one of the requests the control socket takes: subscribe, start, show or stop."
       },
+      "host/architecture": {
+        "message": "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
+        "remedy": "Use yal on a computer with a 64-bit x86 processor."
+      },
+      "host/c-library": {
+        "message": "The system's C library is not glibc 2.35 or newer.",
+        "remedy": "Use a distribution release with glibc 2.35 or newer, such as Ubuntu 22.04, Fedora 36 or later."
+      },
+      "host/display": {
+        "message": "No X display answers, so the application has nowhere to show its windows.",
+        "remedy": "Run yal from your desktop session, where DISPLAY names the display."
+      },
+      "host/xwayland": {
+        "message": "The desktop runs on Wayland without XWayland, which the application's windows need.",
+        "remedy": "Install XWayland with the command shown, or turn it on in your desktop's settings, then log in again."
+      },
+      "host/origin-output": {
+        "message": "No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.",
+        "remedy": "Arrange your screens in the display settings so that one starts at the top-left corner."
+      },
+      "host/libraries": {
+        "message": "Libraries that Wine needs to run the application are missing.",
+        "remedy": "Install the missing packages with the command shown, then try again."
+      },
+      "host/optional-libraries": {
+        "message": "Some libraries Wine uses for fonts, input, screens, graphics or sound are missing.",
+        "remedy": "Install the missing packages with the command shown for the application to work fully."
+      },
+      "host/session-bus": {
+        "message": "There is no D-Bus session bus, which notifications and the tray use.",
+        "remedy": "Run yal from a desktop session that starts a D-Bus session bus."
+      },
+      "host/notifications": {
+        "message": "No notification service runs, so the desktop cannot show notifications.",
+        "remedy": "Use a desktop that shows notifications, or start a notification service such as dunst or mako."
+      },
+      "host/tray": {
+        "message": "The desktop has no system tray, so the application's icon has nowhere to appear.",
+        "remedy": "Add a system tray to your panel if you want the icon. Without one, bring the application back with the Show button or yal show."
+      },
+      "host/disk-space": {
+        "message": "There is not enough free disk space to install what the application needs.",
+        "remedy": "Free disk space where yal keeps its data, then try again."
+      },
+      "environment/runtime": {
+        "message": "The selected Runtime is not there or does not answer.",
+        "remedy": "Install it with the Install button or yal provision, or select another Runtime."
+      },
+      "environment/stamp": {
+        "message": "The Environment was not made ready by this build of yal with the selected Runtime.",
+        "remedy": "Make it ready with the Install button or yal provision."
+      },
+      "environment/step": {
+        "message": "A Provisioning step is not satisfied.",
+        "remedy": "Apply it with the Install button or yal provision."
+      },
+      "environment/application": {
+        "message": "The application is not installed, or its version cannot be read.",
+        "remedy": "Install it with the Install button or yal provision."
+      },
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."

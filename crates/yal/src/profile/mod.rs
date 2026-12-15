@@ -46,6 +46,17 @@ pub struct Profile {
     /// How the states of its tray icon are told apart; the first that matches wins, and an icon
     /// no rule matches is in no known state.
     pub tray: Vec<TrayState>,
+    /// The disk space installing the application takes, which Doctor counts before Provisioning.
+    pub space: Space,
+}
+
+/// The disk space installing the application takes, at most, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Space {
+    /// The installer, in the download directory while it is downloaded and run.
+    pub installer: u64,
+    /// The installed application, in the Prefix.
+    pub installed: u64,
 }
 
 /// The installer: downloaded over HTTPS and run unattended.
@@ -322,6 +333,7 @@ impl Profile {
                 "version",
                 "windows",
                 "tray",
+                "space",
             ],
         )?;
         let id = text_of(root, "id")?;
@@ -357,6 +369,20 @@ impl Profile {
         };
         let version = table(root, "version")?;
         only(version, "[version]", &["registry_key", "registry_value"])?;
+        let space = table(root, "space")?;
+        only(space, "[space]", &["installer_bytes", "installed_bytes"])?;
+        let bytes = |key: &str| {
+            space
+                .get(key)
+                .and_then(Item::as_integer)
+                .filter(|n| *n > 0)
+                .map(|n| n as u64)
+                .ok_or_else(|| format!("space.{key} must be a number of bytes"))
+        };
+        let space = Space {
+            installer: bytes("installer_bytes")?,
+            installed: bytes("installed_bytes")?,
+        };
         let processes = table(root, "processes")?;
         only(processes, "[processes]", &["images"])?;
         let processes = texts(processes, "images")?;
@@ -383,6 +409,7 @@ impl Profile {
             },
             windows: window_rules(root)?,
             tray: tray_states(root)?,
+            space,
             id,
         })
     }
@@ -581,6 +608,7 @@ mod tests {
         assert_eq!(p.processes, ["stand-in.exe", "stand-in-launcher.exe"]);
         assert_eq!(p.show, Show::StartAgain);
         assert_eq!(p.version.registry_value, "DisplayVersion");
+        assert!(p.space.installer > 0 && p.space.installed > 0);
         let classes: Vec<WindowClass> = p.windows.iter().map(|r| r.class).collect();
         assert_eq!(
             classes,
@@ -729,6 +757,14 @@ mod tests {
             (
                 good.replace("timeout_seconds = 300", "timeout_seconds = 0"),
                 "seconds",
+            ),
+            (
+                good.replace("installed_bytes = 10_000_000", "installed_bytes = 0"),
+                "space.installed_bytes",
+            ),
+            (
+                good.replace("installer_bytes = 5_000_000\n", ""),
+                "space.installer_bytes",
             ),
             (
                 good.replace("max_thickness = 16", "max_thickness = -1"),

@@ -711,6 +711,26 @@ pub fn provision_for_start(paths: &Paths, name: &str, out: &mut Out) -> Result<(
     provision_when(paths, name, out, WhenRunning::Skip)
 }
 
+/// The Environment as Provisioning would find it now, read without changing anything: what Doctor
+/// runs each step's check against.
+pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure> {
+    let config = Config::load(paths)?;
+    let environment = Environment::new(paths, name);
+    let choice = Choice::parse(&config.value(runtime::SETTING))
+        .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
+    let recommended = match choice {
+        Choice::Recommended => Manifest::load()?.recommended,
+        _ => String::new(),
+    };
+    Ok(Context {
+        paths,
+        profile: environment.profile(&config),
+        runtime: runtime::resolve(paths, &recommended, &choice),
+        environment,
+        choice,
+    })
+}
+
 fn provision_when(
     paths: &Paths,
     name: &str,
@@ -736,6 +756,10 @@ fn provision_when(
             )),
         };
     }
+    // A Host that cannot run the application stops Provisioning before it downloads or installs
+    // anything (Doctor's blockers). They look once this run holds the lock, so a run that waited
+    // for another sees what that one left, not what it was still making.
+    crate::doctor::blockers(paths, name, out)?;
     // Whatever an interrupted run left goes first, whether or not a step needs applying now: a
     // Prefix it was making, its temporary files, and the programs it left running in the Prefix,
     // which could still be changing what the checks are about to read.

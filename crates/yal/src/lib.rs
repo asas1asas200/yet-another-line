@@ -9,6 +9,7 @@ pub mod cli;
 pub mod codes;
 pub mod config;
 pub mod control;
+pub mod doctor;
 pub mod environment;
 pub mod http;
 pub mod installer;

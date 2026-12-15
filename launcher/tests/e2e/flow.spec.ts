@@ -243,6 +243,42 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId('steps')).toHaveCount(0)
     })
 
+    test("a Host that cannot run the application stops Install with Doctor's remedy and the command to run", async ({
+      page,
+    }) => {
+      const install = 'sudo apt install libx11-6 libfreetype6'
+      const reason = `missing: libX11.so.6, libfreetype.so.6; install with: ${install}`
+      await open(page, {
+        status: [STATUS.notInstalled],
+        responses: {
+          provision: [
+            {
+              exitCode: 1,
+              script: out([
+                `@@check code=host/libraries severity=blocker result=failed finding="missing: libX11.so.6, libfreetype.so.6" remedy="Install the missing packages with the command shown, then try again." family=debian packages="libx11-6 libfreetype6" install="${install}"`,
+                `@@error code=host/libraries message="Libraries that Wine needs to run the application are missing." reason="${reason}"`,
+              ]),
+            },
+          ],
+        },
+      })
+      await page.getByTestId('action-primary').click()
+      const failure = page.getByTestId('action-error')
+      await expect(failure).toHaveAttribute('data-code', 'host/libraries')
+      await expect(failure.getByTestId('error-message')).toHaveText(
+        t('error.codes.host/libraries.message'),
+      )
+      await expect(failure.getByTestId('error-remedy')).toHaveText(
+        t('error.codes.host/libraries.remedy'),
+      )
+      await expect(failure.getByTestId('error-reason')).toHaveText(t('error.details', { reason }))
+      await expect(failure.getByTestId('error-reason')).toContainText(install)
+      await expect(failure.getByTestId('retry')).toBeVisible()
+      // Nothing was changed, so no step is shown and Install stays the action.
+      await expect(page.getByTestId('steps')).toHaveCount(0)
+      await expect(page.getByTestId('action-primary')).toHaveText(t('action.install'))
+    })
+
     test('Start says it is starting, then Show with Stop beside it; each says so while it runs', async ({
       page,
     }) => {

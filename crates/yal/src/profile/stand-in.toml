@@ -16,6 +16,12 @@ redirect_hosts = []
 arguments = ["/S"]
 timeout_seconds = 300
 
+# Doctor counts these before Provisioning: the Stand-in's installer is about 1 MB, and it installs
+# about 0.7 MB.
+[space]
+installer_bytes = 5_000_000
+installed_bytes = 10_000_000
+
 [entry]
 path = '%LOCALAPPDATA%\YalStandIn\bin\stand-in-launcher.exe'
 arguments = []

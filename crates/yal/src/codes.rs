@@ -173,6 +173,51 @@ registry! {
     SESSION_BAD_REQUEST: "session/bad-request" =>
         "The Supervisor was sent a request it does not understand.",
         "Send one of the requests the control socket takes: subscribe, start, show or stop.";
+    HOST_ARCHITECTURE: "host/architecture" =>
+        "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
+        "Use yal on a computer with a 64-bit x86 processor.";
+    HOST_C_LIBRARY: "host/c-library" =>
+        "The system's C library is not glibc 2.35 or newer.",
+        "Use a distribution release with glibc 2.35 or newer, such as Ubuntu 22.04, Fedora 36 or later.";
+    HOST_DISPLAY: "host/display" =>
+        "No X display answers, so the application has nowhere to show its windows.",
+        "Run yal from your desktop session, where `DISPLAY` names the display.";
+    HOST_XWAYLAND: "host/xwayland" =>
+        "The desktop runs on Wayland without XWayland, which the application's windows need.",
+        "Install XWayland with the command shown, or turn it on in your desktop's settings, then log in again.";
+    HOST_ORIGIN_OUTPUT: "host/origin-output" =>
+        "No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.",
+        "Arrange your screens in the display settings so that one starts at the top-left corner.";
+    HOST_LIBRARIES: "host/libraries" =>
+        "Libraries that Wine needs to run the application are missing.",
+        "Install the missing packages with the command shown, then try again.";
+    HOST_OPTIONAL_LIBRARIES: "host/optional-libraries" =>
+        "Some libraries Wine uses for fonts, input, screens, graphics or sound are missing.",
+        "Install the missing packages with the command shown for the application to work fully.";
+    HOST_SESSION_BUS: "host/session-bus" =>
+        "There is no D-Bus session bus, which notifications and the tray use.",
+        "Run yal from a desktop session that starts a D-Bus session bus.";
+    HOST_NOTIFICATIONS: "host/notifications" =>
+        "No notification service runs, so the desktop cannot show notifications.",
+        "Use a desktop that shows notifications, or start a notification service such as dunst or mako.";
+    HOST_TRAY: "host/tray" =>
+        "The desktop has no system tray, so the application's icon has nowhere to appear.",
+        "Add a system tray to your panel if you want the icon. Without one, bring the application back with `yal show` or the Launcher window.";
+    HOST_DISK_SPACE: "host/disk-space" =>
+        "There is not enough free disk space to install what the application needs.",
+        "Free disk space where yal keeps its data, then try again.";
+    ENVIRONMENT_RUNTIME: "environment/runtime" =>
+        "The selected Runtime is not there or does not answer.",
+        "Run `yal provision` to install it, or select another Runtime with `yal runtime use`.";
+    ENVIRONMENT_STAMP: "environment/stamp" =>
+        "The Environment was not made ready by this build of yal with the selected Runtime.",
+        "Run `yal provision` to make it ready.";
+    ENVIRONMENT_STEP: "environment/step" =>
+        "A Provisioning step is not satisfied.",
+        "Run `yal provision` to apply it.";
+    ENVIRONMENT_APPLICATION: "environment/application" =>
+        "The application is not installed, or its version cannot be read.",
+        "Install it with `yal provision` or the Install button of the Launcher window.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

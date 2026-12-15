@@ -230,6 +230,100 @@ The Supervisor was sent a request it does not understand.
 
 **What to do:** Send one of the requests the control socket takes: subscribe, start, show or stop.
 
+## host
+
+### `host/architecture`
+
+This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).
+
+**What to do:** Use yal on a computer with a 64-bit x86 processor.
+
+### `host/c-library`
+
+The system's C library is not glibc 2.35 or newer.
+
+**What to do:** Use a distribution release with glibc 2.35 or newer, such as Ubuntu 22.04, Fedora 36 or later.
+
+### `host/display`
+
+No X display answers, so the application has nowhere to show its windows.
+
+**What to do:** Run yal from your desktop session, where `DISPLAY` names the display.
+
+### `host/xwayland`
+
+The desktop runs on Wayland without XWayland, which the application's windows need.
+
+**What to do:** Install XWayland with the command shown, or turn it on in your desktop's settings, then log in again.
+
+### `host/origin-output`
+
+No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.
+
+**What to do:** Arrange your screens in the display settings so that one starts at the top-left corner.
+
+### `host/libraries`
+
+Libraries that Wine needs to run the application are missing.
+
+**What to do:** Install the missing packages with the command shown, then try again.
+
+### `host/optional-libraries`
+
+Some libraries Wine uses for fonts, input, screens, graphics or sound are missing.
+
+**What to do:** Install the missing packages with the command shown for the application to work fully.
+
+### `host/session-bus`
+
+There is no D-Bus session bus, which notifications and the tray use.
+
+**What to do:** Run yal from a desktop session that starts a D-Bus session bus.
+
+### `host/notifications`
+
+No notification service runs, so the desktop cannot show notifications.
+
+**What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako.
+
+### `host/tray`
+
+The desktop has no system tray, so the application's icon has nowhere to appear.
+
+**What to do:** Add a system tray to your panel if you want the icon. Without one, bring the application back with `yal show` or the Launcher window.
+
+### `host/disk-space`
+
+There is not enough free disk space to install what the application needs.
+
+**What to do:** Free disk space where yal keeps its data, then try again.
+
+## environment
+
+### `environment/runtime`
+
+The selected Runtime is not there or does not answer.
+
+**What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
+
+### `environment/stamp`
+
+The Environment was not made ready by this build of yal with the selected Runtime.
+
+**What to do:** Run `yal provision` to make it ready.
+
+### `environment/step`
+
+A Provisioning step is not satisfied.
+
+**What to do:** Run `yal provision` to apply it.
+
+### `environment/application`
+
+The application is not installed, or its version cannot be read.
+
+**What to do:** Install it with `yal provision` or the Install button of the Launcher window.
+
 ## internal
 
 ### `internal/unexpected`

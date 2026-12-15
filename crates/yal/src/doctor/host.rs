@@ -1,0 +1,572 @@
+//! The Host checks: what yal needs of the computer it runs on.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::distro::Package;
+use super::{Context, Finding};
+
+/// The oldest C library yal supports: the floor the AppImage is built for.
+pub const MIN_GLIBC: (u32, u32) = (2, 35);
+
+/// XWayland, which runs X programs on a Wayland desktop.
+pub const XWAYLAND: Package = Package {
+    debian: "xwayland",
+    fedora: "xorg-x11-server-Xwayland",
+    arch: "xorg-xwayland",
+    suse: "xwayland",
+};
+
+const fn package(
+    debian: &'static str,
+    fedora: &'static str,
+    arch: &'static str,
+    suse: &'static str,
+) -> Package {
+    Package {
+        debian,
+        fedora,
+        arch,
+        suse,
+    }
+}
+
+const LIBX11: Package = package("libx11-6", "libX11", "libx11", "libX11-6");
+const LIBXEXT: Package = package("libxext6", "libXext", "libxext", "libXext6");
+const FREETYPE: Package = package("libfreetype6", "freetype", "freetype2", "libfreetype6");
+const GNUTLS: Package = package("libgnutls30", "gnutls", "gnutls", "libgnutls30");
+const FONTCONFIG: Package = package(
+    "libfontconfig1",
+    "fontconfig",
+    "fontconfig",
+    "libfontconfig1",
+);
+const XRENDER: Package = package("libxrender1", "libXrender", "libxrender", "libXrender1");
+const XRANDR: Package = package("libxrandr2", "libXrandr", "libxrandr", "libXrandr2");
+const XI: Package = package("libxi6", "libXi", "libxi", "libXi6");
+const XCURSOR: Package = package("libxcursor1", "libXcursor", "libxcursor", "libXcursor1");
+const XCOMPOSITE: Package = package(
+    "libxcomposite1",
+    "libXcomposite",
+    "libxcomposite",
+    "libXcomposite1",
+);
+const XINERAMA: Package = package("libxinerama1", "libXinerama", "libxinerama", "libXinerama1");
+const GL: Package = package("libgl1", "libglvnd-glx", "libglvnd", "libglvnd");
+const VULKAN: Package = package(
+    "libvulkan1",
+    "vulkan-loader",
+    "vulkan-icd-loader",
+    "libvulkan1",
+);
+const PULSE: Package = package("libpulse0", "pulseaudio-libs", "libpulse", "libpulse0");
+
+/// The libraries Wine cannot run the application without, by the name it loads them by.
+const REQUIRED: &[(&str, Package)] = &[
+    ("libX11.so.6", LIBX11),
+    ("libXext.so.6", LIBXEXT),
+    ("libfreetype.so.6", FREETYPE),
+    ("libgnutls.so.30", GNUTLS),
+];
+
+/// The libraries Wine uses when they are there: fonts, input, displays, graphics and sound.
+const OPTIONAL: &[(&str, Package)] = &[
+    ("libfontconfig.so.1", FONTCONFIG),
+    ("libXrender.so.1", XRENDER),
+    ("libXrandr.so.2", XRANDR),
+    ("libXi.so.6", XI),
+    ("libXcursor.so.1", XCURSOR),
+    ("libXcomposite.so.1", XCOMPOSITE),
+    ("libXinerama.so.1", XINERAMA),
+    ("libGL.so.1", GL),
+    ("libvulkan.so.1", VULKAN),
+    ("libpulse.so.0", PULSE),
+];
+
+/// The packages of [`REQUIRED`], for the documentation.
+pub const REQUIRED_PACKAGES: &[Package] = &[LIBX11, LIBXEXT, FREETYPE, GNUTLS];
+
+/// The packages of [`OPTIONAL`], for the documentation.
+pub const OPTIONAL_PACKAGES: &[Package] = &[
+    FONTCONFIG, XRENDER, XRANDR, XI, XCURSOR, XCOMPOSITE, XINERAMA, GL, VULKAN, PULSE,
+];
+
+pub fn architecture(_: &Context) -> Vec<Finding> {
+    let uname = rustix::system::uname();
+    let machine = uname.machine().to_string_lossy().into_owned();
+    vec![if machine == "x86_64" {
+        Finding::passed(machine)
+    } else {
+        Finding::failed(format!("this system reports {machine}"))
+    }]
+}
+
+/// Where distributions keep the C library, in the order they are looked at.
+const LIBC: [&str; 6] = [
+    "/lib/x86_64-linux-gnu/libc.so.6",
+    "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "/lib64/libc.so.6",
+    "/usr/lib64/libc.so.6",
+    "/usr/lib/libc.so.6",
+    "/lib/libc.so.6",
+];
+
+/// musl's loader, which a system without glibc has instead.
+const MUSL: [&str; 2] = ["/lib/ld-musl-x86_64.so.1", "/usr/lib/ld-musl-x86_64.so.1"];
+
+pub fn c_library(_: &Context) -> Vec<Finding> {
+    for path in LIBC {
+        let Ok(bytes) = fs::read(path) else { continue };
+        return vec![match glibc_version(&bytes) {
+            Some(version) if version >= MIN_GLIBC => {
+                Finding::passed(format!("glibc {}.{}", version.0, version.1))
+            }
+            Some(version) => Finding::failed(format!(
+                "glibc {}.{}, older than {}.{}",
+                version.0, version.1, MIN_GLIBC.0, MIN_GLIBC.1
+            )),
+            None => Finding::unknown(format!("{path} does not say which glibc it is")),
+        }];
+    }
+    if MUSL.iter().any(|p| Path::new(p).exists()) {
+        return vec![Finding::failed("the C library is musl, not glibc")];
+    }
+    vec![Finding::unknown(
+        "no C library was found where distributions keep it",
+    )]
+}
+
+/// The version glibc's own banner names: `... stable release version 2.39.`
+fn glibc_version(bytes: &[u8]) -> Option<(u32, u32)> {
+    const BANNER: &[u8] = b"release version ";
+    let at = bytes.windows(BANNER.len()).position(|w| w == BANNER)? + BANNER.len();
+    let rest = &bytes[at..bytes.len().min(at + 16)];
+    let text: String = rest
+        .iter()
+        .take_while(|b| b.is_ascii_digit() || **b == b'.')
+        .map(|b| char::from(*b))
+        .collect();
+    let mut parts = text.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// The X display, opened once for every check that looks at it.
+pub struct Display {
+    pub name: String,
+    pub display: crate::x11::Display,
+}
+
+impl Display {
+    pub fn open() -> Result<Self, String> {
+        let name = std::env::var("DISPLAY").unwrap_or_default();
+        if name.is_empty() {
+            return Err("DISPLAY is not set".into());
+        }
+        let display = crate::x11::Display::open().map_err(|e| format!("{name}: {e}"))?;
+        Ok(Self { name, display })
+    }
+}
+
+pub fn display(cx: &Context) -> Vec<Finding> {
+    // On a Wayland session the X display is XWayland's, and its own check says what to install.
+    if wayland_session() {
+        return vec![Finding::skipped(
+            "a Wayland session: host/xwayland checks its X display",
+        )];
+    }
+    vec![match cx.display() {
+        Ok(display) => Finding::passed(format!("the X display {} answers", display.name)),
+        Err(why) => Finding::failed(why.clone()),
+    }]
+}
+
+/// Whether yal runs in a Wayland session.
+fn wayland_session() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
+}
+
+pub fn xwayland(cx: &Context) -> Vec<Finding> {
+    if !wayland_session() {
+        return vec![Finding::skipped("not a Wayland session")];
+    }
+    vec![match cx.display() {
+        Ok(display) => Finding::passed(format!("XWayland answers on {}", display.name)),
+        Err(why) => Finding::failed(format!("a Wayland session without XWayland: {why}"))
+            .with_packages(vec![XWAYLAND]),
+    }]
+}
+
+pub fn origin_output(cx: &Context) -> Vec<Finding> {
+    let display = match cx.display() {
+        Ok(display) => display,
+        Err(why) => return vec![Finding::unknown(format!("no X display: {why}"))],
+    };
+    vec![match display.display.monitors() {
+        Ok(monitors) if monitors.is_empty() => Finding::unknown("the X display names no outputs"),
+        Ok(monitors) => match monitors.iter().find(|m| m.x == 0 && m.y == 0) {
+            Some(m) => Finding::passed(format!("an output of {}x{} at 0,0", m.width, m.height)),
+            None => {
+                let places: Vec<String> = monitors
+                    .iter()
+                    .map(|m| format!("{}x{} at {},{}", m.width, m.height, m.x, m.y))
+                    .collect();
+                Finding::failed(format!("the outputs are {}", places.join(", ")))
+            }
+        },
+        Err(why) => Finding::unknown(why),
+    }]
+}
+
+/// The directories the dynamic loader looks in: those `/etc/ld.so.conf` names, then the
+/// distributions' usual ones.
+fn library_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    read_ld_conf(Path::new("/etc/ld.so.conf"), &mut dirs, 0);
+    for dir in [
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/lib64",
+        "/usr/lib64",
+        "/lib",
+        "/usr/lib",
+    ] {
+        let dir = PathBuf::from(dir);
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+/// Reads one `ld.so.conf`: a directory per line, and `include` lines that name more files by a
+/// pattern with `*` in its file name.
+fn read_ld_conf(path: &Path, dirs: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 4 {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if let Some(pattern) = line.strip_prefix("include").map(str::trim) {
+            let pattern = if Path::new(pattern).is_absolute() {
+                PathBuf::from(pattern)
+            } else {
+                path.parent().unwrap_or(Path::new("/")).join(pattern)
+            };
+            for file in matching(&pattern) {
+                read_ld_conf(&file, dirs, depth + 1);
+            }
+        } else if line.starts_with('/') {
+            let dir = PathBuf::from(line);
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+}
+
+/// The files a pattern names, `*` standing for any part of the file name; in name order.
+fn matching(pattern: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (pattern.parent(), pattern.file_name()) else {
+        return Vec::new();
+    };
+    let name = name.to_string_lossy();
+    let Some((before, after)) = name.split_once('*') else {
+        return vec![pattern.to_owned()];
+    };
+    let mut found: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.len() >= before.len() + after.len() && n.starts_with(before) && n.ends_with(after)
+            })
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The libraries of `wanted` that no library directory holds.
+fn missing(wanted: &[(&'static str, Package)]) -> Vec<(&'static str, Package)> {
+    let dirs = library_dirs();
+    wanted
+        .iter()
+        .filter(|(soname, _)| !dirs.iter().any(|dir| dir.join(soname).exists()))
+        .copied()
+        .collect()
+}
+
+fn libraries_finding(wanted: &[(&'static str, Package)]) -> Finding {
+    let missing = missing(wanted);
+    if missing.is_empty() {
+        return Finding::passed(format!("all {} found", wanted.len()));
+    }
+    let names: Vec<&str> = missing.iter().map(|(soname, _)| *soname).collect();
+    Finding::failed(format!("missing: {}", names.join(", ")))
+        .with_packages(missing.iter().map(|(_, package)| *package).collect())
+}
+
+pub fn libraries(_: &Context) -> Vec<Finding> {
+    vec![libraries_finding(REQUIRED)]
+}
+
+pub fn optional_libraries(_: &Context) -> Vec<Finding> {
+    vec![libraries_finding(OPTIONAL)]
+}
+
+pub fn session_bus(cx: &Context) -> Vec<Finding> {
+    vec![match cx.bus() {
+        Ok(_) => Finding::passed("the session bus answers"),
+        Err(why) => Finding::failed(why.clone()),
+    }]
+}
+
+/// How a name on the session bus is served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Served {
+    /// A program owns it now.
+    Owned,
+    /// No program owns it, but the bus starts one when it is called.
+    OnDemand,
+    /// Nothing serves it.
+    Not,
+}
+
+fn dbus(bus: &zbus::blocking::Connection) -> Result<zbus::blocking::fdo::DBusProxy<'_>, String> {
+    zbus::blocking::fdo::DBusProxy::new(bus).map_err(|e| e.to_string())
+}
+
+fn owned(bus: &zbus::blocking::Connection, name: &str) -> Result<bool, String> {
+    let bus_name = zbus::names::BusName::try_from(name).map_err(|e| e.to_string())?;
+    dbus(bus)?
+        .name_has_owner(bus_name)
+        .map_err(|e| e.to_string())
+}
+
+/// How a name on the session bus is served.
+fn served(bus: &zbus::blocking::Connection, name: &str) -> Result<Served, String> {
+    if owned(bus, name)? {
+        return Ok(Served::Owned);
+    }
+    let activatable = dbus(bus)?
+        .list_activatable_names()
+        .map_err(|e| e.to_string())?;
+    Ok(if activatable.iter().any(|n| n.as_str() == name) {
+        Served::OnDemand
+    } else {
+        Served::Not
+    })
+}
+
+pub fn notifications(cx: &Context) -> Vec<Finding> {
+    const NAME: &str = "org.freedesktop.Notifications";
+    vec![match cx.bus() {
+        Ok(bus) => match served(bus, NAME) {
+            Ok(Served::Owned) => Finding::passed(format!("{NAME} is served")),
+            Ok(Served::OnDemand) => Finding::passed(format!("{NAME} is started on demand")),
+            Ok(Served::Not) => Finding::failed(format!("nothing serves {NAME}")),
+            Err(why) => Finding::unknown(why),
+        },
+        Err(why) => Finding::unknown(format!("no session bus: {why}")),
+    }]
+}
+
+/// What the StatusNotifierItem watcher says of hosts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Watcher {
+    /// A watcher runs and a host has registered with it: items are shown.
+    WithHost,
+    /// A watcher runs, but no host has registered: items go nowhere.
+    WithoutHost,
+    /// No watcher runs. One the bus could start is not started here: Doctor only looks.
+    None,
+}
+
+fn watcher(bus: &zbus::blocking::Connection) -> Result<Watcher, String> {
+    const NAME: &str = "org.kde.StatusNotifierWatcher";
+    if !owned(bus, NAME)? {
+        return Ok(Watcher::None);
+    }
+    let proxy = zbus::blocking::Proxy::new(bus, NAME, "/StatusNotifierWatcher", NAME)
+        .map_err(|e| e.to_string())?;
+    let registered: bool = proxy
+        .get_property("IsStatusNotifierHostRegistered")
+        .map_err(|e| e.to_string())?;
+    Ok(if registered {
+        Watcher::WithHost
+    } else {
+        Watcher::WithoutHost
+    })
+}
+
+pub fn tray(cx: &Context) -> Vec<Finding> {
+    let sni = cx.bus().as_ref().ok().map(watcher);
+    let xembed = cx.display().as_ref().ok().map(|d| d.display.tray_owned());
+    let mut found = Vec::new();
+    if let Some(Ok(Watcher::WithHost)) = sni {
+        found.push("a StatusNotifierItem host");
+    }
+    if let Some(Ok(true)) = xembed {
+        found.push("an XEmbed tray");
+    }
+    if !found.is_empty() {
+        return vec![Finding::passed(found.join(" and "))];
+    }
+    match (sni, xembed) {
+        (Some(Ok(Watcher::WithoutHost)), Some(Ok(false))) => vec![Finding::failed(
+            "a StatusNotifierItem watcher without a host, and no XEmbed tray",
+        )],
+        (Some(Ok(_)), Some(Ok(false))) => vec![Finding::failed(
+            "neither a StatusNotifierItem host nor an XEmbed tray",
+        )],
+        _ => vec![Finding::unknown(
+            "the session bus or the X display could not be asked",
+        )],
+    }
+}
+
+/// What is kept free beside what Provisioning needs.
+const MARGIN: u64 = 200_000_000;
+
+/// The nearest directory that exists on the way to `path`: where it would be made.
+fn existing(path: &Path) -> &Path {
+    let mut at = path;
+    while !at.exists() {
+        match at.parent() {
+            Some(parent) => at = parent,
+            None => break,
+        }
+    }
+    at
+}
+
+pub fn disk_space(cx: &Context) -> Vec<Finding> {
+    let need = match super::environment::space_needed(cx) {
+        Ok(need) => need,
+        // A guess could stop Provisioning for nothing, and hide the failure that matters.
+        Err(why) => {
+            return vec![Finding::unknown(format!(
+                "what Provisioning needs cannot be told: {why}"
+            ))];
+        }
+    };
+    if need.downloads + need.data == 0 {
+        return vec![Finding::passed("Provisioning needs no more space")];
+    }
+    // What goes where, by file system: downloads and data often share one.
+    let mut places: Vec<(u64, PathBuf, u64)> = Vec::new();
+    for (dir, bytes) in [
+        (cx.paths.downloads(), need.downloads),
+        (cx.paths.data.clone(), need.data),
+    ] {
+        let at = existing(&dir).to_owned();
+        let device = match fs::metadata(&at) {
+            Ok(meta) => std::os::unix::fs::MetadataExt::dev(&meta),
+            Err(e) => return vec![Finding::unknown(format!("{}: {e}", at.display()))],
+        };
+        match places.iter_mut().find(|(d, _, _)| *d == device) {
+            Some(place) => place.2 += bytes,
+            None => places.push((device, at, bytes)),
+        }
+    }
+    let mut texts = Vec::new();
+    let mut short = false;
+    for (_, at, bytes) in &places {
+        let free = match rustix::fs::statvfs(at) {
+            Ok(stat) => stat.f_bavail.saturating_mul(stat.f_frsize),
+            Err(e) => return vec![Finding::unknown(format!("{}: {e}", at.display()))],
+        };
+        let needed = bytes + MARGIN;
+        short |= free < needed;
+        texts.push(format!(
+            "{} free in {}, {} needed",
+            size(free),
+            at.display(),
+            size(needed)
+        ));
+    }
+    let text = texts.join("; ");
+    vec![if short {
+        Finding::failed(text)
+    } else {
+        Finding::passed(text)
+    }]
+}
+
+/// A size as a person reads it, in decimal units.
+fn size(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        format!("{} MB", bytes / 1_000_000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glibc_names_its_version_in_its_banner() {
+        let banner = b"\0junk\0GNU C Library (Ubuntu GLIBC 2.39-0ubuntu8.3) stable release version 2.39.\n\0";
+        assert_eq!(glibc_version(banner), Some((2, 39)));
+        assert_eq!(
+            glibc_version(b"GNU C Library (GNU libc) stable release version 2.40.\0"),
+            Some((2, 40))
+        );
+        assert_eq!(glibc_version(b"no banner here"), None);
+        assert!((2, 35) >= MIN_GLIBC && (2, 34) < MIN_GLIBC && (3, 0) >= MIN_GLIBC);
+    }
+
+    #[test]
+    fn ld_so_conf_includes_are_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::create_dir(d.join("ld.so.conf.d")).unwrap();
+        fs::write(
+            d.join("ld.so.conf"),
+            "# comment\ninclude ld.so.conf.d/*.conf\n/opt/one\n",
+        )
+        .unwrap();
+        fs::write(d.join("ld.so.conf.d/b.conf"), "/opt/b # trailing\n").unwrap();
+        fs::write(
+            d.join("ld.so.conf.d/a.conf"),
+            "/opt/a\ninclude /nowhere/*.conf\n",
+        )
+        .unwrap();
+        fs::write(d.join("ld.so.conf.d/skip.txt"), "/opt/skipped\n").unwrap();
+        let mut dirs = Vec::new();
+        read_ld_conf(&d.join("ld.so.conf"), &mut dirs, 0);
+        assert_eq!(
+            dirs,
+            ["/opt/a", "/opt/b", "/opt/one"].map(PathBuf::from).to_vec()
+        );
+    }
+
+    #[test]
+    fn each_library_names_a_package_the_documentation_lists() {
+        for (soname, package) in REQUIRED {
+            assert!(REQUIRED_PACKAGES.contains(package), "{soname}");
+        }
+        for (soname, package) in OPTIONAL {
+            assert!(OPTIONAL_PACKAGES.contains(package), "{soname}");
+        }
+        assert_eq!(REQUIRED.len(), REQUIRED_PACKAGES.len());
+        assert_eq!(OPTIONAL.len(), OPTIONAL_PACKAGES.len());
+    }
+
+    #[test]
+    fn sizes_read_as_people_read_them() {
+        assert_eq!(size(512_000_000), "512 MB");
+        assert_eq!(size(1_600_000_000), "1.6 GB");
+    }
+}

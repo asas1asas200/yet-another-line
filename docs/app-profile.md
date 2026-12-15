@@ -28,6 +28,8 @@ table may be written as `[name]` or inline.
 | `installer.redirect_hosts` | Hosts a download may be redirected to besides the address's own; a redirect anywhere else is refused. Empty for none. |
 | `installer.arguments` | The installer's arguments for an unattended install. |
 | `installer.timeout_seconds` | How long the install may take before it is counted as failed. |
+| `space.installer_bytes` | The disk space the installer takes at most while it is downloaded and run, in bytes. Doctor's disk check counts it in the download directory before Provisioning. |
+| `space.installed_bytes` | The disk space the installed application takes at most, in bytes, counted in the data directory. |
 | `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
 | `entry.arguments` | Its arguments. |
 | `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). |

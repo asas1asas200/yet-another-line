@@ -1,0 +1,149 @@
+# Doctor's checks
+
+Generated from the registry in `crates/yal/src/doctor/mod.rs` by `yal doctor --markdown`. Do not edit by hand.
+
+`yal doctor` runs every check and prints one `check` record for each finding as soon as the check has run: its `code`, its `severity`, its `result` (`passed`, `failed`, `unknown` when the check could not tell, or `skipped` when it does not apply here), a one-line `finding` and, when it failed, the `remedy`. When the remedy is to install something, the record also carries the command that installs it (`install`) for the Host's distribution family, and the family (`family`) and the packages' names there (`packages`); when the family cannot be told, `install` gives the command for each family instead. A blocker that fails makes `yal doctor` fail with its code. `yal provision`, and `yal start` when it provisions, run the blockers first and stop at one that failed, before they download or install anything.
+
+## `host/architecture`
+
+The processor architecture: yal and its Wine Runtime run on x86_64.
+
+- **Severity:** blocker
+- **When it fails:** This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).
+- **What to do:** Use yal on a computer with a 64-bit x86 processor.
+
+## `host/c-library`
+
+The C library: glibc 2.35 or newer.
+
+- **Severity:** blocker
+- **When it fails:** The system's C library is not glibc 2.35 or newer.
+- **What to do:** Use a distribution release with glibc 2.35 or newer, such as Ubuntu 22.04, Fedora 36 or later.
+
+## `host/display`
+
+Outside a Wayland session, an X display that answers, named by `DISPLAY`. On a Wayland session the X display is XWayland's, and `host/xwayland` checks it.
+
+- **Severity:** blocker
+- **When it fails:** No X display answers, so the application has nowhere to show its windows.
+- **What to do:** Run yal from your desktop session, where `DISPLAY` names the display.
+
+## `host/xwayland`
+
+On a Wayland session, XWayland, whose X display answers: the application runs on it (ADR 0004).
+
+- **Severity:** blocker
+- **When it fails:** The desktop runs on Wayland without XWayland, which the application's windows need.
+- **What to do:** Install XWayland with the command shown, or turn it on in your desktop's settings, then log in again.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `xwayland` | `xorg-x11-server-Xwayland` | `xorg-xwayland` | `xwayland` |
+
+## `host/origin-output`
+
+An output that starts at the X screen's origin. Wine on a screen whose only output starts elsewhere has been reported to fall back to Xinerama, with no cursor and with clicks ignored (an unverified report, `docs/research/wine11-integration.md`).
+
+- **Severity:** warning
+- **When it fails:** No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.
+- **What to do:** Arrange your screens in the display settings so that one starts at the top-left corner.
+
+## `host/libraries`
+
+The libraries Wine cannot run the application without: X11, its extensions, FreeType and GnuTLS.
+
+- **Severity:** blocker
+- **When it fails:** Libraries that Wine needs to run the application are missing.
+- **What to do:** Install the missing packages with the command shown, then try again.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `libx11-6` | `libX11` | `libx11` | `libX11-6` |
+| `libxext6` | `libXext` | `libxext` | `libXext6` |
+| `libfreetype6` | `freetype` | `freetype2` | `libfreetype6` |
+| `libgnutls30` | `gnutls` | `gnutls` | `libgnutls30` |
+
+## `host/optional-libraries`
+
+The libraries Wine uses for fonts, input, displays, graphics and sound.
+
+- **Severity:** warning
+- **When it fails:** Some libraries Wine uses for fonts, input, screens, graphics or sound are missing.
+- **What to do:** Install the missing packages with the command shown for the application to work fully.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `libfontconfig1` | `fontconfig` | `fontconfig` | `libfontconfig1` |
+| `libxrender1` | `libXrender` | `libxrender` | `libXrender1` |
+| `libxrandr2` | `libXrandr` | `libxrandr` | `libXrandr2` |
+| `libxi6` | `libXi` | `libxi` | `libXi6` |
+| `libxcursor1` | `libXcursor` | `libxcursor` | `libXcursor1` |
+| `libxcomposite1` | `libXcomposite` | `libxcomposite` | `libXcomposite1` |
+| `libxinerama1` | `libXinerama` | `libxinerama` | `libXinerama1` |
+| `libgl1` | `libglvnd-glx` | `libglvnd` | `libglvnd` |
+| `libvulkan1` | `vulkan-loader` | `vulkan-icd-loader` | `libvulkan1` |
+| `libpulse0` | `pulseaudio-libs` | `libpulse` | `libpulse0` |
+
+## `host/session-bus`
+
+A D-Bus session bus, which notifications and the tray use.
+
+- **Severity:** warning
+- **When it fails:** There is no D-Bus session bus, which notifications and the tray use.
+- **What to do:** Run yal from a desktop session that starts a D-Bus session bus.
+
+## `host/notifications`
+
+A notification service on the session bus (`org.freedesktop.Notifications`), running or started on demand.
+
+- **Severity:** warning
+- **When it fails:** No notification service runs, so the desktop cannot show notifications.
+- **What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako.
+
+## `host/tray`
+
+A system tray: a StatusNotifierItem host registered with the watcher on the session bus, or an XEmbed tray on the X display.
+
+- **Severity:** info
+- **When it fails:** The desktop has no system tray, so the application's icon has nowhere to appear.
+- **What to do:** Add a system tray to your panel if you want the icon. Without one, bring the application back with `yal show` or the Launcher window.
+
+## `host/disk-space`
+
+Free disk space where yal keeps its data, for what Provisioning still has to download and install.
+
+- **Severity:** blocker
+- **When it fails:** There is not enough free disk space to install what the application needs.
+- **What to do:** Free disk space where yal keeps its data, then try again.
+
+## `environment/runtime`
+
+The selected Runtime: present and answering with its version.
+
+- **Severity:** warning
+- **When it fails:** The selected Runtime is not there or does not answer.
+- **What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
+
+## `environment/stamp`
+
+The Prefix stamp: which build of yal and which Runtime made the Environment ready (fresh, current, refreshed, foreign or unknown).
+
+- **Severity:** info
+- **When it fails:** The Environment was not made ready by this build of yal with the selected Runtime.
+- **What to do:** Run `yal provision` to make it ready.
+
+## `environment/step`
+
+Each Provisioning step's check, one finding per step (`step`).
+
+- **Severity:** warning
+- **When it fails:** A Provisioning step is not satisfied.
+- **What to do:** Run `yal provision` to apply it.
+
+## `environment/application`
+
+The application of the Environment's App profile: installed, and its version.
+
+- **Severity:** warning
+- **When it fails:** The application is not installed, or its version cannot be read.
+- **What to do:** Install it with `yal provision` or the Install button of the Launcher window.

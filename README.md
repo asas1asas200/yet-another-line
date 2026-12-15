@@ -77,11 +77,11 @@ command. It stops at the first part that fails and exits non-zero:
 scripts/check
 ```
 
-The record format every command reports in is described in `docs/records.md`, and the error codes
-in `docs/error-codes.md`. The Launcher window is described in `docs/launcher.md`, Runtimes in
-`docs/runtime.md`, Provisioning in `docs/provisioning.md`, Sessions and the Supervisor in
-`docs/session.md`, App profiles in `docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, and
-Benches in `docs/bench.md`.
+The record format every command reports in is described in `docs/records.md`, the error codes in
+`docs/error-codes.md`, and Doctor's checks (`yal doctor`) in `docs/doctor.md`. The Launcher window
+is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, Provisioning in
+`docs/provisioning.md`, Sessions and the Supervisor in `docs/session.md`, App profiles in
+`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, and Benches in `docs/bench.md`.
 
 ## License
 
