@@ -48,7 +48,8 @@ struct Item {
 
 enum Event {
     Registered(Item),
-    Changed(String),
+    /// An item's signal: the item, the signal's name, and its string argument, if it has one.
+    Changed(String, String, Option<String>),
     Gone(String),
     Stop,
 }
@@ -414,6 +415,8 @@ fn spawn_listeners(
                 let Some(sender) = header.sender().map(ToString::to_string) else {
                     continue;
                 };
+                let member = header.member().map(ToString::to_string).unwrap_or_default();
+                let argument = message.body().deserialize::<(String,)>().ok().map(|(a,)| a);
                 let ids: Vec<String> = items
                     .lock()
                     .map(|i| {
@@ -424,7 +427,10 @@ fn spawn_listeners(
                     })
                     .unwrap_or_default();
                 for id in ids {
-                    if events.send(Event::Changed(id)).is_err() {
+                    if events
+                        .send(Event::Changed(id, member.clone(), argument.clone()))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -489,9 +495,14 @@ fn work(
                 recorder.record(&json!({ "event": "registered", "item": item.id }));
                 recorder.record(&snapshot(connection, &item));
             }
-            Event::Changed(id) => {
+            Event::Changed(id, signal, argument) => {
                 if let Some(item) = find(&id) {
-                    recorder.record(&snapshot(connection, &item));
+                    let mut taken = snapshot(connection, &item);
+                    if let Some(fields) = taken.as_object_mut() {
+                        fields.insert("signal".into(), json!(signal));
+                        fields.insert("signal_argument".into(), json!(argument));
+                    }
+                    recorder.record(&taken);
                 }
             }
             Event::Gone(id) => {
