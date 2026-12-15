@@ -1,11 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watchEffect } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiCogOutline } from '@mdi/js'
 import { createAdapter, type Adapter } from './adapter'
 import StatusCard from './components/StatusCard.vue'
 import SettingsDialog from './settings/SettingsDialog.vue'
 import { createFlow } from './composables/flow'
+import { noteApplicationState } from './composables/setting'
 import { createYalState, followStatus, readSetting } from './composables/yal'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
@@ -27,6 +37,9 @@ let unsubscribe: (() => void) | undefined
 watchEffect(() => {
   document.title = t('app.name')
 })
+
+// The settings say a change needs a restart only while the application runs.
+watch(() => yal.status.state, noteApplicationState, { immediate: true })
 
 onMounted(async () => {
   let made: Adapter

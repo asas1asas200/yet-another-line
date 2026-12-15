@@ -21,6 +21,8 @@ export interface Place {
 
 export interface PlacesState {
   places: Record<PlaceName, Place>
+  /** `yal paths` has ended: a place without a path will not get one now. */
+  done: boolean
   /** Why `yal paths` failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
 }
@@ -36,25 +38,30 @@ export function createPlaces(adapter: Adapter): { state: PlacesState; load(): Pr
     Object.fromEntries(
       PLACES.map((name) => [name, { path: undefined, state: 'measuring', size: undefined }]),
     ) as Record<PlaceName, Place>
-  const state = reactive<PlacesState>({ places: fresh(), failure: null })
+  const state = reactive<PlacesState>({ places: fresh(), done: false, failure: null })
 
   return {
     state,
     async load() {
       state.places = fresh()
+      state.done = false
       state.failure = null
       try {
         const { exitCode, error } = await runCommand(adapter, ['paths'], (record) => {
           const name = get(record, 'name')
           if (record.kind !== 'place' || !isPlace(name)) return
           const reported = get(record, 'state')
-          const size = Number(get(record, 'size'))
+          const sizeText = get(record, 'size')
+          const size = sizeText === undefined || sizeText === '' ? NaN : Number(sizeText)
+          let known: Place['state'] = (STATES as readonly string[]).includes(reported ?? '')
+            ? (reported as Place['state'])
+            : 'unknown'
+          // A size that is not a number is not shown as zero.
+          if (known === 'measured' && !Number.isFinite(size)) known = 'unknown'
           state.places[name] = {
             path: get(record, 'path'),
-            state: (STATES as readonly string[]).includes(reported ?? '')
-              ? (reported as Place['state'])
-              : 'unknown',
-            size: reported === 'measured' && Number.isFinite(size) ? size : undefined,
+            state: known,
+            size: known === 'measured' ? size : undefined,
           }
         })
         if (error || exitCode !== 0) state.failure = { error, exitCode }
@@ -65,6 +72,7 @@ export function createPlaces(adapter: Adapter): { state: PlacesState; load(): Pr
       for (const name of PLACES) {
         if (state.places[name].state === 'measuring') state.places[name].state = 'unknown'
       }
+      state.done = true
     },
   }
 }

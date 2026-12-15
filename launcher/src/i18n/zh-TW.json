@@ -302,6 +302,9 @@
       "text": "這些設定將在之後的 yal 版本中提供。"
     },
     "restart": "應用程式重新啟動後才會生效。",
+    "loading": "載入中…",
+    "saving": "儲存中…",
+    "unknown": "未知",
     "general": {
       "language": "語言",
       "languages": {
@@ -312,16 +315,14 @@
       },
       "places": {
         "title": "yal 存放檔案的位置",
-        "config": "設定檔",
+        "config": "設定",
         "data": "資料",
         "cache": "快取",
         "logs": "記錄檔"
       },
-      "loading": "載入中…",
       "size": {
         "measuring": "正在計算…",
-        "absent": "尚無內容",
-        "unknown": "未知"
+        "absent": "尚無內容"
       }
     }
   }

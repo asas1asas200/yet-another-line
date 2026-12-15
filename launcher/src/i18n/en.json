@@ -302,6 +302,9 @@
       "text": "These settings come in a later version of yal."
     },
     "restart": "Takes effect when the application restarts.",
+    "loading": "Loading…",
+    "saving": "Saving…",
+    "unknown": "Unknown",
     "general": {
       "language": "Language",
       "languages": {
@@ -317,11 +320,9 @@
         "cache": "Cache",
         "logs": "Logs"
       },
-      "loading": "Loading…",
       "size": {
         "measuring": "Measuring…",
-        "absent": "Nothing yet",
-        "unknown": "Unknown"
+        "absent": "Nothing yet"
       }
     }
   }

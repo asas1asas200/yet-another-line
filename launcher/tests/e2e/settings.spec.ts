@@ -1,7 +1,8 @@
+import { readdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
-import { LANGUAGES, STATUS, count, open, reached, release, tr } from './fake'
+import { LANGUAGES, STATUS, count, open, pushStatus, reached, release, tr } from './fake'
 
 /** The settings dialog against the fake adapter: its tabs, and General, in each language. */
 
@@ -16,8 +17,14 @@ const TABS = [
   'about',
 ]
 
-/** The other tabs this build has no content for yet. */
-const EMPTY = TABS.filter((tab) => tab !== 'general')
+/**
+ * The tabs this build has no content for yet: those without a `<Name>Tab.vue`, found the way the
+ * dialog finds them (`src/settings/tabs.ts`), so a ticket that fills a tab changes nothing here.
+ */
+const FILLED = readdirSync(new URL('../../src/settings/tabs', import.meta.url))
+  .map((file) => file.match(/^([A-Za-z]+)Tab\.vue$/)?.[1]?.toLowerCase())
+  .filter((id) => id !== undefined)
+const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
@@ -151,7 +158,33 @@ for (const lang of LANGUAGES) {
       await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
     })
 
-    test('a change that needs the application restarted says so beside the control', async ({
+    test('a change that needs the application restarted says so beside the control until it has stopped', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          [`config set general.language ${code}`]: { lines: [language(code, 'restart=yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await expect(page.getByTestId('setting-language')).toContainText(
+        t('settings.general.languages.system'),
+      )
+      await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+      await choose(page, t(`settings.general.languages.${code}`))
+      await expect(messagesOf(page)).toHaveText(t('settings.restart'))
+      // Closing the dialog changes nothing: the application has not restarted.
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('settings')).toHaveCount(0)
+      await openSettings(page)
+      await expect(messagesOf(page)).toHaveText(t('settings.restart'))
+      // Once the application has stopped, its next start reads the change.
+      await pushStatus(page, STATUS.stopped)
+      await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+    })
+
+    test('a change that would need a restart says nothing while the application does not run', async ({
       page,
     }) => {
       await open(
@@ -161,12 +194,52 @@ for (const lang of LANGUAGES) {
         }),
       )
       await openSettings(page)
+      await choose(page, t(`settings.general.languages.${code}`))
+      expect(await count(page, `config set general.language ${code}`)).toBe(1)
       await expect(page.getByTestId('setting-language')).toContainText(
-        t('settings.general.languages.system'),
+        t(`settings.general.languages.${code}`),
       )
       await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
-      await choose(page, t(`settings.general.languages.${code}`))
-      await expect(messagesOf(page)).toHaveText(t('settings.restart'))
+    })
+
+    test('while the setting is read or written the control is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          // The window reads the language as it opens; the tab's own read is the second.
+          'config get general.language': [
+            { lines: [language('system')] },
+            { script: [{ hold: 'get' }, { out: language('system') }] },
+          ],
+          [`config set general.language ${otherCode}`]: {
+            script: [{ hold: 'set' }, { out: language(otherCode) }],
+          },
+        }),
+      )
+      await openSettings(page)
+      const field = page.getByTestId('setting-language')
+      const area = page.getByTestId('setting-language-area')
+      const tooltip = async (): Promise<string | null> => {
+        await page.mouse.move(0, 0)
+        await area.hover()
+        const id = await area.getAttribute('aria-describedby')
+        return id === null ? null : page.locator(`[id="${id}"]`).textContent()
+      }
+      await reached(page, 'get')
+      await expect(field.locator('input[role=combobox]')).toBeDisabled()
+      await expect(messagesOf(page)).toHaveText(t('settings.loading'))
+      await expect.poll(tooltip).toBe(t('settings.loading'))
+      await release(page, 'get')
+      await expect(field.locator('input[role=combobox]')).toBeEnabled()
+      await expect(messagesOf(page)).not.toContainText(t('settings.loading'))
+      await choose(page, t(`settings.general.languages.${otherCode}`))
+      await reached(page, 'set')
+      await expect(field.locator('input[role=combobox]')).toBeDisabled()
+      await expect.poll(tooltip).toBe(t('settings.saving'))
+      await release(page, 'set')
+      await expect(page.locator('html')).toHaveAttribute('lang', otherCode)
     })
 
     test("a value yal refuses shows the code's message beside the control and changes nothing", async ({
@@ -218,7 +291,7 @@ for (const lang of LANGUAGES) {
         t('settings.general.size.absent'),
       )
       await expect(page.getByTestId('place-logs').getByTestId('place-size')).toHaveText(
-        t('settings.general.size.unknown'),
+        t('settings.unknown'),
       )
       await expect(page.getByTestId('places-error')).toHaveCount(0)
     })
@@ -231,7 +304,9 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('places-error')).toHaveText(t('error.noYal'))
       for (const name of Object.keys(PLACES)) {
         const row = page.getByTestId(`place-${name}`)
-        await expect(row.getByTestId('place-size')).toHaveText(t('settings.general.size.unknown'))
+        // Neither a path nor a size is coming, and neither is shown as still on its way.
+        await expect(row.getByTestId('place-path')).toHaveText(t('settings.unknown'))
+        await expect(row.getByTestId('place-size')).toHaveText(t('settings.unknown'))
       }
     })
 

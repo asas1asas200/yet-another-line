@@ -302,6 +302,9 @@
       "text": "この設定は今後のバージョンの yal で追加されます。"
     },
     "restart": "アプリケーションの再起動後に反映されます。",
+    "loading": "読み込んでいます…",
+    "saving": "保存しています…",
+    "unknown": "不明",
     "general": {
       "language": "言語",
       "languages": {
@@ -312,16 +315,14 @@
       },
       "places": {
         "title": "yal がファイルを保存する場所",
-        "config": "設定ファイル",
+        "config": "設定",
         "data": "データ",
         "cache": "キャッシュ",
         "logs": "ログ"
       },
-      "loading": "読み込んでいます…",
       "size": {
         "measuring": "計測しています…",
-        "absent": "まだありません",
-        "unknown": "不明"
+        "absent": "まだありません"
       }
     }
   }

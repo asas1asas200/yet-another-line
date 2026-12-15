@@ -20,7 +20,15 @@ const languages = computed(() =>
   LANGUAGES.map((value) => ({ value, title: t(`settings.general.languages.${value}`) })),
 )
 
-const languageMessages = computed(() => (language.state.restart ? [t('settings.restart')] : []))
+/** Why the select cannot be used now, or '' when it can. */
+const languageBusy = computed(() => {
+  if (language.state.loading) return t('settings.loading')
+  return language.state.saving ? t('settings.saving') : ''
+})
+const languageMessages = computed(() => {
+  if (language.state.loading) return [t('settings.loading')]
+  return language.state.restart ? [t('settings.restart')] : []
+})
 const languageErrors = computed(() =>
   language.state.failure ? [failureText(language.state.failure, t, te)] : [],
 )
@@ -47,18 +55,24 @@ onMounted(() => {
 
 <template>
   <div class="pa-6">
-    <v-select
-      :label="t('settings.general.language')"
-      :items="languages"
-      :model-value="language.state.value"
-      :loading="language.state.loading || language.state.saving"
-      :disabled="language.state.loading || language.state.saving"
-      :messages="languageMessages"
-      :error-messages="languageErrors"
-      variant="outlined"
-      data-testid="setting-language"
-      @update:model-value="choose"
-    />
+    <v-tooltip :text="languageBusy" :disabled="!languageBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" data-testid="setting-language-area">
+          <v-select
+            :label="t('settings.general.language')"
+            :items="languages"
+            :model-value="language.state.value"
+            :loading="!!languageBusy"
+            :disabled="!!languageBusy"
+            :messages="languageMessages"
+            :error-messages="languageErrors"
+            variant="outlined"
+            data-testid="setting-language"
+            @update:model-value="choose"
+          />
+        </div>
+      </template>
+    </v-tooltip>
 
     <div class="text-subtitle-1 mt-4 mb-1">{{ t('settings.general.places.title') }}</div>
     <v-alert
@@ -85,7 +99,10 @@ onMounted(() => {
               ><template v-for="(part, i) in segments(places.state.places[name].path)" :key="i"
                 >{{ part }}<wbr /></template
             ></code>
-            <span v-else class="text-medium-emphasis">{{ t('settings.general.loading') }}</span>
+            <span v-else-if="!places.state.done" class="text-medium-emphasis">{{
+              t('settings.loading')
+            }}</span>
+            <span v-else class="text-medium-emphasis">{{ t('settings.unknown') }}</span>
           </td>
           <td class="text-no-wrap text-right" data-testid="place-size">
             <template v-if="places.state.places[name].state === 'measuring'">
@@ -98,7 +115,7 @@ onMounted(() => {
             <template v-else-if="places.state.places[name].state === 'absent'">
               {{ t('settings.general.size.absent') }}
             </template>
-            <template v-else>{{ t('settings.general.size.unknown') }}</template>
+            <template v-else>{{ t('settings.unknown') }}</template>
           </td>
         </tr>
       </tbody>

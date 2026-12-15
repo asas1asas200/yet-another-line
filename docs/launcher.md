@@ -79,15 +79,20 @@ About, in that order, and its body keeps one height whichever tab is shown.
 
 A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
-property: a ticket that fills a tab adds that one file and touches no other. A tab without one
-says its settings are not available yet. A unit test fails for a content file whose name matches
-no tab.
+property. A ticket that fills a tab adds that file and its strings in the three translation
+files, and changes no other tab's file and no shared component; the browser tests find the filled
+tabs the same way. A tab without content says its settings are not available yet. A unit test
+fails for a content file whose name matches no tab.
 
 Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`, nothing
-else (`launcher/src/composables/setting.ts`). The control shows the value yal reported. A change
-yal refuses keeps the old value and shows the error code's translated message beside the control;
-a change whose record says `restart=yes` shows, beside the control, that it takes effect when the
-application restarts.
+else (`launcher/src/composables/setting.ts`). The control shows the value yal reported; while it
+is read or written the control is disabled, says so, and its tooltip says why. A change yal
+refuses keeps the old value and shows the error code's translated message beside the control. A
+change whose record says `restart=yes`, made while the application runs, shows beside the control
+that it takes effect when the application restarts. The window keeps that note, also when the
+dialog is closed and opened again, until the status says the application is not running: its next
+start reads every setting anew. A change made while it does not run needs no restart and says
+nothing.
 
 General holds:
 
@@ -95,7 +100,7 @@ General holds:
   change takes effect in the whole window at once.
 - Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
   each takes. Each place says it is being measured until its size is known, and says unknown when
-  it could not be measured or yal could not be run.
+  it could not be measured; when yal could not be run, its path and size both say unknown.
 
 ## Words
 

@@ -18,8 +18,33 @@ export interface SettingState {
   saving: boolean
   /** Why the last read or change failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
-  /** A change was written that reaches a running application only after it restarts. */
-  restart: boolean
+  /**
+   * A change was written while the application ran that reaches it only once it restarts. It
+   * stays true until the application has stopped, also after the dialog was closed and opened
+   * again.
+   */
+  readonly restart: boolean
+}
+
+/**
+ * The settings changed while the application ran that reach it only once it restarts, by key.
+ * They are kept for as long as the window lives, not by one dialog, and forgotten once the
+ * application is not running: its next start reads every setting anew.
+ */
+const awaitingRestart = reactive(new Set<string>())
+let applicationRuns = false
+
+/**
+ * Tells the settings what the status says of the application, on every status: `state` is the
+ * status record's `state`. An unknown state changes nothing.
+ */
+export function noteApplicationState(state: string | undefined): void {
+  if (state === 'running') {
+    applicationRuns = true
+  } else if (state === 'stopped' || state === 'not-installed' || state === 'provisioning') {
+    applicationRuns = false
+    awaitingRestart.clear()
+  }
 }
 
 export interface Setting {
@@ -59,7 +84,9 @@ export function createSetting(adapter: Adapter, key: string): Setting {
     loading: true,
     saving: false,
     failure: null,
-    restart: false,
+    get restart() {
+      return awaitingRestart.has(key)
+    },
   })
 
   return {
@@ -81,7 +108,8 @@ export function createSetting(adapter: Adapter, key: string): Setting {
         return false
       }
       state.value = get(entry, 'value')
-      if (get(entry, 'restart') === 'yes') state.restart = true
+      // A setting that needs a restart reaches an application that does not run at its start.
+      if (get(entry, 'restart') === 'yes' && applicationRuns) awaitingRestart.add(key)
       return true
     },
   }
