@@ -675,10 +675,17 @@ fn a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run() {
 /// Waits until no Wine process of the Environment's Prefix is left.
 fn wait_until_gone(f: &Fixture) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !yal::procs::of_prefix(&f.prefix()).is_empty() {
+    loop {
+        let left = yal::procs::of_prefix(&f.prefix());
+        if left.is_empty() {
+            return;
+        }
         assert!(
             Instant::now() < deadline,
-            "the Prefix's programs did not end"
+            "the Prefix's programs did not end: {:?}",
+            left.iter()
+                .map(|p| format!("{} {}", p.pid, p.comm))
+                .collect::<Vec<_>>()
         );
         std::thread::sleep(Duration::from_millis(100));
     }

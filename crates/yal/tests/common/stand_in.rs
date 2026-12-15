@@ -292,8 +292,11 @@ impl<'a> StandIn<'a> {
             }
             if Instant::now() > deadline {
                 panic!(
-                    "{what} did not happen within {SOON:?}; the display held:\n{}",
-                    self.dump()
+                    "{what} did not happen within {SOON:?}; the display held:\n{}\n\
+                     processes of the Prefix running: {}; the Bench's programs that ended: {:?}",
+                    self.dump(),
+                    yal::procs::members(&self.prefix).len(),
+                    self.bench.ended_programs()
                 );
             }
             std::thread::sleep(Duration::from_millis(200));
