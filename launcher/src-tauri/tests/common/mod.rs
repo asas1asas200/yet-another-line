@@ -19,24 +19,29 @@ pub const WAIT: Duration = Duration::from_secs(30);
 /// on screen long enough to be seen.
 pub const DELAY: &str = "3";
 
-/// The `yal` the window runs: `YAL_TEST_BINARY`, else the one Cargo built beside this test.
+/// The directory of this build profile's programs (`target/debug`): the nearest one above this
+/// test's own path that holds `yal`, inside Cargo's target directory. How deep below it Cargo puts
+/// a test program differs between versions (`deps/`, or `build/<package>/<hash>/out/`), so the
+/// levels are not counted; the search ends at the target directory, so that no `yal` above it is
+/// ever taken for this build's.
+fn profile_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().expect("the test's own path");
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent()?;
+    exe.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(target) && *dir != target)
+        .find(|dir| dir.join("yal").is_file())
+        .map(Path::to_owned)
+}
+
+/// The `yal` the window runs: `YAL_TEST_BINARY`, else the one Cargo built for this profile.
 pub fn yal_binary() -> PathBuf {
     if let Some(path) = std::env::var_os("YAL_TEST_BINARY") {
         return path.into();
     }
-    // This test runs from <target>/<profile>/deps/; Cargo puts yal in <target>/<profile>/.
-    let exe = std::env::current_exe().expect("the test's own path");
-    let path = exe
-        .parent()
-        .and_then(Path::parent)
-        .map(|dir| dir.join("yal"))
-        .expect("a target directory");
-    assert!(
-        path.is_file(),
-        "no yal at {}: build it first (cargo build -p yal) or set YAL_TEST_BINARY",
-        path.display()
-    );
-    path
+    profile_dir().map(|dir| dir.join("yal")).unwrap_or_else(|| {
+        panic!("no yal built for this test's profile: build it first (cargo build -p yal) or set YAL_TEST_BINARY")
+    })
 }
 
 pub fn launcher_binary() -> &'static Path {
@@ -104,16 +109,12 @@ pub fn wait_until(
     wait_within(window, WAIT, what, want, read);
 }
 
-/// Saves what the window showed, for a failure report.
+/// Saves what the window showed, for a failure report, in `window-test` beside the profile's
+/// programs (`target/debug/window-test`).
 pub fn keep_evidence(window: &Window, what: &str) -> String {
-    let exe = std::env::current_exe().expect("the test's own path");
-    let Some(dir) = exe
-        .parent()
-        .and_then(Path::parent)
-        .map(|d| d.join("window-test"))
-    else {
-        return "nothing kept".into();
-    };
+    let dir = profile_dir()
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")))
+        .join("window-test");
     let name: String = what
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
