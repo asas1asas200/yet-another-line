@@ -34,11 +34,15 @@ The sources are the Rust workspace `standin/`, separate from yal's because it bu
 ## Installing
 
 `stand-in-setup.exe /S` installs without asking, as an unattended install needs; without `/S` it
-asks first. It writes both programs to `%LOCALAPPDATA%\YalStandIn\bin` and records the install
-under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn`
-(`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`). Exit status:
-0 installed, 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4
-the installer was built without its programs.
+asks first. It writes both programs to `%LOCALAPPDATA%\YalStandIn\bin`, records the install under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn`
+(`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`), and saves a
+shortcut to the launcher in the Start menu (`Programs\Stand-in\Stand-in.lnk`) and one on the
+desktop, the way installers do: a shell link object saved to a file. Under Wine, saving a link
+into one of those folders starts Wine's menu builder, which writes a menu entry on the Host unless
+it is switched off; the shortcuts are there so that a test can tell. Exit status: 0 installed,
+1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4 the installer
+was built without its programs, 5 a shortcut could not be made.
 
 ## What it shows
 
@@ -135,6 +139,7 @@ it against LINE itself:
 |---|---|
 | installs per user into the local application data with its own unattended installer, and records its version in the registry | the same, with `/S` |
 | starts through a small launcher program that starts the main program | the same |
+| puts shortcuts in the Start menu and on the desktop, as Windows installers do (not yet checked against LINE's installer) | the same, as shell links |
 | keeps one instance: starting it again shows the running one's window | the same, by a named mutex and a registered window message |
 | hides to its tray icon when its window is closed | the same |
 | opens further top-level windows (chats) | one second window |

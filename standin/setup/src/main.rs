@@ -1,10 +1,13 @@
-//! `stand-in-setup.exe`: installs the Stand-in into `%LOCALAPPDATA%\YalStandIn\bin` and records
-//! it in the registry, as LINE's installer installs LINE. `/S` installs without asking, as an
-//! unattended install needs; without it, the installer asks first. Exit status: 0 installed,
-//! 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4 the
-//! installer was built without the programs it carries.
+//! `stand-in-setup.exe`: installs the Stand-in into `%LOCALAPPDATA%\YalStandIn\bin`, records it
+//! in the registry and puts shortcuts in the Start menu and on the desktop, as LINE's installer
+//! does for LINE. `/S` installs without asking, as an unattended install needs; without it, the
+//! installer asks first. Exit status: 0 installed, 1 cancelled, 2 a file could not be written,
+//! 3 the registry could not be written, 4 the installer was built without the programs it
+//! carries, 5 a shortcut could not be made.
 
 #![windows_subsystem = "windows"]
+
+mod shortcut;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -48,11 +51,13 @@ fn main() -> ExitCode {
         && key.set_dword("NoModify", 1)
         && key.set_dword("NoRepair", 1);
     key.delete(PENDING_VALUE);
-    if recorded {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(3)
+    if !recorded {
+        return ExitCode::from(3);
     }
+    if !shortcut::create(&dir.join(LAUNCHER_EXE)) {
+        return ExitCode::from(5);
+    }
+    ExitCode::SUCCESS
 }
 
 /// A running Stand-in keeps its program file open for a moment after it was asked to end.
