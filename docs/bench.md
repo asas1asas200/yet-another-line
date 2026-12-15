@@ -22,7 +22,7 @@ Each Bench carries fakes that record what they receive; each can be switched off
 
 | Fake | Stands in for | Recording |
 |---|---|---|
-| `notifications` | `org.freedesktop.Notifications` | every `Notify` call; tests can invoke an action as a click |
+| `notifications` | `org.freedesktop.Notifications` | every `Notify` call, a picture hint (`image-data`) as its fields and its pixels' SHA-256; tests can invoke an action as a click |
 | `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`); it can be stopped and started again, or started as a watcher that no host has registered with; tests can activate an item as a click on it does, and choose an entry of its menu | registrations, each item's properties after every change, its pictures and its menu's labels among them, with the signal that told of the change and its string argument (`signal`, `signal_argument`), removals |
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again, or, once stopped, started taking the selection from the tray that holds it |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |

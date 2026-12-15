@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 use zbus::interface;
@@ -33,6 +34,42 @@ fn describe(value: &OwnedValue) -> String {
     }
 }
 
+/// A picture hint (`image-data`, `iiibiiay`) as its fields, its pixels as their SHA-256, so that a
+/// test can tell which picture came; `None` for a value of another shape.
+fn picture(value: &OwnedValue) -> Option<Value> {
+    let zbus::zvariant::Value::Structure(structure) = &**value else {
+        return None;
+    };
+    let fields = structure.fields();
+    let number = |i: usize| match fields.get(i) {
+        Some(zbus::zvariant::Value::I32(n)) => Some(*n),
+        _ => None,
+    };
+    let has_alpha = match fields.get(3) {
+        Some(zbus::zvariant::Value::Bool(b)) => *b,
+        _ => return None,
+    };
+    let zbus::zvariant::Value::Array(data) = fields.get(6)? else {
+        return None;
+    };
+    let bytes: Vec<u8> = data
+        .iter()
+        .map(|v| match v {
+            zbus::zvariant::Value::U8(b) => Some(*b),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(json!({
+        "width": number(0)?,
+        "height": number(1)?,
+        "rowstride": number(2)?,
+        "has_alpha": has_alpha,
+        "bits_per_sample": number(4)?,
+        "channels": number(5)?,
+        "sha256": format!("{:x}", Sha256::digest(&bytes)),
+    }))
+}
+
 #[interface(name = "org.freedesktop.Notifications")]
 impl Service {
     #[allow(clippy::too_many_arguments)]
@@ -55,7 +92,15 @@ impl Service {
         };
         let hints: Map<String, Value> = hints
             .iter()
-            .map(|(k, v)| (k.clone(), Value::String(describe(v))))
+            .map(|(k, v)| {
+                let picture = matches!(k.as_str(), "image-data" | "image_data" | "icon_data")
+                    .then(|| picture(v))
+                    .flatten();
+                (
+                    k.clone(),
+                    picture.unwrap_or_else(|| Value::String(describe(v))),
+                )
+            })
             .collect();
         self.recorder.record(&json!({
             "event": "notify",
