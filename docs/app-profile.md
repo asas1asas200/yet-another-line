@@ -6,6 +6,9 @@ profile is profile-agnostic, so a test that passes with the Stand-in has exercis
 uses. Profiles are built into yal from `crates/yal/src/profile/<id>.toml`; the code that reads
 them is `crates/yal/src/profile/mod.rs`.
 
+Which profile an Environment uses is configuration: `environment.<name>.profile`, for v1's one
+Environment `environment.default.profile`.
+
 Window rules and tray rules use Structural signals only (ADR 0006): a profile never describes an
 application's windows by their titles or their pixels. The tray icon's pixels are the one
 exception ADR 0006 allows.
@@ -21,7 +24,7 @@ table may be written as `[name]` or inline.
 | `schema` | The format's version, `1`. |
 | `id` | The identifier configuration names the profile by: lowercase letters, digits and dashes. |
 | `name` | The application's name, as yal shows it. |
-| `installer.url` | Where the installer is downloaded from, `https://` only. Downloads honour `YAL_DOWNLOAD_MIRROR` like every other download. |
+| `installer.url` | Where the installer is downloaded from, `https://` only. Downloads honour `YAL_DOWNLOAD_MIRROR` like every other download; how the download is made and kept is in `docs/provisioning.md`. |
 | `installer.redirect_hosts` | Hosts a download may be redirected to besides the address's own; a redirect anywhere else is refused. Empty for none. |
 | `installer.arguments` | The installer's arguments for an unattended install. |
 | `installer.timeout_seconds` | How long the install may take before it is counted as failed. |
@@ -77,8 +80,8 @@ know is never read as "nothing unread".
 
 ## Adding or changing a profile
 
-Put the file in `crates/yal/src/profile/`, add it to `BUILT_IN` in `mod.rs`, and give
+Put the file in `crates/yal/src/profile/`, add it to `BUILT_IN` and `IDS` in `mod.rs`, and give
 each value the observation that supports it: a test that exercises it, or, for LINE, a note that
 marks it confirmed or unconfirmed. For the Stand-in, `crates/yal/tests/stand_in.rs` exercises the
 entry point, the process images, the activation method, the version probe and the window and tray
-rules, and runs the installer with its arguments and time limit.
+rules, and `crates/yal/tests/provision.rs` the installer's fields.

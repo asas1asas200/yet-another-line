@@ -161,7 +161,16 @@ fn status_still_reports_with_a_damaged_configuration_file() {
     std::fs::write(dirs.root().join("config/config.toml"), "this is [not toml").unwrap();
     let run = dirs.run(&["status"]);
     assert_eq!(run.status, 0, "{}", run.stdout);
-    assert_eq!(run.first("status").get("state"), Some("not-installed"));
+    let status = run.first("status");
+    assert_eq!(status.get("state"), Some("not-installed"));
+    assert_eq!(status.get("installed"), Some("no"));
+    assert_eq!(status.get("stamp"), Some("unknown"));
+    assert_eq!(status.get("application.profile"), Some(""));
+    // With a Prefix, whether the application is installed depends on the unreadable profile.
+    std::fs::create_dir_all(dirs.root().join("data/environments/default/prefix")).unwrap();
+    let status = dirs.run(&["status"]);
+    assert_eq!(status.first("status").get("state"), Some("unknown"));
+    assert_eq!(status.first("status").get("installed"), Some("unknown"));
     let get = dirs.run(&["config", "get"]);
     assert_eq!(get.error_codes(), ["config/unreadable"]);
 }
@@ -262,10 +271,12 @@ fn status_watch_reports_now_and_again_only_on_a_change() {
     // Nothing changes, so nothing more is reported.
     let quiet = yal::status::WATCH_INTERVAL * 3;
     assert_eq!(watch.next(quiet), None, "a record without a change");
-    // Something changes: the Environment now carries a stamp.
-    let env = dirs.root().join("data/environments/default");
-    std::fs::create_dir_all(&env).unwrap();
-    std::fs::write(env.join("stamp.toml"), "").unwrap();
+    // Something changes: the application's entry point appears in the Environment's Prefix.
+    let bin = dirs.root().join(
+        "data/environments/default/prefix/drive_c/users/someone/AppData/Local/YalStandIn/bin",
+    );
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("stand-in-launcher.exe"), "MZ").unwrap();
     let second = watch
         .next(Duration::from_secs(10))
         .expect("a status after the change");

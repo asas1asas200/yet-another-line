@@ -15,6 +15,13 @@ pub const SCHEMA: i64 = 1;
 /// The profiles built into yal, by identifier.
 pub const BUILT_IN: &[(&str, &str)] = &[("stand-in", include_str!("stand-in.toml"))];
 
+/// The identifiers of the built-in profiles, in the order of [`BUILT_IN`]: the values the
+/// `environment.*.profile` setting takes.
+pub const IDS: &[&str] = &["stand-in"];
+
+/// The profile an Environment uses unless the configuration names another.
+pub const DEFAULT: &str = "stand-in";
+
 /// One App profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
@@ -556,6 +563,9 @@ mod tests {
             let profile = Profile::parse(text).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(profile.id, *id);
         }
+        let ids: Vec<&str> = BUILT_IN.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, IDS);
+        assert!(IDS.contains(&DEFAULT));
     }
 
     #[test]

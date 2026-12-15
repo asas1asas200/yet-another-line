@@ -4,19 +4,21 @@
 //! command reports through records (see [`records`]); the Launcher window only runs commands and
 //! renders what they report.
 
+pub mod childenv;
 pub mod cli;
 pub mod codes;
 pub mod config;
+pub mod environment;
+pub mod http;
+pub mod installer;
 pub mod out;
 pub mod paths;
 pub mod procs;
 pub mod profile;
 pub mod progress;
+pub mod provision;
 pub mod records;
+pub mod registry;
 pub mod runtime;
 pub mod status;
 pub mod version;
-
-/// The name of the Environment v1 creates. Nothing below the Launcher window assumes it is the
-/// only one.
-pub const DEFAULT_ENVIRONMENT: &str = "default";

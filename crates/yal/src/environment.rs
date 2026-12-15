@@ -1,0 +1,379 @@
+//! An Environment: one Prefix that hosts one application per App profile, under a name, with the
+//! stamp its last Provisioning left. v1 creates one, `default`; nothing here assumes it is the
+//! only one.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use toml_edit::{DocumentMut, value};
+
+use crate::config::Config;
+use crate::out::Failure;
+use crate::paths::Paths;
+use crate::profile::Profile;
+use crate::registry::Hive;
+
+/// The Environment v1 creates and uses.
+pub const DEFAULT: &str = "default";
+/// The setting that names an Environment's App profile; `*` is the Environment's name.
+pub const PROFILE_SETTING: &str = "environment.*.profile";
+
+/// The key of the profile setting for one Environment.
+pub fn profile_key(name: &str) -> String {
+    PROFILE_SETTING.replace('*', name)
+}
+
+/// One Environment's places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Environment {
+    /// Its name.
+    pub name: String,
+    /// Its directory.
+    pub dir: PathBuf,
+}
+
+impl Environment {
+    /// The Environment with this name; it need not exist yet.
+    pub fn new(paths: &Paths, name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            dir: paths.environment(name),
+        }
+    }
+
+    /// The Prefix: `WINEPREFIX` of every process of the Environment.
+    pub fn prefix(&self) -> PathBuf {
+        self.dir.join("prefix")
+    }
+
+    /// The file the last successful Provisioning wrote.
+    pub fn stamp_file(&self) -> PathBuf {
+        self.dir.join("stamp.toml")
+    }
+
+    /// The App profile the configuration names for this Environment.
+    pub fn profile(&self, config: &Config) -> Profile {
+        let id = config.value(&profile_key(&self.name));
+        // The setting only takes built-in identifiers; an unreadable value gave way to the
+        // default already.
+        Profile::built_in(&id).unwrap_or_else(|| panic!("no built-in profile {id:?}"))
+    }
+
+    /// The Prefix's registry hive of the user, as the wine server last wrote it.
+    pub fn user_hive(&self) -> Hive {
+        Hive::read(&self.prefix().join("user.reg")).unwrap_or_default()
+    }
+
+    /// The Prefix's machine-wide registry hive, as the wine server last wrote it.
+    pub fn system_hive(&self) -> Hive {
+        Hive::read(&self.prefix().join("system.reg")).unwrap_or_default()
+    }
+
+    /// The Windows user's profile directory in the Prefix (`C:\users\NAME`): the one named after
+    /// the Unix user, else the only one there is.
+    fn user_profile(&self) -> Option<PathBuf> {
+        let users = self.prefix().join("drive_c/users");
+        if let Some(user) = std::env::var_os("USER")
+            && users.join(&user).is_dir()
+        {
+            return Some(users.join(user));
+        }
+        let mut found: Vec<PathBuf> = fs::read_dir(&users)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name() != "Public" && e.path().is_dir())
+            .map(|e| e.path())
+            .collect();
+        (found.len() == 1).then(|| found.remove(0))
+    }
+
+    /// Where a Windows path of the Prefix lies on the Host. `%LOCALAPPDATA%`, `%APPDATA%` and
+    /// `%USERPROFILE%` stand for the user's folders; `C:\` is the Prefix's `drive_c`. Each part is
+    /// matched without regard to case, as Windows does. `None` when it does not exist.
+    pub fn host_path(&self, windows: &str) -> Option<PathBuf> {
+        let (base, rest) = if let Some(rest) = strip_prefix_ignore_case(windows, "%LOCALAPPDATA%") {
+            (self.user_profile()?.join("AppData/Local"), rest)
+        } else if let Some(rest) = strip_prefix_ignore_case(windows, "%APPDATA%") {
+            (self.user_profile()?.join("AppData/Roaming"), rest)
+        } else if let Some(rest) = strip_prefix_ignore_case(windows, "%USERPROFILE%") {
+            (self.user_profile()?, rest)
+        } else {
+            let rest = strip_prefix_ignore_case(windows, "C:")?;
+            (self.prefix().join("drive_c"), rest)
+        };
+        rest.split('\\')
+            .filter(|part| !part.is_empty())
+            .try_fold(base, |dir, part| find_ignore_case(&dir, part))
+    }
+
+    /// The application's entry point on the Host, when it is installed.
+    pub fn entry(&self, profile: &Profile) -> Option<PathBuf> {
+        self.host_path(&profile.entry.path).filter(|p| p.is_file())
+    }
+
+    /// The installed application's version, read as the profile says.
+    pub fn installed_version(&self, profile: &Profile) -> Option<String> {
+        version_in(&self.user_hive(), profile)
+    }
+}
+
+/// The application's version in a user hive, read as the profile says.
+pub fn version_in(hive: &Hive, profile: &Profile) -> Option<String> {
+    hive.text(
+        &profile.version.registry_key,
+        &profile.version.registry_value,
+    )
+    .filter(|v| !v.is_empty())
+    .map(str::to_owned)
+}
+
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+}
+
+/// The entry of `dir` whose name matches `name` without regard to case; the exact name first.
+fn find_ignore_case(dir: &Path, name: &str) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if exact.exists() {
+        return Some(exact);
+    }
+    fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
+        .map(|e| e.path())
+}
+
+/// Writes a file of the Environment whole or not at all: into `<name>.<pid>` beside it, synced,
+/// then renamed into place. A run killed meanwhile leaves the temporary file, which the next
+/// Provisioning removes.
+pub fn write_atomically(path: &Path, text: &str) -> Result<(), Failure> {
+    let tmp = path.with_extension(format!(
+        "{}.{}",
+        path.extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    let result = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(|e| {
+        Failure::new(
+            crate::codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+            format!("{}: {e}", path.display()),
+        )
+    })
+}
+
+/// What the last successful Provisioning of an Environment did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// It made the Environment ready for the first time.
+    Fresh,
+    /// It applied steps to an Environment that had been ready before.
+    Refreshed,
+    /// It found an Environment another yal build or Runtime had made ready, and needed to apply
+    /// nothing.
+    Current,
+}
+
+impl Outcome {
+    /// The outcome's name in the stamp and in records.
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Fresh => "fresh",
+            Outcome::Refreshed => "refreshed",
+            Outcome::Current => "current",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        [Self::Fresh, Self::Refreshed, Self::Current]
+            .into_iter()
+            .find(|o| o.name() == name)
+    }
+}
+
+/// The stamp an Environment's last successful Provisioning wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    /// The yal build, as `yal --version` names it.
+    pub yal: String,
+    /// The Runtime's identifier.
+    pub runtime: String,
+    /// The Runtime's Wine version.
+    pub wine: String,
+    /// The App profile's identifier.
+    pub profile: String,
+    /// What that Provisioning did.
+    pub outcome: Outcome,
+}
+
+/// The state of an Environment's stamp, as `yal status` reports it in `stamp`.
+pub mod stamp_state {
+    /// This build made the Environment ready for the first time.
+    pub const FRESH: &str = "fresh";
+    /// This build made ready again an Environment that had been ready.
+    pub const REFRESHED: &str = "refreshed";
+    /// This build found nothing to do in an Environment another build or Runtime made ready.
+    pub const CURRENT: &str = "current";
+    /// Another yal build, another Runtime or Wine version, or another App profile provisioned it
+    /// last.
+    pub const FOREIGN: &str = "foreign";
+    /// There is no stamp, it cannot be read, or the selected Runtime or the profile cannot be
+    /// told.
+    pub const UNKNOWN: &str = "unknown";
+}
+
+/// What would provision an Environment now: the selected Runtime, the Wine version it answers
+/// with, and the App profile. A stamp written with anything else is foreign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection<'a> {
+    /// The Runtime's identifier.
+    pub runtime: &'a str,
+    /// Its Wine version.
+    pub wine: &'a str,
+    /// The App profile's identifier.
+    pub profile: &'a str,
+}
+
+impl Stamp {
+    /// Reads an Environment's stamp.
+    pub fn read(environment: &Environment) -> Option<Self> {
+        let doc: DocumentMut = fs::read_to_string(environment.stamp_file())
+            .ok()?
+            .parse()
+            .ok()?;
+        let text = |key: &str| doc.get(key).and_then(|i| i.as_str()).map(str::to_owned);
+        Some(Self {
+            yal: text("yal")?,
+            runtime: text("runtime")?,
+            wine: text("wine")?,
+            profile: text("profile")?,
+            outcome: Outcome::from_name(&text("outcome")?)?,
+        })
+    }
+
+    /// Writes the stamp atomically.
+    pub fn write(&self, environment: &Environment) -> Result<(), Failure> {
+        let mut doc = DocumentMut::new();
+        doc.insert("yal", value(self.yal.as_str()));
+        doc.insert("runtime", value(self.runtime.as_str()));
+        doc.insert("wine", value(self.wine.as_str()));
+        doc.insert("profile", value(self.profile.as_str()));
+        doc.insert("outcome", value(self.outcome.name()));
+        write_atomically(&environment.stamp_file(), &doc.to_string())
+    }
+
+    /// The stamp's state for this yal build and what is selected now (`None` when that cannot
+    /// be told, which leaves the state unknown).
+    pub fn state(stamp: Option<&Self>, now: Option<Selection<'_>>) -> &'static str {
+        let (Some(stamp), Some(now)) = (stamp, now) else {
+            return stamp_state::UNKNOWN;
+        };
+        if stamp.yal != crate::version::VERSION
+            || stamp.runtime != now.runtime
+            || stamp.wine != now.wine
+            || stamp.profile != now.profile
+        {
+            return stamp_state::FOREIGN;
+        }
+        match stamp.outcome {
+            Outcome::Fresh => stamp_state::FRESH,
+            Outcome::Refreshed => stamp_state::REFRESHED,
+            Outcome::Current => stamp_state::CURRENT,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn environment() -> (tempfile::TempDir, Environment) {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Environment {
+            name: "default".into(),
+            dir: dir.path().to_owned(),
+        };
+        (dir, env)
+    }
+
+    #[test]
+    fn windows_paths_are_found_on_the_host_without_regard_to_case() {
+        let (_dir, env) = environment();
+        let local = env
+            .prefix()
+            .join("drive_c/users/someone/AppData/Local/YalStandIn/bin");
+        fs::create_dir_all(&local).unwrap();
+        fs::write(local.join("stand-in-launcher.exe"), b"MZ").unwrap();
+        fs::create_dir_all(env.prefix().join("drive_c/users/Public")).unwrap();
+        let found = env
+            .host_path(r"%LOCALAPPDATA%\yalstandin\BIN\Stand-In-Launcher.exe")
+            .unwrap();
+        assert_eq!(found, local.join("stand-in-launcher.exe"));
+        assert_eq!(
+            env.host_path(r"c:\users").unwrap(),
+            env.prefix().join("drive_c/users")
+        );
+        assert_eq!(env.host_path(r"%LOCALAPPDATA%\Missing\x.exe"), None);
+        assert_eq!(env.host_path(r"D:\x"), None);
+    }
+
+    #[test]
+    fn the_stamp_state_follows_the_build_the_runtime_and_the_profile() {
+        let (_dir, env) = environment();
+        let now = Selection {
+            runtime: "rt",
+            wine: "11.21",
+            profile: "stand-in",
+        };
+        assert_eq!(Stamp::state(None, Some(now)), stamp_state::UNKNOWN);
+        let stamp = Stamp {
+            yal: crate::version::VERSION.to_owned(),
+            runtime: "rt".into(),
+            wine: "11.21".into(),
+            profile: "stand-in".into(),
+            outcome: Outcome::Fresh,
+        };
+        stamp.write(&env).unwrap();
+        let read = Stamp::read(&env).unwrap();
+        assert_eq!(read, stamp);
+        assert_eq!(Stamp::state(Some(&read), Some(now)), stamp_state::FRESH);
+        // Another Runtime, another Wine under the same Runtime (a System runtime the
+        // distribution upgraded), another profile: each is foreign.
+        for other in [
+            Selection {
+                runtime: "other",
+                ..now
+            },
+            Selection {
+                wine: "10.0",
+                ..now
+            },
+            Selection {
+                profile: "line",
+                ..now
+            },
+        ] {
+            assert_eq!(Stamp::state(Some(&read), Some(other)), stamp_state::FOREIGN);
+        }
+        assert_eq!(Stamp::state(Some(&read), None), stamp_state::UNKNOWN);
+        let older = Stamp {
+            yal: "0.0.1+000000000000".into(),
+            ..stamp.clone()
+        };
+        assert_eq!(Stamp::state(Some(&older), Some(now)), stamp_state::FOREIGN);
+        fs::write(env.stamp_file(), "not = = toml").unwrap();
+        assert_eq!(Stamp::read(&env), None);
+    }
+}

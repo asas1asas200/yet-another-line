@@ -1,0 +1,1007 @@
+//! Provisioning: the ordered steps that make an Environment ready (spec, Environment and
+//! Provisioning). Each step has a `check`, quick and free of side effects, that answers satisfied,
+//! not satisfied or cannot tell, and an `apply` that is idempotent, safe to interrupt and run
+//! again, and reports progress. The engine runs every check, then applies only the steps that
+//! need it, in order, and stops at the first that fails, naming it.
+//!
+//! Registry changes are made through Wine and count as applied only once the wine server has
+//! written them out: every step that changes the Prefix waits for the wine server to end.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use toml_edit::{DocumentMut, value};
+
+use crate::childenv;
+use crate::codes;
+use crate::config::Config;
+use crate::environment::{Environment, Outcome, Selection, Stamp};
+use crate::installer;
+use crate::out::{Failure, Out};
+use crate::paths::Paths;
+use crate::procs;
+use crate::profile::Profile;
+use crate::progress::Progress;
+use crate::records::Record;
+use crate::runtime::manifest::Manifest;
+use crate::runtime::{self, Choice, Runtime};
+
+/// The record kind each step is reported with.
+pub const STEP_RECORD: &str = "step";
+/// The record kind that ends a successful Provisioning.
+pub const DONE_RECORD: &str = "provision";
+
+/// A step's states in `step` records.
+pub mod state {
+    /// The check found nothing to do.
+    pub const SATISFIED: &str = "satisfied";
+    /// The check found something to do.
+    pub const NEEDED: &str = "needed";
+    /// The check could not tell; the step is applied.
+    pub const UNKNOWN: &str = "unknown";
+    /// The step is being applied.
+    pub const APPLYING: &str = "applying";
+    /// The step was applied and its check is satisfied now.
+    pub const APPLIED: &str = "applied";
+    /// Applying the step failed; Provisioning stopped there.
+    pub const FAILED: &str = "failed";
+}
+
+/// How long `wineboot` may take to create a Prefix.
+const PREFIX_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a registry change through Wine may take.
+const REGISTRY_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long processes left in the Prefix by an interrupted run may take to end by themselves.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Prefixes being created start with this; one left by an interrupted run is removed.
+const PARTIAL_PREFIX: &str = "prefix.partial-";
+
+/// What a step's check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    /// Nothing to do.
+    Satisfied,
+    /// Something to do, and why.
+    Needed(String),
+    /// It cannot tell, and why; the step is applied.
+    Unknown(String),
+}
+
+/// What every step works with.
+#[derive(Debug)]
+pub struct Context<'a> {
+    /// yal's directories.
+    pub paths: &'a Paths,
+    /// The Environment being provisioned.
+    pub environment: Environment,
+    /// Its App profile.
+    pub profile: Profile,
+    /// The Runtime the configuration selects.
+    pub choice: Choice,
+    /// That Runtime as it is on the Host now.
+    pub runtime: Runtime,
+}
+
+impl Context<'_> {
+    fn wine(&self) -> Result<&Path, Failure> {
+        self.runtime.wine.as_deref().ok_or_else(|| {
+            Failure::new(
+                codes::RUNTIME_NOT_FOUND,
+                format!("{} is not there", self.runtime.id),
+            )
+        })
+    }
+
+    /// A Wine command in `prefix`, with Wine's menu builder off and `overrides` added.
+    fn wine_command(&self, prefix: &Path, overrides: &str) -> Result<Command, Failure> {
+        let mut command = childenv::wine_command(self.wine()?, prefix, overrides);
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+        Ok(command)
+    }
+
+    /// Sets a text value under `HKEY_CURRENT_USER` through Wine and waits until it is written out.
+    fn set_user_value(&self, key: &str, name: &str, data: &str) -> Result<(), Failure> {
+        let prefix = self.environment.prefix();
+        set_value(self, &prefix, key, name, data)
+    }
+}
+
+fn set_value(
+    cx: &Context<'_>,
+    prefix: &Path,
+    key: &str,
+    name: &str,
+    data: &str,
+) -> Result<(), Failure> {
+    let mut command = cx.wine_command(prefix, "")?;
+    command.args([
+        "reg",
+        "add",
+        &format!("HKCU\\{key}"),
+        "/v",
+        name,
+        "/t",
+        "REG_SZ",
+        "/d",
+        data,
+        "/f",
+    ]);
+    let status = run(
+        command,
+        prefix,
+        REGISTRY_TIMEOUT,
+        codes::PROVISION_REGISTRY_FAILED,
+    )?;
+    if !status.success() {
+        return Err(Failure::new(
+            codes::PROVISION_REGISTRY_FAILED,
+            format!("reg add {key} {name} failed ({status})"),
+        ));
+    }
+    wait_until_written(prefix, codes::PROVISION_REGISTRY_FAILED)
+}
+
+/// Waits until every process of `prefix` has ended, the wine server last: it writes the registry
+/// out as it ends, so a change counts as applied only after this (spec, Provisioning). Any Runtime
+/// works this way, whether or not a `wineserver` program can be found beside its `wine`.
+fn wait_until_written(prefix: &Path, code: crate::codes::Code) -> Result<(), Failure> {
+    let deadline = Instant::now() + REGISTRY_TIMEOUT;
+    loop {
+        let left = procs::members(prefix);
+        if left.is_empty() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            end_processes(prefix);
+            return Err(Failure::new(
+                code,
+                format!(
+                    "{} programs of the Prefix did not end within {} seconds",
+                    left.len(),
+                    REGISTRY_TIMEOUT.as_secs()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Runs a command to its end, at most `timeout`; on timeout it and every process of `prefix` are
+/// ended.
+fn run(
+    mut command: Command,
+    prefix: &Path,
+    timeout: Duration,
+    code: crate::codes::Code,
+) -> Result<ExitStatus, Failure> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|e| Failure::new(code, format!("{program}: {e}")))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                end_processes(prefix);
+                return Err(Failure::new(
+                    code,
+                    format!(
+                        "{program} did not finish within {} seconds",
+                        timeout.as_secs()
+                    ),
+                ));
+            }
+            Err(e) => return Err(Failure::new(code, format!("{program}: {e}"))),
+        }
+    }
+}
+
+/// Ends every process of a Prefix, and waits until they are gone: first the wine server, which
+/// writes the registry out as it ends and takes the programs connected to it along, then by
+/// force whatever is left.
+fn end_processes(prefix: &Path) {
+    let servers: Vec<procs::Process> = procs::members(prefix)
+        .into_iter()
+        .filter(|p| p.comm.starts_with("wineserver"))
+        .collect();
+    for server in &servers {
+        if let Some(pid) = rustix::process::Pid::from_raw(server.pid as i32) {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        }
+    }
+    if !servers.is_empty() {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !procs::members(prefix).is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    kill_and_wait(|| procs::members(prefix));
+}
+
+/// Kills the processes `find` finds, again for any that appear meanwhile, until it finds none or
+/// ten seconds have passed.
+fn kill_and_wait(find: impl Fn() -> Vec<procs::Process>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let processes = find();
+        if processes.is_empty() || Instant::now() >= deadline {
+            return;
+        }
+        for process in processes {
+            if let Some(pid) = rustix::process::Pid::from_raw(process.pid as i32) {
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// One Provisioning step.
+pub trait Step {
+    /// Its name in records.
+    fn id(&self) -> &'static str;
+    /// Whether it needs applying. Quick, and changes nothing.
+    fn check(&self, cx: &Context<'_>) -> Check;
+    /// Makes the check satisfied. Idempotent, and safe to interrupt and run again.
+    fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure>;
+    /// Whether applying it changes the Prefix, so that nothing else may run in it meanwhile.
+    fn changes_prefix(&self) -> bool {
+        true
+    }
+}
+
+/// The Runtime the configuration selects is present and answers.
+#[derive(Debug)]
+pub struct RuntimeStep;
+
+impl Step for RuntimeStep {
+    fn id(&self) -> &'static str {
+        "runtime"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        match &cx.runtime.wine {
+            None => Check::Needed(format!("{} is not there", cx.runtime.id)),
+            Some(wine) => match runtime::wine_version(wine) {
+                Ok(_) => Check::Satisfied,
+                Err(why) => Check::Needed(why),
+            },
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        let id = match &cx.choice {
+            Choice::Recommended => None,
+            Choice::Managed(id) => Some(id.clone()),
+            Choice::System | Choice::Path(_) => {
+                return Err(Failure::new(
+                    codes::RUNTIME_NOT_FOUND,
+                    format!(
+                        "{} is not there, and yal installs only Managed runtimes",
+                        cx.runtime.id
+                    ),
+                ));
+            }
+        };
+        let manifest = Manifest::load()?;
+        let entry = match &id {
+            None => manifest.recommended(),
+            Some(id) => manifest.get(id).ok_or_else(|| {
+                Failure::new(
+                    codes::RUNTIME_NOT_FOUND,
+                    format!("{id} is not installed, and the manifest does not name it"),
+                )
+            })?,
+        }
+        .clone();
+        runtime::install(cx.paths, &entry, out)?;
+        cx.runtime = runtime::resolve(cx.paths, &manifest.recommended, &cx.choice);
+        Ok(())
+    }
+
+    fn changes_prefix(&self) -> bool {
+        false
+    }
+}
+
+/// The Prefix exists, is 64-bit, and has Wine's menu builder switched off for good.
+#[derive(Debug)]
+pub struct PrefixStep;
+
+/// The registry key and value that switch Wine's menu builder off in a Prefix.
+const DLL_OVERRIDES: &str = r"Software\Wine\DllOverrides";
+const MENU_BUILDER: &str = "winemenubuilder.exe";
+
+impl Step for PrefixStep {
+    fn id(&self) -> &'static str {
+        "prefix"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let env = &cx.environment;
+        if !env.prefix().join("system.reg").is_file() {
+            return Check::Needed("the Prefix does not exist".into());
+        }
+        if env.system_hive().arch.as_deref() != Some("win64") {
+            return Check::Needed("the Prefix is not 64-bit".into());
+        }
+        match env.user_hive().text(DLL_OVERRIDES, MENU_BUILDER) {
+            Some("") => Check::Satisfied,
+            _ => Check::Needed("Wine's menu builder is not switched off in the Prefix".into()),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        let mut progress = Progress::new("prefix", 0);
+        progress.set(0, out);
+        remove_partial_prefixes(&cx.environment);
+        let prefix = cx.environment.prefix();
+        if prefix.join("system.reg").is_file() {
+            // A Prefix that exists keeps what is in it; only the setting is added.
+            if cx.environment.system_hive().arch.as_deref() != Some("win64") {
+                return Err(Failure::new(
+                    codes::PROVISION_PREFIX_FAILED,
+                    format!("{} is not a 64-bit Prefix", prefix.display()),
+                ));
+            }
+            return cx.set_user_value(DLL_OVERRIDES, MENU_BUILDER, "");
+        }
+        if prefix.exists() {
+            // Something that is not a Prefix holds its place. It may hold someone's files, so it
+            // is left alone.
+            return Err(Failure::new(
+                codes::PROVISION_PREFIX_FAILED,
+                format!(
+                    "{} exists but is not a Prefix (it has no system.reg): move it away",
+                    prefix.display()
+                ),
+            ));
+        }
+        // A new Prefix is made under a temporary name and appears under its own only when it is
+        // complete, so an interrupted run never leaves a half-made Prefix in its place.
+        let partial = cx
+            .environment
+            .dir
+            .join(format!("{PARTIAL_PREFIX}{}", std::process::id()));
+        let result = create_prefix(cx, &partial);
+        if result.is_err() {
+            end_processes(&partial);
+            let _ = fs::remove_dir_all(&partial);
+        }
+        result?;
+        fs::rename(&partial, &prefix).map_err(|e| {
+            Failure::new(
+                codes::PROVISION_PREFIX_FAILED,
+                format!("{}: {e}", prefix.display()),
+            )
+        })?;
+        progress.finish(out);
+        Ok(())
+    }
+}
+
+/// The variables through which Wine finds the Host's personal folders, besides `HOME`.
+const HOST_FOLDER_VARIABLES: [&str; 4] = [
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+];
+
+fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
+    // Making a Prefix, Wine links its personal folders (Desktop, Documents and the others) to the
+    // Host's folders of the same purpose, found through the home directory, and writes into them
+    // (`Pictures/Screenshots`). So `wineboot` gets an empty home of its own, and the Prefix's
+    // folders are made inside it. Which are shared with the Host is the Shared folders step's to
+    // decide.
+    let home = partial.join(".yal-home");
+    let fail = |path: &Path, e: std::io::Error| {
+        Failure::new(
+            codes::PROVISION_PREFIX_FAILED,
+            format!("{}: {e}", path.display()),
+        )
+    };
+    fs::create_dir_all(&home).map_err(|e| fail(&home, e))?;
+    // No Mono and no Gecko: their installers would prompt, and LINE needs neither.
+    let mut command = cx.wine_command(partial, "mscoree,mshtml=")?;
+    command
+        .env("WINEARCH", "win64")
+        .env("HOME", &home)
+        .args(["wineboot", "--init"]);
+    for name in HOST_FOLDER_VARIABLES {
+        command.env_remove(name);
+    }
+    let status = run(
+        command,
+        partial,
+        PREFIX_TIMEOUT,
+        codes::PROVISION_PREFIX_FAILED,
+    )?;
+    if !status.success() {
+        return Err(Failure::new(
+            codes::PROVISION_PREFIX_FAILED,
+            format!("wineboot --init failed ({status})"),
+        ));
+    }
+    wait_until_written(partial, codes::PROVISION_PREFIX_FAILED)?;
+    fs::remove_dir_all(&home).map_err(|e| fail(&home, e))?;
+    keep_folders_inside(partial)?;
+    set_value(cx, partial, DLL_OVERRIDES, MENU_BUILDER, "")
+}
+
+/// Turns any link from the new Prefix's personal folders to a place outside it into a folder of
+/// the Prefix: a second guard, should a Wine find the Host's folders by another way than the home
+/// directory.
+fn keep_folders_inside(prefix: &Path) -> Result<(), Failure> {
+    let fail = |path: &Path, e: std::io::Error| {
+        Failure::new(
+            codes::PROVISION_PREFIX_FAILED,
+            format!("{}: {e}", path.display()),
+        )
+    };
+    let users = prefix.join("drive_c/users");
+    let Ok(profiles) = fs::read_dir(&users) else {
+        return Ok(());
+    };
+    for profile in profiles.filter_map(Result::ok) {
+        let Ok(folders) = fs::read_dir(profile.path()) else {
+            continue;
+        };
+        for folder in folders.filter_map(Result::ok) {
+            let path = folder.path();
+            let Ok(target) = fs::read_link(&path) else {
+                continue;
+            };
+            let target = if target.is_absolute() {
+                target
+            } else {
+                profile.path().join(target)
+            };
+            if !target.starts_with(prefix) {
+                fs::remove_file(&path).map_err(|e| fail(&path, e))?;
+                fs::create_dir(&path).map_err(|e| fail(&path, e))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Removes the Prefixes interrupted runs were making, after ending what still runs in them. Their
+/// programs are found in the process table by the temporary Prefix's name, so that one which has
+/// not made its directory yet is ended too; the search is repeated until it finds nothing, since a
+/// program that was just starting can make its directory after it has been removed.
+fn remove_partial_prefixes(environment: &Environment) {
+    let start = environment.dir.join(PARTIAL_PREFIX);
+    for _ in 0..10 {
+        let processes = procs::members_of_prefixes_starting(&start);
+        let dirs: Vec<PathBuf> = fs::read_dir(&environment.dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter(|e| e.file_name().to_string_lossy().starts_with(PARTIAL_PREFIX))
+                    .map(|e| e.path())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if processes.is_empty() && dirs.is_empty() {
+            return;
+        }
+        kill_and_wait(|| procs::members_of_prefixes_starting(&start));
+        for dir in dirs {
+            let _ = fs::remove_dir_all(dir);
+        }
+        // A program that was starting when it was looked for shows itself in this time.
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// Wine's graphics driver is X11 (ADR 0004).
+#[derive(Debug)]
+pub struct GraphicsStep;
+
+const DRIVERS: &str = r"Software\Wine\Drivers";
+
+impl Step for GraphicsStep {
+    fn id(&self) -> &'static str {
+        "graphics"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        match cx.environment.user_hive().text(DRIVERS, "Graphics") {
+            Some(driver) if driver.eq_ignore_ascii_case("x11") => Check::Satisfied,
+            Some(other) => Check::Needed(format!("the graphics driver is {other}")),
+            None => Check::Needed("no graphics driver is set".into()),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        cx.set_user_value(DRIVERS, "Graphics", "x11")
+    }
+}
+
+/// The application is installed as its App profile says.
+#[derive(Debug)]
+pub struct ApplicationStep;
+
+impl Step for ApplicationStep {
+    fn id(&self) -> &'static str {
+        "application"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let env = &cx.environment;
+        if env.entry(&cx.profile).is_none() {
+            return Check::Needed(format!("{} is not installed", cx.profile.name));
+        }
+        if env.installed_version(&cx.profile).is_none() {
+            return Check::Needed(format!("{}'s version cannot be read", cx.profile.name));
+        }
+        // The installer's files can be there although it did not finish: it failed after
+        // writing them, or the run was interrupted before its end was recorded.
+        if installed_profile(env).as_deref() != Some(cx.profile.id.as_str()) {
+            return Check::Needed(format!(
+                "no install of {} is recorded as complete",
+                cx.profile.name
+            ));
+        }
+        Check::Satisfied
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        let installer = &cx.profile.installer;
+        let downloads = cx.paths.downloads().join(&cx.profile.id);
+        let fetched = installer::fetch(installer, &downloads, out)?;
+        let mut progress = Progress::new("install", 0);
+        progress.set(0, out);
+        let prefix = cx.environment.prefix();
+        let mut command = cx.wine_command(&prefix, "")?;
+        command.arg(&fetched.path).args(&installer.arguments);
+        let result = run(
+            command,
+            &prefix,
+            installer.timeout,
+            codes::PROVISION_INSTALL_FAILED,
+        )
+        .and_then(|status| {
+            if status.success() {
+                Ok(())
+            } else {
+                Err(Failure::new(
+                    codes::PROVISION_INSTALL_FAILED,
+                    format!("the installer of {} ended with {status}", cx.profile.name),
+                ))
+            }
+        })
+        .and_then(|()| wait_until_written(&prefix, codes::PROVISION_INSTALL_FAILED));
+        if let Err(failure) = result {
+            // The kept download may be what failed; the next run fetches it again.
+            installer::forget(&fetched);
+            return Err(failure);
+        }
+        progress.finish(out);
+        write_installed(
+            &cx.environment,
+            &cx.profile.id,
+            &installer.url,
+            &fetched.sha256,
+        )
+    }
+}
+
+/// The steps of v1, in order.
+pub fn steps() -> Vec<Box<dyn Step>> {
+    vec![
+        Box::new(RuntimeStep),
+        Box::new(PrefixStep),
+        Box::new(GraphicsStep),
+        Box::new(ApplicationStep),
+    ]
+}
+
+/// The file that records which installer installed the application, for the Diagnostic report:
+/// nothing pins an installer's checksum, so the one that ran is recorded instead.
+pub const INSTALLED_FILE: &str = "installed.toml";
+
+/// The profile of the last install recorded as complete, from `installed.toml`.
+fn installed_profile(environment: &Environment) -> Option<String> {
+    let doc: DocumentMut = fs::read_to_string(environment.dir.join(INSTALLED_FILE))
+        .ok()?
+        .parse()
+        .ok()?;
+    doc.get("profile")?.as_str().map(str::to_owned)
+}
+
+fn write_installed(
+    environment: &Environment,
+    profile: &str,
+    url: &str,
+    sha256: &str,
+) -> Result<(), Failure> {
+    let mut doc = DocumentMut::new();
+    doc.insert("profile", value(profile));
+    doc.insert("installer", value(url));
+    doc.insert("sha256", value(sha256));
+    crate::environment::write_atomically(&environment.dir.join(INSTALLED_FILE), &doc.to_string())
+}
+
+/// Removes the temporary files an interrupted run left while it wrote the stamp or
+/// `installed.toml` (`stamp.toml.<pid>`, `installed.toml.<pid>`).
+fn remove_temporary_files(environment: &Environment) {
+    let Ok(entries) = fs::read_dir(&environment.dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let temporary = ["stamp.toml.", "installed.toml."].iter().any(|start| {
+            name.strip_prefix(start)
+                .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        });
+        if temporary {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn step_record(id: &str, state: &str, reason: &str) -> Record {
+    Record::new(STEP_RECORD)
+        .field("id", id)
+        .field("state", state)
+        .field("reason", reason)
+}
+
+/// Waits, up to a limit, for the processes an interrupted run left in the Prefix to end.
+fn wait_until_idle(prefix: &Path, out: &mut Out) -> Result<(), Failure> {
+    if procs::members(prefix).is_empty() {
+        return Ok(());
+    }
+    Progress::new("wait", 0).set(0, out);
+    let deadline = Instant::now() + IDLE_TIMEOUT;
+    while Instant::now() < deadline {
+        if procs::members(prefix).is_empty() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(Failure::new(
+        codes::PROVISION_PREFIX_BUSY,
+        format!(
+            "{} programs still run in {}",
+            procs::members(prefix).len(),
+            prefix.display()
+        ),
+    ))
+}
+
+/// `yal provision`: makes the Environment ready, then writes its stamp.
+pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    let config = Config::load(paths)?;
+    let environment = Environment::new(paths, name);
+    fs::create_dir_all(&environment.dir).map_err(|e| {
+        Failure::new(
+            codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+            format!("{}: {e}", environment.dir.display()),
+        )
+    })?;
+    let _lock = lock(&environment, out)?;
+    // Whatever an interrupted run left goes first, whether or not a step needs applying now: a
+    // Prefix it was making, its temporary files, and the programs it left running in the Prefix,
+    // which could still be changing what the checks are about to read.
+    remove_partial_prefixes(&environment);
+    remove_temporary_files(&environment);
+    wait_until_idle(&environment.prefix(), out)?;
+    let choice = Choice::parse(&config.value(runtime::SETTING))
+        .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
+    // The recommended Runtime is the manifest's; a manifest that cannot be read fails the
+    // Runtime's step, like anything else that keeps the Runtime from being there.
+    let recommended = match choice {
+        Choice::Recommended => match Manifest::load() {
+            Ok(manifest) => manifest.recommended,
+            Err(failure) => {
+                out.record(&step_record(
+                    RuntimeStep.id(),
+                    state::FAILED,
+                    &failure.reason,
+                ));
+                return Err(failure);
+            }
+        },
+        _ => String::new(),
+    };
+    let mut cx = Context {
+        paths,
+        profile: environment.profile(&config),
+        runtime: runtime::resolve(paths, &recommended, &choice),
+        environment,
+        choice,
+    };
+    let applied = run_steps(&steps(), &mut cx, out)?;
+    let stamp = write_stamp(&cx, applied)?;
+    let now = Selection {
+        runtime: &cx.runtime.id,
+        wine: &stamp.wine,
+        profile: &cx.profile.id,
+    };
+    out.record(
+        &Record::new(DONE_RECORD)
+            .field("environment", &cx.environment.name)
+            .field("stamp", Stamp::state(Some(&stamp), Some(now))),
+    );
+    Ok(())
+}
+
+/// The engine: every check first, reported in order; then each step that is not satisfied is
+/// applied in order and checked again, and the first that fails stops Provisioning. Returns
+/// whether anything was applied.
+fn run_steps(
+    steps: &[Box<dyn Step>],
+    cx: &mut Context<'_>,
+    out: &mut Out,
+) -> Result<bool, Failure> {
+    let checks: Vec<Check> = steps.iter().map(|step| step.check(cx)).collect();
+    for (step, check) in steps.iter().zip(&checks) {
+        let (state, reason) = match check {
+            Check::Satisfied => (state::SATISFIED, ""),
+            Check::Needed(why) => (state::NEEDED, why.as_str()),
+            Check::Unknown(why) => (state::UNKNOWN, why.as_str()),
+        };
+        out.record(&step_record(step.id(), state, reason));
+    }
+    let mut applied = false;
+    for (step, check) in steps.iter().zip(&checks) {
+        if *check == Check::Satisfied {
+            continue;
+        }
+        let attempt = (|| {
+            if step.changes_prefix() {
+                wait_until_idle(&cx.environment.prefix(), out)?;
+            }
+            out.record(&step_record(step.id(), state::APPLYING, ""));
+            step.apply(cx, out)?;
+            match step.check(cx) {
+                Check::Satisfied => Ok(()),
+                Check::Needed(why) | Check::Unknown(why) => Err(Failure::new(
+                    codes::PROVISION_STEP_UNSATISFIED,
+                    format!("{} was applied, but {why}", step.id()),
+                )),
+            }
+        })();
+        if let Err(failure) = attempt {
+            out.record(&step_record(step.id(), state::FAILED, &failure.reason));
+            return Err(failure);
+        }
+        out.record(&step_record(step.id(), state::APPLIED, ""));
+        applied = true;
+    }
+    Ok(applied)
+}
+
+/// Writes the stamp unless nothing was applied and it already names this build and Runtime, so
+/// a run that finds everything ready changes nothing.
+fn write_stamp(cx: &Context<'_>, applied: bool) -> Result<Stamp, Failure> {
+    let previous = Stamp::read(&cx.environment);
+    let wine = cx
+        .runtime
+        .wine
+        .as_deref()
+        .and_then(|w| runtime::wine_version(w).ok())
+        .unwrap_or_default();
+    if let Some(previous) = &previous
+        && !applied
+        && previous.yal == crate::version::VERSION
+        && previous.runtime == cx.runtime.id
+        && previous.wine == wine
+        && previous.profile == cx.profile.id
+    {
+        return Ok(previous.clone());
+    }
+    // An Environment without a stamp had never been ready, whatever this run had left to do.
+    let outcome = match (&previous, applied) {
+        (None, _) => Outcome::Fresh,
+        (Some(_), true) => Outcome::Refreshed,
+        (Some(_), false) => Outcome::Current,
+    };
+    let stamp = Stamp {
+        yal: crate::version::VERSION.to_owned(),
+        runtime: cx.runtime.id.clone(),
+        wine,
+        profile: cx.profile.id.clone(),
+        outcome,
+    };
+    stamp.write(&cx.environment)?;
+    Ok(stamp)
+}
+
+/// One Provisioning of an Environment at a time; another reports that it waits, and waits.
+fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
+    let path = environment.dir.join(".provision.lock");
+    let fail = |e: std::io::Error| {
+        Failure::new(
+            codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+            format!("{}: {e}", path.display()),
+        )
+    };
+    // Opened without truncating, so a run that changes nothing leaves even the lock untouched.
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(fail)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => {
+            Progress::new("wait", 0).set(0, out);
+            file.lock().map_err(fail)?;
+        }
+        Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+    }
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+    impl Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A step that answers `check` until it has been applied, applying as `apply` says, and
+    /// writes what it is asked into `log`.
+    struct Fake {
+        id: &'static str,
+        check: Check,
+        apply: Apply,
+        log: Arc<Mutex<Vec<String>>>,
+        done: Cell<bool>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Apply {
+        Works,
+        Fails,
+        ChangesNothing,
+    }
+
+    impl Step for Fake {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn check(&self, _cx: &Context<'_>) -> Check {
+            self.log.lock().unwrap().push(format!("check {}", self.id));
+            if self.done.get() {
+                Check::Satisfied
+            } else {
+                self.check.clone()
+            }
+        }
+        fn apply(&self, _cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+            self.log.lock().unwrap().push(format!("apply {}", self.id));
+            match self.apply {
+                Apply::Works => {
+                    self.done.set(true);
+                    Ok(())
+                }
+                Apply::Fails => Err(Failure::new(codes::PROVISION_INSTALL_FAILED, "it broke")),
+                Apply::ChangesNothing => Ok(()),
+            }
+        }
+        fn changes_prefix(&self) -> bool {
+            false
+        }
+    }
+
+    /// Runs the engine over fake steps; returns its result, the steps' log and the records.
+    fn engine(
+        steps: &[(&'static str, Check, Apply)],
+    ) -> (Result<bool, Failure>, Vec<String>, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let mut cx = Context {
+            paths: &paths,
+            environment: Environment::new(&paths, "default"),
+            profile: Profile::built_in("stand-in").unwrap(),
+            choice: Choice::Recommended,
+            runtime: Runtime {
+                id: "rt".into(),
+                source: runtime::Source::Managed,
+                wine: None,
+            },
+        };
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let fakes: Vec<Box<dyn Step>> = steps
+            .iter()
+            .map(|(id, check, apply)| {
+                Box::new(Fake {
+                    id,
+                    check: check.clone(),
+                    apply: *apply,
+                    log: log.clone(),
+                    done: Cell::new(false),
+                }) as Box<dyn Step>
+            })
+            .collect();
+        let buf = Shared::default();
+        let mut out = Out::to(Box::new(buf.clone()));
+        let result = run_steps(&fakes, &mut cx, &mut out);
+        let records = String::from_utf8(buf.0.lock().unwrap().clone())
+            .unwrap()
+            .lines()
+            .filter_map(Record::parse)
+            .filter(|r| r.is(STEP_RECORD))
+            .map(|r| {
+                format!(
+                    "{} {}",
+                    r.get("id").unwrap_or_default(),
+                    r.get("state").unwrap_or_default()
+                )
+            })
+            .collect();
+        let log = log.lock().unwrap().clone();
+        (result, log, records)
+    }
+
+    #[test]
+    fn every_check_comes_first_and_only_what_is_not_satisfied_is_applied_in_order() {
+        let (result, log, records) = engine(&[
+            ("a", Check::Satisfied, Apply::Works),
+            ("b", Check::Unknown("cannot tell".into()), Apply::Works),
+            ("c", Check::Needed("missing".into()), Apply::Works),
+        ]);
+        assert!(result.unwrap(), "something was applied");
+        assert_eq!(
+            log,
+            [
+                "check a", "check b", "check c", "apply b", "check b", "apply c", "check c"
+            ]
+        );
+        assert_eq!(
+            records,
+            [
+                "a satisfied",
+                "b unknown",
+                "c needed",
+                "b applying",
+                "b applied",
+                "c applying",
+                "c applied"
+            ]
+        );
+        let (result, log, _) = engine(&[("a", Check::Satisfied, Apply::Works)]);
+        assert!(!result.unwrap(), "nothing was applied");
+        assert_eq!(log, ["check a"]);
+    }
+
+    #[test]
+    fn the_first_failed_step_stops_provisioning_and_is_named() {
+        let (result, log, records) = engine(&[
+            ("a", Check::Needed("x".into()), Apply::Fails),
+            ("b", Check::Needed("y".into()), Apply::Works),
+        ]);
+        assert_eq!(result.unwrap_err().code.id(), "provision/install-failed");
+        assert_eq!(log, ["check a", "check b", "apply a"]);
+        assert_eq!(records, ["a needed", "b needed", "a applying", "a failed"]);
+        // A step whose check is still not satisfied after it was applied fails too.
+        let (result, _, records) =
+            engine(&[("a", Check::Needed("x".into()), Apply::ChangesNothing)]);
+        assert_eq!(result.unwrap_err().code.id(), "provision/step-unsatisfied");
+        assert_eq!(records, ["a needed", "a applying", "a failed"]);
+    }
+}

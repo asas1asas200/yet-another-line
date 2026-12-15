@@ -92,15 +92,15 @@ registry! {
     PATHS_RELATIVE_ROOT: "paths/relative-root" =>
         "YAL_ROOT is set to a relative path.",
         "Set YAL_ROOT to an absolute path, or unset it.";
+    DOWNLOAD_CACHE_FAILED: "download/cache-failed" =>
+        "A download could not be kept in the cache directory.",
+        "Check that the disk is not full and the cache directory is writable, then try again.";
     RUNTIME_BAD_MANIFEST: "runtime/bad-manifest" =>
         "The list of Runtimes yal can install could not be read.",
         "If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it.";
     RUNTIME_DOWNLOAD_FAILED: "runtime/download-failed" =>
         "The Runtime could not be downloaded.",
         "Check the network connection and any proxy settings, then try again; the download resumes where it stopped.";
-    RUNTIME_CACHE_FAILED: "runtime/cache-failed" =>
-        "The download could not be kept in the cache directory.",
-        "Check that the disk is not full and the cache directory is writable, then try again.";
     RUNTIME_CHECKSUM_MISMATCH: "runtime/checksum-mismatch" =>
         "The downloaded Runtime is not the one yal expects, so it was discarded.",
         "Try again. If it happens again, something between you and the server changes the file: report it.";
@@ -116,6 +116,30 @@ registry! {
     RUNTIME_NOT_RUNNABLE: "runtime/not-runnable" =>
         "That Runtime does not run on this system.",
         "Select another Runtime. A Wine you selected by path may not be a working Wine; a downloaded one may need a library this system lacks.";
+    APPLICATION_DOWNLOAD_FAILED: "application/download-failed" =>
+        "The application's installer could not be downloaded.",
+        "Check the network connection and any proxy settings, then try again.";
+    APPLICATION_REDIRECT_REFUSED: "application/redirect-refused" =>
+        "The installer's server sent yal to a host the App profile does not allow, so nothing was downloaded.",
+        "Try again later. If it happens again, report it with the host the reason names.";
+    PROVISION_ENVIRONMENT_UNWRITABLE: "provision/environment-unwritable" =>
+        "The Environment's directory could not be written.",
+        "Check that the disk is not full and the data directory is writable, then try again.";
+    PROVISION_PREFIX_BUSY: "provision/prefix-busy" =>
+        "Programs still run in the Environment, so it could not be changed.",
+        "Quit the application, wait a moment, then try again.";
+    PROVISION_PREFIX_FAILED: "provision/prefix-failed" =>
+        "The Environment's Prefix could not be created.",
+        "Check that the disk is not full and that `yal runtime list` shows the Runtime as ready, then try again.";
+    PROVISION_REGISTRY_FAILED: "provision/registry-failed" =>
+        "A setting could not be written to the Environment's registry.",
+        "Try again. If it happens again, report it with the reason.";
+    PROVISION_INSTALL_FAILED: "provision/install-failed" =>
+        "The application's installer did not finish successfully.",
+        "Try again; the installer is downloaded again. If it happens again, report it with the reason.";
+    PROVISION_STEP_UNSATISFIED: "provision/step-unsatisfied" =>
+        "A Provisioning step ran, but the Environment is still not as it should be.",
+        "Report it with the reason: the step or the App profile needs a fix.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

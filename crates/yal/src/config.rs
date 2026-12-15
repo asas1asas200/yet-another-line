@@ -70,6 +70,13 @@ pub const SETTINGS: &[Setting] = &[
         summary: "The Runtime applications run on: recommended, system, the identifier of a \
                   Managed runtime, or the absolute path of a Wine.",
     },
+    Setting {
+        key: crate::environment::PROFILE_SETTING,
+        kind: Kind::Choice(crate::profile::IDS),
+        default: crate::profile::DEFAULT,
+        restart: true,
+        summary: "The App profile of an Environment: which application it installs and runs.",
+    },
 ];
 
 /// The names a `*` segment stands for that `config get` lists even when the file has none.

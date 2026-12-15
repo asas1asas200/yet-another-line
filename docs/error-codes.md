@@ -58,6 +58,14 @@ YAL_ROOT is set to a relative path.
 
 **What to do:** Set YAL_ROOT to an absolute path, or unset it.
 
+## download
+
+### `download/cache-failed`
+
+A download could not be kept in the cache directory.
+
+**What to do:** Check that the disk is not full and the cache directory is writable, then try again.
+
 ## runtime
 
 ### `runtime/bad-manifest`
@@ -71,12 +79,6 @@ The list of Runtimes yal can install could not be read.
 The Runtime could not be downloaded.
 
 **What to do:** Check the network connection and any proxy settings, then try again; the download resumes where it stopped.
-
-### `runtime/cache-failed`
-
-The download could not be kept in the cache directory.
-
-**What to do:** Check that the disk is not full and the cache directory is writable, then try again.
 
 ### `runtime/checksum-mismatch`
 
@@ -107,6 +109,58 @@ There is no such Runtime.
 That Runtime does not run on this system.
 
 **What to do:** Select another Runtime. A Wine you selected by path may not be a working Wine; a downloaded one may need a library this system lacks.
+
+## application
+
+### `application/download-failed`
+
+The application's installer could not be downloaded.
+
+**What to do:** Check the network connection and any proxy settings, then try again.
+
+### `application/redirect-refused`
+
+The installer's server sent yal to a host the App profile does not allow, so nothing was downloaded.
+
+**What to do:** Try again later. If it happens again, report it with the host the reason names.
+
+## provision
+
+### `provision/environment-unwritable`
+
+The Environment's directory could not be written.
+
+**What to do:** Check that the disk is not full and the data directory is writable, then try again.
+
+### `provision/prefix-busy`
+
+Programs still run in the Environment, so it could not be changed.
+
+**What to do:** Quit the application, wait a moment, then try again.
+
+### `provision/prefix-failed`
+
+The Environment's Prefix could not be created.
+
+**What to do:** Check that the disk is not full and that `yal runtime list` shows the Runtime as ready, then try again.
+
+### `provision/registry-failed`
+
+A setting could not be written to the Environment's registry.
+
+**What to do:** Try again. If it happens again, report it with the reason.
+
+### `provision/install-failed`
+
+The application's installer did not finish successfully.
+
+**What to do:** Try again; the installer is downloaded again. If it happens again, report it with the reason.
+
+### `provision/step-unsatisfied`
+
+A Provisioning step ran, but the Environment is still not as it should be.
+
+**What to do:** Report it with the reason: the step or the App profile needs a fix.
 
 ## internal
 

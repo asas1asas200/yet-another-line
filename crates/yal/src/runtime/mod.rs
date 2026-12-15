@@ -15,7 +15,7 @@ use std::io::{Read as _, Seek as _};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use toml_edit::{DocumentMut, value};
@@ -185,10 +185,8 @@ pub fn wine_version(wine: &Path) -> Result<String, String> {
         rustix::fs::memfd_create("yal-wine-version", rustix::fs::MemfdFlags::CLOEXEC)
             .map_err(|e| failed(&e))?
             .into();
-    let mut child = Command::new(wine)
+    let mut child = crate::childenv::wine_tool_command(wine, [("WINEDEBUG", "-all")])
         .arg("--version")
-        .env("WINEDEBUG", "-all")
-        .stdin(Stdio::null())
         .stdout(answer.try_clone().map_err(|e| failed(&e))?)
         .stderr(Stdio::null())
         .process_group(0)
@@ -465,7 +463,13 @@ pub fn install(paths: &Paths, entry: &Entry, out: &mut Out) -> Result<PathBuf, F
     let runtimes = paths.runtimes();
     fs::create_dir_all(&runtimes).map_err(|e| unpack_failed(&runtimes, &e))?;
     let lock_path = runtimes.join(LOCK);
-    let lock = fs::File::create(&lock_path).map_err(|e| unpack_failed(&lock_path, &e))?;
+    // Opened without truncating, so an update that changes nothing leaves even the lock untouched.
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| unpack_failed(&lock_path, &e))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {

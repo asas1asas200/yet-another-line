@@ -20,15 +20,26 @@ pub struct Process {
 
 /// The processes whose environment has `WINEPREFIX` equal to `prefix`, byte for byte.
 pub fn members(prefix: &Path) -> Vec<Process> {
-    let mut wanted = b"WINEPREFIX=".to_vec();
-    wanted.extend_from_slice(prefix.as_os_str().as_bytes());
+    let wanted = prefix.as_os_str().as_bytes();
+    with_wine_prefix(|value| value == wanted)
+}
+
+/// The processes whose `WINEPREFIX` begins with `start`, byte for byte: the Prefixes a name
+/// begins, whether or not their directories exist yet.
+pub fn members_of_prefixes_starting(start: &Path) -> Vec<Process> {
+    let start = start.as_os_str().as_bytes();
+    with_wine_prefix(|value| value.starts_with(start))
+}
+
+/// The processes that have `WINEPREFIX` in their environment with a value `wanted` accepts.
+fn with_wine_prefix(wanted: impl Fn(&[u8]) -> bool) -> Vec<Process> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return Vec::new();
     };
     let mut found: Vec<Process> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| environ_has(*pid, &wanted))
+        .filter(|pid| environ_var(*pid, "WINEPREFIX").is_some_and(|v| wanted(&v)))
         .map(|pid| Process {
             pid,
             comm: fs::read_to_string(format!("/proc/{pid}/comm"))
@@ -122,6 +133,36 @@ mod tests {
             let _ = child.wait();
         }
         assert_eq!(pids, want, "the others were {others:?}");
+    }
+
+    #[test]
+    fn prefixes_can_be_found_by_how_their_names_begin() {
+        let dir = tempfile::tempdir().unwrap();
+        let spawn = |value: &Path| {
+            Command::new("sleep")
+                .arg("30")
+                .env("WINEPREFIX", value)
+                .spawn()
+                .unwrap()
+        };
+        // Neither Prefix directory exists: only the names count.
+        let mut one = spawn(&dir.path().join("prefix.partial-1"));
+        let mut two = spawn(&dir.path().join("prefix.partial-22"));
+        let mut other = spawn(&dir.path().join("prefix"));
+        let mut want = vec![one.id(), two.id()];
+        want.sort_unstable();
+        let start = dir.path().join("prefix.partial-");
+        let pids = settled(&want, || {
+            members_of_prefixes_starting(&start)
+                .iter()
+                .map(|p| p.pid)
+                .collect()
+        });
+        for child in [&mut one, &mut two, &mut other] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(pids, want);
     }
 
     #[test]

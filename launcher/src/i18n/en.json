@@ -50,6 +50,10 @@
         "message": "YAL_ROOT is set to a relative path.",
         "remedy": "Set YAL_ROOT to an absolute path, or unset it."
       },
+      "download/cache-failed": {
+        "message": "A download could not be kept in the cache folder.",
+        "remedy": "Check that the disk is not full and the cache folder is writable, then try again."
+      },
       "runtime/bad-manifest": {
         "message": "The list of Runtimes yal can install could not be read.",
         "remedy": "If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it."
@@ -57,10 +61,6 @@
       "runtime/download-failed": {
         "message": "The Runtime could not be downloaded.",
         "remedy": "Check the network connection and any proxy settings, then try again. The download resumes where it stopped."
-      },
-      "runtime/cache-failed": {
-        "message": "The download could not be kept in the cache folder.",
-        "remedy": "Check that the disk is not full and the cache folder is writable, then try again."
       },
       "runtime/checksum-mismatch": {
         "message": "The downloaded Runtime is not the one yal expects, so it was discarded.",
@@ -81,6 +81,38 @@
       "runtime/not-runnable": {
         "message": "That Runtime does not run on this system.",
         "remedy": "Choose another Runtime. A Wine you chose by its path may not be a working Wine; a downloaded one may need a library this system lacks."
+      },
+      "application/download-failed": {
+        "message": "The application's installer could not be downloaded.",
+        "remedy": "Check the network connection and any proxy settings, then try again."
+      },
+      "application/redirect-refused": {
+        "message": "The installer's server sent yal to a host the App profile does not allow, so nothing was downloaded.",
+        "remedy": "Try again later. If it happens again, report it with the host the reason names."
+      },
+      "provision/environment-unwritable": {
+        "message": "The Environment's folder could not be written.",
+        "remedy": "Check that the disk is not full and the data folder is writable, then try again."
+      },
+      "provision/prefix-busy": {
+        "message": "Programs still run in the Environment, so it could not be changed.",
+        "remedy": "Quit the application, wait a moment, then try again."
+      },
+      "provision/prefix-failed": {
+        "message": "The Environment's Prefix could not be created.",
+        "remedy": "Check that the disk is not full and that the Runtime is ready, then try again."
+      },
+      "provision/registry-failed": {
+        "message": "A setting could not be written to the Environment's registry.",
+        "remedy": "Try again. If it happens again, report it with the reason."
+      },
+      "provision/install-failed": {
+        "message": "The application's installer did not finish successfully.",
+        "remedy": "Try again; the installer is downloaded again. If it happens again, report it with the reason."
+      },
+      "provision/step-unsatisfied": {
+        "message": "A Provisioning step ran, but the Environment is still not as it should be.",
+        "remedy": "Report it with the reason: the step or the App profile needs a fix."
       },
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",

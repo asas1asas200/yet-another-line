@@ -7,10 +7,11 @@ use clap::{Parser, Subcommand};
 
 use crate::codes;
 use crate::config::Config;
+use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{DEFAULT_ENVIRONMENT, runtime, status, version};
+use crate::{provision, runtime, status, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -33,6 +34,9 @@ pub enum Command {
         #[arg(long)]
         watch: bool,
     },
+    /// Bring the Environment to the state this yal expects: the Runtime, the Prefix and the
+    /// application, applying only the steps that need it. Safe to interrupt and run again.
+    Provision,
     /// Read or change settings.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -152,12 +156,9 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::DebugPanic => panic!("debug-panic was asked for"),
-        Command::Status { watch: false } => {
-            status::run(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out)
-        }
-        Command::Status { watch: true } => {
-            status::watch(&Paths::from_env()?, DEFAULT_ENVIRONMENT, out)
-        }
+        Command::Status { watch: false } => status::run(&Paths::from_env()?, DEFAULT, out),
+        Command::Status { watch: true } => status::watch(&Paths::from_env()?, DEFAULT, out),
+        Command::Provision => provision::provision(&Paths::from_env()?, DEFAULT, out),
         Command::Config(action) => config_command(&Paths::from_env()?, action, out),
         Command::Runtime(action) => match action {
             RuntimeCommand::List => runtime::list(&Paths::from_env()?, out),

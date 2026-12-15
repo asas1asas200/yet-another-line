@@ -108,7 +108,7 @@ format. Tests use the same variable.
 - `YAL_DOWNLOAD_MIRROR` sends every download to a mirror: `https://HOST/PATH` is fetched from
   `MIRROR/HOST/PATH`. The checksum is verified all the same. A mirror is an `https://` address, or
   an `http://` address on this machine (loopback); Benches set it to their local server.
-- A download that cannot be written to the cache directory fails with `runtime/cache-failed`,
+- A download that cannot be written to the cache directory fails with `download/cache-failed`,
   one that fails on the way with `runtime/download-failed`.
 
 ## Unpacking

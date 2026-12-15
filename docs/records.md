@@ -35,6 +35,8 @@ Any line that is not a well-formed record is text for a person.
 | `code` | One entry of the error-code registry, from `yal codes`. |
 | `runtime` | One Runtime, from `yal runtime list`, `use` and `update`: `id`, `source` (`managed`, `system` or `path`), `installed` and `recommended` (each `yes` or `no`), `selected` (`yes`, `no`, or `unknown` when the configuration cannot be read), `version` (its Wine version as it answers now, empty when it does not) and `path` (its `wine`, empty when absent). |
 | `manifest` | One Runtime the manifest names, from the hidden `yal runtime manifest` for build and test tools: `id`, `wine`, `url`, `sha256`, `size`, `unpacked`, `recommended`. |
+| `step` | One Provisioning step, from `yal provision`: `id` (`runtime`, `prefix`, `graphics`, `application`; later tickets add theirs), `state` and `reason`. Every check is reported first, `satisfied`, `needed` or `unknown` (the check could not tell, so the step is applied); then each step applied reports `applying`, and `applied` or `failed`. When the list of Runtimes cannot be read, no check runs and the one record is `runtime` `failed`. `reason` says why a step is needed or why it failed. |
+| `provision` | The end of a successful `yal provision`: `environment` and `stamp`, the stamp's state as `yal status` reports it. |
 
 Later commands add kinds of their own; a reader ignores kinds it does not know. Text lines that
 would read as records, such as a command line echoed in an error message, are written with a
@@ -59,9 +61,12 @@ generated from it. A command exits non-zero exactly when it emitted an error rec
 | Key | Values |
 |---|---|
 | `environment` | The Environment's name. |
-| `state` | `not-installed`, `stopped` (installed, no Session) or `running`. |
-| `installed` | `yes` or `no`. |
+| `state` | `not-installed`, `stopped` (installed, no Session), `running`, or `unknown` (no Session, and there is a Prefix but the configuration that names the App profile cannot be read). |
+| `installed` | `yes` when the application's entry point is in the Prefix, `no`, or `unknown` when there is a Prefix but the configuration cannot be read. |
 | `session` | `stopped` or `running`. |
+| `stamp` | How the Environment was last provisioned: `fresh` (this yal build made it ready the first time), `refreshed` (this build applied steps to an Environment that had been ready), `current` (this build found nothing to do in an Environment another build or Runtime had made ready), `foreign` (another build or another Runtime provisioned it last), or `unknown` (no stamp, an unreadable one, or the selected Runtime cannot be told). |
+| `application.profile` | The App profile the Environment uses, such as `stand-in`; empty when the configuration cannot be read. |
+| `application.version` | The installed application's version, read as its App profile says; empty when it is not installed or its version cannot be read. |
 | `runtime.id` | The selected Runtime: a Managed runtime's identifier, `system`, or the path the user gave. |
 | `runtime.source` | `managed`, `system` or `path`. |
 | `runtime.state` | `ready` (present and answering with its version), `missing`, `broken` (present but not answering) or `unknown` (the selection cannot be read). |
@@ -74,7 +79,9 @@ keeps a value that is no longer true.
 
 | Step | Units |
 |---|---|
-| `download` | Bytes of the file received, counting what an earlier attempt kept. |
+| `download` | Bytes of the file received: for a Runtime, counting what an earlier attempt kept; an application's installer always starts again from its beginning. |
 | `verify` | Bytes checked against the SHA-256. |
 | `unpack` | Bytes of files written. |
-| `wait` | No numbers: another install of a Runtime is under way, and this one waits for it. |
+| `wait` | No numbers: another install of the Runtime or Provisioning of the Environment is under way, or programs an interrupted run left still run in the Prefix, and this one waits. |
+| `prefix` | No numbers: the Prefix is being created. |
+| `install` | No numbers: the application's installer runs. |

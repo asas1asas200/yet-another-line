@@ -1,8 +1,8 @@
 # The App profile of the Stand-in, yal's own Windows test program (docs/stand-in.md). The format is
 # docs/app-profile.md; LINE's profile has the same fields. The entry point, the process images,
 # the activation method, the version probe and the window and tray rules were observed with the
-# Stand-in on the pinned Runtime in both Bench kinds (crates/yal/tests/stand_in.rs), which also runs
-# the installer with its arguments and time limit.
+# Stand-in on the pinned Runtime in both Bench kinds (crates/yal/tests/stand_in.rs); the installer's
+# fields are exercised by Provisioning (crates/yal/tests/provision.rs).
 schema = 1
 id = "stand-in"
 name = "Stand-in"

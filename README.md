@@ -36,13 +36,15 @@ You need, on Debian or Ubuntu (other distributions have the same tools under sim
 - For the Stand-in, yal's Windows test program (`docs/stand-in.md`): the Rust target
   `x86_64-pc-windows-gnu`. `scripts/build-stand-in` builds it in the build container instead,
   which needs Docker.
+- For the Provisioning tests: the distribution's Wine (`wine64`), which one test uses as a System
+  runtime because, unlike the pinned Runtime, it has Wine's menu builder (`docs/provisioning.md`).
 
 ```bash
 rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
 ```
 
 ```bash
-sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl
+sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl wine64
 ```
 
 ```bash
@@ -77,8 +79,8 @@ scripts/check
 
 The record format every command reports in is described in `docs/records.md`, and the error codes
 in `docs/error-codes.md`. The Launcher window is described in `docs/launcher.md`, Runtimes in
-`docs/runtime.md`, App profiles in `docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, and
-Benches in `docs/bench.md`.
+`docs/runtime.md`, Provisioning in `docs/provisioning.md`, App profiles in `docs/app-profile.md`,
+the Stand-in in `docs/stand-in.md`, and Benches in `docs/bench.md`.
 
 ## License
 

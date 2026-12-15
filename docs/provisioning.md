@@ -1,0 +1,152 @@
+# Provisioning
+
+Provisioning brings an Environment to the state the running yal build expects: the Runtime is
+there, the Prefix exists and is set up, and the application of the Environment's App profile is
+installed. It is an ordered list of Provisioning steps. Each step has a `check`, which answers
+satisfied, needed or cannot tell, quickly and without changing anything, and an `apply`, which is
+idempotent and safe to interrupt and run again. The engine runs every check first, then applies
+only the steps that need it, in order, and stops at the first that fails, naming it.
+
+The engine and the steps are `crates/yal/src/provision.rs`; the Environment, its stamp and its
+places are `crates/yal/src/environment.rs`.
+
+## The command
+
+```bash
+yal provision
+```
+
+Reports each step's check as a `step` record, then for each step it applies `applying` and
+`applied`, with `progress` records while it works, and ends with a `provision` record that names
+the stamp's state. When a step fails, its `step` record says `failed` with the reason, the error
+record follows, and nothing after that step runs. Running the command again picks up where it
+stopped: a killed run leaves nothing that the next run does not finish or remove.
+
+One Provisioning of an Environment runs at a time: another reports a `wait` step and waits for it.
+
+Each run first ends and removes what an interrupted run left of a Prefix it was making, whether
+or not the `prefix` step needs applying: its programs are found in the process table by the
+temporary Prefix's name, so that one which had not yet made its directory is ended too, and the
+search is repeated until it finds nothing. The temporary files an interrupted run left while it
+wrote the stamp or `installed.toml` are removed too.
+
+Before the checks, and again before each step that changes the Prefix, the engine waits up to
+twenty seconds for the Prefix's programs to end (one an interrupted run left could still be
+changing what a check reads), and fails with `provision/prefix-busy` if they do not: Provisioning
+needs the application stopped. When programs of the Prefix have to be ended because they did not
+end in time after a step, the wine server is ended first, which writes the registry out and takes
+the programs connected to it along; only what is left after that is killed.
+
+A second run on a ready Environment checks every step, finds each satisfied and changes nothing,
+not even a file's time.
+
+## The steps of this build
+
+| Step | Satisfied when | Apply |
+|---|---|---|
+| `runtime` | The selected Runtime is there and answers `wine --version`. | Installs the Managed runtime that is selected (the recommended one or one named by identifier), as `yal runtime update` does. A System runtime or a Wine at a path that is not there is not yal's to install: `runtime/not-found`. |
+| `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder is switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the setting. |
+| `graphics` | Wine's graphics driver is `x11` (ADR 0004). | Sets `HKCU\Software\Wine\Drivers` `Graphics` to `x11`. |
+| `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
+
+Later tickets add their steps (fonts, input method, scale, Shared folders, desktop entry) to the
+same list, in the order the spec gives.
+
+## The Prefix and the Host
+
+The Prefix is 64-bit and is created without Mono and Gecko (`mscoree` and `mshtml` are disabled
+while it is made), so no installer prompts for them. Wine's menu builder is switched off twice:
+every Wine process yal starts gets `winemenubuilder.exe=d` in `WINEDLLOVERRIDES`, and the Prefix's
+registry disables it, so that programs a Wine process starts on its own are covered as well. Wine
+therefore writes no menu entries, icons or file associations on the Host.
+
+Making a Prefix, Wine links its personal folders (Desktop, Documents, Downloads, Music, Pictures,
+Videos, Templates) to the Host's folders of the same purpose, which it finds through the home
+directory, and then writes into them (`Pictures/Screenshots`). So `wineboot` makes the Prefix with
+an empty home of its own, and the Prefix's personal folders are folders inside it; any link to a
+place outside the Prefix that is left all the same is turned into a folder. An installer's
+desktop shortcut therefore stays in the Prefix. Which folders are shared with the Host is the
+Shared folders step's to decide (ticket 25).
+
+The pinned Runtime is built without the menu builder (`winemenubuilder.exe`), so with it the
+switches change nothing; a distribution's Wine, used as a System runtime, has it, and starts it
+whenever a program saves a shortcut into the Start menu or onto the desktop, as installers do. The
+tests provision on both, with the Stand-in's installer saving such shortcuts, and find the Host's
+menu, MIME, icon and desktop directories empty; with the switches removed, the distribution's Wine
+fills them.
+
+Every Wine process yal starts gets the launch environment yal was started with, without
+`WINEARCH`, `WINELOADER`, `WINESERVER` and `WINEDLLPATH`, which would make it use files other than
+the Runtime's own, and with `WINEPREFIX`, `WINEDEBUG=-all` and `WINEDLLOVERRIDES` set
+(`crates/yal/src/childenv.rs`).
+
+## Registry changes
+
+Steps change the registry through Wine (`wine reg add`), never by editing its files. A change
+counts as applied only once every process of the Prefix has ended, the wine server last: it writes
+the registry out as it ends. Checks read `user.reg` and `system.reg` directly, without starting
+Wine, so they are quick and change nothing; they see exactly what has been written out.
+
+## The installer download
+
+The installer comes from the address in the App profile, over HTTPS. A redirect is followed only to
+the address's own host or to a host the profile lists in `installer.redirect_hosts`, and only over
+HTTPS; any other redirect fails with `application/redirect-refused` and nothing is downloaded.
+`YAL_DOWNLOAD_MIRROR` serves every address of the chain, and the same rules apply to the addresses
+it stands for, but only a mirror on this machine is used for the installer: nothing checks what a
+mirror serves here, and yal runs it. Any other mirror is not used for installers.
+
+Nothing pins an installer's checksum (LINE's server serves its current version), so an interrupted
+download starts again from the beginning rather than continuing a file that may have changed. A
+complete download is kept in the cache, `downloads/<profile>/`, so installing again downloads
+nothing; an installer that fails is forgotten, so the next run downloads it again. An installer
+larger than 1 GiB is refused. The address and the SHA-256 of the installer that installed the
+application are recorded in the Environment's `installed.toml`, for the Diagnostic report.
+
+## The stamp
+
+A successful Provisioning writes `stamp.toml` in the Environment's directory: the yal build
+(`yal --version`), the Runtime's identifier and Wine version, the App profile, and what that run
+did. A run that applied nothing to an Environment whose stamp already names this build, Runtime,
+Wine version and profile leaves the stamp as it is; a run on an Environment without a stamp makes
+it `fresh`, whatever it had left to do. `yal status` reports the stamp's state in `stamp`:
+
+| State | Meaning |
+|---|---|
+| `fresh` | This build made the Environment ready for the first time. |
+| `refreshed` | This build applied steps to an Environment that had been ready before. |
+| `current` | This build found nothing to do in an Environment another build or Runtime had made ready. |
+| `foreign` | Another yal build, another Runtime or Wine version, or another App profile provisioned it last: a System runtime the distribution upgraded is foreign under the same identifier. |
+| `unknown` | There is no stamp, it cannot be read, or the selected Runtime (and its Wine version) or the profile cannot be told. |
+
+## The Environment's directory
+
+```text
+<data>/environments/<name>/
+  prefix/           the Prefix: WINEPREFIX of every process of the Environment
+  stamp.toml        the stamp
+  installed.toml    which installer installed the application
+  .provision.lock   held while a Provisioning runs
+```
+
+## Configuration
+
+`environment.<name>.profile` names the App profile of an Environment. It takes a built-in
+profile's identifier; until LINE's profile ships (ticket 13) the only one, and the default, is
+`stand-in`. `yal status` reports the profile in `application.profile` and the installed
+application's version in `application.version`.
+
+## Errors
+
+| Code | When |
+|---|---|
+| `runtime/not-found`, `runtime/download-failed` and the other `runtime/` codes | The `runtime` step, as for `yal runtime update`. |
+| `provision/prefix-failed` | `wineboot` failed, did not finish in five minutes, or its programs did not end within two minutes after it; the Prefix that exists is not 64-bit; a directory that is not a Prefix holds its place; the new Prefix's personal folders could not be made its own; or the new Prefix could not be renamed into place. |
+| `provision/registry-failed` | A registry change through Wine failed, or the Prefix's programs did not end within two minutes after it. |
+| `application/download-failed` | The installer could not be downloaded. |
+| `application/redirect-refused` | The installer's server redirected to a host the profile does not list, or away from HTTPS. |
+| `download/cache-failed` | The download could not be written to the cache directory. |
+| `provision/install-failed` | The installer failed, did not finish within the profile's time limit, or its programs did not end within two minutes after it. |
+| `provision/prefix-busy` | Programs of the Prefix did not end within twenty seconds: one an interrupted run left, or the application itself. |
+| `provision/step-unsatisfied` | A step was applied, and its check still finds it needed. |
+| `provision/environment-unwritable` | The Environment's directory, its stamp or its lock could not be written. |
