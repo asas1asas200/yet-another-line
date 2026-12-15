@@ -44,6 +44,10 @@ it is switched off; the shortcuts are there so that a test can tell. Exit status
 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4 the installer
 was built without its programs, 5 a shortcut could not be made.
 
+With `YAL_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the installer waits that
+long before it writes anything, so that a test can act while it runs: without it, an install takes
+well under a second, and a test that looks for the installer's process every so often can miss it.
+
 ## What it shows
 
 - **A main window** with a text field, a link (`https://example.com/yal-stand-in`) that opens

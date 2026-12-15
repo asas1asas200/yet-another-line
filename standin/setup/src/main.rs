@@ -18,6 +18,11 @@ use stand_in_common::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_OKCANCEL, MessageBoxW};
 
+/// Set to a number of seconds, at most [`MAX_HOLD`], the installer waits that long before it
+/// writes anything, so that a test can act while it runs (`docs/stand-in.md`).
+const HOLD_VAR: &str = "YAL_STANDIN_SETUP_HOLD";
+const MAX_HOLD: u64 = 60;
+
 const MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in.exe"));
 const LAUNCHER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in-launcher.exe"));
 
@@ -30,6 +35,12 @@ fn main() -> ExitCode {
         .any(|a| a.eq_ignore_ascii_case("/S"));
     if !silent && !confirm() {
         return ExitCode::from(1);
+    }
+    if let Some(seconds) = std::env::var(HOLD_VAR)
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        std::thread::sleep(Duration::from_secs(seconds.min(MAX_HOLD)));
     }
     let dir = install_dir();
     if std::fs::create_dir_all(&dir).is_err() {

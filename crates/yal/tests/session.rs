@@ -428,11 +428,11 @@ fn exercise(kind: Kind) {
             })
             .then_some(())
     };
-    let interrupted = kill_at(
-        f.command(&["provision"]),
-        "@@progress step=install",
-        installer_runs,
-    );
+    // The installer waits before it installs (docs/stand-in.md): an install takes well under a
+    // second, and looking for its process every so often could miss it.
+    let mut provision = f.command(&["provision"]);
+    provision.env("YAL_STANDIN_SETUP_HOLD", "5");
+    let interrupted = kill_at(provision, "@@progress step=install", installer_runs);
     assert!(
         interrupted.contains("@@progress step=install"),
         "{interrupted}"

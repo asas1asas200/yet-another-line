@@ -463,12 +463,29 @@ fn kill_at(id: &str) {
 /// Kills `yal provision` as soon as it reports a line that starts with `marker`, then runs it
 /// again and expects the state an uninterrupted run leaves.
 fn kill_at_record(marker: &str, unpack_the_runtime: bool) {
+    kill_at_moment(marker, unpack_the_runtime, false);
+}
+
+/// Whether the Stand-in's installer runs in `prefix`.
+fn installer_runs(prefix: &Path) -> bool {
+    yal::procs::of_prefix(prefix).iter().any(|p| {
+        yal::procs::image(p.pid).is_some_and(|i| i.eq_ignore_ascii_case("stand-in-setup.exe"))
+    })
+}
+
+/// [`kill_at_record`], and with `while_installing` the kill comes only once the installer's own
+/// process is seen. The installer is then told to wait before it installs (`docs/stand-in.md`):
+/// an install takes well under a second, and looking for it every so often can miss it.
+fn kill_at_moment(marker: &str, unpack_the_runtime: bool, while_installing: bool) {
     let f = Fixture::new();
     if !unpack_the_runtime {
         f.share_runtimes();
     }
-    let mut child = f
-        .command(&["provision"])
+    let mut command = f.command(&["provision"]);
+    if while_installing {
+        command.env("YAL_STANDIN_SETUP_HOLD", "5");
+    }
+    let mut child = command
         .stdout(Stdio::piped())
         .spawn()
         .expect("yal provision starts");
@@ -481,6 +498,13 @@ fn kill_at_record(marker: &str, unpack_the_runtime: bool) {
         }
     }
     assert!(reached, "provision ended before {marker}");
+    if while_installing {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !installer_runs(&f.prefix()) {
+            assert!(Instant::now() < deadline, "the installer did not run");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     let _ = child.kill();
     let _ = child.wait();
 
@@ -527,7 +551,7 @@ fn a_run_killed_while_downloading_the_installer_is_finished_by_the_next() {
 
 #[test]
 fn a_run_killed_while_the_installer_runs_is_finished_by_the_next() {
-    kill_at_record("@@progress step=install", false);
+    kill_at_moment("@@progress step=install", false, true);
 }
 
 /// A run killed after the installer had finished, before the install was recorded as complete,
