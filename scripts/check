@@ -48,6 +48,12 @@ part "stand-in formatting" cargo fmt --manifest-path standin/Cargo.toml --all --
 part "stand-in lints" cargo clippy --manifest-path standin/Cargo.toml --locked \
     --target x86_64-pc-windows-gnu --all-targets -- -D warnings
 part "stand-in build" scripts/build-stand-in --here
+# The checks of the AppImage's build are a workspace of their own, without any dependency.
+CHECKER=packaging/check/Cargo.toml
+part "packaging checks formatting" cargo fmt --manifest-path "$CHECKER" --all -- --check
+part "packaging checks lints" cargo clippy --manifest-path "$CHECKER" --locked --all-targets \
+    -- -D warnings
+part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
 # The Runtime tests serve archives from a local server; the first run downloads them once.
 part "test assets" scripts/fetch-test-assets
 part "rust tests" cargo test --workspace --locked
@@ -57,7 +63,7 @@ part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
 part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test cli --test runtime --test runtime_pinned --test provision \
     --test doctor \
-    --test session
+    --test session --test appimage
 # Doctor's checks on other distributions' files run in their containers, when Docker answers.
 # Without Docker they are skipped, and the last line says so.
 skipped=""
