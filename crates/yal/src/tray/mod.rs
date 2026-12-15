@@ -1,13 +1,17 @@
 //! The Tray bridge's mechanism (ADR 0007). Where nobody holds the XEmbed tray selection of the X
-//! display, the bridge takes it, so that Wine docks the application's tray icon with the bridge,
-//! and the bridge presents each icon it holds as a StatusNotifierItem on the session bus;
-//! activating the item clicks the icon. Where an XEmbed tray holds the selection, the bridge
-//! stays out of the way and takes the selection when that tray goes. When a tray takes the
-//! selection from the bridge, Wine docks its icons there.
+//! display and a StatusNotifierItem host shows items, the bridge takes it, so that Wine docks the
+//! application's tray icon with the bridge, and the bridge presents each icon it holds as a
+//! StatusNotifierItem on the session bus. What a host does with an item goes to the bridge's
+//! owner, or, for an owner that asks for none, an activation clicks the icon. Where an XEmbed
+//! tray holds the selection, the bridge stays out of the way, and when that tray goes, leaves the
+//! selection to it for a moment before it takes it. When a tray takes the selection from the
+//! bridge, Wine docks its icons there. Each item has a menu of the owner's choosing, and
+//! registers again with a StatusNotifierItem watcher that starts again.
 //!
 //! The icon's picture is read to be shown again: it is the one part of the application's windows
 //! yal reads (ADR 0006), and it goes to the StatusNotifierItem host and nowhere else.
 
+pub mod menu;
 mod sni;
 mod xembed;
 
@@ -16,6 +20,33 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+
+/// The `WM_CLASS` of the bridge's windows, instance and class: another bridge, Doctor and
+/// `yal status` tell a bridge's tray from a tray of the Host's by it.
+pub const CLASS: &[u8] = b"tray-bridge\0yal\0";
+
+/// The setting that switches the Tray bridge on and off.
+pub const SETTING: &str = "tray.bridge";
+
+/// A connection to the session bus for [`host_registered`], whose calls do not wait long.
+pub fn session_bus() -> Result<zbus::blocking::Connection, String> {
+    sni::session_bus()
+}
+
+/// Whether a StatusNotifierItem host is registered with the watcher on `bus`'s bus, so that the
+/// bridge's items show; `false` when no watcher runs.
+pub fn host_registered(bus: &zbus::blocking::Connection) -> Result<bool, String> {
+    sni::host_registered(bus)
+}
+
+/// What a StatusNotifierItem host did with an item, told to the bridge's owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// The item of the icon in this X window was activated, as a click on it in a panel does.
+    Activated(u32),
+    /// The menu's item at this index was chosen.
+    Chosen(usize),
+}
 
 /// What the bridge is started with.
 pub struct Options {
@@ -31,9 +62,18 @@ pub struct Options {
     /// when it has one). An icon refused is not docked, and shows nowhere: Wine has sent its
     /// request and looks no further.
     pub accept: Box<dyn Fn(Option<u32>) -> bool + Send>,
-    /// Whether to take the selection from another Tray bridge that holds it, as the bridge of a
-    /// Supervisor that replaces another does. A tray of another program's is never taken from.
+    /// Whether to take the selection from another Tray bridge of the same `environment` that
+    /// holds it, as the bridge of a Supervisor that replaces another does. A tray of another
+    /// program's, and the bridge of another Environment's Session, are never taken from.
     pub take_over: bool,
+    /// The Environment whose Session the bridge serves, which its window names.
+    pub environment: String,
+    /// The labels of each item's menu, in order; none for items without a menu.
+    pub menu: Vec<String>,
+    /// Told what a StatusNotifierItem host did with an item, from the thread that serves the
+    /// item's connection, which waits for it: it must not wait for anything itself. With none, an
+    /// activation clicks the icon.
+    pub events: Option<Arc<dyn Fn(Event) + Send + Sync>>,
 }
 
 impl std::fmt::Debug for Options {
@@ -44,6 +84,8 @@ impl std::fmt::Debug for Options {
             .field("id", &self.id)
             .field("title", &self.title)
             .field("take_over", &self.take_over)
+            .field("environment", &self.environment)
+            .field("menu", &self.menu)
             .finish_non_exhaustive()
     }
 }
@@ -59,8 +101,12 @@ pub struct State {
     pub presented: Vec<u32>,
     /// The bus names its items were registered by, one for each icon it presents.
     pub items: Vec<String>,
-    /// What happened, in order, in Structural signals only.
+    /// Whether a StatusNotifierItem host is registered with the watcher, so that items show.
+    pub host: bool,
+    /// What happened, in order, in Structural signals only: the latest, as many as are kept.
     pub events: Vec<String>,
+    /// How many events happened in all, kept or not.
+    pub noted: u64,
 }
 
 /// What the bridge's thread is asked to do.
@@ -72,6 +118,8 @@ enum Command {
     Stop,
     /// End without giving anything back, as a process that is killed does.
     Abandon,
+    /// The StatusNotifierItem watcher is now as told.
+    Watcher(sni::Watching),
 }
 
 /// Wakes the bridge's thread with a command, from any thread.
@@ -134,18 +182,25 @@ impl Bridge {
         }
     }
 
+    /// Clicks the icon in this X window, as a left click does, if the bridge holds it.
+    pub fn click(&self, window: u32) {
+        self.waker.send(Command::Activate(window));
+    }
+
     /// What the bridge does now.
     pub fn state(&self) -> State {
         self.shared.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
-    /// Gives the selection up, gives the icons back to Wine, and ends.
-    pub fn stop(mut self) {
+    /// Gives the selection up, gives the icons back to Wine, and ends; returns what it did last.
+    pub fn stop(mut self) -> State {
         self.halt(Command::Stop);
+        self.state()
     }
 
     /// Ends as the bridge of a Supervisor that is killed does: its connections close with the
-    /// selection and the icons still held, and the X server puts the icons on the root window.
+    /// selection and the icons still held, and the X server puts the icons on the root window,
+    /// unmapped.
     pub fn abandon(mut self) {
         self.halt(Command::Abandon);
     }

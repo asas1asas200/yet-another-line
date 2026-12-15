@@ -30,6 +30,8 @@ pub const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 pub const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 /// The item interface.
 pub const ITEM: &str = "org.kde.StatusNotifierItem";
+/// The interface an item's menu is served with.
+pub const MENU: &str = "com.canonical.dbusmenu";
 
 /// One registered item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,6 +217,9 @@ fn snapshot(connection: &Connection, item: &Item) -> Value {
         .and_then(|v| OwnedObjectPath::try_from(v.try_clone().ok()?).ok())
         .map(|m| m.to_string())
         .unwrap_or_default();
+    let labels: Vec<String> = menu_entries(connection, &item.bus, &menu)
+        .map(|entries| entries.into_iter().map(|(_, label)| label).collect())
+        .unwrap_or_default();
     json!({
         "event": "snapshot",
         "item": item.id,
@@ -230,7 +235,32 @@ fn snapshot(connection: &Connection, item: &Item) -> Value {
             .and_then(|v| bool::try_from(v).ok())
             .unwrap_or(false),
         "menu": menu,
+        "menu_labels": labels,
     })
+}
+
+/// The entries of the menu an item serves at `menu` after the dbusmenu protocol, by number and
+/// label, as a panel lays it out; none for an item without a menu (`/`).
+fn menu_entries(connection: &Connection, bus: &str, menu: &str) -> Result<Vec<(i32, String)>> {
+    if menu.is_empty() || menu == "/" {
+        return Ok(Vec::new());
+    }
+    type Layout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+    let proxy = Proxy::new(connection, bus, menu, MENU)?;
+    let (_, (_, _, children)): (u32, Layout) =
+        proxy.call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))?;
+    let mut entries = Vec::new();
+    for child in children {
+        let (id, properties, _): Layout = child
+            .try_into()
+            .map_err(|e: zbus::zvariant::Error| Error(format!("a menu entry: {e}")))?;
+        let label = properties
+            .get("label")
+            .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or_default();
+        entries.push((id, label));
+    }
+    Ok(entries)
 }
 
 impl SniHost {
@@ -288,6 +318,35 @@ impl SniHost {
         Proxy::new(&self.connection, WATCHER, WATCHER_PATH, WATCHER)
             .and_then(|p| p.get_property("RegisteredStatusNotifierItems"))
             .unwrap_or_default()
+    }
+
+    /// Chooses the entry labelled `label` of the menu of the registered item `id`, as a click on
+    /// it in a panel's menu does.
+    pub fn choose(&self, id: &str, label: &str) -> Result<()> {
+        let item = self
+            .items
+            .lock()
+            .ok()
+            .and_then(|items| items.iter().find(|i| i.id == id).cloned())
+            .ok_or_else(|| Error(format!("no item {id} is registered")))?;
+        let proxy = Proxy::new(
+            &self.connection,
+            item.bus.as_str(),
+            item.path.as_str(),
+            ITEM,
+        )?;
+        let menu: OwnedObjectPath = proxy.get_property("Menu")?;
+        let entries = menu_entries(&self.connection, &item.bus, menu.as_str())?;
+        let (number, _) = entries
+            .iter()
+            .find(|(_, l)| l == label)
+            .ok_or_else(|| Error(format!("the menu of {id} has no {label:?}: {entries:?}")))?;
+        let menu_proxy = Proxy::new(&self.connection, item.bus.as_str(), menu.as_str(), MENU)?;
+        menu_proxy.call::<_, _, ()>(
+            "Event",
+            &(*number, "clicked", zbus::zvariant::Value::from(""), 0u32),
+        )?;
+        Ok(())
     }
 
     /// Activates the item registered as `id`, as a click on it in a panel does, at `x`, `y` on

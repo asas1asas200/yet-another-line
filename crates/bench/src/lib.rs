@@ -957,6 +957,15 @@ impl Bench {
         Ok(())
     }
 
+    /// Chooses the entry labelled `label` of the menu of a registered StatusNotifierItem, as a
+    /// click on it in a panel's menu does.
+    pub fn choose_sni_menu(&self, item: &str, label: &str) -> Result<()> {
+        match &self.sni {
+            Some(host) => host.choose(item, label),
+            None => err("the Bench has no StatusNotifierItem host"),
+        }
+    }
+
     /// Activates a registered StatusNotifierItem, as a click on it in a panel does.
     pub fn activate_sni(&self, item: &str, x: i32, y: i32) -> Result<()> {
         match &self.sni {

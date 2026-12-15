@@ -78,6 +78,14 @@ pub const SETTINGS: &[Setting] = &[
         summary: "The App profile of an Environment: which application it installs and runs.",
     },
     Setting {
+        key: crate::tray::SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the Supervisor presents the application's tray icon at a \
+                  StatusNotifierItem host when the desktop has no XEmbed tray.",
+    },
+    Setting {
         key: crate::supervisor::START_TIMEOUT_SETTING,
         kind: Kind::Integer { min: 5, max: 3600 },
         default: "120",

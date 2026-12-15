@@ -1,7 +1,7 @@
 //! The Tray bridge's mechanism (ADR 0007) with the Stand-in on the Managed runtime, in both Bench
-//! kinds. With no XEmbed tray, the bridge holds the tray selection and presents the Stand-in's
-//! icon at the Bench's StatusNotifierItem host, under a fixed title, with the picture the
-//! Stand-in's tray rules expect; the picture follows the icon within a second; activating the
+//! kinds. With no XEmbed tray and a StatusNotifierItem host, the bridge holds the tray selection
+//! and presents the Stand-in's icon at the Bench's host, under a fixed title, with the picture
+//! the Stand-in's tray rules expect; the picture follows the icon within a second; activating the
 //! item clicks the icon; the icons of another Prefix's Session and of another program are left
 //! undocked, and the other Session's shows nowhere. With an XEmbed tray, the bridge stays out of
 //! the way and Wine docks there. The icon follows when a tray takes the selection or goes while
@@ -15,16 +15,13 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bench::fakes::sni::pictures;
 use bench::x11::XWindow;
 use bench::{Bench, Fake, Kind, Options};
 use common::stand_in::{SOON, StandIn, eventually, managed_runtime};
-use serde_json::Value;
+use common::tray::{SAMPLE, Watch, items, picture_state, snapshot};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -34,7 +31,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME};
-use yal::profile::{IconImage, WindowClass as Class};
+use yal::profile::WindowClass as Class;
 use yal::tray::{Bridge, Options as BridgeOptions};
 
 /// How soon the picture at the StatusNotifierItem host follows the icon (the ticket's criterion).
@@ -42,8 +39,6 @@ const FOLLOWS: Duration = Duration::from_secs(1);
 /// The item's title and id.
 const TITLE: &str = "Stand-in";
 const ID: &str = "yal-stand-in";
-/// How often the display is looked at for windows of Wine's shell.
-const SAMPLE: Duration = Duration::from_millis(20);
 /// How the note of a bridge that left an icon undocked begins.
 const LEFT_UNDOCKED: &str = "left an icon that is not its Session's undocked";
 /// `_XEMBED_INFO`'s flag for a client that asks to be shown.
@@ -65,27 +60,11 @@ fn bridge(bench: &Bench, prefix: &Path, take_over: bool) -> Bridge {
             pid.is_some_and(|pid| yal::procs::members(&prefix).iter().any(|p| p.pid == pid))
         }),
         take_over,
+        environment: "default".into(),
+        menu: Vec::new(),
+        events: None,
     })
     .unwrap_or_else(|e| panic!("the Tray bridge starts: {e}; {:?}", bench.ended_programs()))
-}
-
-/// The items registered at the StatusNotifierItem host now, in the order they came.
-fn items(bench: &Bench) -> Vec<String> {
-    let mut items: Vec<String> = Vec::new();
-    for event in bench.recorded(Fake::Sni) {
-        let Some(item) = event["item"].as_str().map(str::to_owned) else {
-            continue;
-        };
-        match event["event"].as_str() {
-            Some("registered") => {
-                items.retain(|i| *i != item);
-                items.push(item);
-            }
-            Some("unregistered") => items.retain(|i| *i != item),
-            _ => {}
-        }
-    }
-    items
 }
 
 /// The one item at the StatusNotifierItem host, as its latest snapshot shows it.
@@ -103,24 +82,11 @@ fn presented(si: &StandIn) -> Option<Shown> {
     let [item] = items.as_slice() else {
         return None;
     };
-    let snapshot: Value = si.bench.recorded(Fake::Sni).into_iter().rev().find(|e| {
-        e["event"] == "snapshot" && e["item"] == item.as_str() && e.get("error").is_none()
-    })?;
-    let (width, height, argb) = pictures(&snapshot["icon"]).into_iter().next()?;
-    let pixels = argb
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[a, r, g, b]| if a == 0 { (0, 0, 0) } else { (r, g, b) })
-        .collect();
-    let image = IconImage {
-        width,
-        height,
-        pixels,
-    };
+    let snapshot = snapshot(si.bench, item)?;
+    pictures(&snapshot["icon"]).first()?;
     Some(Shown {
         item: item.clone(),
-        state: si.profile.tray_state(&image).map(|s| s.state.clone()),
+        state: picture_state(&si.profile, &snapshot),
         title: snapshot["title"].as_str().unwrap_or_default().to_owned(),
         id: snapshot["id"].as_str().unwrap_or_default().to_owned(),
     })
@@ -354,8 +320,14 @@ fn windows_that_go_at_once(kind: Kind) {
         title: TITLE.into(),
         accept: Box::new(|_| true),
         take_over: false,
+        environment: "default".into(),
+        menu: Vec::new(),
+        events: None,
     })
     .expect("the Tray bridge starts");
+    wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
+        tray.state().manager
+    });
     let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
     let root = conn.setup().roots[screen].root;
     let atom = |name: &str| {
@@ -461,8 +433,14 @@ fn a_bridge_that_lost_the_selection(kind: Kind) {
         title: TITLE.into(),
         accept: Box::new(|_| true),
         take_over: false,
+        environment: "default".into(),
+        menu: Vec::new(),
+        events: None,
     })
     .expect("the Tray bridge starts");
+    wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
+        tray.state().manager
+    });
     let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
     let root = conn.setup().roots[screen].root;
     let atom = |name: &str| {
@@ -616,110 +594,6 @@ impl MapsOf {
     }
 }
 
-/// What a watch saw.
-struct Seen {
-    /// The windows of Wine's shell on the screen that were no icon, with when each was first seen.
-    windows: Vec<(XWindow, Instant)>,
-    samples: u32,
-    failures: u32,
-}
-
-/// Looks at the display every `SAMPLE`, from its start to its end, for windows of Wine's shell
-/// (`explorer.exe`) shown on the screen that are no icon: its stand-alone tray window, tooltips,
-/// balloons. Icon windows, which carry `_XEMBED_INFO`, are left out, docked or not: one that a
-/// tray which went put back on the root window shows there until Wine docks it again, and is not
-/// counted. A window shown for less than a sample can be missed.
-struct Watch {
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<Seen>>,
-}
-
-impl Watch {
-    fn start(bench: &Bench) -> Self {
-        let display = bench.display().to_owned();
-        let screen = bench.screen_size().expect("the screen's size");
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let stop = Arc::clone(&stop);
-            std::thread::spawn(move || {
-                let (conn, _) = x11rb::connect(Some(&display)).expect("the display");
-                let xembed_info = conn
-                    .intern_atom(false, b"_XEMBED_INFO")
-                    .expect("an atom")
-                    .reply()
-                    .expect("an atom")
-                    .atom;
-                // Whether a window is no icon; `None` when it went before it could be asked, as
-                // an icon window does when Wine makes it anew.
-                let no_icon = |window: u32| {
-                    conn.get_property(false, window, xembed_info, xembed_info, 0, 2)
-                        .ok()
-                        .and_then(|c| c.reply().ok())
-                        .map(|r| r.value_len == 0)
-                };
-                let mut seen = Seen {
-                    windows: Vec::new(),
-                    samples: 0,
-                    failures: 0,
-                };
-                while !stop.load(Ordering::SeqCst) {
-                    match bench::x11::windows(&display) {
-                        Ok(windows) => {
-                            seen.samples += 1;
-                            for window in windows {
-                                let shell = window
-                                    .class
-                                    .as_deref()
-                                    .is_some_and(|c| c.eq_ignore_ascii_case("explorer.exe"));
-                                if shell
-                                    && window.viewable
-                                    && window.on_screen(screen)
-                                    && !seen.windows.iter().any(|(w, _)| w.id == window.id)
-                                    && no_icon(window.id) == Some(true)
-                                {
-                                    seen.windows.push((window, Instant::now()));
-                                }
-                            }
-                        }
-                        Err(_) => seen.failures += 1,
-                    }
-                    std::thread::sleep(SAMPLE);
-                }
-                seen
-            })
-        };
-        Self {
-            stop,
-            thread: Some(thread),
-        }
-    }
-
-    /// Ends the watch. It must have looked, and always succeeded.
-    fn end(mut self, bench: &Bench) -> Seen {
-        self.stop.store(true, Ordering::SeqCst);
-        let seen = self
-            .thread
-            .take()
-            .expect("a watch")
-            .join()
-            .expect("the watch ends");
-        assert!(
-            seen.samples >= 10 && seen.failures == 0,
-            "the watch looked {} times and failed {} times; {:?}",
-            seen.samples,
-            seen.failures,
-            bench.ended_programs()
-        );
-        seen
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-    }
-}
-
 /// Ends `watch` and fails if a window of Wine's shell that is no icon showed.
 fn nothing_of_the_shell_showed(watch: Watch, bench: &Bench, tray: &Bridge) {
     let seen = watch.end(bench);
@@ -738,7 +612,10 @@ fn with_the_bridge_first(kind: Kind) {
     let wine = managed_runtime(&bench);
     let watch = Watch::start(&bench);
     let tray = bridge(&bench, &bench.dir().join("prefix"), false);
-    assert!(tray.state().manager, "{:?}", tray.state());
+    // It takes the free selection once it knows that a StatusNotifierItem host shows items.
+    wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
+        tray.state().manager
+    });
 
     // The selection is the display's, so other programs ask the bridge too; it leaves their icons
     // undocked.
@@ -819,9 +696,13 @@ fn with_the_bridge_first(kind: Kind) {
         si.disconnect();
     }
 
-    // The tray goes; the bridge takes the selection again and presents the icon again. Wine
-    // tries to dock the icon at once, possibly before the bridge holds the selection; the icon
-    // then waits in Wine's hidden window until the bridge announces itself.
+    // The tray goes; the bridge leaves the selection to it for a moment, then takes it again and
+    // presents the icon again. Wine tries to dock the icon at once and finds no tray; the icon
+    // waits in Wine's hidden window, or on the root window, where the window manager makes it
+    // larger, until the bridge announces itself. Docked after such a while with no tray, the icon
+    // no longer passes the bridge's clicks on to the Stand-in in Wine 11.21, as after a bridge
+    // that stopped (below), so none is made: the Supervisor shows and hides the application
+    // without them (ADR 0007).
     bench.stop_xembed();
     {
         let mut si = again(&bench, &wine, port);
@@ -831,8 +712,7 @@ fn with_the_bridge_first(kind: Kind) {
             &tray,
             || tray.state().manager,
         );
-        let item = wait_presented(&mut si, &tray, "idle");
-        activation_shows(&mut si, "activating the item again", &item);
+        wait_presented(&mut si, &tray, "idle");
 
         // The item goes with the Stand-in.
         si.ask("exit");
@@ -873,18 +753,19 @@ fn with_a_tray_first(kind: Kind) {
         si.port
     };
 
-    // The tray goes; the bridge takes the selection and presents the icon.
+    // The tray goes; a moment later the bridge takes the selection and presents the icon, whose
+    // picture follows it. No click is made: one docked after a while with no tray no longer
+    // reaches the Stand-in (above).
     bench.stop_xembed();
     {
         let mut si = again(&bench, &wine, port);
         wait_for_bridge("the bridge to hold the selection", &bench, &tray, || {
             tray.state().manager
         });
-        let item = wait_presented(&mut si, &tray, "idle");
+        wait_presented(&mut si, &tray, "idle");
         let unread = picture_follows(&mut si, "unread");
         let idle = picture_follows(&mut si, "idle");
         assert!(unread < FOLLOWS && idle < FOLLOWS, "{unread:?}, {idle:?}");
-        activation_shows(&mut si, "activating the item", &item);
         si.disconnect();
     }
 

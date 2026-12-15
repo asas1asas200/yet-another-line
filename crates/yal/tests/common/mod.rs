@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod stand_in;
+pub mod tray;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

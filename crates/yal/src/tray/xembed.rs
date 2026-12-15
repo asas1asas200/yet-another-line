@@ -32,8 +32,8 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
-use super::sni::{Item, Pixmaps};
-use super::{Command, Options, State, Waker};
+use super::sni::{self, Actions, Item, Observer, Pixmaps, Watching};
+use super::{CLASS, Command, Event as ItemEvent, Options, State, Waker};
 
 /// `SYSTEM_TRAY_REQUEST_DOCK`, the opcode of an icon that asks to be docked.
 const REQUEST_DOCK: u32 = 0;
@@ -55,8 +55,10 @@ const TIME_LIMIT: Duration = Duration::from_secs(5);
 const BATCH: usize = 64;
 /// The most events kept in the bridge's state.
 const EVENTS_KEPT: usize = 256;
-/// The `WM_CLASS` of the bridge's windows: instance and class.
-const CLASS: &[u8] = b"tray-bridge\0yal\0";
+/// How long the selection a tray of the Host's let go stays free before the bridge takes it: a
+/// panel that starts again takes it back first, also one that, finding it held, would not take
+/// it from its owner (ADR 0007).
+const GRACE: Duration = Duration::from_secs(2);
 
 /// Runs the bridge on its thread: says on `ready` whether it could start, then serves until it is
 /// told to stop or the display goes.
@@ -80,6 +82,9 @@ pub(super) fn run(
         return;
     }
     let _ = ready.send(Ok(()));
+    // After the bridge counts as started: its owner does not wait for the session bus, which
+    // the X side does not need.
+    tray.observe();
     if tray.serve(inbox, woken) == Ending::Stop {
         tray.leave();
     }
@@ -107,6 +112,8 @@ struct Atoms {
     window_type_dnd: u32,
     /// A property of the bridge's own window, changed to learn the server's time.
     time: u32,
+    /// The property of the bridge's window that names the Environment it serves.
+    environment: u32,
 }
 
 impl Atoms {
@@ -123,6 +130,7 @@ impl Atoms {
             "_NET_WM_WINDOW_TYPE".into(),
             "_NET_WM_WINDOW_TYPE_DND".into(),
             "_YAL_TRAY_TIME".into(),
+            "_YAL_ENVIRONMENT".into(),
         ];
         let cookies = names
             .iter()
@@ -146,6 +154,7 @@ impl Atoms {
             window_type: atoms[8],
             window_type_dnd: atoms[9],
             time: atoms[10],
+            environment: atoms[11],
         })
     }
 }
@@ -168,6 +177,8 @@ struct Icon {
     picture: Option<Vec<u8>>,
     /// Its item at the StatusNotifierItem host, once it had a picture to show.
     item: Option<Item>,
+    /// Whether the watcher took the item.
+    registered: bool,
 }
 
 struct Tray<'a> {
@@ -191,6 +202,10 @@ struct Tray<'a> {
     /// The server time it took the selection at, which it gives the selection up with: the
     /// release then cannot take the selection from a tray that took it since (ICCCM).
     taken_at: u32,
+    /// Until when a selection that a tray of the Host's let go is left to that tray.
+    left_until: Option<Instant>,
+    /// Whether the bridge takes the selection once the server tells its time.
+    taking: bool,
     icons: HashMap<Window, Icon>,
     /// Icons to click once the server tells its time.
     clicks: Vec<Window>,
@@ -199,6 +214,12 @@ struct Tray<'a> {
     options: Options,
     shared: &'a Mutex<State>,
     waker: &'a Arc<Waker>,
+    /// Who runs the StatusNotifierItem watcher, as last told; `None` when none runs.
+    watcher: Option<String>,
+    /// Whether a StatusNotifierItem host is registered with it, as last told.
+    host: bool,
+    /// Tells the bridge about the watcher while it runs.
+    observer: Option<Observer>,
 }
 
 impl<'a> Tray<'a> {
@@ -257,7 +278,16 @@ impl<'a> Tray<'a> {
         )
         .map_err(x_failed)?;
         // The class tells another bridge that the selection is a bridge's; Doctor can tell the
-        // bridge from a tray of the Host's by it too.
+        // bridge from a tray of the Host's by it too. The Environment it serves tells a successor
+        // whether it may take the selection over.
+        conn.change_property8(
+            PropMode::REPLACE,
+            manager,
+            atoms.environment,
+            AtomEnum::STRING,
+            options.environment.as_bytes(),
+        )
+        .map_err(x_failed)?;
         conn.change_property8(
             PropMode::REPLACE,
             manager,
@@ -339,6 +369,8 @@ impl<'a> Tray<'a> {
             room: 1,
             lsb_first,
             holds: false,
+            left_until: None,
+            taking: false,
             taken_at: CURRENT_TIME,
             icons: HashMap::new(),
             clicks: Vec::new(),
@@ -346,15 +378,54 @@ impl<'a> Tray<'a> {
             options,
             shared,
             waker,
+            watcher: None,
+            host: false,
+            observer: None,
         })
     }
 
-    /// Takes the selection, or stands by when another tray holds it.
+    /// Starts watching the StatusNotifierItem watcher: what it learns comes as commands.
+    fn observe(&mut self) {
+        let waker = Arc::clone(self.waker);
+        let tell = Arc::new(move |watching| waker.send(Command::Watcher(watching)));
+        match sni::observe(self.options.bus.as_deref(), tell) {
+            Ok(observer) => self.observer = Some(observer),
+            Err(e) => self.note(e),
+        }
+    }
+
+    /// Takes the selection over from this Environment's bridge, when told to, or stands by: a free
+    /// selection is taken once a StatusNotifierItem host is known to be there (`may_take`).
     fn settle(&mut self) -> Result<(), String> {
         let time = self.server_time()?;
-        self.take(time);
+        let owner = self.owner();
+        if self.options.take_over
+            && owner.is_some_and(|o| o != NONE && self.is_bridge(o) && self.serves_ours(o))
+        {
+            self.take(time);
+        } else if owner.is_some_and(|o| o != NONE) {
+            self.note("stands by: another XEmbed tray holds the selection");
+        }
         self.publish();
         Ok(())
+    }
+
+    /// Takes the selection at the server's next time if the bridge may now: it is free, the
+    /// selection a tray of the Host's let go has been left to it long enough, and a
+    /// StatusNotifierItem host shows items. Without a host, the icon would show nowhere, and the
+    /// selection held would only keep a panel's tray from it.
+    fn may_take(&mut self) {
+        if self.holds || self.taking || !self.host {
+            return;
+        }
+        if self.left_until.is_some_and(|until| Instant::now() < until) {
+            return;
+        }
+        self.left_until = None;
+        if self.owner() == Some(NONE) {
+            self.taking = true;
+            self.ask_time();
+        }
     }
 
     /// The server's time now, which taking a selection needs (ICCCM): a change of a property of
@@ -408,7 +479,7 @@ impl<'a> Tray<'a> {
             return;
         }
         let free = owner == Some(NONE);
-        let bridge = owner.is_some_and(|o| o != NONE && self.is_bridge(o));
+        let bridge = owner.is_some_and(|o| o != NONE && self.is_bridge(o) && self.serves_ours(o));
         if !free && !(self.options.take_over && bridge) {
             self.holds = false;
             self.note("stands by: another XEmbed tray holds the selection");
@@ -450,6 +521,22 @@ impl<'a> Tray<'a> {
             .is_some_and(|r| r.value == CLASS)
     }
 
+    /// Whether the bridge's window `window` serves this bridge's Environment.
+    fn serves_ours(&self, window: Window) -> bool {
+        self.conn
+            .get_property(
+                false,
+                window,
+                self.atoms.environment,
+                AtomEnum::STRING,
+                0,
+                256,
+            )
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|r| r.value == self.options.environment.as_bytes())
+    }
+
     fn owner(&self) -> Option<Window> {
         self.conn
             .get_selection_owner(self.atoms.selection)
@@ -478,9 +565,13 @@ impl<'a> Tray<'a> {
                             self.ask_time();
                         }
                     }
+                    Command::Watcher(watching) => self.follow_watcher(watching),
                 }
             }
             self.read_due();
+            if self.left_until.is_some_and(|until| until <= Instant::now()) {
+                self.may_take();
+            }
             // Requests answered above may have read events: handle them, a batch at a time so
             // that commands and pictures are not kept waiting by a stream of events.
             for _ in 0..BATCH {
@@ -514,6 +605,7 @@ impl<'a> Tray<'a> {
                 .icons
                 .values()
                 .filter_map(|icon| icon.due)
+                .chain(self.left_until)
                 .min()
                 .map(|due| {
                     let left = due.saturating_duration_since(Instant::now());
@@ -545,6 +637,10 @@ impl<'a> Tray<'a> {
             {
                 for icon in std::mem::take(&mut self.clicks) {
                     self.click(icon, ev.time);
+                }
+                if std::mem::take(&mut self.taking) && !self.holds && self.host {
+                    self.take(ev.time);
+                    self.publish();
                 }
             }
             Event::PropertyNotify(ev)
@@ -617,8 +713,8 @@ impl<'a> Tray<'a> {
                 if ev.selection == self.atoms.selection && !self.holds && ev.owner == NONE =>
             {
                 self.note("the XEmbed tray went");
-                // Who holds it now decides: a tray may have taken it since.
-                self.take(ev.timestamp);
+                // Left to a panel that starts again for a moment; then who holds it decides.
+                self.left_until = Some(Instant::now() + GRACE);
                 self.publish();
             }
             Event::SelectionRequest(ev) if ev.selection == self.atoms.selection => {
@@ -758,6 +854,7 @@ impl<'a> Tray<'a> {
                 due: Some(Instant::now() + SETTLE),
                 picture: None,
                 item: None,
+                registered: false,
             },
         );
         self.embed(icon, slot);
@@ -795,6 +892,7 @@ impl<'a> Tray<'a> {
             if let Some(held) = self.icons.get_mut(&icon)
                 && held.item.take().is_some()
             {
+                held.registered = false;
                 held.picture = None;
                 held.due = None;
                 self.note(format!("an icon was hidden (window {icon:#x})"));
@@ -878,6 +976,7 @@ impl<'a> Tray<'a> {
         let Some(picture) = argb(&image.data, image.depth, self.lsb_first) else {
             return;
         };
+        let (side, picture) = what_shows(&picture, width, height);
         let Some(icon) = self.icons.get_mut(&window) else {
             return;
         };
@@ -886,36 +985,111 @@ impl<'a> Tray<'a> {
         }
         // The picture counts as shown only once the StatusNotifierItem host has it, so that a
         // failure is tried again at the icon's next change.
-        let pixmaps: Pixmaps = vec![(i32::from(width), i32::from(height), picture.clone())];
+        let pixmaps: Pixmaps = vec![(i32::from(side), i32::from(side), picture.clone())];
         if let Some(item) = &icon.item {
             let shown = item.show(pixmaps);
-            match shown {
-                Ok(()) => icon.picture = Some(picture),
-                Err(e) => self.note(e),
+            // An item the watcher did not take is offered again with each new picture, while a
+            // watcher runs.
+            let offered = (!icon.registered && self.watcher.is_some()).then(|| item.register());
+            if shown.is_ok() {
+                icon.picture = Some(picture);
+            }
+            if matches!(offered, Some(Ok(()))) {
+                icon.registered = true;
+            }
+            if let Err(e) = shown {
+                self.note(e);
+            }
+            let changed = offered.is_some();
+            match offered {
+                Some(Ok(())) => self.note(format!(
+                    "presents an icon at the StatusNotifierItem host (window {window:#x})"
+                )),
+                Some(Err(e)) => self.note(e),
+                None => {}
+            }
+            if changed {
+                self.publish();
             }
             return;
         }
-        let waker = Arc::clone(self.waker);
         let started = Item::start(
             self.options.bus.as_deref(),
             &self.options.id,
             &self.options.title,
             pixmaps,
-            Box::new(move || waker.send(Command::Activate(window))),
+            self.actions(window),
         );
         match started {
             Ok(item) => {
+                // Kept whether the watcher takes it or not: one that comes later registers it.
+                let registered = item.register();
                 if let Some(icon) = self.icons.get_mut(&window) {
                     icon.item = Some(item);
+                    icon.registered = registered.is_ok();
                     icon.picture = Some(picture);
                 }
-                self.note(format!(
-                    "presents an icon at the StatusNotifierItem host (window {window:#x})"
-                ));
+                match registered {
+                    Ok(()) => self.note(format!(
+                        "presents an icon at the StatusNotifierItem host (window {window:#x})"
+                    )),
+                    Err(e) => self.note(e),
+                }
                 self.publish();
             }
             Err(e) => self.note(e),
         }
+    }
+
+    /// What the item of the icon in `window` does when a host acts on it.
+    fn actions(&self, window: Window) -> Actions {
+        match &self.options.events {
+            Some(events) => {
+                let (activated, chosen) = (Arc::clone(events), Arc::clone(events));
+                Actions {
+                    activate: Arc::new(move || activated(ItemEvent::Activated(window))),
+                    menu: self.options.menu.clone(),
+                    choose: Arc::new(move |index| chosen(ItemEvent::Chosen(index))),
+                }
+            }
+            None => {
+                let waker = Arc::clone(self.waker);
+                Actions {
+                    activate: Arc::new(move || waker.send(Command::Activate(window))),
+                    menu: Vec::new(),
+                    choose: Arc::new(|_| {}),
+                }
+            }
+        }
+    }
+
+    /// Follows the watcher: a watcher that came, or came again, knows none of the items, which
+    /// register with it.
+    fn follow_watcher(&mut self, watching: Watching) {
+        let came = watching.owner.is_some() && watching.owner != self.watcher;
+        self.watcher = watching.owner;
+        self.host = watching.host;
+        if came {
+            let windows: Vec<Window> = self.icons.keys().copied().collect();
+            for window in windows {
+                let Some(icon) = self.icons.get_mut(&window) else {
+                    continue;
+                };
+                let Some(item) = &icon.item else {
+                    continue;
+                };
+                let registered = item.register();
+                icon.registered = registered.is_ok();
+                match registered {
+                    Ok(()) => self.note(format!(
+                        "presents an icon at the StatusNotifierItem host again (window {window:#x})"
+                    )),
+                    Err(e) => self.note(e),
+                }
+            }
+        }
+        self.may_take();
+        self.publish();
     }
 
     /// Clicks `icon` with the left button at `time`, as a click in a tray does.
@@ -1014,6 +1188,7 @@ impl<'a> Tray<'a> {
                 state.events.remove(0);
             }
             state.events.push(what.into());
+            state.noted += 1;
         }
     }
 
@@ -1025,19 +1200,21 @@ impl<'a> Tray<'a> {
             let mut presented: Vec<u32> = self
                 .icons
                 .iter()
-                .filter(|(_, icon)| icon.item.is_some())
+                .filter(|(_, icon)| icon.item.is_some() && icon.registered)
                 .map(|(window, _)| *window)
                 .collect();
             presented.sort_unstable();
             let mut items: Vec<String> = self
                 .icons
                 .values()
+                .filter(|icon| icon.registered)
                 .filter_map(|icon| icon.item.as_ref().map(|item| item.name().to_owned()))
                 .collect();
             items.sort_unstable();
             state.icons = icons;
             state.presented = presented;
             state.items = items;
+            state.host = self.host;
         }
     }
 }
@@ -1073,9 +1250,126 @@ fn argb(data: &[u8], depth: u8, lsb_first: bool) -> Option<Vec<u8>> {
     shows.then_some(out)
 }
 
+/// The part of an ARGB picture of `width` by `height` that shows: the smallest square around
+/// every pixel that shows, filled out with pixels that do not. Wine draws a tray icon's small
+/// icon in the middle of its window, whatever the window's size, and a window that a window
+/// manager took on while no tray held it comes back larger (i3 and sway make it 75 by 50), with
+/// wide margins that show nothing; the picture then is the icon's still. Gives the side and the
+/// pixels.
+fn what_shows(picture: &[u8], width: u16, height: u16) -> (u16, Vec<u8>) {
+    let (w, h) = (usize::from(width), usize::from(height));
+    let shows = |x: usize, y: usize| picture.get((y * w + x) * 4).is_some_and(|a| *a != 0);
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if shows(x, y) {
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + 1);
+                bottom = bottom.max(y + 1);
+            }
+        }
+    }
+    if left >= right || top >= bottom {
+        return (width, picture.to_vec());
+    }
+    let side = (right - left).max(bottom - top);
+    // The square is centred on what shows; where it reaches beyond the window, nothing shows.
+    let x0 = left.cast_signed() - ((side - (right - left)) / 2).cast_signed();
+    let y0 = top.cast_signed() - ((side - (bottom - top)) / 2).cast_signed();
+    let mut out = Vec::with_capacity(side * side * 4);
+    for row in 0..side.cast_signed() {
+        for column in 0..side.cast_signed() {
+            let (x, y) = (x0 + column, y0 + row);
+            let inside = (0..w.cast_signed()).contains(&x) && (0..h.cast_signed()).contains(&y);
+            if inside {
+                let at = (y.cast_unsigned() * w + x.cast_unsigned()) * 4;
+                out.extend_from_slice(&picture[at..at + 4]);
+            } else {
+                out.extend_from_slice(&[0, 0, 0, 0]);
+            }
+        }
+    }
+    (u16::try_from(side).unwrap_or(u16::MAX), out)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::argb;
+    use super::{argb, what_shows};
+
+    /// A picture of `width` by `height` where the pixels at `shown` are opaque white.
+    fn picture(width: usize, height: usize, shown: &[(usize, usize)]) -> Vec<u8> {
+        let mut out = vec![0u8; width * height * 4];
+        for &(x, y) in shown {
+            out[(y * width + x) * 4..(y * width + x) * 4 + 4].copy_from_slice(&[0xff; 4]);
+        }
+        out
+    }
+
+    #[test]
+    fn what_shows_is_cut_out_of_a_larger_window() {
+        // A 4 by 4 icon in the middle of a 75 by 50 window, as Wine draws it there.
+        let shown: Vec<(usize, usize)> = (0..4)
+            .flat_map(|y| (0..4).map(move |x| (35 + x, 23 + y)))
+            .collect();
+        let (side, cut) = what_shows(&picture(75, 50, &shown), 75, 50);
+        assert_eq!(side, 4);
+        assert_eq!(cut, vec![0xff; 4 * 4 * 4]);
+    }
+
+    #[test]
+    fn what_shows_is_a_square_centred_on_it() {
+        // A bar two pixels high and four wide, in a window of 6 by 6: the square is 4 by 4, with
+        // a row that shows nothing above the bar and one below.
+        let shown = [
+            (1, 2),
+            (2, 2),
+            (3, 2),
+            (4, 2),
+            (1, 3),
+            (2, 3),
+            (3, 3),
+            (4, 3),
+        ];
+        let (side, cut) = what_shows(&picture(6, 6, &shown), 6, 6);
+        assert_eq!(side, 4);
+        let alpha: Vec<u8> = cut.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(
+            alpha,
+            [
+                [0, 0, 0, 0],
+                [0xff, 0xff, 0xff, 0xff],
+                [0xff, 0xff, 0xff, 0xff],
+                [0, 0, 0, 0]
+            ]
+            .concat()
+        );
+        // Beside the window's edge, the square reaches beyond it, and nothing shows there.
+        let (side, cut) = what_shows(&picture(3, 1, &[(0, 0), (1, 0), (2, 0)]), 3, 1);
+        assert_eq!(side, 3);
+        let alpha: Vec<u8> = cut.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(alpha, [[0, 0, 0], [0xff, 0xff, 0xff], [0, 0, 0]].concat());
+    }
+
+    #[test]
+    fn a_picture_that_shows_everywhere_stays_as_it_is() {
+        let full = picture(
+            3,
+            3,
+            &[
+                (0, 0),
+                (1, 0),
+                (2, 0),
+                (0, 1),
+                (1, 1),
+                (2, 1),
+                (0, 2),
+                (1, 2),
+                (2, 2),
+            ],
+        );
+        assert_eq!(what_shows(&full, 3, 3), (3, full));
+    }
 
     #[test]
     fn a_picture_with_alpha_comes_out_in_argb_order_and_not_premultiplied() {
