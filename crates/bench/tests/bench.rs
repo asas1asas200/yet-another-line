@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use bench::{Bench, Fake, Kind, Options};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, WindowClass,
+    ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    StackMode, WindowClass,
 };
 
 fn start(options: &Options) -> Bench {
@@ -1071,13 +1072,23 @@ fn display_by_structure(kind: Kind) {
     assert_eq!(p.transient_for, Some(managed));
     assert_eq!((p.x, p.y, p.width, p.height), (300, 300, 40, 30));
     assert!(p.on_screen(bench.screen_size().unwrap()));
-    let pixels = bench.pixels(popup).unwrap();
-    assert_eq!((pixels.width, pixels.height), (40, 30));
-    assert!(
-        pixels.rgb.iter().all(|px| *px == (0xff, 0, 0)),
-        "{:?}",
-        &pixels.rgb[..4]
-    );
+    // Viewable is not yet seen: i3 may frame the managed window after the popup mapped, and its
+    // frame then covers the popup, whose covered pixels a read gets black. Raised, it shows.
+    let mut last = Vec::new();
+    eventually("the popup's pixels to be drawn", || {
+        _conn
+            .configure_window(
+                popup,
+                &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+            )
+            .unwrap();
+        _conn.flush().unwrap();
+        let pixels = bench.pixels(popup).unwrap();
+        assert_eq!((pixels.width, pixels.height), (40, 30));
+        last = pixels.rgb[..4].to_vec();
+        pixels.rgb.iter().all(|px| *px == (0xff, 0, 0))
+    });
+    assert_eq!(last, vec![(0xff, 0, 0); 4]);
     bench.stop().unwrap();
 }
 
