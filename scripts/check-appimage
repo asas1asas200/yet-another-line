@@ -28,7 +28,7 @@ if [ "${1:-}" = --here ]; then
     exec cargo test --locked -p yal-launcher --test appimage -- --ignored --test-threads 1
 fi
 
-image=${1:-$(ls -t target/appimage/*.AppImage 2>/dev/null | head -n 1)}
+image=${1:-$(ls -t target/appimage/*.AppImage 2>/dev/null | head -n 1 || true)}
 if [ -z "$image" ] || [ ! -f "$image" ]; then
     echo "No AppImage to test: build one with scripts/build-appimage, or name one" >&2
     exit 2
