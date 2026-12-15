@@ -60,6 +60,10 @@ server listens on the loopback interface only and asks for no password:
 cargo run -p yal-bench -- run --kind sway --vnc
 ```
 
+`--vnc-on ADDRESS:PORT` serves VNC there instead, such as `--vnc-on 0.0.0.0:5900` in a container
+whose port 5900 is published (`docs/fresh-install.md`): on that address and port only, every
+interface when the address is `0.0.0.0`, and still without a password.
+
 ## Watching a test run
 
 With `YAL_BENCH_VNC` set and not empty, every Bench that a test run starts can be watched: it

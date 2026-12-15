@@ -20,6 +20,7 @@ pub mod x11;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -130,6 +131,8 @@ pub struct Options {
     pub fakes: Vec<Fake>,
     /// Whether a person can attach by VNC.
     pub vnc: bool,
+    /// Where the VNC server listens, when not on a free port of the loopback interface.
+    pub vnc_on: Option<SocketAddr>,
     /// Screen size in pixels.
     pub size: (u16, u16),
 }
@@ -141,6 +144,7 @@ impl Options {
             kind,
             fakes: Fake::ALL.to_vec(),
             vnc: false,
+            vnc_on: None,
             size: (1280, 800),
         }
     }
@@ -164,6 +168,19 @@ impl Options {
     pub fn vnc(mut self) -> Self {
         self.vnc = true;
         self
+    }
+
+    /// With VNC on `address`, such as every interface of a container that publishes the port.
+    #[must_use]
+    pub fn vnc_on(mut self, address: SocketAddr) -> Self {
+        self.vnc = true;
+        self.vnc_on = Some(address);
+        self
+    }
+
+    /// Whether a person can attach by VNC: asked for, or an address to serve it on given.
+    fn with_vnc(&self) -> bool {
+        self.vnc || self.vnc_on.is_some()
     }
 }
 
@@ -230,7 +247,7 @@ fn wait_for(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) -> R
 }
 
 fn free_port() -> Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+    Ok(std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
         .local_addr()?
         .port())
 }
@@ -252,11 +269,15 @@ impl Bench {
     /// Starts a Bench. Benches left behind by a process that ended without tearing them down
     /// are stopped and removed first.
     pub fn start(options: &Options) -> Result<Bench> {
+        if options.vnc_on.is_some_and(|address| address.port() == 0) {
+            return err("VNC needs a port to serve on, not 0");
+        }
         procs::adopt_orphans();
         remove_stale(&std::env::temp_dir());
         let id = random_id();
         let dir = std::env::temp_dir().join(format!("{DIR_PREFIX}{id}"));
-        let watched = !options.vnc && std::env::var_os(WATCH_VAR).is_some_and(|v| !v.is_empty());
+        let watched =
+            !options.with_vnc() && std::env::var_os(WATCH_VAR).is_some_and(|v| !v.is_empty());
         let options = &Options {
             vnc: options.vnc || watched,
             ..options.clone()
@@ -442,8 +463,8 @@ impl Bench {
         Ok(())
     }
 
-    /// The X server's arguments: Xvfb's, or Xvnc's listening on `port` when one is given.
-    fn x_server_args(&self, options: &Options, port: Option<u16>) -> Vec<OsString> {
+    /// The X server's arguments: Xvfb's, or Xvnc's listening on `vnc` when one is given.
+    fn x_server_args(&self, options: &Options, vnc: Option<SocketAddr>) -> Vec<OsString> {
         let (w, h) = options.size;
         let mut args: Vec<OsString> = vec![
             "-displayfd".into(),
@@ -452,7 +473,7 @@ impl Bench {
             "tcp".into(),
             "-noreset".into(),
         ];
-        let Some(port) = port else {
+        let Some(vnc) = vnc else {
             args.extend(["-screen".into(), "0".into(), format!("{w}x{h}x24").into()]);
             return args;
         };
@@ -464,12 +485,16 @@ impl Bench {
                 "24",
                 "-SecurityTypes",
                 "None",
-                "-localhost",
                 "-rfbport",
-                &port.to_string(),
+                &vnc.port().to_string(),
             ]
             .map(OsString::from),
         );
+        // An address is the one listened on, as wayvnc does; the unspecified one is every
+        // interface.
+        if !vnc.ip().is_unspecified() {
+            args.extend(["-interface".into(), vnc.ip().to_string().into()]);
+        }
         if self.view_only {
             args.extend(
                 [
@@ -485,18 +510,24 @@ impl Bench {
     }
 
     fn start_x11(&mut self, options: &Options) -> Result<()> {
-        let program = if options.vnc { "Xvnc" } else { "Xvfb" };
+        let program = if options.with_vnc() { "Xvnc" } else { "Xvfb" };
         // Xvnc listens on a port that is free when it is chosen, but another program can take it
         // before Xvnc binds it, and Xvnc then ends at once: it is started again on another port.
-        let attempts = if options.vnc { 3 } else { 1 };
+        // A port that was asked for is tried once.
+        let attempts = if options.with_vnc() && options.vnc_on.is_none() {
+            3
+        } else {
+            1
+        };
         let mut number = None;
         for _ in 0..attempts {
-            let port = if options.vnc {
-                Some(free_port()?)
-            } else {
-                None
+            let vnc = match (options.with_vnc(), options.vnc_on) {
+                (_, Some(address)) => Some(address),
+                (true, None) => Some(SocketAddr::from((Ipv4Addr::LOCALHOST, free_port()?))),
+                (false, None) => None,
             };
-            let args = self.x_server_args(options, port);
+            let port = vnc.map(|address| address.port());
+            let args = self.x_server_args(options, vnc);
             let refs: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
             self.spawn("x", program, &refs, Stdio::piped())?;
             let stdout = self
@@ -614,31 +645,46 @@ impl Bench {
         wait_for("XWayland", START_TIMEOUT, || {
             connectable_unix(&x_socket(&self.display))
         })?;
-        if options.vnc {
-            self.vnc_port = Some(self.start_vnc()?);
+        if options.with_vnc() {
+            self.vnc_port = Some(self.start_vnc(options.vnc_on)?);
         }
         Ok(())
     }
 
-    /// Starts wayvnc on a free port. The port is free when it is chosen, but another program can
-    /// take it before wayvnc listens, which then ends at once: it is tried again on another port.
-    fn start_vnc(&mut self) -> Result<u16> {
-        for _ in 0..3 {
-            let port = free_port()?;
-            let port_arg = OsString::from(port.to_string());
-            let mut args = vec![OsStr::new("127.0.0.1"), port_arg.as_os_str()];
+    /// Starts wayvnc on `asked`, or on a free port of the loopback interface. A free port is free
+    /// when it is chosen, but another program can take it before wayvnc listens, which then ends
+    /// at once: it is tried again on another port. A port that was asked for is tried once.
+    fn start_vnc(&mut self, asked: Option<SocketAddr>) -> Result<u16> {
+        let attempts = if asked.is_some() { 1 } else { 3 };
+        for _ in 0..attempts {
+            let address = match asked {
+                Some(address) => address,
+                None => SocketAddr::from((Ipv4Addr::LOCALHOST, free_port()?)),
+            };
+            let ip_arg = OsString::from(address.ip().to_string());
+            let port_arg = OsString::from(address.port().to_string());
+            let mut args = vec![ip_arg.as_os_str(), port_arg.as_os_str()];
             if self.view_only {
                 args.insert(0, OsStr::new("--disable-input"));
             }
             self.spawn("vnc", "wayvnc", &args, Stdio::null())?;
-            let listening = || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+            let reach = if address.ip().is_unspecified() {
+                SocketAddr::from((Ipv4Addr::LOCALHOST, address.port()))
+            } else {
+                address
+            };
+            let listening = || std::net::TcpStream::connect(reach).is_ok();
             wait_for("wayvnc", START_TIMEOUT, || listening() || self.ended("vnc"))?;
             if listening() {
-                return Ok(port);
+                return Ok(address.port());
             }
             self.children.retain(|(name, _)| name != "vnc");
         }
-        err("wayvnc ended three times before it listened")
+        err(if attempts == 1 {
+            "wayvnc ended before it listened".to_owned()
+        } else {
+            format!("wayvnc ended {attempts} times before it listened")
+        })
     }
 
     /// Whether the child started under `name` has ended (it is reaped if so).
@@ -1077,3 +1123,4 @@ fn user() -> String {
         .or_else(|_| std::env::var("LOGNAME"))
         .unwrap_or_else(|_| "tester".to_owned())
 }
+

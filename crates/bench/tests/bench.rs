@@ -607,6 +607,48 @@ fn a_person_can_attach_by_vnc_to_either_kind() {
 }
 
 #[test]
+fn a_person_can_attach_by_vnc_on_the_address_asked_for_in_either_kind() {
+    for kind in Kind::ALL {
+        // A port that is free now, as a container that publishes one has it.
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        // The loopback interface: a test serves no desktop beyond this machine.
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let bench = start(&Options::new(kind).only(&[]).vnc_on(address));
+        assert_eq!(bench.vnc_port(), Some(port), "{kind:?}");
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut banner = [0u8; 4];
+        stream.read_exact(&mut banner).unwrap();
+        assert_eq!(&banner, b"RFB ", "{kind:?}");
+        drop(stream);
+        bench.stop().unwrap();
+    }
+}
+
+#[test]
+fn the_command_line_refuses_a_vnc_address_without_a_port() {
+    let bin = env!("CARGO_BIN_EXE_yal-bench");
+    for value in ["127.0.0.1:0", "somewhere", "5900"] {
+        let out = Command::new(bin)
+            .args(["run", "--kind", "x11", "--vnc-on", value, "--", "true"])
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(125), "{value}: {said}");
+        assert!(
+            said.contains("--vnc-on needs ADDRESS:PORT"),
+            "{value}: {said}"
+        );
+    }
+}
+
+#[test]
 fn the_command_line_prints_how_to_attach() {
     let bin = env!("CARGO_BIN_EXE_yal-bench");
     let out = Command::new(bin)

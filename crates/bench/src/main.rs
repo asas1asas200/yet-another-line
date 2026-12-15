@@ -1,9 +1,12 @@
 //! `yal-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! yal-bench run --kind x11|sway [--vnc] [--without FAKE,...] [-- COMMAND ARGS...]
+//! yal-bench run --kind x11|sway [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
 //! yal-bench windows
 //! ```
+//!
+//! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
+//! interface, such as `0.0.0.0:5900` in a container that publishes the port.
 //!
 //! `windows` prints the client windows of the X display `DISPLAY` names, one a line, by their
 //! Structural signals only (ADR 0006): `id=0x… pid=… class=… viewable=yes|no width=… height=…`,
@@ -26,8 +29,8 @@ use std::time::Duration;
 use bench::{Bench, Fake, Kind, Options};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-const USAGE: &str =
-    "usage: yal-bench run --kind x11|sway [--vnc] [--without FAKE,...] [-- COMMAND ARGS...]
+const USAGE: &str = "usage: yal-bench run --kind x11|sway [--vnc | --vnc-on ADDRESS:PORT] \
+[--without FAKE,...] [-- COMMAND ARGS...]
        yal-bench windows
 fakes: notifications, sni, xembed, opener, http";
 
@@ -68,6 +71,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     let mut kind = None;
     let mut vnc = false;
+    let mut vnc_on = None;
     let mut without = Vec::new();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -76,6 +80,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                 kind = Some(Kind::from_name(name).ok_or(format!("unknown kind {name}"))?);
             }
             "--vnc" => vnc = true,
+            "--vnc-on" => {
+                let value = it.next().ok_or("--vnc-on needs ADDRESS:PORT")?;
+                vnc_on = Some(
+                    value
+                        .parse::<std::net::SocketAddr>()
+                        .ok()
+                        .filter(|address| address.port() != 0)
+                        .ok_or_else(|| format!("--vnc-on needs ADDRESS:PORT, not {value}"))?,
+                );
+            }
             "--without" => {
                 for name in it.next().ok_or("--without needs a value")?.split(',') {
                     without.push(Fake::from_name(name).ok_or(format!("unknown fake {name}"))?);
@@ -88,7 +102,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     for fake in without {
         options = options.without(fake);
     }
-    if vnc {
+    if let Some(address) = vnc_on {
+        options = options.vnc_on(address);
+    } else if vnc {
         options = options.vnc();
     }
     // Signals are caught before anything starts, so an interrupt always ends in a teardown.
@@ -107,10 +123,16 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
              for no password and listens on the loopback interface only.",
             bench::WATCH_VAR
         ),
-        Some(port) => eprintln!(
-            "Attach by VNC to 127.0.0.1 port {port}, for example: vncviewer 127.0.0.1::{port}. \
-             The server asks for no password and listens on the loopback interface only."
-        ),
+        Some(port) => match vnc_on {
+            Some(address) => eprintln!(
+                "Attach by VNC to port {port} on {}. The server asks for no password.",
+                address.ip()
+            ),
+            None => eprintln!(
+                "Attach by VNC to 127.0.0.1 port {port}, for example: vncviewer 127.0.0.1::{port}. \
+                 The server asks for no password and listens on the loopback interface only."
+            ),
+        },
         None => {}
     }
     let code = match command.split_first() {
