@@ -242,3 +242,49 @@ fn an_appimage_started_without_any_environment_does_not_start() {
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("without any environment"), "{said}");
 }
+
+/// The AppImage notes where its file is, for the programs that outlive it (the Supervisor opens
+/// the Launcher window by running it), and notes it anew when the file has moved. An image
+/// unpacked and started directly has no file, and notes nothing.
+#[test]
+fn the_appimage_notes_where_its_file_is() {
+    let dirs = TestDirs::new();
+    let root = image(&dirs, Path::new(ENV), Path::new(ENV));
+    let record = dirs.root().join("data/appimage.path");
+    let out = run(&dirs, &root, &[], &started_with(&dirs));
+    assert!(out.status.success(), "{out:?}");
+    assert!(!record.exists(), "an unpacked image noted a file");
+
+    let given = with(started_with(&dirs), runtime_variables(&root));
+    let out = run(&dirs, &root, &[], &given);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        fs::read(&record).unwrap(),
+        b"/home/someone/yal-x86_64.AppImage"
+    );
+
+    let mut moved = given;
+    moved.insert(
+        OsString::from("APPIMAGE"),
+        OsString::from("/home/someone/Applications/yal-x86_64.AppImage"),
+    );
+    let out = run(&dirs, &root, &["--help"], &moved);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        fs::read(&record).unwrap(),
+        b"/home/someone/yal-x86_64.AppImage",
+        "a question about yal notes nothing"
+    );
+    let out = run(&dirs, &root, &[], &moved);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        fs::read(&record).unwrap(),
+        b"/home/someone/Applications/yal-x86_64.AppImage"
+    );
+    let left: Vec<String> = fs::read_dir(dirs.root().join("data"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("appimage.path."))
+        .collect();
+    assert!(left.is_empty(), "partial records were left: {left:?}");
+}

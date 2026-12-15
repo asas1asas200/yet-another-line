@@ -111,7 +111,7 @@ environment, and runs `AppRun`:
 `AppRun` is a copy of `yal`, which takes that role when its file is named `AppRun`
 (`crates/yal/src/appimage.rs`). So no other program runs before it, not even a shell, which would
 add `PWD`, and under bash `SHLVL` and `_`, to the environment. Unless asked only for its version or
-help, it does two things before it runs anything:
+help, it does three things before it runs anything:
 
 - It puts a copy of `yal` into the data directory, `$XDG_DATA_HOME/yal/bin/yal`, when the copy
   there is missing or is not this `yal`. Long-lived processes run from that copy, not from the
@@ -119,6 +119,11 @@ help, it does two things before it runs anything:
   window and the AppImage file (ADR 0003). A Supervisor that runs is never replaced: the copy is
   written beside it and renamed into place, and a running program keeps the file it started
   from.
+- It notes where the AppImage file is (`APPIMAGE`) in `$XDG_DATA_HOME/yal/appimage.path`, when
+  the runtime mounted the image and the note names another file: the programs that outlive the
+  AppImage's process run from the copy and find the AppImage by it. The Supervisor runs it to open
+  the Launcher window from the tray's menu (`docs/session.md`). An image unpacked and started
+  directly has no file to note, and a question about yal (`--version`, `--help`) notes nothing.
 - It passes the environment the AppImage was started with on in `YAL_LAUNCH_ENVIRONMENT`
   (`docs/session.md`), without the four variables of the runtime or any other whose value names
   the mounted image, which nothing could have set before the mount. Every program `yal` starts,

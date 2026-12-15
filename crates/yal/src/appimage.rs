@@ -1,15 +1,17 @@
 //! The AppImage's entry point (`docs/appimage.md`). The image's `AppRun` is a copy of `yal`, so the
 //! AppImage's runtime runs yal before any other program of the image. yal then reads the
 //! environment the AppImage was started with before anything, such as a shell, can add to it. It
-//! passes that environment on in [`childenv::LAUNCH_ENVIRONMENT`] and puts the copy of yal for
-//! long-lived programs into the data directory. Then it runs the image's yal with the arguments,
-//! or, without any, the start of the Launcher window, which sets up the GTK and WebKit the image
-//! carries for the window alone.
+//! passes that environment on in [`childenv::LAUNCH_ENVIRONMENT`], puts the copy of yal for
+//! long-lived programs into the data directory, and notes there where the AppImage file is, for
+//! those programs. Then it runs the image's yal with the arguments, or, without any, the start of
+//! the Launcher window, which sets up the GTK and WebKit the image carries for the window alone.
 
 use std::ffi::OsString;
+use std::fs;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 
 use crate::childenv;
 use crate::control;
@@ -53,12 +55,25 @@ pub fn start(root: &Path) -> ExitCode {
     };
     // A copy that cannot be made now is made when a Supervisor starts, which says why it cannot;
     // here it is only said.
-    if let Err(failure) = Paths::from_env().and_then(|paths| control::install_copy(&paths)) {
+    let paths = Paths::from_env();
+    if let Err(failure) = paths
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(control::install_copy)
+    {
         eprintln!(
             "yal: the copy for long-lived programs was not made now ({}: {})",
             failure.code.id(),
             failure.reason
         );
+    }
+    // The runtime names the AppImage file when it mounted the image here; an image unpacked and
+    // started directly has no file to name.
+    let mounted = std::env::var_os("APPDIR").is_some_and(|dir| Path::new(&dir) == root);
+    if let (Ok(paths), true, Some(image)) = (&paths, mounted, std::env::var_os("APPIMAGE"))
+        && let Err(e) = note(paths, Path::new(&image))
+    {
+        eprintln!("yal: where the AppImage is was not noted now ({e})");
     }
     let mut command = if args.is_empty() {
         // The window's start finds the image by `APPDIR`: the runtime sets it to the image's
@@ -73,6 +88,69 @@ pub fn start(root: &Path) -> ExitCode {
     };
     childenv::pass_launch_environment(&mut command, &environment);
     exec(&mut command)
+}
+
+/// The file in the data directory that names the AppImage file yal was last started from. The
+/// programs that outlive the AppImage's process run from the copy of yal in the data directory
+/// and find the AppImage by it: the Supervisor opens the Launcher window by running it.
+pub fn record_path(paths: &Paths) -> PathBuf {
+    paths.data.join("appimage.path")
+}
+
+/// Notes `image` as the AppImage file yal was started from, unless the record names it already.
+/// It is written beside the record and renamed into place, so a reader never finds half of it.
+fn note(paths: &Paths, image: &Path) -> std::io::Result<()> {
+    if !image.is_absolute() {
+        return Err(std::io::Error::other(format!(
+            "{} is not an absolute path",
+            image.display()
+        )));
+    }
+    let record = record_path(paths);
+    if fs::read(&record).ok().as_deref() == Some(image.as_os_str().as_bytes()) {
+        return Ok(());
+    }
+    fs::create_dir_all(&paths.data)?;
+    let partial = paths
+        .data
+        .join(format!("appimage.path.{}", std::process::id()));
+    let written = fs::write(&partial, image.as_os_str().as_bytes())
+        .and_then(|()| fs::rename(&partial, &record));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
+/// The AppImage file yal was last started from, while a file is there.
+pub fn recorded(paths: &Paths) -> Option<PathBuf> {
+    let path = PathBuf::from(OsString::from_vec(fs::read(record_path(paths)).ok()?));
+    (path.is_absolute() && path.is_file()).then_some(path)
+}
+
+/// Opens the Launcher window as a desktop does: runs the AppImage yal was last started from,
+/// without arguments, from the clean child environment, without standard streams and in a
+/// process group of its own. A thread waits for it to end.
+pub fn open_window(paths: &Paths) -> Result<(), String> {
+    let image = recorded(paths).ok_or_else(|| {
+        format!(
+            "no AppImage is known: {} names none that is there",
+            record_path(paths).display()
+        )
+    })?;
+    let mut command = childenv::command(&image, std::iter::empty::<(&str, &str)>());
+    command
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut child =
+        control::spawn_written(&mut command).map_err(|e| format!("{}: {e}", image.display()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// Replaces this process by `command`; returns only when that fails.
