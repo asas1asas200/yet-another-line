@@ -104,6 +104,9 @@ General holds:
 
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
+- The Tray bridge (`tray.bridge`), a switch with a sentence that says what it does: on, it shows
+  the application's tray icon in panels without a classic system tray (ADR 0007). It reaches a
+  running application when it restarts. While its value is not known, the switch shows none.
 - Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
   each takes. Each place says it is being measured until its size is known, and says unknown when
   it could not be measured; when yal could not be run, its path and size both say unknown.

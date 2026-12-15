@@ -29,6 +29,9 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
 
+const trayBridge = (value: string, extra = 'restart=no'): string =>
+  `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
+
 const PLACES = {
   config: '/home/someone/.config/yal',
   data: '/home/someone/.local/share/yal',
@@ -61,6 +64,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     status: [STATUS.stopped],
     responses: {
       'config get general.language': { lines: [language('system')] },
+      'config get tray.bridge': { lines: [trayBridge('true')] },
       paths: PATHS,
       ...responses,
     },
@@ -78,6 +82,9 @@ async function choose(page: Page, title: string): Promise<void> {
 }
 
 const messagesOf = (page: Page) => page.getByTestId('setting-language').locator('.v-messages')
+const trayMessagesOf = (page: Page) =>
+  page.getByTestId('setting-tray-bridge').locator('.v-messages')
+const traySwitch = (page: Page) => page.getByTestId('setting-tray-bridge').locator('input')
 
 for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
@@ -265,6 +272,76 @@ for (const lang of LANGUAGES) {
       )
       await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
       await expect(page.locator('html')).toHaveAttribute('lang', code)
+    })
+
+    test('General switches the Tray bridge through yal config set', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'config set tray.bridge false': { lines: [trayBridge('false')] },
+          'config set tray.bridge true': { lines: [trayBridge('true')] },
+        }),
+      )
+      await openSettings(page)
+      await expect(page.getByTestId('setting-tray-bridge')).toContainText(
+        t('settings.general.trayBridge'),
+      )
+      await expect(trayMessagesOf(page)).toHaveText(t('settings.general.trayBridgeHint'))
+      await expect(traySwitch(page)).toBeChecked()
+      await traySwitch(page).click()
+      await expect(traySwitch(page)).not.toBeChecked()
+      expect(await count(page, 'config set tray.bridge false')).toBe(1)
+      await traySwitch(page).click()
+      await expect(traySwitch(page)).toBeChecked()
+      expect(await count(page, 'config set tray.bridge true')).toBe(1)
+      // Neither change reaches an application that does not run only once it restarts.
+      await expect(trayMessagesOf(page)).not.toContainText(t('settings.restart'))
+    })
+
+    test('a Tray bridge switched while the application runs says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set tray.bridge false': { lines: [trayBridge('false', 'restart=yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await traySwitch(page).click()
+      await expect(trayMessagesOf(page)).toContainText(t('settings.restart'))
+      await expect(traySwitch(page)).not.toBeChecked()
+    })
+
+    test('while the Tray bridge setting is read the switch is disabled, shows no value and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get tray.bridge': { script: [{ hold: 'tray' }, { out: trayBridge('false') }] },
+        }),
+      )
+      await openSettings(page)
+      const area = page.getByTestId('setting-tray-bridge-area')
+      await reached(page, 'tray')
+      await expect(traySwitch(page)).toBeDisabled()
+      await expect(traySwitch(page)).not.toBeChecked()
+      await expect(
+        page
+          .getByTestId('setting-tray-bridge')
+          .locator('.v-selection-control--indeterminate, [aria-checked="mixed"]'),
+      ).not.toHaveCount(0)
+      await expect(trayMessagesOf(page)).toHaveText(t('settings.loading'))
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'tray')
+      await expect(traySwitch(page)).toBeEnabled()
+      await expect(traySwitch(page)).not.toBeChecked()
+      await expect(trayMessagesOf(page)).toHaveText(t('settings.general.trayBridgeHint'))
     })
 
     test('General shows where yal keeps its files, measuring each and then its size', async ({

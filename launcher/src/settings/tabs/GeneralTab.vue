@@ -8,11 +8,15 @@ import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
 
-/** General: the window's language, and where yal keeps its files with the space each takes. */
+/**
+ * General: the window's language, whether the Tray bridge presents the application's tray icon,
+ * and where yal keeps its files with the space each takes.
+ */
 const props = defineProps<{ adapter: Adapter }>()
 const { t, te, locale } = useI18n()
 
 const language = createSetting(props.adapter, 'general.language')
+const trayBridge = createSetting(props.adapter, 'tray.bridge')
 const places = createPlaces(props.adapter)
 
 const LANGUAGES = ['system', ...LOCALES] as const
@@ -32,6 +36,23 @@ const languageMessages = computed(() => {
 const languageErrors = computed(() =>
   language.state.failure ? [failureText(language.state.failure, t, te)] : [],
 )
+
+/** Why the switch cannot be used now, or '' when it can. */
+const trayBusy = computed(() => {
+  if (trayBridge.state.loading) return t('settings.loading')
+  if (trayBridge.state.saving) return t('settings.saving')
+  return trayBridge.state.value === undefined ? t('settings.unknown') : ''
+})
+const trayMessages = computed(() => {
+  if (trayBridge.state.loading) return [t('settings.loading')]
+  return [
+    t('settings.general.trayBridgeHint'),
+    ...(trayBridge.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const trayErrors = computed(() =>
+  trayBridge.state.failure ? [failureText(trayBridge.state.failure, t, te)] : [],
+)
 const placesFailure = computed(() =>
   places.state.failure ? failureText(places.state.failure, t, te) : '',
 )
@@ -47,8 +68,13 @@ async function choose(value: string): Promise<void> {
   }
 }
 
+async function switchTray(on: boolean | null): Promise<void> {
+  await trayBridge.change(on ? 'true' : 'false')
+}
+
 onMounted(() => {
   void language.load()
+  void trayBridge.load()
   void places.load()
 })
 </script>
@@ -69,6 +95,25 @@ onMounted(() => {
             variant="outlined"
             data-testid="setting-language"
             @update:model-value="choose"
+          />
+        </div>
+      </template>
+    </v-tooltip>
+
+    <v-tooltip :text="trayBusy" :disabled="!trayBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" class="mt-2" data-testid="setting-tray-bridge-area">
+          <v-switch
+            :label="t('settings.general.trayBridge')"
+            :model-value="trayBridge.state.value === 'true'"
+            :indeterminate="trayBridge.state.value === undefined"
+            :loading="trayBridge.state.loading || trayBridge.state.saving"
+            :disabled="!!trayBusy"
+            :messages="trayMessages"
+            :error-messages="trayErrors"
+            color="primary"
+            data-testid="setting-tray-bridge"
+            @update:model-value="switchTray"
           />
         </div>
       </template>

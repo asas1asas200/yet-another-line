@@ -261,7 +261,7 @@
       },
       "host/tray": {
         "message": "The desktop has no system tray, so the application's icon has nowhere to appear.",
-        "remedy": "Add a system tray to your panel if you want the icon. Without one, bring the application back with the Show button or yal show."
+        "remedy": "Add a system tray to your panel, or switch the Tray bridge on in the General settings if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with the Show button or yal show."
       },
       "host/disk-space": {
         "message": "There is not enough free disk space to install what the application needs.",
@@ -319,6 +319,8 @@
         "zh-TW": "繁體中文",
         "ja": "日本語"
       },
+      "trayBridge": "Tray bridge",
+      "trayBridgeHint": "Shows the application's tray icon in panels that have no classic system tray.",
       "places": {
         "title": "Where yal keeps its files",
         "config": "Configuration",
