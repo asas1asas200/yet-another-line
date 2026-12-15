@@ -23,7 +23,7 @@ Each Bench carries fakes that record what they receive; each can be switched off
 | Fake | Stands in for | Recording |
 |---|---|---|
 | `notifications` | `org.freedesktop.Notifications` | every `Notify` call; tests can invoke an action as a click |
-| `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`) | registrations, each item's properties after every change, removals |
+| `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`); it can be stopped and started again, or started as a watcher that no host has registered with | registrations, each item's properties after every change, removals |
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
 | `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer, ignore ranges or send slowly enough that a download can be watched |

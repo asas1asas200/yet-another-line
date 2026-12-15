@@ -788,6 +788,16 @@ impl Bench {
         }
     }
 
+    /// Starts a StatusNotifierItem watcher that no host has registered with, as a desktop's
+    /// watcher service is while no panel shows items. Stopped like the host, with `stop_sni`.
+    pub fn start_sni_without_host(&mut self) -> Result<()> {
+        if self.sni.is_none() {
+            let recorder = Recorder::create(&self.dir.join(layout::REC).join("sni.jsonl"))?;
+            self.sni = Some(SniHost::start_with(&self.bus, recorder, false)?);
+        }
+        Ok(())
+    }
+
     /// Starts a StatusNotifierItem host, as a panel that starts would.
     pub fn start_sni(&mut self) -> Result<()> {
         if self.sni.is_none() {

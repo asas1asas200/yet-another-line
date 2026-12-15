@@ -1,6 +1,7 @@
 //! A fake StatusNotifierItem host: it owns `org.kde.StatusNotifierWatcher`, registers itself as
 //! a host, and records every item that registers, each item's properties after every change,
-//! and every item that goes away.
+//! and every item that goes away. Started without a host, it is a watcher no host has registered
+//! with, as a desktop's watcher service is when no panel shows items.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +54,8 @@ enum Event {
 struct Watcher {
     items: Arc<Mutex<Vec<Item>>>,
     events: Sender<Event>,
+    /// Whether a host has registered with it.
+    host: bool,
 }
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
@@ -106,7 +109,7 @@ impl Watcher {
 
     #[zbus(property)]
     fn is_status_notifier_host_registered(&self) -> bool {
-        true
+        self.host
     }
 
     #[zbus(property)]
@@ -214,6 +217,11 @@ fn snapshot(connection: &Connection, item: &Item) -> Value {
 impl SniHost {
     /// Starts the watcher and host on the bus at `address`.
     pub fn start(address: &str, recorder: Recorder) -> Result<Self> {
+        Self::start_with(address, recorder, true)
+    }
+
+    /// Starts the watcher on the bus at `address`, with a host registered or without one.
+    pub fn start_with(address: &str, recorder: Recorder, host: bool) -> Result<Self> {
         let items = Arc::new(Mutex::new(Vec::<Item>::new()));
         let (events, inbox) = channel();
         let connection = Builder::address(address)?
@@ -224,11 +232,13 @@ impl SniHost {
                 Watcher {
                     items: Arc::clone(&items),
                     events: events.clone(),
+                    host,
                 },
             )?
             .build()?;
-        connection.request_name(format!("org.kde.StatusNotifierHost-{}", std::process::id()))?;
-        {
+        if host {
+            connection
+                .request_name(format!("org.kde.StatusNotifierHost-{}", std::process::id()))?;
             let iface = connection
                 .object_server()
                 .interface::<_, Watcher>(WATCHER_PATH)?;
