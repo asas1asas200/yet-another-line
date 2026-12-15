@@ -234,6 +234,24 @@ impl Tray {
             return;
         }
         let x = i16::try_from(self.docked.len() * usize::from(ICON_SIZE)).unwrap_or(0);
+        // Told of the icon's end before anything else, as a tray must be: Wine makes an icon's
+        // window anew when it docks the icon again, and may destroy the window it asked for a
+        // moment after asking. Gone after this, the window is told of; gone before it, it has no
+        // geometry, and nothing is recorded.
+        let _ = self.conn.change_window_attributes(
+            icon,
+            &x11rb::protocol::xproto::ChangeWindowAttributesAux::new()
+                .event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE),
+        );
+        if self
+            .conn
+            .get_geometry(icon)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_none()
+        {
+            return;
+        }
         let pid = self
             .conn
             .get_property(false, icon, self.atoms.pid, AtomEnum::CARDINAL, 0, 1)
@@ -253,11 +271,6 @@ impl Tray {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let _ = self.conn.change_window_attributes(
-            icon,
-            &x11rb::protocol::xproto::ChangeWindowAttributesAux::new()
-                .event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE),
-        );
         // In the save-set, the icon survives the tray: the server reparents it to the root window
         // when this connection closes.
         let _ = self.conn.change_save_set(SetMode::INSERT, icon);

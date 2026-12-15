@@ -443,6 +443,84 @@ fn the_xembed_tray_records_docked_icons_and_can_be_switched_off() {
     off.stop().unwrap();
 }
 
+/// Windows that ask the fake tray to dock them and go at once, each at another moment within a
+/// millisecond of asking, as Wine's icon windows do when Wine makes them anew: afterwards the
+/// recording counts none of them docked.
+#[test]
+fn the_xembed_tray_records_no_window_that_went_at_once_as_docked() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::XEmbed]));
+    let (conn, first) = request_dock(bench.display());
+    let root = conn.setup().roots[0].root;
+    let opcode = conn
+        .intern_atom(false, b"_NET_SYSTEM_TRAY_OPCODE")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let tray = conn
+        .get_selection_owner(
+            conn.intern_atom(false, b"_NET_SYSTEM_TRAY_S0")
+                .unwrap()
+                .reply()
+                .unwrap()
+                .atom,
+        )
+        .unwrap()
+        .reply()
+        .unwrap()
+        .owner;
+    conn.destroy_window(first).unwrap();
+    for round in 0..300_u64 {
+        let icon = conn.generate_id().unwrap();
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            icon,
+            root,
+            0,
+            0,
+            16,
+            16,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &CreateWindowAux::new(),
+        )
+        .unwrap();
+        let request = ClientMessageEvent::new(32, tray, opcode, [0, 0, icon, 0, 0]);
+        conn.send_event(false, tray, EventMask::NO_EVENT, request)
+            .unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_micros(round * 7919 % 1000));
+        conn.destroy_window(icon).unwrap();
+        conn.flush().unwrap();
+    }
+    let docked = || {
+        let mut docked: Vec<u64> = Vec::new();
+        for event in bench.recorded(Fake::XEmbed) {
+            let window = event["window"].as_u64().unwrap_or_default();
+            match event["event"].as_str() {
+                Some("dock") => docked.push(window),
+                Some("undock") => docked.retain(|d| *d != window),
+                _ => {}
+            }
+        }
+        docked
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !docked().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(docked().is_empty(), "recorded as docked: {:?}", docked());
+    // Some lived long enough to be docked, so that docking itself was tried.
+    let docks = bench
+        .recorded(Fake::XEmbed)
+        .iter()
+        .filter(|e| e["event"] == "dock")
+        .count();
+    assert!(docks > 0, "the tray docked none of them");
+    bench.stop().unwrap();
+}
+
 #[test]
 fn the_opener_fake_records_arguments_and_environment() {
     let bench = start(&Options::new(Kind::X11).only(&[Fake::Opener]));
