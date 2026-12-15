@@ -517,8 +517,8 @@ impl Bench {
         self.set_env("XDG_SESSION_TYPE", "wayland");
         let config_arg = config.clone().into_os_string();
         self.spawn(
-            "sway",
-            "sway",
+            "i3",
+            "i3",
             &[OsStr::new("-c"), config_arg.as_os_str()],
             Stdio::null(),
         )?;
