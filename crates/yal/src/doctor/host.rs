@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::distro::Package;
 use super::{Context, Finding};
+use crate::bus::{Served, owned, served};
 use crate::config::Config;
 use crate::x11::TrayOwner;
 
@@ -330,43 +331,6 @@ pub fn session_bus(cx: &Context) -> Vec<Finding> {
         Ok(_) => Finding::passed("the session bus answers"),
         Err(why) => Finding::failed(why.clone()),
     }]
-}
-
-/// How a name on the session bus is served.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Served {
-    /// A program owns it now.
-    Owned,
-    /// No program owns it, but the bus starts one when it is called.
-    OnDemand,
-    /// Nothing serves it.
-    Not,
-}
-
-fn dbus(bus: &zbus::blocking::Connection) -> Result<zbus::blocking::fdo::DBusProxy<'_>, String> {
-    zbus::blocking::fdo::DBusProxy::new(bus).map_err(|e| e.to_string())
-}
-
-fn owned(bus: &zbus::blocking::Connection, name: &str) -> Result<bool, String> {
-    let bus_name = zbus::names::BusName::try_from(name).map_err(|e| e.to_string())?;
-    dbus(bus)?
-        .name_has_owner(bus_name)
-        .map_err(|e| e.to_string())
-}
-
-/// How a name on the session bus is served.
-fn served(bus: &zbus::blocking::Connection, name: &str) -> Result<Served, String> {
-    if owned(bus, name)? {
-        return Ok(Served::Owned);
-    }
-    let activatable = dbus(bus)?
-        .list_activatable_names()
-        .map_err(|e| e.to_string())?;
-    Ok(if activatable.iter().any(|n| n.as_str() == name) {
-        Served::OnDemand
-    } else {
-        Served::Not
-    })
 }
 
 pub fn notifications(cx: &Context) -> Vec<Finding> {

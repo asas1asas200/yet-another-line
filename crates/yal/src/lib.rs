@@ -5,6 +5,7 @@
 //! records (see [`records`]); the Launcher window only runs commands and renders what they report.
 
 pub mod appimage;
+pub mod bus;
 pub mod childenv;
 pub mod cli;
 pub mod codes;
