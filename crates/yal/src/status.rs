@@ -66,6 +66,36 @@ pub mod tray {
     }
 }
 
+/// The Unread indicator, as the `unread` key reports it: a yes or no, never a count, told by the
+/// App profile's tray rules from the application's tray icon while the Tray bridge holds it
+/// (ADR 0006, ADR 0007).
+pub mod unread {
+    use crate::profile::Unread;
+
+    /// Something is unread.
+    pub const YES: &str = "yes";
+    /// Nothing is unread.
+    pub const NO: &str = "no";
+    /// It cannot be told: no Session, the icon not observed, or a picture no rule knows.
+    pub const UNKNOWN: &str = "unknown";
+    /// Every value.
+    pub const ALL: [&str; 3] = [YES, NO, UNKNOWN];
+
+    /// The value for what each icon observed says, `None` for a picture no rule knows: yes when
+    /// one says so, no when every one says so, and unknown otherwise, also with no icon at all.
+    pub fn of(icons: impl IntoIterator<Item = Option<Unread>>) -> &'static str {
+        let mut all_no = None;
+        for unread in icons {
+            match unread {
+                Some(Unread::Yes) => return YES,
+                Some(Unread::No) => all_no = Some(all_no.unwrap_or(true)),
+                Some(Unread::Unknown) | None => all_no = Some(false),
+            }
+        }
+        if all_no == Some(true) { NO } else { UNKNOWN }
+    }
+}
+
 /// What a status stream remembers between looks, so it neither runs Wine nor reads the registry
 /// each time it looks: the Runtime's version by its loader's identity, and the user hive by its
 /// file's; and the connections to the X display and the session bus through which it asks after
@@ -159,6 +189,9 @@ pub struct SessionView {
     /// Where the application's tray icon shows ([`tray`]), when the Supervisor tells it from its
     /// Tray bridge; a command without a Supervisor asks for itself.
     pub tray: Option<&'static str>,
+    /// The Unread indicator ([`unread`]), which only the Supervisor can tell, from its Tray
+    /// bridge; unknown without one.
+    pub unread: Option<&'static str>,
 }
 
 /// The Session as a command without a Supervisor sees it: from the process table and, while it
@@ -181,6 +214,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         supervisor,
         supervisor_version: None,
         tray: None,
+        unread: None,
     }
 }
 
@@ -268,7 +302,9 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
     ] {
         record = record.field(class, count.map_or("unknown".to_owned(), |n| n.to_string()));
     }
-    record = record.field("tray", tray);
+    record = record
+        .field("tray", tray)
+        .field("unread", view.unread.unwrap_or(unread::UNKNOWN));
     record = record
         .field("stamp", stamp)
         .field(
@@ -284,3 +320,27 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
 
 /// How often `yal status --watch` looks again.
 pub const WATCH_INTERVAL: Duration = Duration::from_millis(500);
+
+#[cfg(test)]
+mod tests {
+    use super::unread;
+    use crate::profile::Unread;
+
+    #[test]
+    fn the_unread_indicator_is_yes_when_one_icon_says_so_and_no_only_when_all_do() {
+        assert_eq!(unread::of(std::iter::empty()), unread::UNKNOWN);
+        assert_eq!(unread::of([Some(Unread::No)]), unread::NO);
+        assert_eq!(unread::of([Some(Unread::Yes)]), unread::YES);
+        assert_eq!(unread::of([Some(Unread::No), Some(Unread::No)]), unread::NO);
+        // A picture no rule knows, or a state that says nothing either way, tells nothing.
+        assert_eq!(unread::of([None]), unread::UNKNOWN);
+        assert_eq!(unread::of([Some(Unread::Unknown)]), unread::UNKNOWN);
+        assert_eq!(unread::of([Some(Unread::No), None]), unread::UNKNOWN);
+        // Something unread is unread whatever another icon shows.
+        assert_eq!(unread::of([None, Some(Unread::Yes)]), unread::YES);
+        assert_eq!(
+            unread::of([Some(Unread::No), Some(Unread::Yes)]),
+            unread::YES
+        );
+    }
+}

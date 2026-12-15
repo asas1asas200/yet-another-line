@@ -114,6 +114,12 @@ what they cannot hold, because it did not happen every time, is said so below.
   therefore share one bridge's selection, and the second Session's icon shows nowhere (the second
   point above).
 
+- The bridge is where yal observes the Unread indicator: while it holds the icon, the App
+  profile's tray rules read each new picture, and the item asks for attention while they say
+  something is unread (ticket 18). An icon in an XEmbed tray of the Host's is not observed, and
+  the indicator is unknown there: reading a picture another tray holds would need that tray's
+  icon windows found and redirected beside it, which was not tried.
+
 ## Unproven until checked with LINE
 
 - LINE's icon as the bridge receives it: its size, its pictures, and whether they change the way

@@ -42,7 +42,7 @@ use crate::environment::Environment;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
-use crate::profile::Profile;
+use crate::profile::{IconImage, Profile, Unread};
 use crate::records::Record;
 use crate::runtime;
 use crate::session::{self, Level, Windows};
@@ -340,6 +340,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         farewell: Vec::new(),
         bridge,
         tray_noted: 0,
+        unrecognised: false,
+        logged: None,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -353,6 +355,20 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         std::thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// What a picture of the application's tray icon shows by `profile`'s tray rules: the state whose
+/// rule holds first, and whether the item asks for attention, as it does while something is
+/// unread. The picture goes nowhere else.
+fn looks_by(profile: Profile) -> tray::LooksOf {
+    Arc::new(move |side, argb| {
+        let image = IconImage::from_argb(u32::from(side), u32::from(side), argb);
+        let state = profile.tray_state(&image);
+        tray::Looks {
+            state: state.map(|s| s.state.clone()),
+            attention: state.is_some_and(|s| s.unread == Unread::Yes),
+        }
+    })
 }
 
 /// Starts the Tray bridge unless it is switched off (ADR 0007). It holds the icons of this
@@ -391,7 +407,7 @@ fn start_bridge(
         events: Some(Arc::new(move |happened| {
             let _ = requests.send(Request::Tray(happened));
         })),
-        looks: None,
+        looks: Some(looks_by(profile.clone())),
     };
     match Bridge::start(options) {
         Ok(bridge) => {
@@ -534,6 +550,11 @@ struct Supervisor {
     bridge: Option<Bridge>,
     /// How many of the bridge's events the session log has.
     tray_noted: u64,
+    /// Whether a picture of the icon no tray rule knows was seen in the Session, which the
+    /// session log says once.
+    unrecognised: bool,
+    /// The status record the session log holds last: without `unread`.
+    logged: Option<Record>,
 }
 
 impl Supervisor {
@@ -588,20 +609,23 @@ impl Supervisor {
     /// The status now, as subscribers and the log see it.
     fn status(&mut self) -> (Record, Vec<procs::Process>, Option<Windows>) {
         let (members, windows) = self.look();
+        let (tray, unread) = self.tray();
         let view = SessionView {
             members: members.len(),
             windows,
             supervisor: self.locks.is_some(),
             supervisor_version: self.locks.is_some().then_some(crate::version::VERSION),
-            tray: Some(self.tray()),
+            tray: Some(tray),
+            unread: Some(unread),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
         (record, members, windows)
     }
 
     /// Where the application's tray icon shows: in an XEmbed tray of the Host's, which the display
-    /// tells, or at a StatusNotifierItem host, which the bridge tells.
-    fn tray(&mut self) -> &'static str {
+    /// tells, or at a StatusNotifierItem host, which the bridge tells; and the Unread indicator,
+    /// which the bridge tells while it holds the icon.
+    fn tray(&mut self) -> (&'static str, &'static str) {
         if self.display.is_none() {
             self.display = Display::open().ok();
         }
@@ -610,14 +634,43 @@ impl Supervisor {
             self.display = None;
         }
         let mut presented = Some(false);
+        let mut unread = status::unread::UNKNOWN;
         if let Some(bridge) = &self.bridge {
             let state = bridge.state();
             // Another Environment's bridge that holds the selection leaves this Session's icon
             // undocked.
             presented = Some(state.host && state.manager);
             self.log_bridge(&state);
+            // Observed only while the bridge holds the selection, and with it the icon.
+            if state.manager {
+                unread = self.unread(&state.looks);
+            }
         }
-        status::tray::of(owner.and_then(Result::ok), presented)
+        (
+            status::tray::of(owner.and_then(Result::ok), presented),
+            unread,
+        )
+    }
+
+    /// The Unread indicator by what the pictures of the icons the bridge holds show; unknown
+    /// while it holds none. The first picture no tray rule knows in the Session is noted in the
+    /// session log, by its state alone: an icon that blinks into such a picture would otherwise
+    /// write a line with each blink.
+    fn unread(&mut self, looks: &[(u32, tray::Looks)]) -> &'static str {
+        if !self.unrecognised && looks.iter().any(|(_, looks)| looks.state.is_none()) {
+            self.unrecognised = true;
+            self.log
+                .write(&event(&self.name, "icon").field("state", "unrecognised"));
+        }
+        let profile = &self.profile;
+        status::unread::of(looks.iter().map(|(_, looks)| {
+            let state = looks.state.as_deref()?;
+            profile
+                .tray
+                .iter()
+                .find(|known| known.state == state)
+                .map(|known| known.unread)
+        }))
     }
 
     /// Writes what the bridge did since the last time into the session log; it is Structural
@@ -638,7 +691,13 @@ impl Supervisor {
             return;
         }
         self.subscribers.retain(|s| s.send(record.clone()).is_ok());
-        self.log.write(record);
+        // The session log keeps no Unread indicator, so that it does not keep when messages
+        // arrived: it goes into Diagnostic reports.
+        let logged = record.clone().without("unread");
+        if self.logged.as_ref() != Some(&logged) {
+            self.log.write(&logged);
+            self.logged = Some(logged);
+        }
         self.last = Some(record.clone());
     }
 

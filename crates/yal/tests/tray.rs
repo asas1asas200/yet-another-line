@@ -1,5 +1,6 @@
-//! The Tray bridge under the Supervisor (ticket 17), with the Stand-in on the Managed runtime in
-//! both Bench kinds, one Bench each, through the desktops a user may have, one after the other:
+//! The Tray bridge under the Supervisor (ticket 17), and the Unread indicator it observes (ticket
+//! 18), with the Stand-in on the Managed runtime in both Bench kinds, one Bench each, through the
+//! desktops a user may have, one after the other:
 //!
 //! - A StatusNotifierItem host only: the Supervisor presents exactly one item, under the
 //!   application's name and the profile's id, whose picture follows the application's tray icon.
@@ -7,16 +8,26 @@
 //!   offers Show, Open yal and Quit, in English. Show shows the application; when the panel
 //!   starts again the item comes back; Open yal runs the AppImage yal was started from; Quit ends
 //!   the Session as `yal stop` does, and the item goes with it. `yal status` says
-//!   `tray=statusnotifier`.
+//!   `tray=statusnotifier`. The Unread indicator follows the icon's state: `unread=yes` within a
+//!   second of the Stand-in's icon showing its unread state, the item asking for attention
+//!   meanwhile, and `unread=no` within a second of the idle state; the host is told of each
+//!   change of status. An icon no rule of the profile knows makes it `unknown`, and the session
+//!   log says once in the Session that its state is unrecognised, with nothing of the picture; its
+//!   status records leave the indicator out.
 //! - An XEmbed tray as well, and Japanese as the Launcher window's language: the icon docks in the
-//!   XEmbed tray and no item is presented, `tray=xembed`. A tray that starts again at once gets
+//!   XEmbed tray and no item is presented, `tray=xembed`; the bridge does not observe an icon in
+//!   another tray, and `unread=unknown`, whatever the icon shows. A tray that starts again at
+//!   once gets
 //!   the selection back, though it would not take it from an owner. When the tray goes, the item
-//!   comes, with its menu in Japanese; when a tray takes the selection back, the icon docks there
-//!   and the item goes.
+//!   comes, with its menu in Japanese, asking for attention from the start for an icon that shows
+//!   its unread state; when a tray takes the selection back, the icon docks there, the item goes,
+//!   and `unread=unknown` again.
 //! - No StatusNotifierItem host: when the XEmbed tray goes, the bridge leaves the selection free
 //!   for good, and a tray that starts later gets it.
-//! - No tray of either kind: `tray=none`, and Doctor lists the tray as information with a remedy.
-//! - The Tray bridge switched off, with a StatusNotifierItem host: no item, `tray=none`.
+//! - No tray of either kind: `tray=none`, `unread=unknown`, and Doctor lists the tray as
+//!   information with a remedy.
+//! - The Tray bridge switched off, with a StatusNotifierItem host: no item, `tray=none`,
+//!   `unread=unknown`.
 //!
 //! Wine's stand-alone tray window shows at no point: Provisioning switched it off.
 //!
@@ -34,7 +45,7 @@ use std::time::{Duration, Instant};
 
 use bench::{Bench, Fake, Kind, Options};
 use common::stand_in::{SOON, assets, built, eventually, finish, target_dir};
-use common::tray::{Watch, items, picture_state, registrations, snapshot};
+use common::tray::{Watch, items, picture_state, registrations, signals, snapshot};
 use common::{Run, write_program};
 use serde_json::Value;
 use yal::profile::Profile;
@@ -56,6 +67,8 @@ const MENU_JA: [&str; 3] = ["Stand-in を表示", "yal を開く", "Stand-in を
 const QUIET: Duration = Duration::from_secs(3);
 /// How long the bridge leaves a selection a tray let go to that tray.
 const GRACE: Duration = Duration::from_secs(2);
+/// How soon `yal status` reports the Unread indicator of a new icon state.
+const UNREAD_LIMIT: Duration = Duration::from_secs(1);
 
 fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
@@ -134,6 +147,28 @@ impl Fixture {
                 status.to_line()
             );
             std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Waits until `yal status` reports `key=value`, at most `limit`, and gives how long it took.
+    fn status_within(&self, key: &str, value: &str, limit: Duration) -> Duration {
+        let start = Instant::now();
+        loop {
+            let status = self.status();
+            if get(&status, key) == value {
+                let took = start.elapsed();
+                assert!(
+                    took < limit,
+                    "yal status reported {key}={value} only after {took:?}, later than {limit:?}"
+                );
+                return took;
+            }
+            assert!(
+                start.elapsed() < limit,
+                "yal status did not report {key}={value} within {limit:?}; it reported {}",
+                status.to_line()
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -221,6 +256,21 @@ impl Fixture {
         }
     }
 
+    /// Waits until the StatusNotifierItem host has exactly one item, read, whose picture no rule
+    /// of the Stand-in's profile knows, and gives the item and its snapshot.
+    fn one_item_unknown(&self) -> (String, Value) {
+        eventually("one item whose picture no rule knows", || {
+            let items = items(&self.bench);
+            let [item] = items.as_slice() else {
+                return None;
+            };
+            let snapshot = snapshot(&self.bench, item)?;
+            let pictured = !snapshot["icon"].as_array().is_none_or(Vec::is_empty);
+            (pictured && picture_state(&self.profile, &snapshot).is_none())
+                .then(|| (item.clone(), snapshot))
+        })
+    }
+
     /// Fails if the StatusNotifierItem host gets an item within [`QUIET`].
     fn no_item(&self, why: &str) {
         let until = Instant::now() + QUIET;
@@ -305,11 +355,72 @@ fn exercise(kind: Kind) {
     assert_eq!(shown["id"], ID, "{shown}");
     assert_eq!(labels(&shown), MENU, "{shown}");
     f.status_until("tray", "statusnotifier");
-    // The picture follows the icon.
+    // The picture follows the icon, and the Unread indicator its state, as the profile's rules
+    // tell it; the item asks for attention while something is unread.
+    f.status_until("unread", "no");
+    assert_eq!(shown["status"], "Active", "{shown}");
     f.ask("tray unread");
-    let (same, _) = f.one_item("unread");
+    let took = f.status_within("unread", "yes", UNREAD_LIMIT);
+    let (same, unread) = f.one_item("unread");
     assert_eq!(same, item);
+    assert_eq!(unread["status"], "NeedsAttention", "{unread}");
     f.ask("tray idle");
+    let took_back = f.status_within("unread", "no", UNREAD_LIMIT);
+    let (_, idle) = f.one_item("idle");
+    assert_eq!(idle["status"], "Active", "{idle}");
+    eprintln!("{kind:?}: unread=yes after {took:?}, unread=no after {took_back:?}");
+    // The host was told of each change of status, with the new status.
+    let told: Vec<Option<String>> = signals(&f.bench, &item)
+        .into_iter()
+        .filter(|(signal, _)| signal == "NewStatus")
+        .map(|(_, argument)| argument)
+        .collect();
+    assert_eq!(
+        told,
+        [Some("NeedsAttention".to_owned()), Some("Active".to_owned())]
+    );
+    // An icon no rule knows, after the unread state: the indicator is unknown, and the item
+    // asks for attention no longer. The session log says so once in the Session, with nothing
+    // of the picture, also when such a picture comes again.
+    f.ask("tray unread");
+    f.status_within("unread", "yes", UNREAD_LIMIT);
+    f.one_item("unread");
+    f.ask("tray other");
+    f.status_within("unread", "unknown", UNREAD_LIMIT);
+    let (_, other) = f.one_item_unknown();
+    assert_eq!(other["status"], "Active", "{other}");
+    f.ask("tray idle");
+    f.status_within("unread", "no", UNREAD_LIMIT);
+    f.one_item("idle");
+    f.ask("tray other");
+    f.status_within("unread", "unknown", UNREAD_LIMIT);
+    std::thread::sleep(QUIET);
+    let log = f.log();
+    let unrecognised: Vec<Record> = log
+        .lines()
+        .filter(|line| line.contains("unrecognised"))
+        .filter_map(Record::parse)
+        .collect();
+    assert_eq!(unrecognised.len(), 1, "{log}");
+    let keys: Vec<&str> = unrecognised[0]
+        .fields()
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .collect();
+    assert_eq!(keys, ["environment", "event", "state", "time"], "{log}");
+    assert_eq!(get(&unrecognised[0], "event"), "icon", "{log}");
+    assert_eq!(get(&unrecognised[0], "state"), "unrecognised", "{log}");
+    // The status records the session log holds leave the indicator out, so that it does not
+    // keep when messages arrived.
+    let logged: Vec<Record> = log
+        .lines()
+        .filter_map(Record::parse)
+        .filter(|r| r.is("status"))
+        .collect();
+    assert!(!logged.is_empty(), "{log}");
+    assert!(logged.iter().all(|r| r.get("unread").is_none()), "{log}");
+    f.ask("tray idle");
+    f.status_within("unread", "no", UNREAD_LIMIT);
     f.one_item("idle");
 
     // Activating the item hides the application when it is shown, and shows it when hidden.
@@ -371,7 +482,8 @@ fn exercise(kind: Kind) {
     eventually("the icon to dock in the XEmbed tray", || {
         (!f.docked().is_empty()).then_some(())
     });
-    f.status_until("tray", "xembed");
+    let status = f.status_until("tray", "xembed");
+    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
     f.no_item("the icon docked in the XEmbed tray");
     // The tray starts again at once: the bridge leaves the selection to it, also to a tray that
     // would not take it from an owner, as the Bench's does not, and Wine docks the icon there.
@@ -385,12 +497,21 @@ fn exercise(kind: Kind) {
     });
     f.status_until("tray", "xembed");
     f.no_item("the icon docked in the XEmbed tray again");
-    // The tray goes: the item comes, in Japanese.
+    // An icon in another tray is not observed, whatever it shows.
+    f.ask("tray unread");
+    std::thread::sleep(QUIET);
+    let status = f.status();
+    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
+    // The tray goes: the item comes, in Japanese, and asks for attention from the start.
     f.bench.stop_xembed();
-    let (_, shown) = f.one_item("idle");
+    let (_, shown) = f.one_item("unread");
     assert_eq!(labels(&shown), MENU_JA, "{shown}");
     assert_eq!(shown["title"], TITLE, "{shown}");
-    f.status_until("tray", "statusnotifier");
+    assert_eq!(shown["status"], "NeedsAttention", "{shown}");
+    let status = f.status_until("tray", "statusnotifier");
+    assert_eq!(get(&status, "unread"), "yes", "{}", status.to_line());
+    f.ask("tray idle");
+    f.one_item("idle");
     // A tray comes back: the icon docks there, and the item goes.
     let before = f.docked().len();
     f.bench
@@ -402,7 +523,8 @@ fn exercise(kind: Kind) {
     eventually("the item to go", || {
         items(&f.bench).is_empty().then_some(())
     });
-    f.status_until("tray", "xembed");
+    let status = f.status_until("tray", "xembed");
+    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
     f.succeed(&["stop"]);
 
     // No StatusNotifierItem host: when the XEmbed tray goes, the bridge leaves the selection free,
@@ -425,7 +547,8 @@ fn exercise(kind: Kind) {
     // No tray of either kind.
     f.bench.stop_xembed();
     f.succeed(&["start"]);
-    f.status_until("tray", "none");
+    let status = f.status_until("tray", "none");
+    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
     let doctor = f.yal(&["doctor"]);
     let tray = check(&doctor, "host/tray");
     assert_eq!(get(tray, "severity"), "info", "{}", doctor.stdout);
@@ -442,7 +565,8 @@ fn exercise(kind: Kind) {
     f.succeed(&["config", "set", "tray.bridge", "false"]);
     f.bench.start_sni().expect("the host starts");
     f.succeed(&["start"]);
-    f.status_until("tray", "none");
+    let status = f.status_until("tray", "none");
+    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
     f.no_item("the Tray bridge is switched off");
     assert!(f.log().contains("event=tray bridge=off"), "{}", f.log());
     let doctor = f.yal(&["doctor"]);

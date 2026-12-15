@@ -124,26 +124,37 @@ the icon could show nowhere, and the selection held would only keep a panel's tr
 it holds the selection, it keeps it until it ends or a tray takes it; a tray that takes it gets
 the icon.
 
-The item's title is the application's name and its id `yal-<profile>`, the same in every
-Session; its picture is the icon's, the one part of the application's windows yal reads (ADR
-0006). Activating it hides the application when a main window is shown, by asking each main window
-to close, as its close button does, which an application that lives in the tray takes as hiding
-there; otherwise it shows the application as `yal show` does. A window in a modal state ignores the
-request, as it ignores its close button, and stays shown. A main window on a workspace that is not
-shown counts as shown. Its menu offers three
-entries, in the Launcher window's language (`general.language`, or the Host's from `LC_ALL`,
-`LC_MESSAGES`, `LANG` and `LANGUAGE` for `system`): Show, as `yal show`; Open yal, which runs the
-AppImage yal was last started from (`docs/appimage.md`) to open the Launcher window, and does
-nothing but say so in the session log when no AppImage is known; and Quit, which ends the Session
-as `yal stop` does. The item registers again with a StatusNotifierItem watcher that starts again,
-as a panel that restarts brings one, and goes with the Session: the Supervisor stops the bridge as
-it ends, before it answers the stop.
+The item's title is the application's name and its id `yal-<profile>`, the same in every Session;
+its picture is the icon's, the one part of the application's windows yal reads (ADR 0006), and the
+App profile's tray rules tell what it shows (below). Activating it hides the application when a main
+window is shown, by asking each main window to close, as its close button does, which an application
+that lives in the tray takes as hiding there; otherwise it shows the application as `yal show` does.
+A window in a modal state ignores the request, as it ignores its close button, and stays shown. A
+main window on a workspace that is not shown counts as shown. Its menu offers three entries, in the
+Launcher window's language (`general.language`, or the Host's from `LC_ALL`, `LC_MESSAGES`, `LANG`
+and `LANGUAGE` for `system`): Show, as `yal show`; Open yal, which runs the AppImage yal was last
+started from (`docs/appimage.md`) to open the Launcher window, and does nothing but say so in the
+session log when no AppImage is known; and Quit, which ends the Session as `yal stop` does. The item
+registers again with a StatusNotifierItem watcher that starts again, as a panel that restarts brings
+one, and goes with the Session: the Supervisor stops the bridge as it ends, before it answers the
+stop.
 
 The session log holds what the tray did: `event=tray` with `bridge=started`, `off` or `failed`
 (and why); with `note`, what the bridge did, in Structural signals only (window and process ids);
 with `action=activate`, `show`, `open` or `quit` as the item is used; and `event=hide` when the
 application's windows are asked to close. `yal status` says where the icon shows (`tray`,
 `docs/records.md`), and so does Doctor (`host/tray`).
+
+While the bridge holds the icon, the App profile's tray rules read each new picture of it, in the
+Supervisor's process, and tell its state (`docs/app-profile.md`): the Unread indicator, which
+`yal status` reports as `unread` within a second of the picture's change. While the state is one
+the rules say is unread, the item asks the StatusNotifierItem host for attention (its status is
+`NeedsAttention`, and `Active` otherwise; the host is told of each change). Where the bridge does
+not hold the icon, as while an XEmbed tray of the Host's holds it or the icon asks to be hidden,
+the icon is not observed and `unread` is `unknown`; so it is for a picture no rule knows, as an
+application's icon after an update may be, of which the session log notes the first in the
+Session, by its state alone: `event=icon state=unrecognised`. Neither the picture nor any part of
+it is written anywhere, and the session log's status records leave `unread` out.
 
 ### Another version's Supervisor
 
@@ -212,6 +223,6 @@ the current Session, each with the time it was written (`time`), and nothing els
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
 adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
 `window`, `started`, `show`, `stop`, `ended`, `supervisor-end`), its status records as they change,
-`stop` records and errors: Structural signals only, never a window's title or a program's output
+without `unread`, so that the log does not keep when messages arrived, `stop` records and errors: Structural signals only, never a window's title or a program's output
 (ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
 on in a new one that begins with `event=log-continued`, so the newest records are the ones kept.

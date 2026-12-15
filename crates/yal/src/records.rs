@@ -88,6 +88,13 @@ impl Record {
         }
     }
 
+    /// Removes every field with `key` and returns the record.
+    #[must_use]
+    pub fn without(mut self, key: &str) -> Self {
+        self.fields.retain(|(k, _)| k != key);
+        self
+    }
+
     /// The record's kind.
     pub fn kind(&self) -> &str {
         &self.kind
