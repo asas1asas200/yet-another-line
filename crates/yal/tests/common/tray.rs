@@ -159,6 +159,19 @@ pub fn snapshot(bench: &Bench, item: &str) -> Option<Value> {
         .find(|e| e["event"] == "snapshot" && e["item"] == item && e.get("error").is_none())
 }
 
+/// The signals `item` sent the StatusNotifierItem host that runs now, in order: each one's name
+/// and its string argument, if it has one.
+pub fn signals(bench: &Bench, item: &str) -> Vec<(String, Option<String>)> {
+    since_the_host_started(bench)
+        .iter()
+        .filter(|e| e["event"] == "snapshot" && e["item"] == item)
+        .filter_map(|e| {
+            let signal = e["signal"].as_str()?.to_owned();
+            Some((signal, e["signal_argument"].as_str().map(str::to_owned)))
+        })
+        .collect()
+}
+
 /// How many times `item` registered with the StatusNotifierItem host that runs now.
 pub fn registrations(bench: &Bench, item: &str) -> usize {
     since_the_host_started(bench)
@@ -171,16 +184,6 @@ pub fn registrations(bench: &Bench, item: &str) -> usize {
 /// no picture or no rule knows it.
 pub fn picture_state(profile: &Profile, snapshot: &Value) -> Option<String> {
     let (width, height, argb) = pictures(&snapshot["icon"]).into_iter().next()?;
-    let pixels = argb
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[a, r, g, b]| if a == 0 { (0, 0, 0) } else { (r, g, b) })
-        .collect();
-    let image = IconImage {
-        width,
-        height,
-        pixels,
-    };
+    let image = IconImage::from_argb(width, height, &argb);
     profile.tray_state(&image).map(|s| s.state.clone())
 }

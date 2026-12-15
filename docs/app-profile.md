@@ -71,7 +71,8 @@ Each `[[tray]]` table is one state of the tray icon: its name in `state`, in `un
 about unread messages (`yes`, `no` or `unknown`, the values of the Unread indicator), and a pixel
 rule. The icon is in the first state whose rule holds. An icon no rule matches, or one that cannot
 be seen, is in no known state, and the Unread indicator is unknown: a picture the profile does not
-know is never read as "nothing unread".
+know is never read as "nothing unread". The rules see the picture as the Tray bridge presents it:
+the square around what shows of the icon, a pixel that does not show at all being black.
 
 | Field | Meaning |
 |---|---|

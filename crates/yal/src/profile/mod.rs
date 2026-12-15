@@ -234,6 +234,25 @@ pub struct IconImage {
     pub pixels: Vec<(u8, u8, u8)>,
 }
 
+impl IconImage {
+    /// The picture of ARGB32 pixels, a byte each in that order, row by row, as a
+    /// StatusNotifierItem carries them and the Tray bridge reads them. A pixel that does not show
+    /// at all is black to the rules, whatever colour it carries.
+    pub fn from_argb(width: u32, height: u32, argb: &[u8]) -> Self {
+        let pixels = argb
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[a, r, g, b]| if a == 0 { (0, 0, 0) } else { (r, g, b) })
+            .collect();
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+}
+
 impl PixelRule {
     /// Whether the rule holds for `image`: enough of the region is close to the colour.
     pub fn holds(&self, image: &IconImage) -> bool {
@@ -573,6 +592,15 @@ fn tray_states(root: &dyn TableLike) -> Result<Vec<TrayState>, String> {
     if parsed.is_empty() {
         return Err("[[tray]] names no state".into());
     }
+    // The Supervisor tells an icon's state by its name: two of one name would be one.
+    for (i, state) in parsed.iter().enumerate() {
+        if parsed[..i]
+            .iter()
+            .any(|earlier| earlier.state == state.state)
+        {
+            return Err(format!("the tray state {} is named twice", state.state));
+        }
+    }
     Ok(parsed)
 }
 
@@ -727,6 +755,58 @@ mod tests {
         assert_eq!(state(&blank), None);
     }
 
+    /// A picture of the Stand-in's tray icon as the Tray bridge presented it to the Bench's
+    /// StatusNotifierItem host, the same in both Bench kinds: a PAM file of `RGB_ALPHA`, read as
+    /// the Supervisor reads the bridge's ARGB pixels.
+    fn presented(pam: &[u8]) -> IconImage {
+        let end = pam
+            .windows(7)
+            .position(|w| w == b"ENDHDR\n")
+            .expect("a PAM header")
+            + 7;
+        let header = std::str::from_utf8(&pam[..end]).expect("a header in text");
+        let field = |name: &str| -> u32 {
+            header
+                .lines()
+                .find_map(|line| line.strip_prefix(name)?.trim().parse().ok())
+                .unwrap_or_else(|| panic!("no {name}in {header}"))
+        };
+        let (width, height) = (field("WIDTH "), field("HEIGHT "));
+        let argb: Vec<u8> = pam[end..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, a]| [a, r, g, b])
+            .collect();
+        assert_eq!(argb.len(), (width * height * 4) as usize);
+        IconImage::from_argb(width, height, &argb)
+    }
+
+    #[test]
+    fn the_stand_ins_pictures_are_told_apart_as_the_bridge_presents_them() {
+        let p = stand_in();
+        let state = |pam: &[u8]| {
+            p.tray_state(&presented(pam))
+                .map(|s| (s.state.clone(), s.unread))
+        };
+        assert_eq!(
+            state(include_bytes!("fixtures/stand-in-idle.pam")),
+            Some(("idle".to_owned(), Unread::No))
+        );
+        assert_eq!(
+            state(include_bytes!("fixtures/stand-in-unread.pam")),
+            Some(("unread".to_owned(), Unread::Yes))
+        );
+        // A grey disc, as an icon an update changed: no rule knows it.
+        assert_eq!(state(include_bytes!("fixtures/stand-in-other.pam")), None);
+    }
+
+    #[test]
+    fn a_pixel_that_does_not_show_is_black_to_the_rules() {
+        let image = IconImage::from_argb(2, 1, &[0x00, 0xe5, 0x39, 0x35, 0xff, 0x00, 0x89, 0x7b]);
+        assert_eq!(image.pixels, vec![(0, 0, 0), (0x00, 0x89, 0x7b)]);
+    }
+
     #[test]
     fn bad_profiles_are_refused_with_a_reason() {
         let good = BUILT_IN[0].1;
@@ -753,6 +833,10 @@ mod tests {
             (
                 good.replace("unread = \"no\"", "unread = \"maybe\""),
                 "maybe",
+            ),
+            (
+                good.replace("state = \"idle\"", "state = \"unread\""),
+                "named twice",
             ),
             (
                 good.replace("timeout_seconds = 300", "timeout_seconds = 0"),
