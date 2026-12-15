@@ -457,9 +457,19 @@ fn the_xembed_tray_records_docked_icons_and_can_be_switched_off() {
             .iter()
             .any(|e| e["event"] == "undock" && e["window"] == icon && e["how"] == "tray-stopped")
     );
+    // Back on the root window, where the window manager may put it in a frame of its own at
+    // once: i3 does, and a look that comes after that would never see the root window as its
+    // parent.
+    let root = _conn.setup().roots[0].root;
+    let parent = |window| {
+        _conn
+            .query_tree(window)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|t| t.parent)
+    };
     eventually("the icon to be back on the root window", || {
-        let tree = _conn.query_tree(icon).unwrap().reply();
-        tree.is_ok_and(|t| t.parent == _conn.setup().roots[0].root)
+        parent(icon).is_some_and(|p| p == root || parent(p) == Some(root))
     });
     bench.start_xembed().unwrap();
     bench.stop().unwrap();
