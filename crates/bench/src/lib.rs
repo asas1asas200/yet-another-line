@@ -704,6 +704,13 @@ impl Bench {
         }
     }
 
+    /// Lets the HTTP server behave again for one path.
+    pub fn http_clear_trouble(&self, path: &str) {
+        if let Some(http) = &self.http {
+            http.clear_trouble(path);
+        }
+    }
+
     /// What a fake recorded so far.
     pub fn recorded(&self, fake: Fake) -> Vec<Value> {
         if fake == Fake::Opener {

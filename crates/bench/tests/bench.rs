@@ -534,6 +534,30 @@ fn the_http_server_serves_ranges_and_records_requests() {
         ],
     );
     assert_eq!(answer, "0123456789 200");
+    // A planned redirect answers 302 with the location.
+    bench.http_trouble(
+        "/host/f",
+        bench::fakes::http::Trouble::Redirect("https://elsewhere.example/f"),
+    );
+    let (_, answer) = run(
+        &bench,
+        "curl",
+        &[
+            "-sS",
+            "--noproxy",
+            "*",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code} %{redirect_url}",
+            &url,
+        ],
+    );
+    assert_eq!(answer, "302 https://elsewhere.example/f");
+    // Cleared, the path is served again.
+    bench.http_clear_trouble("/host/f");
+    let (_, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", &url]);
+    assert_eq!(body, "0123456789");
     bench.stop().unwrap();
 
     let off = start(&Options::new(Kind::X11).only(&[]));

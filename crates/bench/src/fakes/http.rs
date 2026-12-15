@@ -24,6 +24,8 @@ pub enum Trouble {
     CutAfter(u64),
     /// Ignore a `Range` header and send the whole file with 200, as some servers do.
     IgnoreRange,
+    /// Answer 302 with this `Location`.
+    Redirect(&'static str),
 }
 
 /// The running server.
@@ -75,6 +77,13 @@ impl HttpServer {
     pub fn trouble(&self, path: &str, trouble: Trouble) {
         if let Ok(mut t) = self.trouble.lock() {
             t.insert(path.to_owned(), trouble);
+        }
+    }
+
+    /// Lets the server behave again for one path.
+    pub fn clear_trouble(&self, path: &str) {
+        if let Ok(mut t) = self.trouble.lock() {
+            t.remove(path);
         }
     }
 
@@ -217,6 +226,17 @@ fn serve(
         entry["status"] = json!(code);
         recorder.record(&entry);
         return respond(&mut stream, code, "Planned", "Content-Length: 0\r\n");
+    }
+    if let Some(Trouble::Redirect(location)) = planned {
+        entry["status"] = json!(302);
+        entry["location"] = json!(location);
+        recorder.record(&entry);
+        return respond(
+            &mut stream,
+            302,
+            "Found",
+            &format!("Location: {location}\r\nContent-Length: 0\r\n"),
+        );
     }
     let file = resolve(root, &path).and_then(|p| File::open(p).ok().filter(|_| method != "POST"));
     let Some(mut file) = file.filter(|f| f.metadata().map(|m| m.is_file()).unwrap_or(false)) else {
