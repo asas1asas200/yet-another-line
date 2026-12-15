@@ -1,6 +1,9 @@
-//! Helpers shared by the command-seam tests: run `yal` as a black box in disposable directories.
+//! Helpers shared by the tests: run `yal` as a black box in disposable directories, and drive the
+//! Stand-in in a Bench (`stand_in`).
 
 #![allow(dead_code)]
+
+pub mod stand_in;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
