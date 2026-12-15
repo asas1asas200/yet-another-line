@@ -6,6 +6,15 @@
 #   scripts/check-in-container                    runs scripts/check
 #   scripts/check-in-container COMMAND [ARG...]   runs COMMAND in the checkout instead
 #
+# With YAL_CHECK_VNC set to a port (or ADDRESS:PORT), the run can be watched: every Bench starts
+# with a VNC server that takes no input (docs/bench.md), and a viewer that connects to that port
+# of the Host sees the newest Bench, and the next one after reconnecting. YAL_CHECK_VNC_WEB, set
+# the same way, also serves noVNC, a viewer for a web browser, over plain HTTP at
+# http://HOST:PORT/vnc.html (a page loaded over HTTPS may not open the plain WebSocket it uses).
+# A bare port is published on every interface of the Host, for a viewer on another computer;
+# nothing asks for a password, so give an address such as 127.0.0.1:5900 unless the network is
+# one you trust.
+#
 # The checkout is mounted at its own path, so a path that a test gives to a container it starts
 # through the Host's Docker names the same file there. Cargo builds into target/container, apart
 # from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
@@ -44,6 +53,19 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
 done
 if [ -S "$SOCKET" ]; then
     args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
+fi
+if [ -n "${YAL_CHECK_VNC:-}${YAL_CHECK_VNC_WEB:-}" ]; then
+    args+=(-e YAL_BENCH_VNC=1)
+    if [ -n "${YAL_CHECK_VNC:-}" ]; then
+        args+=(-p "$YAL_CHECK_VNC:5900")
+    fi
+    # The relay listens inside the container on 5900, noVNC's websockify on 6080.
+    watch='socat TCP-LISTEN:5900,fork,reuseaddr EXEC:bench-vnc-relay &'
+    if [ -n "${YAL_CHECK_VNC_WEB:-}" ]; then
+        args+=(-p "$YAL_CHECK_VNC_WEB:6080")
+        watch+=' websockify --web /usr/share/novnc 6080 127.0.0.1:5900 >/dev/null 2>&1 &'
+    fi
+    set -- sh -c "$watch"' exec "$@"' sh "$@"
 fi
 exec docker run --rm --init "${args[@]}" \
     --user "$(id -u):$(id -g)" \

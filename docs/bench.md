@@ -60,6 +60,26 @@ server listens on the loopback interface only and asks for no password:
 cargo run -p yal-bench -- run --kind sway --vnc
 ```
 
+## Watching a test run
+
+With `YAL_BENCH_VNC` set and not empty, every Bench that a test run starts can be watched: it
+starts with a VNC server that takes no input, so that a person watching cannot disturb the test
+(Xvnc for the X11 kind, without key, pointer or clipboard input; `wayvnc --disable-input` for
+sway). It listens on the loopback interface, and its port is in the file `vnc-port` in the
+Bench's directory while the Bench lives. A Bench started for a person to attach (`--vnc` above)
+takes input as before.
+
+In the check container, `scripts/check-in-container` does the rest: with `YAL_CHECK_VNC=5900` a
+viewer that connects to that port of the Host sees the newest Bench, and the next one after it
+reconnects; with `YAL_CHECK_VNC_WEB=6080` a web browser shows the same through noVNC at
+`http://HOST:6080/vnc.html?autoconnect=true&reconnect=true&view_only=true&resize=scale`. Open
+that page over plain HTTP: a page loaded over HTTPS may not open the unencrypted WebSocket it
+uses. A bare port is published on every interface of the Host; nothing asks for a password.
+
+```bash
+YAL_CHECK_VNC=5900 YAL_CHECK_VNC_WEB=6080 scripts/check-in-container cargo test -p yal --test session
+```
+
 ## Languages
 
 A Bench runs with `LANG=C.UTF-8`. A test that needs another locale calls

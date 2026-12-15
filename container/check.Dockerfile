@@ -60,5 +60,17 @@ RUN chmod a+w /etc/passwd \
         'exec "$@"' >/usr/local/bin/as-caller \
     && chmod 755 /usr/local/bin/as-caller
 
+# For watching the Benches of a run from outside the container (scripts/check-in-container):
+# socat, a relay that joins a viewer to the VNC server of the newest Bench that has one, and
+# noVNC with websockify for a viewer in a web browser.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends socat novnc websockify \
+    && rm -rf /var/lib/apt/lists/* \
+    && printf '%s\n' '#!/bin/sh' \
+        'file=$(ls -t "${TMPDIR:-/tmp}"/yb-*/vnc-port 2>/dev/null | head -n 1)' \
+        '[ -n "$file" ] || exit 1' \
+        'exec socat STDIO "TCP:127.0.0.1:$(cat "$file")"' >/usr/local/bin/bench-vnc-relay \
+    && chmod 755 /usr/local/bin/bench-vnc-relay
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 ENTRYPOINT ["/usr/local/bin/as-caller"]

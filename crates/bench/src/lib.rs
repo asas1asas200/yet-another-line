@@ -43,6 +43,12 @@ pub const ID_VAR: &str = "YAL_BENCH_ID";
 pub const DIR_VAR: &str = "YAL_BENCH_DIR";
 /// The variable through which yal sends its downloads to the Bench's HTTP server.
 pub const MIRROR_VAR: &str = "YAL_DOWNLOAD_MIRROR";
+/// When this variable is set and not empty in the process that starts Benches, as in a test run,
+/// every Bench can be watched: it starts with VNC that takes no input, so that a person watching
+/// cannot disturb what runs in it (`docs/bench.md`).
+pub const WATCH_VAR: &str = "YAL_BENCH_VNC";
+/// The file in a Bench's directory that holds its VNC port, while it has one.
+pub const VNC_PORT_FILE: &str = "vnc-port";
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -181,6 +187,8 @@ pub struct Bench {
     bus: String,
     ipc: PathBuf,
     vnc_port: Option<u16>,
+    /// Whether its VNC server ignores what viewers send: it was started for watching.
+    view_only: bool,
     children: Vec<(String, Child)>,
     notifications: Option<Notifications>,
     sni: Option<SniHost>,
@@ -248,6 +256,11 @@ impl Bench {
         remove_stale(&std::env::temp_dir());
         let id = random_id();
         let dir = std::env::temp_dir().join(format!("{DIR_PREFIX}{id}"));
+        let watched = !options.vnc && std::env::var_os(WATCH_VAR).is_some_and(|v| !v.is_empty());
+        let options = &Options {
+            vnc: options.vnc || watched,
+            ..options.clone()
+        };
         let mut bench = Bench {
             id,
             kind: options.kind,
@@ -257,6 +270,7 @@ impl Bench {
             bus: String::new(),
             ipc: PathBuf::new(),
             vnc_port: None,
+            view_only: watched,
             children: Vec::new(),
             notifications: None,
             sni: None,
@@ -304,6 +318,9 @@ impl Bench {
         match self.kind {
             Kind::X11 => self.start_x11(options)?,
             Kind::Sway => self.start_sway(options)?,
+        }
+        if let Some(port) = self.vnc_port {
+            fs::write(self.dir.join(VNC_PORT_FILE), port.to_string())?;
         }
         self.start_fakes(&options.fakes)?;
         Ok(())
@@ -425,12 +442,9 @@ impl Bench {
         Ok(())
     }
 
-    fn start_x11(&mut self, options: &Options) -> Result<()> {
+    /// The X server's arguments: Xvfb's, or Xvnc's listening on `port` when one is given.
+    fn x_server_args(&self, options: &Options, port: Option<u16>) -> Vec<OsString> {
         let (w, h) = options.size;
-        let geometry = format!("{w}x{h}");
-        let screen = format!("{w}x{h}x24");
-        let port;
-        let program = if options.vnc { "Xvnc" } else { "Xvfb" };
         let mut args: Vec<OsString> = vec![
             "-displayfd".into(),
             "1".into(),
@@ -438,35 +452,75 @@ impl Bench {
             "tcp".into(),
             "-noreset".into(),
         ];
-        if options.vnc {
-            port = free_port()?;
+        let Some(port) = port else {
+            args.extend(["-screen".into(), "0".into(), format!("{w}x{h}x24").into()]);
+            return args;
+        };
+        args.extend(
+            [
+                "-geometry",
+                &format!("{w}x{h}"),
+                "-depth",
+                "24",
+                "-SecurityTypes",
+                "None",
+                "-localhost",
+                "-rfbport",
+                &port.to_string(),
+            ]
+            .map(OsString::from),
+        );
+        if self.view_only {
             args.extend(
                 [
-                    "-geometry",
-                    &geometry,
-                    "-depth",
-                    "24",
-                    "-SecurityTypes",
-                    "None",
-                    "-localhost",
-                    "-rfbport",
+                    "-AcceptKeyEvents=0",
+                    "-AcceptPointerEvents=0",
+                    "-AcceptCutText=0",
+                    "-SendCutText=0",
                 ]
                 .map(OsString::from),
             );
-            args.push(port.to_string().into());
-            self.vnc_port = Some(port);
-        } else {
-            args.extend(["-screen", "0", &screen].map(OsString::from));
         }
-        let refs: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-        self.spawn("x", program, &refs, Stdio::piped())?;
-        let stdout = self
-            .children
-            .last_mut()
-            .and_then(|(_, c)| c.stdout.take())
-            .ok_or_else(|| Error("no output from the X server".into()))?;
-        let number = read_line_with_timeout(stdout, START_TIMEOUT)
-            .ok_or_else(|| Error(format!("{program} did not report its display")))?;
+        args
+    }
+
+    fn start_x11(&mut self, options: &Options) -> Result<()> {
+        let program = if options.vnc { "Xvnc" } else { "Xvfb" };
+        // Xvnc listens on a port that is free when it is chosen, but another program can take it
+        // before Xvnc binds it, and Xvnc then ends at once: it is started again on another port.
+        let attempts = if options.vnc { 3 } else { 1 };
+        let mut number = None;
+        for _ in 0..attempts {
+            let port = if options.vnc {
+                Some(free_port()?)
+            } else {
+                None
+            };
+            let args = self.x_server_args(options, port);
+            let refs: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+            self.spawn("x", program, &refs, Stdio::piped())?;
+            let stdout = self
+                .children
+                .last_mut()
+                .and_then(|(_, c)| c.stdout.take())
+                .ok_or_else(|| Error("no output from the X server".into()))?;
+            number = read_line_with_timeout(stdout, START_TIMEOUT);
+            if number.is_some() {
+                self.vnc_port = port;
+                break;
+            }
+            let ended = port.is_some()
+                && wait_for("the X server to end", Duration::from_secs(1), || {
+                    self.ended("x")
+                })
+                .is_ok();
+            if !ended {
+                break;
+            }
+            self.children.retain(|(name, _)| name != "x");
+        }
+        let number =
+            number.ok_or_else(|| Error(format!("{program} did not report its display")))?;
         self.display = format!(":{}", number.trim());
         let display = self.display.clone();
         self.set_env("DISPLAY", display);
@@ -516,10 +570,16 @@ impl Bench {
         self.set_env("WLR_RENDERER", "pixman");
         self.set_env("XDG_SESSION_TYPE", "wayland");
         let config_arg = config.clone().into_os_string();
+        // sway refuses to start while the proprietary NVIDIA driver is loaded on the Host, which
+        // it reads from the kernel, even headless; the pixman renderer uses no GPU at all.
         self.spawn(
-            "i3",
-            "i3",
-            &[OsStr::new("-c"), config_arg.as_os_str()],
+            "sway",
+            "sway",
+            &[
+                OsStr::new("--unsupported-gpu"),
+                OsStr::new("-c"),
+                config_arg.as_os_str(),
+            ],
             Stdio::null(),
         )?;
         let find_ipc = |run: &Path| -> Option<PathBuf> {
@@ -566,12 +626,11 @@ impl Bench {
         for _ in 0..3 {
             let port = free_port()?;
             let port_arg = OsString::from(port.to_string());
-            self.spawn(
-                "vnc",
-                "wayvnc",
-                &[OsStr::new("127.0.0.1"), port_arg.as_os_str()],
-                Stdio::null(),
-            )?;
+            let mut args = vec![OsStr::new("127.0.0.1"), port_arg.as_os_str()];
+            if self.view_only {
+                args.insert(0, OsStr::new("--disable-input"));
+            }
+            self.spawn("vnc", "wayvnc", &args, Stdio::null())?;
             let listening = || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
             wait_for("wayvnc", START_TIMEOUT, || listening() || self.ended("vnc"))?;
             if listening() {
@@ -669,6 +728,11 @@ impl Bench {
     /// The VNC port a person can attach to, when the Bench was started with VNC.
     pub fn vnc_port(&self) -> Option<u16> {
         self.vnc_port
+    }
+
+    /// Whether its VNC server takes no input: it was started for watching ([`WATCH_VAR`]).
+    pub fn view_only(&self) -> bool {
+        self.view_only
     }
 
     /// The environment every process inside the Bench gets.

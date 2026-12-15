@@ -92,11 +92,17 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         bench.display(),
         bench.dir().display()
     );
-    if let Some(port) = bench.vnc_port() {
-        eprintln!(
+    match bench.vnc_port() {
+        Some(port) if bench.view_only() => eprintln!(
+            "Watch by VNC on 127.0.0.1 port {port} ({} is set): the server takes no input, asks \
+             for no password and listens on the loopback interface only.",
+            bench::WATCH_VAR
+        ),
+        Some(port) => eprintln!(
             "Attach by VNC to 127.0.0.1 port {port}, for example: vncviewer 127.0.0.1::{port}. \
              The server asks for no password and listens on the loopback interface only."
-        );
+        ),
+        None => {}
     }
     let code = match command.split_first() {
         Some((program, rest)) => {
