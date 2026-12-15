@@ -260,7 +260,7 @@
       },
       "host/notifications": {
         "message": "No notification service runs, so the desktop cannot show notifications.",
-        "remedy": "Use a desktop that shows notifications, or start a notification service such as dunst or mako."
+        "remedy": "Use a desktop that shows notifications, or start a notification service such as dunst or mako. Without one, choose the application's own popups in the Notifications settings."
       },
       "host/tray": {
         "message": "The desktop has no system tray, so the application's icon has nowhere to appear.",
@@ -335,6 +335,16 @@
         "measuring": "Measuring…",
         "absent": "Nothing yet"
       }
+    },
+    "notifications": {
+      "mode": "New messages",
+      "modes": {
+        "popups": "The application's own popups",
+        "native": "Desktop notifications",
+        "both": "Both"
+      },
+      "hint": "Desktop notifications say only that something arrived, never who sent it or what it says.",
+      "missing": "This desktop runs no notification service, so desktop notifications cannot be shown."
     }
   }
 }

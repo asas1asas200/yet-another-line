@@ -12,7 +12,8 @@ import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
  * General: the window's language, whether the Tray bridge presents the application's tray icon,
  * and where yal keeps its files with the space each takes.
  */
-const props = defineProps<{ adapter: Adapter }>()
+// `status` is the dialog's for every tab; General does not read it.
+const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
 
 const language = createSetting(props.adapter, 'general.language')

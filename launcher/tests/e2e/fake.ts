@@ -69,6 +69,7 @@ const DEFAULTS: Record<string, string> = {
   'windows.other': '0',
   tray: 'unknown',
   unread: 'unknown',
+  notifications: 'unknown',
   stamp: 'unknown',
   'application.profile': 'stand-in',
   'application.version': '',

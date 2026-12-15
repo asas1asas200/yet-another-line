@@ -86,7 +86,7 @@ About, in that order, and its body keeps one height whichever tab is shown.
 
 A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
-property. A ticket that fills a tab adds that file and its strings in the three translation
+property and the status yal reports now as its `status` property, which it only reads. A ticket that fills a tab adds that file and its strings in the three translation
 files, and changes no other tab's file and no shared component; the browser tests find the filled
 tabs the same way. A tab without content says its settings are not available yet. A unit test
 fails for a content file whose name matches no tab.
@@ -111,6 +111,12 @@ General holds:
 - Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
   each takes. Each place says it is being measured until its size is known, and says unknown when
   it could not be measured; when yal could not be run, its path and size both say unknown.
+
+Notifications holds how new messages announce themselves (`notifications.mode`): the
+application's own popups, desktop notifications, or both, with a sentence that says a desktop
+notification says only that something arrived. It reaches a running application when it restarts.
+While the choice needs desktop notifications and the status says the desktop runs no notification
+service (`notifications=none`), a warning beside it says so.
 
 ## Words
 

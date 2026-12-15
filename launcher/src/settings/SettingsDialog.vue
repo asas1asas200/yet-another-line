@@ -7,10 +7,11 @@ import EmptyTab from './EmptyTab.vue'
 import { CONTENT, TABS, type TabId } from './tabs'
 
 /**
- * The settings dialog: one tab per area, each tab's content its own component (`tabs.ts`). The
- * body keeps one height whichever tab is shown; a tab longer than it scrolls inside.
+ * The settings dialog: one tab per area, each tab's content its own component (`tabs.ts`), given
+ * the adapter and the status yal reports now. The body keeps one height whichever tab is shown; a
+ * tab longer than it scrolls inside.
  */
-defineProps<{ adapter: Adapter }>()
+defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const open = defineModel<boolean>({ default: false })
 const tab = ref<TabId>('general')
 const { t } = useI18n()
@@ -55,7 +56,12 @@ const { t } = useI18n()
             :reverse-transition="false"
             :data-testid="`panel-${item.id}`"
           >
-            <component :is="CONTENT[item.id]" v-if="CONTENT[item.id]" :adapter="adapter" />
+            <component
+              :is="CONTENT[item.id]"
+              v-if="CONTENT[item.id]"
+              :adapter="adapter"
+              :status="status"
+            />
             <EmptyTab v-else />
           </v-window-item>
         </v-window>

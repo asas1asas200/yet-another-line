@@ -2,7 +2,17 @@ import { readdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
-import { LANGUAGES, STATUS, count, open, pushStatus, reached, release, tr } from './fake'
+import {
+  LANGUAGES,
+  STATUS,
+  count,
+  open,
+  pushStatus,
+  reached,
+  release,
+  statusLine,
+  tr,
+} from './fake'
 
 /** The settings dialog against the fake adapter: its tabs, and General, in each language. */
 
@@ -31,6 +41,9 @@ const language = (value: string, extra = 'restart=no'): string =>
 
 const trayBridge = (value: string, extra = 'restart=no'): string =>
   `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
+
+const notificationsMode = (value: string, extra = 'restart=no'): string =>
+  `@@config key=notifications.mode value=${value} default=popups set=${value === 'popups' ? 'no' : 'yes'} ${extra}`
 
 const PLACES = {
   config: '/home/someone/.config/yal',
@@ -65,6 +78,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     responses: {
       'config get general.language': { lines: [language('system')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
+      'config get notifications.mode': { lines: [notificationsMode('popups')] },
       paths: PATHS,
       ...responses,
     },
@@ -85,6 +99,19 @@ const messagesOf = (page: Page) => page.getByTestId('setting-language').locator(
 const trayMessagesOf = (page: Page) =>
   page.getByTestId('setting-tray-bridge').locator('.v-messages')
 const traySwitch = (page: Page) => page.getByTestId('setting-tray-bridge').locator('input')
+const modeMessagesOf = (page: Page) =>
+  page.getByTestId('setting-notifications').locator('.v-messages')
+
+async function openNotifications(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-notifications').click()
+  await expect(page.getByTestId('panel-notifications')).toBeVisible()
+}
+
+async function chooseMode(page: Page, title: string): Promise<void> {
+  await page.getByTestId('setting-notifications').click()
+  await page.getByRole('option', { name: title, exact: true }).click()
+}
 
 for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
@@ -311,6 +338,107 @@ for (const lang of LANGUAGES) {
       await traySwitch(page).click()
       await expect(trayMessagesOf(page)).toContainText(t('settings.restart'))
       await expect(traySwitch(page)).not.toBeChecked()
+    })
+
+    test('Notifications chooses how new messages announce themselves through yal config set', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config set notifications.mode native': { lines: [notificationsMode('native')] },
+          'config set notifications.mode both': { lines: [notificationsMode('both')] },
+        }),
+      )
+      await openNotifications(page)
+      const select = page.getByTestId('setting-notifications')
+      await expect(select).toContainText(t('settings.notifications.mode'))
+      await expect(select).toContainText(t('settings.notifications.modes.popups'))
+      await expect(modeMessagesOf(page)).toHaveText(t('settings.notifications.hint'))
+      await chooseMode(page, t('settings.notifications.modes.native'))
+      await expect(select).toContainText(t('settings.notifications.modes.native'))
+      expect(await count(page, 'config set notifications.mode native')).toBe(1)
+      await chooseMode(page, t('settings.notifications.modes.both'))
+      await expect(select).toContainText(t('settings.notifications.modes.both'))
+      expect(await count(page, 'config set notifications.mode both')).toBe(1)
+      await expect(page.getByTestId('notifications-missing')).toHaveCount(0)
+    })
+
+    test('Notifications says beside the choice when the desktop has no notification service', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set notifications.mode native': { lines: [notificationsMode('native')] },
+          'config set notifications.mode popups': { lines: [notificationsMode('popups')] },
+        }),
+        status: [statusLine({ state: 'stopped', installed: 'yes', notifications: 'none' })],
+      })
+      await openNotifications(page)
+      const missing = page.getByTestId('notifications-missing')
+      // The application's own Popups need no service.
+      await expect(page.getByTestId('setting-notifications')).toContainText(
+        t('settings.notifications.modes.popups'),
+      )
+      await expect(missing).toHaveCount(0)
+      await chooseMode(page, t('settings.notifications.modes.native'))
+      await expect(missing).toHaveText(t('settings.notifications.missing'))
+      await pushStatus(
+        page,
+        statusLine({ state: 'stopped', installed: 'yes', notifications: 'service' }),
+      )
+      await expect(missing).toHaveCount(0)
+      await pushStatus(
+        page,
+        statusLine({ state: 'stopped', installed: 'yes', notifications: 'none' }),
+      )
+      await expect(missing).toHaveText(t('settings.notifications.missing'))
+      await chooseMode(page, t('settings.notifications.modes.popups'))
+      await expect(missing).toHaveCount(0)
+    })
+
+    test('a notification mode chosen while the application runs says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set notifications.mode native': {
+            lines: [notificationsMode('native', 'restart=yes')],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openNotifications(page)
+      await chooseMode(page, t('settings.notifications.modes.native'))
+      await expect(modeMessagesOf(page)).toContainText(t('settings.restart'))
+    })
+
+    test('while the notification mode is read the choice is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get notifications.mode': {
+            script: [{ hold: 'mode' }, { out: notificationsMode('both') }],
+          },
+        }),
+      )
+      await openNotifications(page)
+      const area = page.getByTestId('setting-notifications-area')
+      await reached(page, 'mode')
+      await expect(page.getByTestId('setting-notifications').locator('input')).toBeDisabled()
+      await expect(modeMessagesOf(page)).toHaveText(t('settings.loading'))
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'mode')
+      await expect(page.getByTestId('setting-notifications')).toContainText(
+        t('settings.notifications.modes.both'),
+      )
+      await expect(modeMessagesOf(page)).toHaveText(t('settings.notifications.hint'))
     })
 
     test('while the Tray bridge setting is read the switch is disabled, shows no value and says why', async ({

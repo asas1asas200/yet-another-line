@@ -94,7 +94,7 @@ window.addEventListener('pagehide', () => unsubscribe?.())
         </v-tooltip>
       </template>
     </v-app-bar>
-    <SettingsDialog v-if="adapter" v-model="settingsOpen" :adapter="adapter" />
+    <SettingsDialog v-if="adapter" v-model="settingsOpen" :adapter="adapter" :status="yal.status" />
     <v-main>
       <v-container class="pa-6" style="max-width: 560px">
         <StatusCard
