@@ -155,6 +155,15 @@ fn environ_has(pid: u32, entry: &str) -> bool {
     yal::procs::environ_has(pid, entry.as_bytes())
 }
 
+/// Whether a process holds a descriptor of the file at `path`.
+fn holds(pid: u32, path: &Path) -> bool {
+    fs::read_dir(format!("/proc/{pid}/fd"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|fd| fs::read_link(fd.path()).is_ok_and(|target| target == path))
+}
+
 /// The processes whose command line's first two words are a program and `supervise`, with this
 /// root in their environment.
 fn supervisors(root: &Path) -> Vec<u32> {
@@ -457,14 +466,24 @@ fn exercise(kind: Kind) {
 
     // `yal start` finishes the Provisioning, starts a detached Supervisor, and answers once the
     // first main window is seen. Its launch environment is the one YAL_LAUNCH_ENVIRONMENT holds,
-    // as the AppImage passes it; a variable only yal's own process has reaches nothing.
+    // as the AppImage passes it; a variable only yal's own process has reaches nothing, and
+    // neither does a descriptor it inherited, as an AppImage's runtime passes some on.
     let mut command = f.command(&["start"]);
     let launch = encode_environment(&command);
     let (name, value) = PLANTED.split_once('=').expect("NAME=value");
     command
         .env(name, value)
         .env("YAL_LAUNCH_ENVIRONMENT", launch);
+    let marker = f.bench.dir().join("inherited");
+    fs::write(&marker, b"").expect("a file to hold");
+    let inherited = rustix::fs::open(
+        &marker,
+        rustix::fs::OFlags::RDONLY,
+        rustix::fs::Mode::empty(),
+    )
+    .expect("opened without close-on-exec");
     let started = finish(command, LONG);
+    drop(inherited);
     assert_eq!(started.status, 0, "{}", started.stdout);
     assert!(has_event(&started, "started"), "{}", started.stdout);
     assert!(
@@ -483,6 +502,10 @@ fn exercise(kind: Kind) {
         assert!(
             !environ_has(pid, PLANTED),
             "process {pid} got the planted variable"
+        );
+        assert!(
+            !holds(pid, &marker),
+            "process {pid} holds a descriptor yal inherited"
         );
     }
     // A Host program the application starts: the opener, through Wine.

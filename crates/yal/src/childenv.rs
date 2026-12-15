@@ -2,7 +2,8 @@
 //! nowhere else (spec, Session and Supervisor): it starts from the environment yal was launched
 //! with and adds an explicit list of variables. yal never changes its own environment. Whatever
 //! changes it before yal runs, as an AppImage's start-up does, passes the environment as it was
-//! before in [`LAUNCH_ENVIRONMENT`], and children start from that instead.
+//! before in [`LAUNCH_ENVIRONMENT`], and children start from that instead. No child gets a file
+//! descriptor yal inherited beyond its standard streams ([`withhold_inherited_descriptors`]).
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -50,6 +51,50 @@ pub fn pass_launch_environment(command: &mut Command, hex: &str) {
 /// The variables an AppImage's runtime adds to the environment the AppImage was started with
 /// (docs/appimage.md). They name the image, which is gone once the AppImage's process ends.
 pub const APPIMAGE_RUNTIME: [&str; 4] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD"];
+
+/// Withholds from every program yal starts the file descriptors yal inherited beyond its standard
+/// streams: each is marked to close when a program starts, and yal itself keeps it while it runs.
+/// An AppImage's runtime passes a pipe and the image's directory on to what it starts, and keeps
+/// the image mounted while any process holds that pipe (docs/appimage.md). So a command started
+/// from the image, which may outlive the window, keeps the image until it ends, while the
+/// Supervisor, Wine and the Host's programs, which outlive the command, hold nothing of it. It
+/// does nothing unless yal runs a single thread, so call it first.
+#[allow(unsafe_code)]
+pub(crate) fn withhold_inherited_descriptors() {
+    use rustix::fs::{Dir, Mode, OFlags};
+    use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+    // Only a single thread can be sure that a descriptor it lists stays the one it lists.
+    let threads = std::fs::read_dir("/proc/self/task").map(Iterator::count);
+    if !matches!(threads, Ok(1)) {
+        return;
+    }
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let Ok(listing) = rustix::fs::open("/proc/self/fd", flags, Mode::empty()) else {
+        return;
+    };
+    let own = listing.as_raw_fd();
+    let Ok(mut dir) = Dir::new(listing) else {
+        return;
+    };
+    while let Some(Ok(entry)) = dir.read() {
+        let Some(fd) = entry
+            .file_name()
+            .to_str()
+            .ok()
+            .and_then(|name| name.parse::<RawFd>().ok())
+        else {
+            continue;
+        };
+        if fd <= 2 || fd == own {
+            continue;
+        }
+        // SAFETY: `fd` is listed as open while the listing, whose own descriptor is skipped, is
+        // open, and this process runs a single thread, checked above, which opens and closes
+        // nothing until the borrow ends with the call.
+        let inherited = unsafe { BorrowedFd::borrow_raw(fd) };
+        let _ = rustix::io::fcntl_setfd(inherited, rustix::io::FdFlags::CLOEXEC);
+    }
+}
 
 /// The value of [`LAUNCH_ENVIRONMENT`] that passes `entries` on.
 pub fn encode(entries: &[(OsString, OsString)]) -> String {
