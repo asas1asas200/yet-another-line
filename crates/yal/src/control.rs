@@ -102,12 +102,28 @@ pub fn spawn_supervisor(paths: &Paths, name: &str) -> Result<Child, Failure> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
-    command.spawn().map_err(|e| {
+    spawn_written(&mut command).map_err(|e| {
         Failure::new(
             codes::SESSION_SUPERVISOR_FAILED,
             format!("{}: {e}", copy.display()),
         )
     })
+}
+
+/// Starts a program that was written a moment ago. Until then it can be busy (`ETXTBSY`): a child
+/// that another thread forked while the file was open for writing holds it open until it starts
+/// its own program. That lasts a moment, so the start is tried again for a while.
+pub fn spawn_written(command: &mut std::process::Command) -> std::io::Result<Child> {
+    let mut attempts = 0;
+    loop {
+        match command.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// A connection to the Environment's Supervisor, when one listens.

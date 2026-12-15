@@ -175,7 +175,8 @@ mod tests {
             if mark {
                 command.env(PROVISIONING_MARK, "1");
             }
-            command.spawn().unwrap()
+            // The copy was just written, while other tests' threads start programs.
+            crate::control::spawn_written(&mut command).unwrap()
         };
         let mut member = spawn(&wine, &prefix, false);
         let mut provisioning = spawn(&wine, &prefix, true);
