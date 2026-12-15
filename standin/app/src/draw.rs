@@ -15,6 +15,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// The colour of the icon's disc: teal, as in yal's own colours.
 const TEAL: (u8, u8, u8) = (0x00, 0x89, 0x7b);
+/// The colour of the icon no rule of the Stand-in's profile knows.
+const GREY: (u8, u8, u8) = (0x9e, 0x9e, 0x9e);
 /// The colour of the unread dot.
 pub const RED: (u8, u8, u8) = (0xe5, 0x39, 0x35);
 /// How dark a Shadow window is where it meets its window, out of 255.
@@ -99,14 +101,55 @@ fn disc(dib: &mut Dib, cx: f32, cy: f32, radius: f32, colour: (u8, u8, u8)) {
     }
 }
 
-/// The tray icon: a teal disc, with a red dot at the top right when something is unread.
-pub fn tray_icon(unread: bool) -> HICON {
+/// What the tray icon shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// A teal disc: nothing is unread.
+    Idle,
+    /// The teal disc with a red dot at the top right: something is unread.
+    Unread,
+    /// A grey disc, which no rule of the Stand-in's profile knows, as an application's icon
+    /// after an update that changed it.
+    Other,
+}
+
+impl Look {
+    /// Every look, in the order the icons are made.
+    pub const ALL: [Look; 3] = [Look::Idle, Look::Unread, Look::Other];
+
+    /// Its place in [`Look::ALL`], and in the icons made in that order.
+    pub fn index(self) -> usize {
+        match self {
+            Look::Idle => 0,
+            Look::Unread => 1,
+            Look::Other => 2,
+        }
+    }
+
+    /// Its name, as the `tray` command and the state answer use it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Look::Idle => "idle",
+            Look::Unread => "unread",
+            Look::Other => "other",
+        }
+    }
+}
+
+/// The tray icon in one of its looks.
+pub fn tray_icon(look: Look) -> HICON {
     const SIZE: i32 = 32;
     let Some(mut colour) = Dib::new(SIZE, SIZE) else {
         return std::ptr::null_mut();
     };
-    disc(&mut colour, 16.0, 16.0, 13.0, TEAL);
-    if unread {
+    disc(
+        &mut colour,
+        16.0,
+        16.0,
+        13.0,
+        if look == Look::Other { GREY } else { TEAL },
+    );
+    if look == Look::Unread {
         disc(&mut colour, 24.0, 8.0, 7.5, (0xff, 0xff, 0xff));
         disc(&mut colour, 24.0, 8.0, 6.0, RED);
     }

@@ -119,8 +119,8 @@ struct State {
     popups: Vec<(HWND, i32)>,
     popup_serial: u32,
     shadows: HashMap<usize, [HWND; 4]>,
-    icons: [HICON; 2],
-    unread: bool,
+    icons: [HICON; 3],
+    look: draw::Look,
     tray_added: bool,
     tray_clicks: u32,
     links: u32,
@@ -163,8 +163,8 @@ impl State {
             popups: Vec::new(),
             popup_serial: 0,
             shadows: HashMap::new(),
-            icons: [null_mut(); 2],
-            unread: false,
+            icons: [null_mut(); 3],
+            look: draw::Look::Idle,
             tray_added: false,
             tray_clicks: 0,
             links: 0,
@@ -206,7 +206,7 @@ fn main() {
             s.version = apply_pending_version();
             s.show_message = show_message;
             s.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
-            s.icons = [draw::tray_icon(false), draw::tray_icon(true)];
+            s.icons = draw::Look::ALL.map(draw::tray_icon);
         });
         for (class, procedure) in [
             (MAIN_CLASS, main_proc as WindowProc),
@@ -757,7 +757,7 @@ fn tray_data() -> NOTIFYICONDATAW {
 
 fn add_tray() {
     let mut data = tray_data();
-    let (main, icon) = with(|s| (s.main, s.icons[usize::from(s.unread)]));
+    let (main, icon) = with(|s| (s.main, s.icons[s.look.index()]));
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = icon;
@@ -786,9 +786,9 @@ fn remove_tray() {
     with(|s| s.tray_added = false);
 }
 
-fn set_unread(unread: bool) {
+fn set_look(look: draw::Look) {
     let added = with(|s| {
-        s.unread = unread;
+        s.look = look;
         s.tray_added
     });
     if !added {
@@ -796,7 +796,7 @@ fn set_unread(unread: bool) {
     }
     let mut data = tray_data();
     data.uFlags = NIF_ICON;
-    data.hIcon = with(|s| s.icons[usize::from(unread)]);
+    data.hIcon = with(|s| s.icons[look.index()]);
     // SAFETY: the structure names the icon added before.
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
 }
@@ -1300,12 +1300,10 @@ fn run(
             done(Answer::new().number("popups", with(|s| s.popups.len())))
         }
         "tray" => {
-            let unread = match word {
-                "idle" => false,
-                "unread" => true,
-                _ => return Err("tray takes idle or unread".into()),
+            let Some(look) = draw::Look::ALL.into_iter().find(|l| l.name() == word) else {
+                return Err("tray takes idle, unread or other".into());
             };
-            set_unread(unread);
+            set_look(look);
             if !with(|s| s.tray_added) {
                 return Err(
                     "there is no tray icon now; it shows this picture when it comes".into(),
@@ -1455,14 +1453,14 @@ fn rect_json(window: HWND) -> String {
 
 /// Everything a test can observe from inside, in one answer.
 fn state() -> Answer {
-    let (main, second, edit, popups, shadows, unread, tray_added) = with(|s| {
+    let (main, second, edit, popups, shadows, look, tray_added) = with(|s| {
         (
             s.main,
             s.second,
             s.edit,
             s.popups.len(),
             s.shadows.values().flatten().copied().collect::<Vec<_>>(),
-            s.unread,
+            s.look,
             s.tray_added,
         )
     });
@@ -1493,7 +1491,7 @@ fn state() -> Answer {
             "shadows",
             shadows.iter().filter(|s| is_visible(**s)).count(),
         )
-        .text("tray", if unread { "unread" } else { "idle" })
+        .text("tray", look.name())
         .flag("tray_icon", tray_added)
         .number("tray_clicks", tray_clicks)
         .flag("menu", menu_open)

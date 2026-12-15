@@ -71,8 +71,8 @@ well under a second, and a test that looks for the installer's process every so 
   another closes, passes over disabled windows but not over `WS_EX_NOACTIVATE` ones, and a window
   Wine activates becomes a managed one. Under sway, Windows' rectangle of a tiled window can stay at
   its maximized size while sway shows it smaller, and the Shadow windows follow Windows' rectangle.
-- **A tray icon** with two states: idle (a teal disc) and unread (the disc with a red dot at the top
-  right). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
+- **A tray icon** with three looks: idle (a teal disc), unread (the disc with a red dot at the top
+  right), and other (a grey disc, which no rule of its profile knows, as an icon an update changed). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
   tray menu: Show, Open a second window, Exit. When the shell's tray is not there yet, it adds the
   icon again every second until it is, and again whenever the shell announces `TaskbarCreated`.
 - **A version.** It reports the installed version (`DisplayVersion`); a control command schedules
@@ -109,7 +109,7 @@ thread.
 | `close-second` | closes the second window | |
 | `popup [SECONDS]` | raises a Popup, closed after SECONDS when given; fails when it cannot be made | `popups`, the number open |
 | `close-popups` | closes every Popup | `popups` |
-| `tray idle` / `tray unread` | sets the tray icon's state; fails while there is no icon, which then shows that state when it comes | |
+| `tray idle` / `tray unread` / `tray other` | sets the tray icon's look: a teal disc, the disc with a red dot, or a grey disc that no rule of the Stand-in's profile knows; fails while there is no icon, which then shows that look when it comes | |
 | `tray-click` | does what a left click on the tray icon does, without counting as a click | |
 | `menu` | opens the tray menu, as a right click does; answers once it shows | |
 | `menu-choose show\|second\|exit` | chooses an item of the open tray menu; answers once the menu has closed and the item has run | `menu_last` |
@@ -127,8 +127,8 @@ thread.
 | `exit` | ends the Stand-in after answering, within three seconds | |
 
 `state` answers with `version`, `main` (`shown` or `hidden`), `second` (`none`, `shown` or
-`hidden`), `popups`, `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`
-or `unread`), `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that
+`hidden`), `popups`, `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`,
+`unread` or `other`), `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that
 reached the icon through the tray), `menu` (whether
 the tray menu is open), `menu_last` (the last item chosen), `file_dialog` (whether it is open),
 `chosen` (the last file chosen), `text`, `title` and `links`.
@@ -154,7 +154,7 @@ it against LINE itself:
 | opens further top-level windows (chats) | one second window |
 | shows notifications as windows it draws itself, without taking the focus | Popups |
 | places borderless layered windows around its windows to draw shadows | four Shadow windows around each window, Popups included |
-| shows a tray icon whose picture changes when something is unread, and a menu on it | two states and a three-item menu |
+| shows a tray icon whose picture changes when something is unread, and a menu on it | three looks and a three-item menu |
 | has text fields, opens links in the browser through the shell, and opens files through the file dialog | one of each |
 | updates itself, the new version taking effect at the next start | `update VERSION` and a restart |
 
