@@ -1,9 +1,10 @@
 #!/bin/sh
 # Opens the AppImage's Launcher window in the Bench this runs in, and waits until the window is on
 # the screen and its page has asked yal for the status, which only the page's own script does:
-# the page loaded in WebKit's web process and reached the window's Rust side. Exits 0 when both
-# happen within two minutes, then closes the window. launcher/src-tauri/tests/appimage.rs runs
-# this in containers of several distributions.
+# the page loaded in WebKit's web process and reached the window's Rust side. Then it closes the
+# window as a person does, through the compositor, and waits until the window's program has ended
+# and nothing of the image is mounted any more. Exits 0 when all of it happens in time.
+# launcher/src-tauri/tests/appimage.rs runs this in containers of several distributions.
 #
 #   window-opens APPIMAGE YAL_BENCH
 set -u
@@ -31,6 +32,44 @@ watches_status() {
     return 1
 }
 
+# Whether an AppImage's image is mounted.
+image_mounted() {
+    awk '$5 ~ /\/\.mount_/ { found = 1 } END { exit !found }' /proc/self/mountinfo
+}
+
+# Asks the compositor to close the windows of process $1, as its close button would.
+close_windows_of() {
+    if [ -n "${SWAYSOCK:-}" ]; then
+        swaymsg -q "[pid=$1] kill"
+    else
+        for id in $("$bench" windows | sed -n "s/^id=\(0x[0-9a-f]*\) pid=$1 .*viewable=yes.*/\1/p"); do
+            i3-msg -q "[id=$((id))] kill"
+        done
+    fi
+}
+
+# Waits up to $1 half-seconds for the command $2... to succeed.
+within() {
+    n=$1
+    shift
+    while [ "$n" -gt 0 ]; do
+        "$@" && return 0
+        n=$((n - 1))
+        sleep 0.5
+    done
+    return 1
+}
+
+# Whether process $1 has ended: it is gone, or it is this shell's child and not yet waited for.
+ended() {
+    state=$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$1/status" 2>/dev/null)
+    [ -z "$state" ] || [ "$state" = Z ]
+}
+
+unmounted() {
+    ! image_mounted
+}
+
 "$appimage" >"${TMPDIR:-/tmp}/appimage.log" 2>&1 &
 started=$!
 window=no
@@ -56,8 +95,20 @@ while [ "$i" -lt 240 ]; do
     if [ "$window" = yes ] && [ "$status" = yes ]; then
         "$bench" windows | grep "pid=$launcher "
         echo "The Launcher window is open, and its page asked for the status."
-        kill "$launcher"
-        wait "$started"
+        close_windows_of "$launcher"
+        if ! within 60 ended "$launcher"; then
+            echo "The Launcher window was closed, and its program still runs." >&2
+            kill "$started" 2>/dev/null
+            exit 1
+        fi
+        if ended "$started"; then
+            wait "$started"
+        fi
+        if ! within 60 unmounted; then
+            echo "The Launcher window was closed, and its image stays mounted." >&2
+            exit 1
+        fi
+        echo "Closed, its program ended, and nothing of the image is mounted."
         exit 0
     fi
     sleep 0.5

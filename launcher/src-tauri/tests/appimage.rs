@@ -2,7 +2,7 @@
 //! environment the AppImage was started with, and outlives the Launcher window and the AppImage
 //! file; a newer AppImage leaves a Supervisor of another version running, reports it and restarts
 //! it on request; and the Launcher window opens from it on the oldest supported distribution and
-//! on a current rolling one, in both kinds of Bench.
+//! on a current rolling one, in both kinds of Bench, and closing it unmounts the image.
 //!
 //! These need a built AppImage, `YAL_APPIMAGE`, with FUSE to mount it, the built Stand-in, the
 //! pinned Runtime's archive, a static `yal-bench` (`YAL_BENCH_STATIC`) and the distributions'
