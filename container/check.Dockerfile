@@ -72,5 +72,10 @@ RUN apt-get update \
         'exec socat STDIO "TCP:127.0.0.1:$(cat "$file")"' >/usr/local/bin/bench-vnc-relay \
     && chmod 755 /usr/local/bin/bench-vnc-relay
 
+# FUSE, which mounts an AppImage in the tests of a built one (scripts/check-appimage).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fuse3 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 ENTRYPOINT ["/usr/local/bin/as-caller"]

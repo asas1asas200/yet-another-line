@@ -54,6 +54,14 @@ done
 if [ -S "$SOCKET" ]; then
     args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
 fi
+# With YAL_CHECK_FUSE set, the container can mount FUSE file systems, as an AppImage's start does
+# (scripts/check-appimage).
+if [ -n "${YAL_CHECK_FUSE:-}" ]; then
+    args+=(--device /dev/fuse --cap-add SYS_ADMIN)
+    if [ -d /sys/kernel/security/apparmor ]; then
+        args+=(--security-opt apparmor=unconfined)
+    fi
+fi
 if [ -n "${YAL_CHECK_VNC:-}${YAL_CHECK_VNC_WEB:-}" ]; then
     args+=(-e YAL_BENCH_VNC=1)
     if [ -n "${YAL_CHECK_VNC:-}" ]; then
