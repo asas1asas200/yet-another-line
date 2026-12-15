@@ -142,12 +142,6 @@ impl Display {
             .collect())
     }
 
-    /// Whether a program owns the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): an
-    /// XEmbed tray docks icons on this screen.
-    pub fn tray_owned(&self) -> Result<bool, String> {
-        Ok(self.tray_owner()? != TrayOwner::Nobody)
-    }
-
     /// Who holds the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): nobody, a Tray
     /// bridge, or an XEmbed tray of the Host's.
     pub fn tray_owner(&self) -> Result<TrayOwner, String> {

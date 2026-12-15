@@ -607,8 +607,10 @@ fn the_notification_check_fails_without_a_notification_service() {
     f.bench.stop().expect("the Bench stops");
 }
 
-/// Without a tray of either kind the tray check fails, as information; with either kind alone it
-/// passes and names that kind.
+/// Without a tray of either kind the tray check fails, as information. With either kind alone it
+/// passes and names that kind, except a StatusNotifierItem host while the Tray bridge, through
+/// which the icon shows there, is switched off; a Tray bridge that holds the XEmbed tray
+/// selection meanwhile is no tray of the Host's either.
 #[test]
 fn the_tray_check_fails_without_a_tray_of_either_kind() {
     let f = Fixture::new(&Options::new(Kind::X11).only(&[Fake::Notifications]));
@@ -621,6 +623,7 @@ fn the_tray_check_fails_without_a_tray_of_either_kind() {
     );
     assert_eq!(get(finding(&run, "host/tray"), "severity"), "info");
     assert!(run.error_codes().is_empty(), "{}", run.stdout);
+
     // A watcher no host has registered with shows nothing either.
     let mut f = f;
     f.bench
@@ -642,6 +645,38 @@ fn the_tray_check_fails_without_a_tray_of_either_kind() {
         let run = f.doctor();
         assert_result(&run, "host/tray", "passed", says);
         assert!(!get(finding(&run, "host/tray"), "finding").contains(" and "));
+        if fake == Fake::Sni {
+            let set = f.run(f.command(&["config", "set", "tray.bridge", "false"]));
+            assert_eq!(set.status, 0, "{}", set.stdout);
+            let run = f.doctor();
+            assert_result(&run, "host/tray", "failed", "is switched off (tray.bridge)");
+            // A Tray bridge, which holds the selection while a host shows items, is no XEmbed
+            // tray of the Host's.
+            let bridge = yal::tray::Bridge::start(yal::tray::Options {
+                display: Some(f.bench.display().to_owned()),
+                bus: Some(f.bench.bus().to_owned()),
+                id: "yal-stand-in".into(),
+                title: "Stand-in".into(),
+                accept: Box::new(|_| false),
+                take_over: false,
+                environment: "default".into(),
+                menu: Vec::new(),
+                events: None,
+            })
+            .expect("a Tray bridge");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !bridge.state().manager {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the bridge did not take the selection: {:?}",
+                    bridge.state()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let run = f.doctor();
+            assert_result(&run, "host/tray", "failed", "is switched off (tray.bridge)");
+            bridge.stop();
+        }
         f.bench.stop().expect("the Bench stops");
     }
 }

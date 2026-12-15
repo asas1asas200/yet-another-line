@@ -290,7 +290,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::HOST_TRAY,
         severity: Severity::Info,
-        about: "A system tray: a StatusNotifierItem host registered with the watcher on the session bus, or an XEmbed tray on the X display.",
+        about: "A system tray: an XEmbed tray of the Host's on the X display (a Tray bridge that holds the selection is none), or, while the Tray bridge is on (`tray.bridge`), a StatusNotifierItem host registered with the watcher on the session bus.",
         packages: &[],
         run: host::tray,
     },

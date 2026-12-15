@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::distro::Package;
 use super::{Context, Finding};
+use crate::config::Config;
+use crate::x11::TrayOwner;
 
 /// The oldest C library yal supports: the floor the AppImage is built for.
 pub const MIN_GLIBC: (u32, u32) = (2, 35);
@@ -409,23 +411,32 @@ fn watcher(bus: &zbus::blocking::Connection) -> Result<Watcher, String> {
 }
 
 pub fn tray(cx: &Context) -> Vec<Finding> {
+    // The icon shows at a StatusNotifierItem host only through the Tray bridge, and a bridge
+    // that holds the XEmbed tray selection is no tray of the Host's (ADR 0007).
+    let bridge =
+        Config::load(cx.paths).map_or(true, |config| config.value(crate::tray::SETTING) == "true");
     let sni = cx.bus().as_ref().ok().map(watcher);
-    let xembed = cx.display().as_ref().ok().map(|d| d.display.tray_owned());
+    let xembed = cx.display().as_ref().ok().map(|d| d.display.tray_owner());
     let mut found = Vec::new();
-    if let Some(Ok(Watcher::WithHost)) = sni {
+    if bridge && let Some(Ok(Watcher::WithHost)) = sni {
         found.push("a StatusNotifierItem host");
     }
-    if let Some(Ok(true)) = xembed {
+    if let Some(Ok(TrayOwner::Host)) = xembed {
         found.push("an XEmbed tray");
     }
     if !found.is_empty() {
         return vec![Finding::passed(found.join(" and "))];
     }
     match (sni, xembed) {
-        (Some(Ok(Watcher::WithoutHost)), Some(Ok(false))) => vec![Finding::failed(
+        (Some(Ok(Watcher::WithHost)), Some(Ok(_))) => vec![Finding::failed(format!(
+            "a StatusNotifierItem host, where the icon shows only through the Tray bridge, which \
+             is switched off ({}), and no XEmbed tray",
+            crate::tray::SETTING
+        ))],
+        (Some(Ok(Watcher::WithoutHost)), Some(Ok(_))) => vec![Finding::failed(
             "a StatusNotifierItem watcher without a host, and no XEmbed tray",
         )],
-        (Some(Ok(_)), Some(Ok(false))) => vec![Finding::failed(
+        (Some(Ok(_)), Some(Ok(_))) => vec![Finding::failed(
             "neither a StatusNotifierItem host nor an XEmbed tray",
         )],
         _ => vec![Finding::unknown(

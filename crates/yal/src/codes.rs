@@ -202,7 +202,7 @@ registry! {
         "Use a desktop that shows notifications, or start a notification service such as dunst or mako.";
     HOST_TRAY: "host/tray" =>
         "The desktop has no system tray, so the application's icon has nowhere to appear.",
-        "Add a system tray to your panel if you want the icon. Without one, bring the application back with `yal show` or the Launcher window.";
+        "Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.";
     HOST_DISK_SPACE: "host/disk-space" =>
         "There is not enough free disk space to install what the application needs.",
         "Free disk space where yal keeps its data, then try again.";
