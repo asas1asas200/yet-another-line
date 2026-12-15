@@ -53,7 +53,7 @@ not even a file's time.
 | Step | Satisfied when | Apply |
 |---|---|---|
 | `runtime` | The selected Runtime is there and answers `wine --version`. | Installs the Managed runtime that is selected (the recommended one or one named by identifier), as `yal runtime update` does. A System runtime or a Wine at a path that is not there is not yal's to install: `runtime/not-found`. |
-| `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder is switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the setting. |
+| `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder and its stand-alone tray window are switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the settings it lacks. |
 | `graphics` | Wine's graphics driver is `x11` (ADR 0004). | Sets `HKCU\Software\Wine\Drivers` `Graphics` to `x11`. |
 | `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
 
@@ -67,6 +67,12 @@ while it is made), so no installer prompts for them. Wine's menu builder is swit
 every Wine process yal starts gets `winemenubuilder.exe=d` in `WINEDLLOVERRIDES`, and the Prefix's
 registry disables it, so that programs a Wine process starts on its own are covered as well. Wine
 therefore writes no menu entries, icons or file associations on the Host.
+
+Wine's shell shows a stand-alone tray window of its own when no XEmbed tray takes the application's
+tray icon, such as on a desktop without a tray, or while the Tray bridge is switched off. The
+Prefix's registry switches it off (`HKCU\Software\Wine\Explorer` `ShowSystray`, a `REG_DWORD`
+of 0), so it never shows: the icon shows in a tray, or at a StatusNotifierItem host through the
+Tray bridge, or nowhere (ADR 0007).
 
 Making a Prefix, Wine links its personal folders (Desktop, Documents, Downloads, Music, Pictures,
 Videos, Templates) to the Host's folders of the same purpose, which it finds through the home

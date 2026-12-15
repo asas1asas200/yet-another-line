@@ -25,6 +25,7 @@ use crate::procs;
 use crate::profile::Profile;
 use crate::progress::{self, Progress};
 use crate::records::Record;
+use crate::registry::{Hive, Value};
 use crate::runtime::manifest::Manifest;
 use crate::runtime::{self, Choice, Runtime};
 
@@ -107,44 +108,60 @@ impl Context<'_> {
         Ok(command)
     }
 
-    /// Sets a text value under `HKEY_CURRENT_USER` through Wine and waits until it is written out.
-    fn set_user_value(&self, key: &str, name: &str, data: &str) -> Result<(), Failure> {
+    /// Sets values under `HKEY_CURRENT_USER` through Wine and waits until they are written out.
+    fn set_user_values(&self, values: &[(&str, &str, Data<'_>)]) -> Result<(), Failure> {
         let prefix = self.environment.prefix();
-        set_value(self, &prefix, key, name, data)
+        set_values(self, &prefix, values)
     }
 }
 
-fn set_value(
+/// The data of a registry value Provisioning sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Data<'a> {
+    /// `REG_SZ`.
+    Text(&'a str),
+    /// `REG_DWORD`.
+    Number(u32),
+}
+
+/// Sets each of `values`, a key under `HKEY_CURRENT_USER`, a name and the data, in the Prefix at
+/// `prefix`, one `reg add` after another while the wine server stays, and waits until they are
+/// written out.
+fn set_values(
     cx: &Context<'_>,
     prefix: &Path,
-    key: &str,
-    name: &str,
-    data: &str,
+    values: &[(&str, &str, Data<'_>)],
 ) -> Result<(), Failure> {
-    let mut command = cx.wine_command(prefix, "")?;
-    command.args([
-        "reg",
-        "add",
-        &format!("HKCU\\{key}"),
-        "/v",
-        name,
-        "/t",
-        "REG_SZ",
-        "/d",
-        data,
-        "/f",
-    ]);
-    let status = run(
-        command,
-        prefix,
-        REGISTRY_TIMEOUT,
-        codes::PROVISION_REGISTRY_FAILED,
-    )?;
-    if !status.success() {
-        return Err(Failure::new(
+    for (key, name, data) in values {
+        let (kind, data) = match data {
+            Data::Text(text) => ("REG_SZ", (*text).to_owned()),
+            Data::Number(number) => ("REG_DWORD", number.to_string()),
+        };
+        let mut command = cx.wine_command(prefix, "")?;
+        command.args([
+            "reg",
+            "add",
+            &format!("HKCU\\{key}"),
+            "/v",
+            name,
+            "/t",
+            kind,
+            "/d",
+            &data,
+            "/f",
+        ]);
+        let status = run(
+            command,
+            prefix,
+            REGISTRY_TIMEOUT,
             codes::PROVISION_REGISTRY_FAILED,
-            format!("reg add {key} {name} failed ({status})"),
-        ));
+        )?;
+        if !status.success() {
+            return Err(Failure::new(
+                codes::PROVISION_REGISTRY_FAILED,
+                format!("reg add {key} {name} failed ({status})"),
+            ));
+        }
     }
     wait_until_written(prefix, codes::PROVISION_REGISTRY_FAILED)
 }
@@ -328,6 +345,30 @@ pub struct PrefixStep;
 /// The registry key and value that switch Wine's menu builder off in a Prefix.
 const DLL_OVERRIDES: &str = r"Software\Wine\DllOverrides";
 const MENU_BUILDER: &str = "winemenubuilder.exe";
+/// The registry key and value that keep Wine's shell from showing its stand-alone tray window,
+/// which it shows when no XEmbed tray takes the application's icon (ADR 0007).
+const EXPLORER: &str = r"Software\Wine\Explorer";
+const SHOW_SYSTRAY: &str = "ShowSystray";
+
+/// What Wine would add to the Host's desktop by itself, switched off: menu entries through its
+/// menu builder, and its stand-alone tray window. The ones `hive` lacks, or every one for `None`.
+fn switched_off(hive: Option<&Hive>) -> Vec<(&'static str, &'static str, Data<'static>)> {
+    let lacks = |key: &str, name: &str, data: Data<'_>| {
+        let value = hive.and_then(|hive| hive.value(key, name));
+        match (value, data) {
+            (Some(Value::Text(text)), Data::Text(wanted)) => text != wanted,
+            (Some(Value::Number(number)), Data::Number(wanted)) => *number != wanted,
+            _ => true,
+        }
+    };
+    [
+        (DLL_OVERRIDES, MENU_BUILDER, Data::Text("")),
+        (EXPLORER, SHOW_SYSTRAY, Data::Number(0)),
+    ]
+    .into_iter()
+    .filter(|(key, name, data)| lacks(key, name, *data))
+    .collect()
+}
 
 impl Step for PrefixStep {
     fn id(&self) -> &'static str {
@@ -342,9 +383,15 @@ impl Step for PrefixStep {
         if env.system_hive().arch.as_deref() != Some("win64") {
             return Check::Needed("the Prefix is not 64-bit".into());
         }
-        match env.user_hive().text(DLL_OVERRIDES, MENU_BUILDER) {
-            Some("") => Check::Satisfied,
-            _ => Check::Needed("Wine's menu builder is not switched off in the Prefix".into()),
+        let hive = env.user_hive();
+        match switched_off(Some(&hive)).first() {
+            None => Check::Satisfied,
+            Some((DLL_OVERRIDES, ..)) => {
+                Check::Needed("Wine's menu builder is not switched off in the Prefix".into())
+            }
+            Some(_) => Check::Needed(
+                "Wine's stand-alone tray window is not switched off in the Prefix".into(),
+            ),
         }
     }
 
@@ -361,7 +408,8 @@ impl Step for PrefixStep {
                     format!("{} is not a 64-bit Prefix", prefix.display()),
                 ));
             }
-            return cx.set_user_value(DLL_OVERRIDES, MENU_BUILDER, "");
+            let hive = cx.environment.user_hive();
+            return cx.set_user_values(&switched_off(Some(&hive)));
         }
         if prefix.exists() {
             // Something that is not a Prefix holds its place. It may hold someone's files, so it
@@ -443,7 +491,7 @@ fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
     wait_until_written(partial, codes::PROVISION_PREFIX_FAILED)?;
     fs::remove_dir_all(&home).map_err(|e| fail(&home, e))?;
     keep_folders_inside(partial)?;
-    set_value(cx, partial, DLL_OVERRIDES, MENU_BUILDER, "")
+    set_values(cx, partial, &switched_off(None))
 }
 
 /// Turns any link from the new Prefix's personal folders to a place outside it into a folder of
@@ -532,7 +580,7 @@ impl Step for GraphicsStep {
     }
 
     fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
-        cx.set_user_value(DRIVERS, "Graphics", "x11")
+        cx.set_user_values(&[(DRIVERS, "Graphics", Data::Text("x11"))])
     }
 }
 
