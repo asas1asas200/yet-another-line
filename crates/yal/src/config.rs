@@ -86,6 +86,15 @@ pub const SETTINGS: &[Setting] = &[
                   StatusNotifierItem host when the desktop has no XEmbed tray.",
     },
     Setting {
+        key: crate::notify::SETTING,
+        kind: Kind::Choice(crate::notify::Mode::NAMES),
+        default: "popups",
+        restart: true,
+        summary: "How new messages announce themselves: popups (the application's own), native \
+                  (notifications from the desktop's notification service, which say only that \
+                  something arrived, the application's own hidden) or both.",
+    },
+    Setting {
         key: crate::supervisor::START_TIMEOUT_SETTING,
         kind: Kind::Integer { min: 5, max: 3600 },
         default: "120",

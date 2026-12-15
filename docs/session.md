@@ -156,6 +156,37 @@ application's icon after an update may be, of which the session log notes the fi
 Session, by its state alone: `event=icon state=unrecognised`. Neither the picture nor any part of
 it is written anywhere, and the session log's status records leave `unread` out.
 
+### Notifications
+
+The `notifications.mode` setting says how new messages announce themselves; the Supervisor reads
+it as it starts. With `popups`, the default, the application's own Popups show as it shows them,
+and yal sends nothing. With `native` and `both`, the Supervisor watches the windows the X display
+maps at its top level and tells the application's Popups apart by the App profile's window rules,
+by Structural signals only (whether a window bypasses the window manager, whether it belongs to
+another, and its size). Something arrives when a Popup maps or when the Unread indicator turns
+from no to yes; the first arrival of a burst, which lasts while arrivals come less than ten
+seconds apart, sends one Native notification through the Host's notification service
+(`org.freedesktop.Notifications`): the application's name, one fixed sentence in the Launcher
+window's language that says only that something arrived (ADR 0006), and yal's icon. Clicking it
+shows the application as `yal show` does; a click the notification service reports for another
+program's notification, or from another sender, shows nothing. With `native`, each Popup is
+unmapped the moment it maps, with every window it owns, and stays so when the application moves it
+or shows it again: a Popup is override-redirect, so nothing comes between its map and the screen,
+and the application goes on counting it open and closes it as it would. The Popups are hidden only
+while Native notifications can go in their place: while a notification service serves the session
+bus, which a thread of the Supervisor's asks every two seconds, and no notification failed since
+it came. When one fails, the Popups hidden and still open show again, and the next ones are not
+hidden; a Popup watch whose display failed starts again within five seconds.
+
+The session log notes the mode and the service as the Supervisor starts (`event=notifications
+mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
+watch that failed or ended (`event=popups watch=failed` or `watch=ended`), and each click on a
+notification (`event=notification action=show`); not the notifications sent, nor one that failed,
+and its status records leave out the counts of Popups and Shadow windows, so that it does not keep
+when messages arrived. `yal status` says whether a notification service serves the session bus
+(`notifications`), and Doctor warns when none does while the setting asks for Native
+notifications, and skips the check otherwise (`host/notifications`).
+
 ### Another version's Supervisor
 
 A Supervisor keeps running the `yal` it started from while a newer one replaces the copy in the

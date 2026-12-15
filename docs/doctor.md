@@ -94,11 +94,11 @@ A D-Bus session bus, which notifications and the tray use.
 
 ## `host/notifications`
 
-A notification service on the session bus (`org.freedesktop.Notifications`), running or started on demand.
+A notification service on the session bus (`org.freedesktop.Notifications`), running or started on demand: Native notifications (`notifications.mode`) need one.
 
 - **Severity:** warning
 - **When it fails:** No notification service runs, so the desktop cannot show notifications.
-- **What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako.
+- **What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako. Without one, let the application's own popups announce new messages (`notifications.mode` popups).
 
 ## `host/tray`
 

@@ -555,10 +555,21 @@ fn the_session_bus_check_fails_without_a_bus() {
     f.bench.stop().expect("the Bench stops");
 }
 
-/// Without a notification service on the bus the notification check fails, as a warning.
+/// Without a notification service on the bus the notification check fails, as a warning, while
+/// `notifications.mode` asks for Native notifications; the application's own Popups need none,
+/// and the check is skipped then.
 #[test]
 fn the_notification_check_fails_without_a_notification_service() {
     let f = Fixture::new(&Options::new(Kind::X11).without(Fake::Notifications));
+    let run = f.doctor();
+    assert_result(
+        &run,
+        "host/notifications",
+        "skipped",
+        "nothing serves org.freedesktop.Notifications; only Native notifications need it",
+    );
+    let set = f.run(f.command(&["config", "set", "notifications.mode", "native"]));
+    assert_eq!(set.status, 0, "{}", set.stdout);
     let run = f.doctor();
     assert_result(
         &run,

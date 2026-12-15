@@ -199,7 +199,7 @@ registry! {
         "Run yal from a desktop session that starts a D-Bus session bus.";
     HOST_NOTIFICATIONS: "host/notifications" =>
         "No notification service runs, so the desktop cannot show notifications.",
-        "Use a desktop that shows notifications, or start a notification service such as dunst or mako.";
+        "Use a desktop that shows notifications, or start a notification service such as dunst or mako. Without one, let the application's own popups announce new messages (`notifications.mode` popups).";
     HOST_TRAY: "host/tray" =>
         "The desktop has no system tray, so the application's icon has nowhere to appear.",
         "Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.";

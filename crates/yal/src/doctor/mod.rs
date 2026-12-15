@@ -283,7 +283,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::HOST_NOTIFICATIONS,
         severity: Severity::Warning,
-        about: "A notification service on the session bus (`org.freedesktop.Notifications`), running or started on demand.",
+        about: "A notification service on the session bus (`org.freedesktop.Notifications`), running or started on demand: Native notifications (`notifications.mode`) need one.",
         packages: &[],
         run: host::notifications,
     },

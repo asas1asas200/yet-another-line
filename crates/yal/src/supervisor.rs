@@ -26,6 +26,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -39,8 +40,10 @@ use crate::appimage;
 use crate::codes::{self, Code};
 use crate::config::Config;
 use crate::environment::Environment;
+use crate::notify::{self, Mode, Notifier, Words};
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
+use crate::popups;
 use crate::procs;
 use crate::profile::{IconImage, Profile, Unread};
 use crate::records::Record;
@@ -112,6 +115,10 @@ enum Request {
     Stop(Sender<Record>),
     /// What a StatusNotifierItem host did with the bridge's item.
     Tray(tray::Event),
+    /// One of the application's Popups mapped.
+    Popup,
+    /// The user clicked one of the Supervisor's Native notifications.
+    Notification,
 }
 
 /// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
@@ -301,6 +308,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
     let (requests, incoming) = mpsc::channel();
     let from_tray = requests.clone();
+    let from_notifications = requests.clone();
     let serving = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&serving);
     std::thread::spawn(move || accept(&listener, &requests, &counted));
@@ -315,6 +323,15 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // Before the application starts, so that Wine finds a tray for its icon: without one it
     // would keep the icon hidden.
     let bridge = start_bridge(&config, &environment, &profile, name, from_tray, &mut log);
+    let notifications = start_notifications(
+        &config,
+        &environment,
+        &profile,
+        name,
+        &from_notifications,
+        &mut log,
+    );
+    drop(from_notifications);
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -342,6 +359,9 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         tray_noted: 0,
         unrecognised: false,
         logged: None,
+        notifications,
+        last_arrival: None,
+        last_unread: status::unread::UNKNOWN,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -369,6 +389,98 @@ fn looks_by(profile: Profile) -> tray::LooksOf {
             attention: state.is_some_and(|s| s.unread == Unread::Yes),
         }
     })
+}
+
+/// Starts what `notifications.mode` asks for (ticket 19): the watch of the notification service,
+/// in every mode; in native and both modes, a connection to the service, whose clicked
+/// notifications come back as requests, and the Popup watch, which tells of each Popup as a
+/// request and hides it while the Supervisor says so. What cannot start is noted in the session
+/// log, and the Session goes on without it.
+fn start_notifications(
+    config: &Config,
+    environment: &Environment,
+    profile: &Profile,
+    name: &str,
+    requests: &Sender<Request>,
+    log: &mut SessionLog,
+) -> Notifications {
+    let mode = Mode::from_setting(&config.value(notify::SETTING));
+    let language = menu::language(&config.value("general.language"), |variable| {
+        std::env::var(variable).ok()
+    });
+    let service = notify::ServiceWatch::start(None);
+    let noted_service = service.now();
+    let mut notifications = Notifications {
+        mode,
+        words: notify::words(language, &profile.name),
+        notifier: None,
+        service,
+        noted_service,
+        failed: false,
+        watch: None,
+        start_watch: None,
+        watch_started: Instant::now(),
+        hide: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let mode_name = match mode {
+        Mode::Popups => "popups",
+        Mode::Native => "native",
+        Mode::Both => "both",
+    };
+    log.write(
+        &event(name, "notifications")
+            .field("mode", mode_name)
+            .field("service", noted_service),
+    );
+    if !mode.native() {
+        return notifications;
+    }
+    let clicked = requests.clone();
+    match Notifier::start(
+        None,
+        Arc::new(move || {
+            let _ = clicked.send(Request::Notification);
+        }),
+    ) {
+        Ok(notifier) => notifications.notifier = Some(notifier),
+        Err(reason) => log.write(
+            &event(name, "notifications")
+                .field("state", "failed")
+                .field("reason", reason),
+        ),
+    }
+    // A process of the Prefix that runs the application, told by that process alone: the
+    // watch asks as a Popup maps, and must not hold it back.
+    let prefix = environment.prefix().into_os_string().into_vec();
+    let application = profile.clone();
+    let popped = requests.clone();
+    let hide = Arc::clone(&notifications.hide);
+    let start_watch = move || {
+        let (prefix, popped) = (prefix.clone(), popped.clone());
+        let ours = application.clone();
+        popups::Watch::start(popups::Options {
+            display: None,
+            accept: Box::new(move |pid| {
+                procs::environ_var(pid, "WINEPREFIX").is_some_and(|p| p == prefix)
+                    && procs::image(pid).is_some_and(|image| ours.is_application_image(&image))
+            }),
+            profile: application.clone(),
+            hide: Arc::clone(&hide),
+            popped: Box::new(move || {
+                let _ = popped.send(Request::Popup);
+            }),
+        })
+    };
+    match start_watch() {
+        Ok(watch) => notifications.watch = Some(watch),
+        Err(reason) => log.write(
+            &event(name, "popups")
+                .field("watch", "failed")
+                .field("reason", reason),
+        ),
+    }
+    notifications.start_watch = Some(Box::new(start_watch));
+    notifications
 }
 
 /// Starts the Tray bridge unless it is switched off (ADR 0007). It holds the icons of this
@@ -555,7 +667,52 @@ struct Supervisor {
     unrecognised: bool,
     /// The status record the session log holds last: without `unread`.
     logged: Option<Record>,
+    /// What `notifications.mode` asked for, as it started.
+    notifications: Notifications,
+    /// When something last arrived: a Popup, or the Unread indicator turning to yes.
+    last_arrival: Option<Instant>,
+    /// The Unread indicator at the last look.
+    last_unread: &'static str,
 }
+
+/// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
+struct Notifications {
+    mode: Mode,
+    /// What a Native notification says, in the Launcher window's language.
+    words: Words,
+    /// The connection to the notification service, in native and both modes.
+    notifier: Option<Notifier>,
+    /// Whether a notification service serves the session bus, asked on a thread of its own: the
+    /// status's `notifications`, in every mode.
+    service: notify::ServiceWatch,
+    /// The service as the session log noted it last.
+    noted_service: &'static str,
+    /// Whether a notification could not be sent since the service last came.
+    failed: bool,
+    /// The Popup watch, in native and both modes, and how to start it again.
+    watch: Option<popups::Watch>,
+    start_watch: Option<Box<dyn Fn() -> Result<popups::Watch, String>>>,
+    /// When the watch was last started.
+    watch_started: Instant,
+    /// Whether the watch hides the Popups: in native mode, while Native notifications can go in
+    /// their place.
+    hide: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl std::fmt::Debug for Notifications {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Notifications")
+            .field("mode", &self.mode)
+            .field("service", &self.service)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How long a Popup watch that ended waits before it is started again.
+const WATCH_AGAIN: Duration = Duration::from_secs(5);
+
+/// How long a burst of arrivals lasts past its latest: one Native notification goes for each.
+const BURST: Duration = Duration::from_secs(10);
 
 impl Supervisor {
     fn run(&mut self, incoming: &Receiver<Request>) {
@@ -617,6 +774,7 @@ impl Supervisor {
             supervisor_version: self.locks.is_some().then_some(crate::version::VERSION),
             tray: Some(tray),
             unread: Some(unread),
+            notifications: Some(self.notifications.service.now()),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
         (record, members, windows)
@@ -646,6 +804,11 @@ impl Supervisor {
                 unread = self.unread(&state.looks);
             }
         }
+        // Nothing was unread, and something is: it arrived, whether a Popup showed or not.
+        if self.last_unread == status::unread::NO && unread == status::unread::YES {
+            self.arrived();
+        }
+        self.last_unread = unread;
         (
             status::tray::of(owner.and_then(Result::ok), presented),
             unread,
@@ -691,9 +854,14 @@ impl Supervisor {
             return;
         }
         self.subscribers.retain(|s| s.send(record.clone()).is_ok());
-        // The session log keeps no Unread indicator, so that it does not keep when messages
-        // arrived: it goes into Diagnostic reports.
-        let logged = record.clone().without("unread");
+        // The session log keeps neither the Unread indicator nor the counts of Popups and Shadow
+        // windows, so that it does not keep when messages arrived: it goes into Diagnostic
+        // reports.
+        let logged = record
+            .clone()
+            .without("unread")
+            .without("windows.popup")
+            .without("windows.shadow");
         if self.logged.as_ref() != Some(&logged) {
             self.log.write(&logged);
             self.logged = Some(logged);
@@ -707,6 +875,7 @@ impl Supervisor {
         }
         self.children
             .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+        self.follow_notifications();
         let (record, members, windows) = self.status();
         self.publish(&record);
         if windows.is_some_and(|w| w.main > 0) {
@@ -799,8 +968,9 @@ impl Supervisor {
                     }
                     stopping.requesters.push(waiter);
                 }
-                // The Session is ending: what the tray asked of it is moot.
-                Request::Tray(_) => {}
+                // The Session is ending: what the tray asked of it is moot, and so is what
+                // arrives.
+                Request::Tray(_) | Request::Popup | Request::Notification => {}
                 other => self.deferred.push(other),
             }
             return Flow::Continue;
@@ -823,6 +993,77 @@ impl Supervisor {
                 self.act_on_tray(happened);
                 Flow::Continue
             }
+            Request::Popup => {
+                self.arrived();
+                Flow::Continue
+            }
+            Request::Notification => {
+                self.log
+                    .write(&event(&self.name, "notification").field("action", "show"));
+                self.show_from_tray();
+                Flow::Continue
+            }
+        }
+    }
+
+    /// Something arrived: a Popup mapped, or the Unread indicator turned from no to yes. In
+    /// native and both modes the first arrival of a burst sends one Native notification, which
+    /// says only that something arrived; a burst lasts while arrivals come less than [`BURST`]
+    /// apart. The session log keeps none of it, so that it does not keep when messages arrived;
+    /// it notes the first notification that could not be sent.
+    fn arrived(&mut self) {
+        let now = Instant::now();
+        let burst = self
+            .last_arrival
+            .is_some_and(|last| now.duration_since(last) < BURST);
+        self.last_arrival = Some(now);
+        if burst {
+            return;
+        }
+        let Some(notifier) = &self.notifications.notifier else {
+            return;
+        };
+        // A notification that cannot go stops the hiding at once, so that the Popups show; the
+        // session log keeps no time of it.
+        if notifier.send(&self.notifications.words).is_err() {
+            self.notifications.failed = true;
+            self.follow_notifications();
+        }
+    }
+
+    /// Follows what serves notifications: notes a change of the service in the session log,
+    /// has the Popup watch hide the Popups only while Native notifications can go in their place
+    /// (native mode, a connection to the service, the service there and no notification failed
+    /// since it came), and starts a watch whose display failed again.
+    fn follow_notifications(&mut self) {
+        let service = self.notifications.service.now();
+        if service != self.notifications.noted_service {
+            self.log
+                .write(&event(&self.name, "notifications").field("service", service));
+            if service == status::notifications::SERVICE {
+                self.notifications.failed = false;
+            }
+            self.notifications.noted_service = service;
+        }
+        let hide = self.notifications.mode == Mode::Native
+            && self.notifications.notifier.is_some()
+            && service == status::notifications::SERVICE
+            && !self.notifications.failed;
+        self.notifications
+            .hide
+            .store(hide, std::sync::atomic::Ordering::SeqCst);
+        if self
+            .notifications
+            .watch
+            .as_ref()
+            .is_some_and(popups::Watch::ended)
+            && self.notifications.watch_started.elapsed() >= WATCH_AGAIN
+            && let Some(start_watch) = &self.notifications.start_watch
+        {
+            self.log
+                .write(&event(&self.name, "popups").field("watch", "ended"));
+            self.notifications.watch_started = Instant::now();
+            self.notifications.watch = start_watch().ok();
         }
     }
 

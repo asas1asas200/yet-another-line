@@ -284,7 +284,7 @@ There is no D-Bus session bus, which notifications and the tray use.
 
 No notification service runs, so the desktop cannot show notifications.
 
-**What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako.
+**What to do:** Use a desktop that shows notifications, or start a notification service such as dunst or mako. Without one, let the application's own popups announce new messages (`notifications.mode` popups).
 
 ### `host/tray`
 

@@ -66,6 +66,31 @@ pub mod tray {
     }
 }
 
+/// Whether Native notifications can show, as the `notifications` key reports it: whether a
+/// notification service serves the session bus, running or started on demand.
+pub mod notifications {
+    use crate::bus::Served;
+
+    /// A notification service runs, or the bus starts one when it is called.
+    pub const SERVICE: &str = "service";
+    /// Nothing serves notifications.
+    pub const NONE: &str = "none";
+    /// It cannot be told: the session bus could not be asked.
+    pub const UNKNOWN: &str = "unknown";
+    /// Every value.
+    pub const ALL: [&str; 3] = [SERVICE, NONE, UNKNOWN];
+
+    /// The value for how the notification service's name is served, `None` when that could not
+    /// be told.
+    pub fn of(served: Option<Served>) -> &'static str {
+        match served {
+            Some(Served::Owned | Served::OnDemand) => SERVICE,
+            Some(Served::Not) => NONE,
+            None => UNKNOWN,
+        }
+    }
+}
+
 /// The Unread indicator, as the `unread` key reports it: a yes or no, never a count, told by the
 /// App profile's tray rules from the application's tray icon while the Tray bridge holds it
 /// (ADR 0006, ADR 0007).
@@ -106,7 +131,13 @@ pub struct Probe {
     hive: Option<(Identity, Hive)>,
     display: Option<Display>,
     bus: Option<zbus::blocking::Connection>,
+    /// The `notifications` key's value, and when it was told: it is asked again only after
+    /// [`NOTIFICATIONS_AGAIN`], since a Supervisor looks four times a second.
+    notifications: Option<(std::time::Instant, &'static str)>,
 }
+
+/// How long the `notifications` key's value is kept before the session bus is asked again.
+const NOTIFICATIONS_AGAIN: Duration = Duration::from_secs(2);
 
 type Identity = (u64, u64, i64, i64, u64);
 
@@ -157,6 +188,29 @@ impl Probe {
         };
         tray::of(owner.and_then(Result::ok), presented)
     }
+
+    /// The `notifications` key's value: from the session bus, asked at most once in
+    /// [`NOTIFICATIONS_AGAIN`]. A connection that fails is made anew at the next look.
+    fn notifications(&mut self) -> &'static str {
+        if let Some((told, value)) = self.notifications
+            && told.elapsed() < NOTIFICATIONS_AGAIN
+        {
+            return value;
+        }
+        if self.bus.is_none() {
+            self.bus = within(crate::tray::session_bus);
+        }
+        let served = self
+            .bus
+            .as_ref()
+            .map(|bus| crate::bus::served(bus, crate::notify::NAME));
+        if matches!(served, Some(Err(_))) {
+            self.bus = None;
+        }
+        let value = notifications::of(served.and_then(Result::ok));
+        self.notifications = Some((std::time::Instant::now(), value));
+        value
+    }
 }
 
 /// How long a status may wait for a connection to the X display or the session bus.
@@ -192,6 +246,9 @@ pub struct SessionView {
     /// The Unread indicator ([`unread`]), which only the Supervisor can tell, from its Tray
     /// bridge; unknown without one.
     pub unread: Option<&'static str>,
+    /// Whether a notification service serves the session bus ([`notifications`]), when the
+    /// Supervisor tells it from a thread of its own; a command without a Supervisor asks itself.
+    pub notifications: Option<&'static str>,
 }
 
 /// The Session as a command without a Supervisor sees it: from the process table and, while it
@@ -215,6 +272,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         supervisor_version: None,
         tray: None,
         unread: None,
+        notifications: None,
     }
 }
 
@@ -304,7 +362,11 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
     }
     record = record
         .field("tray", tray)
-        .field("unread", view.unread.unwrap_or(unread::UNKNOWN));
+        .field("unread", view.unread.unwrap_or(unread::UNKNOWN))
+        .field(
+            "notifications",
+            view.notifications.unwrap_or_else(|| probe.notifications()),
+        );
     record = record
         .field("stamp", stamp)
         .field(

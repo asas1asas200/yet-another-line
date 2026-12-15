@@ -334,12 +334,30 @@ pub fn session_bus(cx: &Context) -> Vec<Finding> {
 }
 
 pub fn notifications(cx: &Context) -> Vec<Finding> {
-    const NAME: &str = "org.freedesktop.Notifications";
+    const NAME: &str = crate::notify::NAME;
+    // Only Native notifications need the service: without them, its absence matters not.
+    let mode = Config::load(cx.paths).map_or(crate::notify::Mode::Popups, |config| {
+        crate::notify::Mode::from_setting(&config.value(crate::notify::SETTING))
+    });
+    let missing = || {
+        if mode.native() {
+            Finding::failed(format!(
+                "nothing serves {NAME}, so the Native notifications {} asks for cannot show",
+                crate::notify::SETTING
+            ))
+        } else {
+            Finding::skipped(format!(
+                "nothing serves {NAME}; only Native notifications need it, which {} does not \
+                 ask for",
+                crate::notify::SETTING
+            ))
+        }
+    };
     vec![match cx.bus() {
         Ok(bus) => match served(bus, NAME) {
             Ok(Served::Owned) => Finding::passed(format!("{NAME} is served")),
             Ok(Served::OnDemand) => Finding::passed(format!("{NAME} is started on demand")),
-            Ok(Served::Not) => Finding::failed(format!("nothing serves {NAME}")),
+            Ok(Served::Not) => missing(),
             Err(why) => Finding::unknown(why),
         },
         Err(why) => Finding::unknown(format!("no session bus: {why}")),
