@@ -899,3 +899,47 @@ fn the_markdown_documentation_lists_every_check() {
         assert!(run.stdout.contains(&format!("## `{code}`")), "{code}");
     }
 }
+
+/// The family whose packages a package manager installs.
+fn family_of_manager(manager: &str) -> Option<distro::Family> {
+    match manager {
+        "apt" => Some(distro::Family::Debian),
+        "dnf" => Some(distro::Family::Fedora),
+        "pacman" => Some(distro::Family::Arch),
+        "zypper" => Some(distro::Family::Suse),
+        _ => None,
+    }
+}
+
+/// What the desktop images add for yal beyond a default desktop installation
+/// (`container/desktop/images`) is what a user's machine can lack: Doctor's remedies name each.
+#[test]
+fn doctors_remedies_name_everything_the_desktop_images_add_for_yal() {
+    let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../container/desktop/images");
+    let text = fs::read_to_string(&list).expect("container/desktop/images");
+    let mut managers = 0;
+    for line in text.lines() {
+        let words: Vec<&str> = line
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect();
+        let Some((&"yal", rest)) = words.split_first() else {
+            continue;
+        };
+        let (manager, packages) = rest.split_first().expect("a package manager");
+        let family = family_of_manager(manager)
+            .unwrap_or_else(|| panic!("no family installs with {manager}"));
+        managers += 1;
+        for package in packages {
+            assert!(
+                yal::doctor::CHECKS
+                    .iter()
+                    .any(|check| { check.packages.iter().any(|p| p.name(family) == *package) }),
+                "the images add {package} ({manager}) for yal, and no remedy of Doctor names it"
+            );
+        }
+    }
+    assert!(managers > 0, "the list names what it adds for yal");
+}

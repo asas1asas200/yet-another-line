@@ -170,11 +170,11 @@ in the check container, with FUSE so that the image is mounted as on a desktop
   copy of `yal` in place; `status` through the AppImage reports the other version, and
   `restart-supervisor` through it replaces the Supervisor while the application runs on, with a
   Supervisor that holds nothing of the image.
-- The Launcher window opens on Ubuntu 22.04 and on Arch Linux, in both kinds of Bench, for a user
-  other than the one who built the image: its window is on the screen and its page has asked
-  `yal` for the status. Their images
-  (`container/desktop/`) hold what the image takes from the Host, as a desktop has it, and what a
-  Bench runs; nothing of the window itself. The Benches there run from a static `yal-bench`, and
+- The Launcher window opens on every distribution of `container/desktop/images`, Ubuntu 22.04 and
+  Arch Linux, in both kinds of Bench, for a user other than the one who built the image: its
+  window is on the screen and its page has asked `yal` for the status. Each image is the
+  distribution's default desktop installation with what a Bench runs (`docs/fresh-install.md`);
+  nothing of the window itself. The Benches there run from a static `yal-bench`, and
   `yal-bench windows` finds the window.
 
 The tests start the Session through the AppImage with the window's environment rather than by

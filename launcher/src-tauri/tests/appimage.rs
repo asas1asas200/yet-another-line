@@ -585,12 +585,27 @@ fn a_newer_appimage_leaves_a_supervisor_of_another_version_running_and_restarts_
     f.bench.stop().expect("the Bench stops");
 }
 
-/// The distributions the Launcher window must open on: the oldest one yal supports and a current
-/// rolling one, as the images `scripts/check-appimage` builds from `container/desktop/`.
-const DISTRIBUTIONS: [(&str, &str); 2] = [
-    ("Ubuntu 22.04", "yal-desktop:ubuntu-22.04"),
-    ("Arch Linux", "yal-desktop:arch"),
-];
+/// The distributions the Launcher window must open on: those of `container/desktop/images`, the
+/// oldest one yal supports and a current rolling one among them, whose images
+/// `scripts/check-appimage` builds as `yal-desktop:NAME`.
+fn distributions() -> Vec<String> {
+    let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../container/desktop/images");
+    fs::read_to_string(list)
+        .expect("container/desktop/images")
+        .lines()
+        .filter_map(|line| {
+            let mut words = line
+                .split('#')
+                .next()
+                .unwrap_or_default()
+                .split_whitespace();
+            (words.next() == Some("distribution"))
+                .then(|| words.next())
+                .flatten()
+                .map(str::to_owned)
+        })
+        .collect()
+}
 
 /// Opens the window from the AppImage in a container of `image`, in a Bench of `kind`.
 fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
@@ -601,8 +616,8 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
     let mount = |from: &Path, to: &str| format!("{}:{to}:ro", from.display());
     // Another user than the one who built the image and runs this, with a home of its own: the
     // image must not depend on anything of the machine or the user that built it.
+    // The image's entry point runs the command as the user YAL_UID and YAL_GID name.
     let me = fs::metadata("/proc/self").expect("this process");
-    let other = format!("{}:{}", me.uid() + 1, me.gid() + 1);
     let mut command = Command::new("docker");
     command
         .args([
@@ -614,7 +629,8 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
             "--cap-add",
             "SYS_ADMIN",
         ])
-        .args(["--user", &other])
+        .args(["--env", &format!("YAL_UID={}", me.uid() + 1)])
+        .args(["--env", &format!("YAL_GID={}", me.gid() + 1)])
         .args(["-v", &mount(&appimage(), "/test/yal.AppImage")])
         .args(["-v", &mount(&bench, "/test/yal-bench")])
         .args(["-v", &mount(&probe, "/test/window-opens")]);
@@ -651,11 +667,14 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
 #[test]
 #[ignore = "needs a built AppImage; scripts/check-appimage runs it"]
 fn the_launcher_window_opens_on_the_oldest_and_a_rolling_distribution_in_both_kinds_of_bench() {
+    let distributions = distributions();
+    assert!(distributions.len() >= 2, "{distributions:?}");
     let mut failed = Vec::new();
-    for (name, image) in DISTRIBUTIONS {
+    for name in &distributions {
+        let image = format!("yal-desktop:{name}");
         for kind in [Kind::X11, Kind::Sway] {
-            if let Err(said) = window_opens(image, kind) {
-                failed.push(format!("{name}: {said}"));
+            if let Err(said) = window_opens(&image, kind) {
+                failed.push(said);
             }
         }
     }

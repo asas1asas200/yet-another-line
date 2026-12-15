@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds the desktop image of a distribution in container/desktop/images, as yal-desktop:NAME:
+# the distribution's default desktop installation, made from the Dockerfile of its package manager,
+# plus what a Bench runs and what yal needs beyond the desktop (docs/fresh-install.md). Docker's
+# classic builder makes it; a build that changes nothing reuses the image.
+#
+#   scripts/build-desktop-image [--refresh] NAME   --refresh builds it again from the newest base
+#                                                  image and packages, as a rolling one needs
+#   scripts/build-desktop-image --list             prints the distributions' names
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+LIST=container/desktop/images
+
+# The words after the first two of every line of KIND whose second word is KEY, comments left
+# out: repeated lines add up.
+field_of() {
+    awk -v kind="$1" -v key="$2" '
+        { sub(/#.*/, "") }
+        $1 == kind && $2 == key { for (i = 3; i <= NF; i++) words = words " " $i; lines++ }
+        END { if (lines) print words }' "$LIST"
+}
+
+if [ "${1:-}" = --list ]; then
+    awk '{ sub(/#.*/, "") } $1 == "distribution" { print $2 }' "$LIST"
+    exit 0
+fi
+fresh=()
+if [ "${1:-}" = --refresh ]; then
+    fresh=(--pull --no-cache)
+    shift
+fi
+name=${1:?usage: scripts/build-desktop-image [--refresh] NAME | --list}
+named=$(awk -v name="$name" '{ sub(/#.*/, "") } $1 == "distribution" && $2 == name' "$LIST" | wc -l)
+if [ "$named" -eq 0 ]; then
+    known=$(awk '{ sub(/#.*/, "") } $1 == "distribution" { printf " %s", $2 }' "$LIST")
+    echo "No distribution $name in $LIST; there are:$known" >&2
+    exit 2
+elif [ "$named" -gt 1 ]; then
+    echo "$LIST names the distribution $name $named times" >&2
+    exit 2
+fi
+line=$(field_of distribution "$name")
+read -r base manager desktop <<<"$line"
+dockerfile=container/desktop/$manager.Dockerfile
+if [ ! -f "$dockerfile" ]; then
+    echo "No Dockerfile for $manager: $dockerfile" >&2
+    exit 2
+fi
+bench=$(field_of bench "$manager" | xargs)
+yal=$(field_of yal "$manager" | xargs)
+# What the build says, Docker's notice that its classic builder is deprecated among it, is shown
+# only when the build fails.
+if ! said=$(DOCKER_BUILDKIT=0 docker build -q --force-rm "${fresh[@]}" -t "yal-desktop:$name" \
+    -f "$dockerfile" \
+    --build-arg "BASE=$base" --build-arg "DESKTOP=$desktop" \
+    --build-arg "BENCH=$bench" --build-arg "YAL=$yal" container/desktop 2>&1 >/dev/null); then
+    printf '%s\n' "$said" >&2
+    echo "The image of $name could not be built" >&2
+    exit 1
+fi
+echo "yal-desktop:$name"

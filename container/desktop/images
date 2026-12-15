@@ -1,0 +1,22 @@
+# The desktop images of the Fresh-install runs and of the AppImage's window tests
+# (docs/fresh-install.md). Each is a distribution's default desktop installation, made from the
+# Dockerfile of its package manager, `<package manager>.Dockerfile` beside this file, plus what a
+# Bench runs. scripts/build-desktop-image builds one as `yal-desktop:NAME`. A line is one of:
+#
+#   distribution NAME BASE-IMAGE PACKAGE-MANAGER DESKTOP-PACKAGE...
+#   bench PACKAGE-MANAGER PACKAGE...   what a Bench runs (docs/bench.md), for the tests alone
+#   yal PACKAGE-MANAGER PACKAGE...     what yal needs that the default desktop lacks; Doctor's
+#                                      remedies must name each (crates/yal/tests/doctor.rs)
+#
+# A `#` starts a comment. A distribution's name appears once; repeated bench or yal lines of one
+# package manager add up. A distribution of a package manager that has a Dockerfile here is one
+# more distribution line.
+
+distribution ubuntu-22.04 ubuntu:22.04 apt ubuntu-desktop-minimal
+distribution arch archlinux:latest pacman gnome
+
+bench apt xvfb i3-wm sway xwayland tigervnc-standalone-server wayvnc
+bench pacman xorg-server-xvfb i3-wm sway xorg-xwayland tigervnc wayvnc
+
+yal apt
+yal pacman

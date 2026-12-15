@@ -2,8 +2,8 @@
 # Runs the tests of a built AppImage (docs/appimage.md, launcher/src-tauri/tests/appimage.rs) in
 # the check container, with FUSE to mount it: a Session started from it gets the environment it
 # was started with and outlives its window and its file, a newer one leaves an older Supervisor
-# running until asked, and its Launcher window opens on Ubuntu 22.04 and on Arch Linux in both
-# kinds of Bench, in images made from container/desktop/.
+# running until asked, and its Launcher window opens on every distribution of
+# container/desktop/images in both kinds of Bench, each a default desktop installation.
 #
 #   scripts/check-appimage [APPIMAGE]   the newest in target/appimage/ when none is named
 set -euo pipefail
@@ -18,9 +18,8 @@ if [ "${1:-}" = --here ]; then
     cargo build --locked -p yal
     # A yal-bench that runs on any distribution, for the Benches in their containers.
     cargo build --locked --release -p yal-bench --target x86_64-unknown-linux-musl
-    for distro in ubuntu-22.04 arch; do
-        DOCKER_BUILDKIT=0 docker build -q -t "yal-desktop:$distro" \
-            -f "container/desktop/$distro.Dockerfile" container/desktop >/dev/null
+    for distro in $(scripts/build-desktop-image --list); do
+        scripts/build-desktop-image "$distro" >/dev/null
     done
     [ -f target/stand-in/stand-in-setup.exe ] || scripts/build-stand-in --here
     scripts/fetch-test-assets
