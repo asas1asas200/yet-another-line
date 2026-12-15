@@ -555,6 +555,15 @@ impl Bench {
             connectable_unix(&x_socket(&self.display))
         })?;
         if options.vnc {
+            self.vnc_port = Some(self.start_vnc()?);
+        }
+        Ok(())
+    }
+
+    /// Starts wayvnc on a free port. The port is free when it is chosen, but another program can
+    /// take it before wayvnc listens, which then ends at once: it is tried again on another port.
+    fn start_vnc(&mut self) -> Result<u16> {
+        for _ in 0..3 {
             let port = free_port()?;
             let port_arg = OsString::from(port.to_string());
             self.spawn(
@@ -563,12 +572,22 @@ impl Bench {
                 &[OsStr::new("127.0.0.1"), port_arg.as_os_str()],
                 Stdio::null(),
             )?;
-            wait_for("wayvnc", START_TIMEOUT, || {
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-            })?;
-            self.vnc_port = Some(port);
+            let listening = || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+            wait_for("wayvnc", START_TIMEOUT, || listening() || self.ended("vnc"))?;
+            if listening() {
+                return Ok(port);
+            }
+            self.children.retain(|(name, _)| name != "vnc");
         }
-        Ok(())
+        err("wayvnc ended three times before it listened")
+    }
+
+    /// Whether the child started under `name` has ended (it is reaped if so).
+    fn ended(&mut self, name: &str) -> bool {
+        self.children
+            .iter_mut()
+            .filter(|(n, _)| n == name)
+            .any(|(_, child)| matches!(child.try_wait(), Ok(Some(_))))
     }
 
     fn start_fakes(&mut self, fakes: &[Fake]) -> Result<()> {
