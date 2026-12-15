@@ -122,3 +122,60 @@ fn without_a_root_the_places_are_the_xdg_directories() {
     .collect();
     assert_eq!(measured, expected);
 }
+
+#[test]
+fn a_place_moved_elsewhere_and_linked_back_is_measured_where_it_is() {
+    let dirs = TestDirs::new();
+    let root = dirs.root();
+    let moved = dirs.path("bigger-disk/yal-data");
+    fs::create_dir_all(moved.join("environments/default")).unwrap();
+    fs::write(moved.join("environments/default/big"), vec![7u8; 2_000_000]).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    std::os::unix::fs::symlink(&moved, root.join("data")).unwrap();
+
+    let run = dirs.run(&["paths"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let data = places(&run)[4..]
+        .iter()
+        .find(|r| get(r, "name") == "data")
+        .copied()
+        .unwrap();
+    assert_eq!(get(data, "state"), "measured", "{data:?}");
+    let size: u64 = get(data, "size").parse().unwrap();
+    assert_eq!(size, du(&moved));
+}
+
+#[test]
+fn a_place_that_cannot_be_read_is_unknown_with_the_kind_of_error_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dirs = TestDirs::new();
+    let root = dirs.root();
+    // A folder inside the Prefix whose name is something a user received.
+    let secret = root.join("data/environments/default/prefix/drive_c/a received file's folder");
+    fs::create_dir_all(&secret).unwrap();
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
+    let privileged = fs::read_dir(&secret).is_ok();
+    let run = dirs.run(&["paths"]);
+    fs::set_permissions(&secret, fs::Permissions::from_mode(0o700)).unwrap();
+    if privileged {
+        // A privileged user reads any folder, so nothing here cannot be read.
+        return;
+    }
+    // An unknown size is no failure of the command.
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let data = places(&run)[4..]
+        .iter()
+        .find(|r| get(r, "name") == "data")
+        .copied()
+        .unwrap();
+    assert_eq!(get(data, "state"), "unknown", "{data:?}");
+    assert_eq!(get(data, "reason"), "permission denied", "{data:?}");
+    assert!(!run.stdout.contains("received"), "{}", run.stdout);
+    // The other places are measured all the same.
+    let cache = places(&run)[4..]
+        .iter()
+        .find(|r| get(r, "name") == "cache")
+        .copied()
+        .unwrap();
+    assert_eq!(get(cache, "state"), "absent", "{cache:?}");
+}

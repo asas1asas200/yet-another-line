@@ -1,11 +1,13 @@
 //! Every word of yal's that the Launcher window shows by name has a translation in each of its
 //! languages: the states `yal status` reports, the Provisioning steps and the states they report,
-//! the steps progress is reported for and the levels of `yal stop`. A word added to yal without its translations fails
-//! here, before a user sees it untranslated. (Error codes are checked beside their registry.)
+//! the steps progress is reported for, the levels of `yal stop`, and the places of `yal paths`
+//! with their states. A word added to yal without its translations fails here, before a user sees
+//! it untranslated. (Error codes are checked beside their registry.)
 
 use std::path::Path;
 
 use serde_json::Value;
+use yal::places;
 use yal::progress;
 use yal::provision;
 use yal::session::Level;
@@ -65,4 +67,22 @@ fn every_progress_step_has_a_translation() {
 fn every_stop_level_has_a_translation() {
     let names: Vec<&str> = Level::ALL.iter().map(|l| l.name()).collect();
     assert_translated(&["stop"], &names);
+}
+
+#[test]
+fn every_place_has_a_translation() {
+    assert_translated(&["settings", "general", "places"], &places::NAMES);
+}
+
+/// A measured place shows its size; every other state is shown in words.
+#[test]
+fn every_state_of_a_place_but_measured_has_a_translation() {
+    use places::state::{ABSENT, ALL, MEASURED, MEASURING, UNKNOWN};
+    assert_eq!(
+        ALL,
+        [MEASURING, MEASURED, ABSENT, UNKNOWN],
+        "a new state needs its words"
+    );
+    assert_translated(&["settings", "general", "size"], &[MEASURING, ABSENT]);
+    assert_translated(&["settings"], &[UNKNOWN]);
 }
