@@ -1,6 +1,7 @@
 //! Just enough WebDriver to drive the real Launcher window: `tauri-driver` started inside a Bench
 //! proxies to `WebKitWebDriver`, which opens the window on the Bench's display.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -30,6 +31,10 @@ impl Driver {
     pub fn start(bench: &Bench, env: &[(&str, &std::ffi::OsStr)]) -> Result<Self> {
         let port = free_port()?;
         let native = free_port()?;
+        // What it says goes to the Bench's directory, so that a driver that ends at once can say
+        // why.
+        let said = bench.dir().join(format!("tauri-driver-{port}.log"));
+        let log = fs::File::create(&said)?;
         let mut cmd = bench.command(tauri_driver());
         cmd.args([
             "--port",
@@ -37,8 +42,8 @@ impl Driver {
             "--native-port",
             &native.to_string(),
         ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log));
         for (name, value) in env {
             cmd.env(name, value);
         }
@@ -53,7 +58,10 @@ impl Driver {
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
             if let Ok(Some(status)) = driver.child.try_wait() {
-                return err(format!("tauri-driver ended ({status})"));
+                let text = fs::read_to_string(&said).unwrap_or_default();
+                let lines: Vec<&str> = text.lines().collect();
+                let last = lines[lines.len().saturating_sub(10)..].join("\n");
+                return err(format!("tauri-driver ended ({status}), saying:\n{last}"));
             }
             let ready = driver
                 .client
