@@ -11,7 +11,7 @@ use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{control, doctor, places, provision, runtime, supervisor, version};
+use crate::{appimage, control, doctor, places, provision, runtime, supervisor, version};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -119,6 +119,10 @@ pub enum RuntimeCommand {
 /// Runs the command line of this process.
 pub fn main() -> ExitCode {
     install_panic_hook();
+    // As the AppImage's entry point, yal sets up and runs the image's yal or window.
+    if let Some(root) = appimage::entry_point() {
+        return appimage::start(&root);
+    }
     let mut out = Out::stdout();
     match Cli::try_parse() {
         Ok(cli) => {

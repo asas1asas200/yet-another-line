@@ -1,9 +1,10 @@
 //! yal: installs and runs the official LINE for Windows client on Linux through Wine.
 //!
-//! The `yal` binary is the command-line interface and, in one of its modes, the Supervisor. Every
-//! command reports through records (see [`records`]); the Launcher window only runs commands and
-//! renders what they report.
+//! The `yal` binary is the command-line interface and, in one of its modes, the Supervisor; named
+//! `AppRun`, it is the AppImage's entry point (see [`appimage`]). Every command reports through
+//! records (see [`records`]); the Launcher window only runs commands and renders what they report.
 
+pub mod appimage;
 pub mod childenv;
 pub mod cli;
 pub mod codes;

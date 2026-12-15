@@ -10,9 +10,76 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// The environment yal was launched with, when something changed it before yal ran: its
-/// `NAME=value` entries, each ended by a NUL byte, written as lowercase hexadecimal. It reaches no
-/// child itself.
+/// `NAME=value` entries, each ended by a NUL byte, written as lowercase hexadecimal. A long one is
+/// split: this variable holds the first [`PART`] digits, and `YAL_LAUNCH_ENVIRONMENT_1`,
+/// `YAL_LAUNCH_ENVIRONMENT_2` and on hold the rest in order, since Linux refuses to start a
+/// program with one variable longer than 128 KiB. None of them reaches a child itself.
 pub const LAUNCH_ENVIRONMENT: &str = "YAL_LAUNCH_ENVIRONMENT";
+
+/// The most digits one variable of [`LAUNCH_ENVIRONMENT`] holds.
+pub const PART: usize = 64 * 1024;
+
+/// Whether `name` is [`LAUNCH_ENVIRONMENT`] or one of the variables that hold its further parts.
+fn is_launch_environment(name: &OsStr) -> bool {
+    let Some(rest) = name.as_bytes().strip_prefix(LAUNCH_ENVIRONMENT.as_bytes()) else {
+        return false;
+    };
+    rest.is_empty()
+        || rest
+            .strip_prefix(b"_")
+            .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
+}
+
+/// Makes `command` pass on the environment that `hex` ([`encode`]) holds, in place of any this
+/// process was given.
+pub fn pass_launch_environment(command: &mut Command, hex: &str) {
+    for (name, _) in std::env::vars_os() {
+        if is_launch_environment(&name) {
+            command.env_remove(name);
+        }
+    }
+    for (i, part) in hex.as_bytes().chunks(PART).enumerate() {
+        let name = match i {
+            0 => LAUNCH_ENVIRONMENT.to_owned(),
+            i => format!("{LAUNCH_ENVIRONMENT}_{i}"),
+        };
+        command.env(name, OsStr::from_bytes(part));
+    }
+}
+
+/// The variables an AppImage's runtime adds to the environment the AppImage was started with
+/// (docs/appimage.md). They name the image, which is gone once the AppImage's process ends.
+pub const APPIMAGE_RUNTIME: [&str; 4] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD"];
+
+/// The value of [`LAUNCH_ENVIRONMENT`] that passes `entries` on.
+pub fn encode(entries: &[(OsString, OsString)]) -> String {
+    let mut hex = String::new();
+    for (name, value) in entries {
+        let entry = [name.as_bytes(), b"=", value.as_bytes(), &[0]].concat();
+        for byte in entry {
+            hex.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
+            hex.push(char::from_digit(u32::from(byte & 0xf), 16).unwrap_or('0'));
+        }
+    }
+    hex
+}
+
+/// What the AppImage whose image is at `image` passes on in [`LAUNCH_ENVIRONMENT`] as it starts:
+/// the environment it was started with, without its runtime's variables, and, when the runtime
+/// mounted the image there (`APPDIR`), without any variable whose value names it, which nothing
+/// could have set before. `None` when nothing is left, which no desktop starts a program with,
+/// and which [`LAUNCH_ENVIRONMENT`] cannot pass on.
+pub fn appimage_launch_environment(image: &Path) -> Option<String> {
+    let mounted = std::env::var_os("APPDIR").is_some_and(|dir| Path::new(&dir) == image);
+    let image = image.as_os_str().as_bytes();
+    let names_image =
+        |value: &OsString| mounted && value.as_bytes().windows(image.len()).any(|w| w == image);
+    let entries: Vec<(OsString, OsString)> = launch_environment()
+        .into_iter()
+        .filter(|(name, value)| !APPIMAGE_RUNTIME.iter().any(|v| name == v) && !names_image(value))
+        .collect();
+    (!entries.is_empty()).then(|| encode(&entries))
+}
 
 /// The environment a child starts from: the one [`LAUNCH_ENVIRONMENT`] holds, else yal's own.
 pub fn launch_environment() -> Vec<(OsString, OsString)> {
@@ -27,14 +94,24 @@ fn launch_environment_of(
     own: impl Iterator<Item = (OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
     let own: Vec<(OsString, OsString)> = own.collect();
-    let passed = own
-        .iter()
-        .find(|(name, _)| name == LAUNCH_ENVIRONMENT)
-        .and_then(|(_, value)| decode(value.as_bytes()));
+    let value = |name: &str| {
+        own.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, value)| value.as_bytes())
+    };
+    let passed = value(LAUNCH_ENVIRONMENT).and_then(|first| {
+        let mut hex = first.to_vec();
+        let mut part = 1;
+        while let Some(more) = value(&format!("{LAUNCH_ENVIRONMENT}_{part}")) {
+            hex.extend_from_slice(more);
+            part += 1;
+        }
+        decode(&hex)
+    });
     passed
         .unwrap_or(own)
         .into_iter()
-        .filter(|(name, _)| name != LAUNCH_ENVIRONMENT)
+        .filter(|(name, _)| !is_launch_environment(name))
         .collect()
 }
 
@@ -150,6 +227,72 @@ mod tests {
             (LAUNCH_ENVIRONMENT, encode(&before).to_str().unwrap()),
         ]);
         assert_eq!(launch_environment_of(own.into_iter()), vars(&before));
+    }
+
+    #[test]
+    fn what_is_encoded_is_read_back_as_it_was() {
+        let entries = vars(&[
+            ("PATH", "/usr/bin"),
+            ("A", "b=c"),
+            ("EMPTY", ""),
+            ("U", "日本"),
+        ]);
+        let passed = vars(&[(LAUNCH_ENVIRONMENT, &super::encode(&entries))]);
+        assert_eq!(launch_environment_of(passed.into_iter()), entries);
+        // The format is the one the tests write by hand.
+        assert_eq!(
+            super::encode(&vars(&[("A", "b")])),
+            encode(&[("A", "b")]).to_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_long_environment_is_passed_on_in_parts_and_read_back_whole() {
+        let long = "x".repeat(200 * 1024);
+        let entries = vars(&[("PATH", "/usr/bin"), ("LONG", &long)]);
+        let mut command = Command::new("true");
+        pass_launch_environment(&mut command, &super::encode(&entries));
+        let passed: Vec<(OsString, OsString)> = command
+            .get_envs()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+            .collect();
+        let names: Vec<&OsStr> = passed.iter().map(|(name, _)| name.as_os_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "YAL_LAUNCH_ENVIRONMENT",
+                "YAL_LAUNCH_ENVIRONMENT_1",
+                "YAL_LAUNCH_ENVIRONMENT_2",
+                "YAL_LAUNCH_ENVIRONMENT_3",
+                "YAL_LAUNCH_ENVIRONMENT_4",
+                "YAL_LAUNCH_ENVIRONMENT_5",
+                "YAL_LAUNCH_ENVIRONMENT_6",
+            ]
+        );
+        assert!(passed.iter().all(|(_, value)| value.len() <= PART));
+        assert_eq!(launch_environment_of(passed.into_iter()), entries);
+    }
+
+    #[test]
+    fn the_parts_reach_no_child() {
+        assert!(is_launch_environment(OsStr::new("YAL_LAUNCH_ENVIRONMENT")));
+        assert!(is_launch_environment(OsStr::new(
+            "YAL_LAUNCH_ENVIRONMENT_12"
+        )));
+        assert!(!is_launch_environment(OsStr::new(
+            "YAL_LAUNCH_ENVIRONMENT_"
+        )));
+        assert!(!is_launch_environment(OsStr::new(
+            "YAL_LAUNCH_ENVIRONMENTS"
+        )));
+        let own = vars(&[
+            ("HOME", "/home/someone"),
+            ("YAL_LAUNCH_ENVIRONMENT_1", "00"),
+        ]);
+        assert_eq!(
+            launch_environment_of(own.into_iter()),
+            vars(&[("HOME", "/home/someone")])
+        );
     }
 
     #[test]
