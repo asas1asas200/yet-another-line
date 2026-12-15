@@ -181,7 +181,9 @@ pub fn pixels(display: &str, window: u32) -> Result<Pixels> {
     // 24- and 32-bit Z-pixmaps are four bytes a pixel, blue first, on every server this runs on.
     let rgb = image
         .data
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| (p[2], p[1], p[0]))
         .collect::<Vec<_>>();
     if rgb.len() != usize::from(width) * usize::from(height) {
