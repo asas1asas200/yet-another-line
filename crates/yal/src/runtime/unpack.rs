@@ -109,24 +109,45 @@ fn runs_through_a_link(at: &Path, target: &Path, links: &HashSet<&PathBuf>) -> b
     false
 }
 
+/// How many times a resolution the kernel could not vouch for is asked again.
+const RESOLVE_ATTEMPTS: u32 = 1000;
+
 /// Resolves every link the way the kernel does, beneath `target`: a link that leads out is
 /// refused whatever the checks above concluded. A link that leads nowhere (to a missing file, or
 /// in a loop) leads nowhere outside either. A kernel without `openat2` leaves the checks above.
+///
+/// When a rename or a mount anywhere on the system races with resolving `..`, the kernel cannot
+/// tell whether the result stays beneath and says so (`EAGAIN`) instead of answering; it is asked
+/// again, and a link it never vouches for is not taken as safe.
 fn verify_links(target: &Path, links: &[(PathBuf, PathBuf)]) -> Result<(), Failure> {
     let root = File::open(target).map_err(|e| failed(format!("{}: {e}", target.display())))?;
     for (at, _) in links {
-        match rustix::fs::openat2(
-            &root,
-            at,
-            OFlags::PATH | OFlags::CLOEXEC,
-            Mode::empty(),
-            ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS,
-        ) {
-            Err(Errno::XDEV) => {
-                return Err(unsafe_entry(at, "a link that leads out of the Runtime"));
+        let mut attempts = 0;
+        loop {
+            match rustix::fs::openat2(
+                &root,
+                at,
+                OFlags::PATH | OFlags::CLOEXEC,
+                Mode::empty(),
+                ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS,
+            ) {
+                Err(Errno::XDEV) => {
+                    return Err(unsafe_entry(at, "a link that leads out of the Runtime"));
+                }
+                Err(Errno::NOSYS) => return Ok(()),
+                Err(Errno::AGAIN) if attempts < RESOLVE_ATTEMPTS => {
+                    attempts += 1;
+                    std::thread::yield_now();
+                }
+                Err(Errno::AGAIN) => {
+                    return Err(failed(format!(
+                        "{}: the kernel could not resolve the link safely while other files \
+                         were being renamed; try again",
+                        at.display()
+                    )));
+                }
+                Ok(_) | Err(_) => break,
             }
-            Err(Errno::NOSYS) => return Ok(()),
-            Ok(_) | Err(_) => {}
         }
     }
     Ok(())
@@ -399,6 +420,40 @@ mod tests {
         .unwrap();
         let failure = verify_links(&target, &[fine("t/esc")]).unwrap_err();
         assert_eq!(failure.code, codes::RUNTIME_UNSAFE_ARCHIVE);
+    }
+
+    /// The kernel answers `EAGAIN` instead of `EXDEV` when a rename anywhere on the system races
+    /// with resolving `..`. A link that leads out is never taken as safe for it, however busy the
+    /// system is: here another thread renames a file back and forth the whole time.
+    #[test]
+    fn a_link_that_leads_out_is_refused_while_files_are_renamed() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::create_dir_all(target.join("t")).unwrap();
+        std::os::unix::fs::symlink(".", target.join("t/dot")).unwrap();
+        std::os::unix::fs::symlink("dot/dot/../..", target.join("t/esc")).unwrap();
+        let busy = dir.path().join("busy");
+        fs::create_dir(&busy).unwrap();
+        fs::write(busy.join("a"), b"x").unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let renamer = {
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    let _ = fs::rename(busy.join("a"), busy.join("b"));
+                    let _ = fs::rename(busy.join("b"), busy.join("a"));
+                }
+            })
+        };
+        let link = [(PathBuf::from("t/esc"), PathBuf::new())];
+        let taken = (0..2000)
+            .filter(|_| verify_links(&target, &link).is_ok())
+            .count();
+        done.store(true, Ordering::Relaxed);
+        renamer.join().unwrap();
+        assert_eq!(taken, 0, "a link that leads out was taken as safe");
     }
 
     #[test]
