@@ -231,7 +231,10 @@ fn the_disk_space_check_fails_on_a_file_system_too_small() {
 #[test]
 #[ignore = "needs Docker and the static build; scripts/check runs it with YAL_STATIC_BINARY set"]
 fn the_library_checks_pass_where_the_loaders_configuration_finds_every_library() {
-    let dir = tempfile::tempdir().expect("a directory");
+    // In the target directory, not the temporary one: Docker mounts it from the Host, which has
+    // the checkout at the same path even when the check runs in a container
+    // (scripts/check-in-container), but not that container's temporary directory.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a directory");
     let libraries = dir.path().join("libraries");
     std::fs::create_dir(&libraries).expect("the library directory");
     for name in LIBRARIES {

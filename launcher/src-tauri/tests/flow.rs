@@ -84,9 +84,12 @@ fn assets() -> PathBuf {
         .unwrap_or_else(|| target_dir().join("test-assets"))
 }
 
-/// A file of the built Stand-in.
+/// A file of the built Stand-in, in the checkout's `target/stand-in` where
+/// `scripts/build-stand-in` puts it, whatever directory Cargo builds into.
 fn built(file: &str) -> PathBuf {
-    let path = target_dir().join("stand-in").join(file);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/stand-in")
+        .join(file);
     assert!(
         path.is_file(),
         "{} is missing: run scripts/build-stand-in --here",

@@ -59,6 +59,26 @@ npm --prefix launcher ci
 npx --prefix launcher playwright install chromium
 ```
 
+On a Host that lacks some of these tools (some distributions do not package `WebKitWebDriver` at
+all), run the check in a container instead: an Ubuntu 24.04 image with every tool above, which
+needs only Docker on the Host. The first run builds the image `yal-check:24.04`; Playwright's
+Chromium is installed once into the container's home:
+
+```bash
+scripts/check-in-container npm --prefix launcher ci
+```
+
+```bash
+scripts/check-in-container npx --prefix launcher playwright install chromium
+```
+
+```bash
+scripts/check-in-container
+```
+
+Any other command runs in it the same way, for example
+`scripts/check-in-container cargo test -p yal --test paths`.
+
 Build the command-line program as it ships, statically linked:
 
 ```bash

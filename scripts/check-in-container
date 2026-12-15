@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Runs the check, or another command, in yal's check container (container/check.Dockerfile):
+# Ubuntu 24.04 with every tool the check uses, for a Host that lacks some of them. The Host needs
+# Docker only. The image is built when it is missing or was made from another Dockerfile.
+#
+#   scripts/check-in-container                    runs scripts/check
+#   scripts/check-in-container COMMAND [ARG...]   runs COMMAND in the checkout instead
+#
+# The checkout is mounted at its own path, so a path that a test gives to a container it starts
+# through the Host's Docker names the same file there. Cargo builds into target/container, apart
+# from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
+# The container's home, with npm's cache and Playwright's browser, and Cargo's registry are kept
+# in the volumes yal-check-home and yal-check-cargo between runs. Seccomp is off in the container:
+# Wine needs `modify_ldt` for 32-bit programs, which Docker's default profile refuses.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+IMAGE=yal-check:24.04
+SOCKET=/var/run/docker.sock
+
+recipe=$(sha256sum container/check.Dockerfile | cut -d' ' -f1)
+have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" 2>/dev/null ||
+    true)
+if [ "$have" != "$recipe" ]; then
+    context=$(mktemp -d)
+    trap 'rm -rf "$context"' EXIT
+    cp container/check.Dockerfile "$context/Dockerfile"
+    docker build --label "yal.recipe=$recipe" -t "$IMAGE" "$context"
+    rm -rf "$context"
+    trap - EXIT
+fi
+
+if [ $# -eq 0 ]; then
+    set -- scripts/check
+fi
+args=()
+if [ -t 0 ] && [ -t 1 ]; then
+    args+=(-it)
+fi
+for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
+    if [ -n "${!var:-}" ]; then
+        args+=(-e "$var")
+    fi
+done
+if [ -S "$SOCKET" ]; then
+    args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
+fi
+exec docker run --rm --init "${args[@]}" \
+    --user "$(id -u):$(id -g)" \
+    --security-opt seccomp=unconfined --shm-size 2g \
+    -v "$PWD:$PWD" -w "$PWD" \
+    -e CARGO_TARGET_DIR="$PWD/target/container" -e YAL_TEST_ASSETS="$PWD/target/test-assets" \
+    -v yal-check-home:/home/check \
+    -v yal-check-cargo:/opt/cargo/registry \
+    "$IMAGE" "$@"
