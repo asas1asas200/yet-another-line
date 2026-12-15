@@ -9,14 +9,73 @@
       "not-installed": "尚未安裝",
       "stopped": "已安裝，未執行",
       "running": "執行中",
+      "provisioning": "安裝中",
       "unknown": "未知"
     },
-    "lost": "yal 停止回報狀態，正在重新檢查。"
+    "lost": "yal 停止回報狀態，正在重新檢查。",
+    "summary": {
+      "state": "狀態",
+      "version": "版本",
+      "runtime": "執行環境",
+      "unknown": "未知",
+      "notInstalled": "尚未安裝",
+      "notWorking": "無法運作",
+      "wine": "Wine {version}"
+    }
+  },
+  "action": {
+    "install": "安裝",
+    "installing": "正在安裝…",
+    "start": "啟動",
+    "starting": "正在啟動…",
+    "show": "顯示",
+    "showing": "正在顯示…",
+    "stop": "停止",
+    "stopping": "正在停止…",
+    "retry": "重試",
+    "why": {
+      "checking": "yal 正在檢查狀態。",
+      "unknown": "yal 無法判斷目前的狀態。",
+      "noYal": "無法啟動 yal 指令。",
+      "provisioning": "安裝正在進行中。",
+      "wait": "請等候進行中的操作完成。"
+    }
+  },
+  "steps": {
+    "runtime": "執行環境",
+    "prefix": "Prefix",
+    "graphics": "圖形",
+    "application": "應用程式"
+  },
+  "stepState": {
+    "satisfied": "已就緒",
+    "needed": "待執行",
+    "unknown": "待確認",
+    "applying": "進行中",
+    "applied": "完成",
+    "failed": "失敗"
+  },
+  "progress": {
+    "step": {
+      "download": "下載中",
+      "verify": "驗證下載內容",
+      "unpack": "解壓縮中",
+      "wait": "等候其他作業完成",
+      "prefix": "建立 Prefix",
+      "install": "執行安裝程式"
+    },
+    "of": "{done} / {total}"
+  },
+  "stop": {
+    "end-session": "正在請應用程式關閉",
+    "wineserver": "正在結束 Wine",
+    "force": "正在強制結束應用程式"
   },
   "error": {
     "code": "錯誤代碼：{code}",
     "details": "詳細資訊：{reason}",
     "noYal": "無法啟動 yal 指令。",
+    "ended": "yal 意外結束（結束狀態 {status}）。",
     "codes": {
       "cli/usage": {
         "message": "無法理解此命令列。",
@@ -129,6 +188,10 @@
       "session/exited-early": {
         "message": "應用程式在顯示視窗前就結束了。",
         "remedy": "請再試一次。若問題反覆發生，請附上工作階段記錄檔回報。"
+      },
+      "session/stopped": {
+        "message": "應用程式在顯示視窗之前就被停止了。",
+        "remedy": "需要時，請再啟動一次。"
       },
       "session/not-running": {
         "message": "應用程式沒有在執行。",

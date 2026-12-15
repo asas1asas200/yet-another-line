@@ -6,17 +6,34 @@ import type { Adapter } from './types'
  * `window.__yalFakeScenario` and drive it afterwards through `window.__yalFake`.
  */
 export interface FakeResponse {
-  /** Lines the command prints. */
-  lines: string[]
+  /** Lines the command prints at once. */
+  lines?: string[]
+  /** What the command does after printing `lines`, in order. */
+  script?: FakeEvent[]
   /** Its exit status. */
   exitCode?: number
-  /** How long it takes, in milliseconds. */
+  /** How long it takes before it prints anything, in milliseconds. */
   delayMs?: number
+  /** Behave as if `yal` could not be started for this command. */
+  unavailable?: boolean
 }
 
+/**
+ * One thing a scripted command does: print a line, send a line to every status stream (the
+ * status changing while the command runs), pause, or wait until the test calls `release(name)`.
+ */
+export type FakeEvent =
+  | { out: string }
+  | { status: string }
+  | { sleepMs: number }
+  | { hold: string }
+
 export interface FakeScenario {
-  /** Responses by command line, such as `config get general.language`. */
-  responses?: Record<string, FakeResponse>
+  /**
+   * Responses by command line, such as `config get general.language`. A list answers the calls
+   * of that command in turn, and its last response answers every call after it.
+   */
+  responses?: Record<string, FakeResponse | FakeResponse[]>
   /** Lines the status stream starts with; without them the stream waits for `pushStatus`. */
   status?: string[]
   /** Delay before the first status lines, in milliseconds. */
@@ -25,23 +42,42 @@ export interface FakeScenario {
   unavailable?: boolean
 }
 
+/** Where the fake keeps every command line it was asked to run, across reloads of the page. */
+export const HISTORY_KEY = 'yal-fake-history'
+
 export class FakeAdapter implements Adapter {
   readonly calls: string[][] = []
+  /** The command lines whose commands have ended, in the order they ended. */
+  readonly ended: string[] = []
   private readonly subscribers = new Map<(line: string) => void, () => void>()
+  private readonly answered = new Map<string, number>()
+  private readonly holds = new Map<string, { waiting: (() => void)[]; released: boolean }>()
 
   constructor(private readonly scenario: FakeScenario = {}) {}
 
   async run(args: string[], onLine: (line: string) => void): Promise<number> {
-    this.calls.push(args)
-    if (this.scenario.unavailable) throw new Error('yal could not be started')
-    const response = this.scenario.responses?.[args.join(' ')] ?? { lines: [] }
-    await sleep(response.delayMs ?? 0)
-    for (const line of response.lines) onLine(line)
-    return response.exitCode ?? 0
+    this.log(args)
+    const command = args.join(' ')
+    try {
+      if (this.scenario.unavailable) throw new Error('yal could not be started')
+      const response = this.response(command)
+      if (response.unavailable) throw new Error('yal could not be started')
+      if (response.delayMs) await sleep(response.delayMs)
+      for (const line of response.lines ?? []) onLine(line)
+      for (const event of response.script ?? []) {
+        if ('out' in event) onLine(event.out)
+        else if ('status' in event) this.pushStatus(event.status)
+        else if ('sleepMs' in event) await sleep(event.sleepMs)
+        else await this.held(event.hold)
+      }
+      return response.exitCode ?? 0
+    } finally {
+      this.ended.push(command)
+    }
   }
 
   async subscribeStatus(onLine: (line: string) => void, onEnd: () => void): Promise<() => void> {
-    this.calls.push(['status', '--watch'])
+    this.log(['status', '--watch'])
     if (this.scenario.unavailable) throw new Error('yal could not be started')
     this.subscribers.set(onLine, onEnd)
     const initial = this.scenario.status
@@ -70,6 +106,67 @@ export class FakeAdapter implements Adapter {
   /** How many status streams are open now. */
   get statusSubscribers(): number {
     return this.subscribers.size
+  }
+
+  /** Lets every command waiting at `hold: name` go on, and any that reaches it later. */
+  release(name: string): void {
+    const hold = this.hold(name)
+    hold.released = true
+    for (const resume of hold.waiting.splice(0)) resume()
+  }
+
+  /** How many commands wait at `hold: name` now. */
+  waiting(name: string): number {
+    return this.hold(name).waiting.length
+  }
+
+  /** How many times a command line ran. */
+  count(command: string): number {
+    return this.calls.filter((call) => call.join(' ') === command).length
+  }
+
+  /** Every command line asked for so far, this page and the ones before it in this tab. */
+  static history(): string[] {
+    try {
+      return JSON.parse(sessionStorage.getItem(HISTORY_KEY) ?? '[]') as string[]
+    } catch {
+      return []
+    }
+  }
+
+  private log(args: string[]): void {
+    this.calls.push(args)
+    try {
+      const history = FakeAdapter.history()
+      history.push(args.join(' '))
+      sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history))
+    } catch {
+      // Without storage only this page's calls are known.
+    }
+  }
+
+  private response(command: string): FakeResponse {
+    const configured = this.scenario.responses?.[command]
+    if (!configured) return {}
+    if (!Array.isArray(configured)) return configured
+    const index = this.answered.get(command) ?? 0
+    this.answered.set(command, index + 1)
+    return configured[Math.min(index, configured.length - 1)] ?? {}
+  }
+
+  private hold(name: string): { waiting: (() => void)[]; released: boolean } {
+    let hold = this.holds.get(name)
+    if (!hold) {
+      hold = { waiting: [], released: false }
+      this.holds.set(name, hold)
+    }
+    return hold
+  }
+
+  private held(name: string): Promise<void> {
+    const hold = this.hold(name)
+    if (hold.released) return Promise.resolve()
+    return new Promise((resume) => hold.waiting.push(resume))
   }
 }
 

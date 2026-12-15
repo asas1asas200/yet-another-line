@@ -3,11 +3,13 @@ import { onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { createAdapter } from './adapter'
 import StatusCard from './components/StatusCard.vue'
+import { createFlow } from './composables/flow'
 import { createYalState, followStatus, readSetting } from './composables/yal'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
 const { t } = useI18n()
 const yal = createYalState()
+const flow = createFlow(yal)
 /** The language is settled before any state is shown, so nothing flashes in another language. */
 const ui = reactive({ languageSettled: false })
 let unsubscribe: (() => void) | undefined
@@ -35,6 +37,7 @@ onMounted(async () => {
     .finally(() => {
       ui.languageSettled = true
     })
+  flow.attach(adapter)
   unsubscribe = await followStatus(adapter, yal)
   await language
 })
@@ -52,7 +55,12 @@ window.addEventListener('pagehide', () => unsubscribe?.())
     </v-app-bar>
     <v-main>
       <v-container class="pa-6" style="max-width: 560px">
-        <StatusCard :yal="yal" :settled="ui.languageSettled" />
+        <StatusCard
+          :yal="yal"
+          :flow="flow.state"
+          :settled="ui.languageSettled"
+          @run="(activity) => flow.run(activity)"
+        />
       </v-container>
     </v-main>
   </v-app>

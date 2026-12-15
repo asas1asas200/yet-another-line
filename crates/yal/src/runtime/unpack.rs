@@ -24,7 +24,7 @@ use tar::EntryType;
 
 use crate::codes;
 use crate::out::{Failure, Out};
-use crate::progress::Progress;
+use crate::progress::{Progress, Step};
 
 const CHUNK: usize = 256 * 1024;
 
@@ -144,7 +144,7 @@ pub fn unpack(
     let file = File::open(archive).map_err(|e| failed(format!("{}: {e}", archive.display())))?;
     let decoder = liblzma::read::XzDecoder::new(BufReader::new(file));
     let mut tar = tar::Archive::new(decoder);
-    let mut progress = Progress::new("unpack", unpacked.unwrap_or(0));
+    let mut progress = Progress::new(Step::Unpack, unpacked.unwrap_or(0));
     progress.set(0, out);
     let mut links: Vec<(PathBuf, PathBuf)> = Vec::new();
     let entries = tar

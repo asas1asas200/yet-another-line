@@ -821,6 +821,25 @@ impl Supervisor {
                         self.farewell.push((waiter, error.clone()));
                     }
                 }
+                // A start or a show still waiting for the window is over: what it waited for has
+                // been stopped. Answered, its client does not send it again, to a new Supervisor
+                // that would start the application once more.
+                let stopped = codes::SESSION_STOPPED
+                    .record(Some("the Session was stopped before a main window showed"));
+                let waiting: Vec<Sender<Record>> = self
+                    .starting
+                    .take()
+                    .map(|starting| starting.waiters)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .chain(self.showing.drain(..).map(|(_, waiter)| waiter))
+                    .collect();
+                if !waiting.is_empty() {
+                    self.log.write(&stopped);
+                }
+                for waiter in waiting {
+                    self.farewell.push((waiter, stopped.clone()));
+                }
                 self.log.write(&event(&self.name, "ended"));
                 for requester in stopping.requesters {
                     self.farewell.push((requester, done.clone()));

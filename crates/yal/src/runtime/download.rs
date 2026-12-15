@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::codes;
 use crate::http::{self, Redirects};
 use crate::out::{Failure, Out};
-use crate::progress::Progress;
+use crate::progress::{Progress, Step};
 
 const CHUNK: usize = 64 * 1024;
 
@@ -156,7 +156,7 @@ fn transfer(
         .append(start > 0)
         .open(part)
         .map_err(|e| cache_failed(part, &e))?;
-    let mut progress = Progress::new("download", total);
+    let mut progress = Progress::new(Step::Download, total);
     progress.set(start, out);
     let mut body = response.into_reader();
     let mut buf = vec![0; CHUNK];
@@ -201,7 +201,7 @@ fn transfer(
 fn digest_of(path: &Path, out: &mut Out) -> Result<String, Failure> {
     let mut file = File::open(path).map_err(|e| cache_failed(path, &e))?;
     let total = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let mut progress = Progress::new("verify", total);
+    let mut progress = Progress::new(Step::Verify, total);
     let mut hasher = Sha256::new();
     let mut buf = vec![0; CHUNK];
     loop {

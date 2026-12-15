@@ -23,7 +23,7 @@ use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
 use crate::profile::Profile;
-use crate::progress::Progress;
+use crate::progress::{self, Progress};
 use crate::records::Record;
 use crate::runtime::manifest::Manifest;
 use crate::runtime::{self, Choice, Runtime};
@@ -47,6 +47,8 @@ pub mod state {
     pub const APPLIED: &str = "applied";
     /// Applying the step failed; Provisioning stopped there.
     pub const FAILED: &str = "failed";
+    /// Every state a step reports.
+    pub const ALL: [&str; 6] = [SATISFIED, NEEDED, UNKNOWN, APPLYING, APPLIED, FAILED];
 }
 
 /// How long `wineboot` may take to create a Prefix.
@@ -347,7 +349,7 @@ impl Step for PrefixStep {
     }
 
     fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
-        let mut progress = Progress::new("prefix", 0);
+        let mut progress = Progress::new(progress::Step::Prefix, 0);
         progress.set(0, out);
         remove_partial_prefixes(&cx.environment);
         let prefix = cx.environment.prefix();
@@ -566,7 +568,7 @@ impl Step for ApplicationStep {
         let installer = &cx.profile.installer;
         let downloads = cx.paths.downloads().join(&cx.profile.id);
         let fetched = installer::fetch(installer, &downloads, out)?;
-        let mut progress = Progress::new("install", 0);
+        let mut progress = Progress::new(progress::Step::Install, 0);
         progress.set(0, out);
         let prefix = cx.environment.prefix();
         let mut command = cx.wine_command(&prefix, "")?;
@@ -670,7 +672,7 @@ fn wait_until_idle(prefix: &Path, out: &mut Out) -> Result<(), Failure> {
     if procs::of_prefix(prefix).is_empty() {
         return Ok(());
     }
-    Progress::new("wait", 0).set(0, out);
+    Progress::new(progress::Step::Wait, 0).set(0, out);
     let deadline = Instant::now() + IDLE_TIMEOUT;
     while Instant::now() < deadline {
         if procs::of_prefix(prefix).is_empty() {
@@ -881,7 +883,7 @@ fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
     match file.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
-            Progress::new("wait", 0).set(0, out);
+            Progress::new(progress::Step::Wait, 0).set(0, out);
             file.lock().map_err(fail)?;
         }
         Err(fs::TryLockError::Error(e)) => return Err(fail(e)),

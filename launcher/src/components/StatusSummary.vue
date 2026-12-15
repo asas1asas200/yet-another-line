@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { mdiCheckCircle, mdiCircleOutline, mdiHelpCircleOutline } from '@mdi/js'
+import type { YalState } from '../composables/yal'
+
+/**
+ * The status summary: the state, the application's version and the Runtime's version. Each says
+ * unknown until a status record has confirmed it.
+ */
+const props = defineProps<{ yal: YalState }>()
+const { t } = useI18n()
+
+const KNOWN_STATES = ['not-installed', 'stopped', 'running', 'provisioning']
+
+const state = computed(() => {
+  const value = props.yal.status.state
+  return value && KNOWN_STATES.includes(value) ? value : 'unknown'
+})
+
+const stateIcon = computed(() => {
+  if (state.value === 'running') return mdiCheckCircle
+  if (state.value === 'unknown') return mdiHelpCircleOutline
+  return mdiCircleOutline
+})
+
+const stateColor = computed(() => (state.value === 'running' ? 'success' : undefined))
+
+/** A value and whether a status record confirmed it. */
+interface Shown {
+  text: string
+  known: boolean
+}
+
+const unknown = (): Shown => ({ text: t('status.summary.unknown'), known: false })
+
+const version = computed<Shown>(() => {
+  const status = props.yal.status
+  if (status['application.version']) return { text: status['application.version'], known: true }
+  if (status.installed === 'no') return { text: t('status.summary.notInstalled'), known: true }
+  return unknown()
+})
+
+const runtime = computed<Shown>(() => {
+  const status = props.yal.status
+  const wine = status['runtime.version']
+  if (status['runtime.state'] === 'ready' && wine) {
+    return { text: t('status.summary.wine', { version: wine }), known: true }
+  }
+  if (status['runtime.state'] === 'missing') {
+    return { text: t('status.summary.notInstalled'), known: true }
+  }
+  if (status['runtime.state'] === 'broken') {
+    return { text: t('status.summary.notWorking'), known: true }
+  }
+  return unknown()
+})
+</script>
+
+<template>
+  <v-table density="compact" data-testid="summary">
+    <tbody>
+      <tr>
+        <th scope="row" style="width: 40%">{{ t('status.summary.state') }}</th>
+        <td>
+          <div v-if="yal.loading" class="d-flex align-center ga-2" data-testid="status-loading">
+            <v-progress-circular indeterminate size="16" width="2" />
+            <span>{{ t('status.loading') }}</span>
+          </div>
+          <div
+            v-else
+            class="d-flex align-center ga-2"
+            data-testid="status-state"
+            :data-state="state"
+          >
+            <v-icon :icon="stateIcon" :color="stateColor" size="small" />
+            <span>{{ t(`status.state.${state}`) }}</span>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <th scope="row" style="width: 40%">{{ t('status.summary.version') }}</th>
+        <td data-testid="application-version" :data-known="version.known ? 'yes' : 'no'">
+          {{ version.text }}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row" style="width: 40%">{{ t('status.summary.runtime') }}</th>
+        <td data-testid="runtime-version" :data-known="runtime.known ? 'yes' : 'no'">
+          {{ runtime.text }}
+        </td>
+      </tr>
+    </tbody>
+  </v-table>
+</template>

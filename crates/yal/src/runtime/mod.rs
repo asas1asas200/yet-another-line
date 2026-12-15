@@ -473,7 +473,7 @@ pub fn install(paths: &Paths, entry: &Entry, out: &mut Out) -> Result<PathBuf, F
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {
-            crate::progress::Progress::new("wait", 0).set(0, out);
+            crate::progress::Progress::new(crate::progress::Step::Wait, 0).set(0, out);
             lock.lock().map_err(|e| unpack_failed(&lock_path, &e))?;
         }
         Err(fs::TryLockError::Error(e)) => return Err(unpack_failed(&lock_path, &e)),

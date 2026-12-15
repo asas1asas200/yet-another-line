@@ -4,7 +4,10 @@ import { useI18n } from 'vue-i18n'
 import { mdiAlertCircleOutline } from '@mdi/js'
 import type { YalError } from '../adapter/records'
 
-/** A failure yal reported: its translated message and remedy, its code and its details. */
+/**
+ * A failure yal reported: its translated message and remedy, its code and its details, and what
+ * the slot holds, such as a retry.
+ */
 const props = defineProps<{ error: YalError; testid: string }>()
 const { t, te } = useI18n()
 
@@ -34,6 +37,9 @@ const remedy = computed(() => {
     </div>
     <div class="text-caption mt-2" data-testid="error-code">
       {{ t('error.code', { code: error.code }) }}
+    </div>
+    <div v-if="$slots.default" class="mt-3">
+      <slot />
     </div>
   </v-alert>
 </template>

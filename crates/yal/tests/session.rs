@@ -83,38 +83,64 @@ fn within<T>(limit: Duration, what: &str, mut check: impl FnMut() -> Option<T>) 
     }
 }
 
-/// Runs a command to its end, at most `limit`, its output in a file: the programs a Wine program
+/// A command running in the background, its output in a file: the programs a Wine program
 /// starts, and the wine server, inherit its output and outlive it, so a pipe would not end.
-fn finish(mut command: Command, limit: Duration) -> Run {
-    let mut out = tempfile::tempfile().expect("a file for the output");
-    let mut child = command
-        .stdout(out.try_clone().expect("a second handle"))
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .spawn()
-        .expect("the program starts");
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("the program can be waited for") {
-            break status;
+struct Running {
+    command: String,
+    child: Child,
+    out: fs::File,
+}
+
+impl Running {
+    fn start(mut command: Command) -> Self {
+        let out = tempfile::tempfile().expect("a file for the output");
+        let child = command
+            .stdout(out.try_clone().expect("a second handle"))
+            .stderr(Stdio::null())
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("the program starts");
+        Self {
+            command: format!("{command:?}"),
+            child,
+            out,
         }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{command:?} did not end within {limit:?}");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let mut stdout = Vec::new();
-    out.seek(SeekFrom::Start(0)).expect("readable");
-    out.read_to_end(&mut stdout).expect("readable");
-    let run = Run::from(Output {
-        status,
-        stdout,
-        stderr: Vec::new(),
-    });
-    run.assert_exit_matches_errors();
-    run
+    }
+
+    /// Waits for the command's end, at most `limit`, and returns what it reported.
+    fn finish(mut self, limit: Duration) -> Run {
+        let deadline = Instant::now() + limit;
+        let status = loop {
+            if let Some(status) = self
+                .child
+                .try_wait()
+                .expect("the program can be waited for")
+            {
+                break status;
+            }
+            if Instant::now() > deadline {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                panic!("{} did not end within {limit:?}", self.command);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let mut stdout = Vec::new();
+        self.out.seek(SeekFrom::Start(0)).expect("readable");
+        self.out.read_to_end(&mut stdout).expect("readable");
+        let run = Run::from(Output {
+            status,
+            stdout,
+            stderr: Vec::new(),
+        });
+        run.assert_exit_matches_errors();
+        run
+    }
+}
+
+/// Runs a command to its end, at most `limit`.
+fn finish(command: Command, limit: Duration) -> Run {
+    Running::start(command).finish(limit)
 }
 
 /// Whether a run reported a Session event.
@@ -728,6 +754,37 @@ fn exercise(kind: Kind) {
     assert!(
         f.members().is_empty(),
         "the failed start left programs running"
+    );
+    eventually("the Supervisor to end", || {
+        supervisors(&f.root).is_empty().then_some(())
+    });
+
+    // A stop while a start waits for the application's window ends that start too: the start
+    // fails with `session/stopped`, and nothing starts the application again.
+    let set = f.yal(&["config", "set", "session.start_timeout", "120"]);
+    assert_eq!(set.status, 0, "{}", set.stdout);
+    let mut hidden = f.command(&["start"]);
+    hidden.env("YAL_STANDIN_START_HIDDEN", "1");
+    let starting = Running::start(hidden);
+    eventually("the hidden Stand-in to run", || {
+        (!f.stand_in().is_empty()).then_some(())
+    });
+    // Which level ends a Stand-in that is still starting does not matter here.
+    let stop = f.yal(&["stop"]);
+    assert_eq!(stop.status, 0, "{}", stop.stdout);
+    assert!(f.members().is_empty(), "the Prefix still has programs");
+    let stopped = starting.finish(SOON);
+    assert_ne!(stopped.status, 0, "{}", stopped.stdout);
+    assert_eq!(
+        get(stopped.first("error"), "code"),
+        "session/stopped",
+        "{}",
+        stopped.stdout
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        f.members().is_empty(),
+        "the stopped start was started again"
     );
     eventually("the Supervisor to end", || {
         supervisors(&f.root).is_empty().then_some(())

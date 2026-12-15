@@ -9,14 +9,73 @@
       "not-installed": "未インストール",
       "stopped": "インストール済み（停止中）",
       "running": "実行中",
+      "provisioning": "インストール中",
       "unknown": "不明"
     },
-    "lost": "yal からの状態報告が止まりました。再確認しています。"
+    "lost": "yal からの状態報告が止まりました。再確認しています。",
+    "summary": {
+      "state": "状態",
+      "version": "バージョン",
+      "runtime": "ランタイム",
+      "unknown": "不明",
+      "notInstalled": "未インストール",
+      "notWorking": "正常に動作しません",
+      "wine": "Wine {version}"
+    }
+  },
+  "action": {
+    "install": "インストール",
+    "installing": "インストールしています…",
+    "start": "起動",
+    "starting": "起動しています…",
+    "show": "表示",
+    "showing": "表示しています…",
+    "stop": "停止",
+    "stopping": "停止しています…",
+    "retry": "再試行",
+    "why": {
+      "checking": "yal が状態を確認しています。",
+      "unknown": "yal は状態を判断できません。",
+      "noYal": "yal コマンドを起動できませんでした。",
+      "provisioning": "インストールが進行中です。",
+      "wait": "実行中の操作が終わるまでお待ちください。"
+    }
+  },
+  "steps": {
+    "runtime": "ランタイム",
+    "prefix": "プレフィックス",
+    "graphics": "グラフィックス",
+    "application": "アプリケーション"
+  },
+  "stepState": {
+    "satisfied": "準備済み",
+    "needed": "未実行",
+    "unknown": "確認待ち",
+    "applying": "実行中",
+    "applied": "完了",
+    "failed": "失敗"
+  },
+  "progress": {
+    "step": {
+      "download": "ダウンロード中",
+      "verify": "ダウンロードを検証中",
+      "unpack": "展開中",
+      "wait": "ほかの処理の完了を待っています",
+      "prefix": "プレフィックスを作成中",
+      "install": "インストーラーを実行中"
+    },
+    "of": "{done} / {total}"
+  },
+  "stop": {
+    "end-session": "アプリケーションに終了を依頼しています",
+    "wineserver": "Wine を終了しています",
+    "force": "アプリケーションを強制終了しています"
   },
   "error": {
     "code": "エラーコード：{code}",
     "details": "詳細：{reason}",
     "noYal": "yal コマンドを起動できませんでした。",
+    "ended": "yal が予期せず終了しました（終了ステータス {status}）。",
     "codes": {
       "cli/usage": {
         "message": "コマンドラインを解釈できませんでした。",
@@ -129,6 +188,10 @@
       "session/exited-early": {
         "message": "アプリケーションがウィンドウを表示する前に終了しました。",
         "remedy": "もう一度お試しください。繰り返し起きる場合は、セッションログを添えて報告してください。"
+      },
+      "session/stopped": {
+        "message": "アプリケーションはウィンドウを表示する前に停止されました。",
+        "remedy": "実行したいときに、もう一度起動してください。"
       },
       "session/not-running": {
         "message": "アプリケーションは実行されていません。",

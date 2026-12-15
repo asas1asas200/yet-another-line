@@ -22,7 +22,7 @@ use crate::codes;
 use crate::http::{self, Redirects};
 use crate::out::{Failure, Out};
 use crate::profile::Installer;
-use crate::progress::Progress;
+use crate::progress::{self, Progress};
 use crate::runtime::download::hex;
 
 /// The most redirects one download follows.
@@ -204,7 +204,7 @@ fn download(installer: &Installer, part: &Path, out: &mut Out) -> Result<String,
         )));
     }
     let mut file = File::create(part).map_err(|e| cache_failed(part, &e))?;
-    let mut progress = Progress::new("download", total);
+    let mut progress = Progress::new(progress::Step::Download, total);
     progress.set(0, out);
     let mut hasher = Sha256::new();
     let mut body = response.into_reader();

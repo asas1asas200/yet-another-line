@@ -8,10 +8,52 @@ use crate::records::{Record, kind};
 
 const INTERVAL: Duration = Duration::from_millis(250);
 
+/// What progress is reported for: the `step` key of a progress record. The Launcher window shows
+/// each by name, so every one has a translation there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Bytes of a file received.
+    Download,
+    /// Bytes checked against a checksum.
+    Verify,
+    /// Bytes of files written.
+    Unpack,
+    /// Another install or Provisioning, or what an interrupted one left running, is waited for.
+    Wait,
+    /// The Prefix is being created.
+    Prefix,
+    /// The application's installer runs.
+    Install,
+}
+
+impl Step {
+    /// Every step progress is reported for.
+    pub const ALL: [Step; 6] = [
+        Step::Download,
+        Step::Verify,
+        Step::Unpack,
+        Step::Wait,
+        Step::Prefix,
+        Step::Install,
+    ];
+
+    /// Its name in records.
+    pub fn name(self) -> &'static str {
+        match self {
+            Step::Download => "download",
+            Step::Verify => "verify",
+            Step::Unpack => "unpack",
+            Step::Wait => "wait",
+            Step::Prefix => "prefix",
+            Step::Install => "install",
+        }
+    }
+}
+
 /// The progress of one step.
 #[derive(Debug)]
 pub struct Progress {
-    step: &'static str,
+    step: Step,
     total: u64,
     done: u64,
     last: Option<(Instant, u64)>,
@@ -19,7 +61,7 @@ pub struct Progress {
 
 impl Progress {
     /// A step with `total` units of work; zero when the total is unknown.
-    pub fn new(step: &'static str, total: u64) -> Self {
+    pub fn new(step: Step, total: u64) -> Self {
         Self {
             step,
             total,
@@ -58,7 +100,7 @@ impl Progress {
 
     fn emit(&mut self, out: &mut Out) {
         let mut record = Record::new(kind::PROGRESS)
-            .field("step", self.step)
+            .field("step", self.step.name())
             .field("done", self.done.to_string());
         if self.total > 0 {
             record = record.field("total", self.total.to_string());
@@ -104,7 +146,7 @@ mod tests {
     #[test]
     fn reports_each_hundredth_and_the_end() {
         let (mut out, buf) = captured();
-        let mut progress = Progress::new("unpack", 1000);
+        let mut progress = Progress::new(Step::Unpack, 1000);
         for done in 0..=1000 {
             progress.set(done, &mut out);
         }
@@ -118,7 +160,7 @@ mod tests {
     #[test]
     fn the_end_is_reported_once() {
         let (mut out, buf) = captured();
-        let mut progress = Progress::new("download", 0);
+        let mut progress = Progress::new(Step::Download, 0);
         progress.add(5, &mut out);
         progress.finish(&mut out);
         progress.finish(&mut out);

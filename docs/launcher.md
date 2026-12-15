@@ -26,10 +26,50 @@ Two implementations exist:
   search path.
 - `fake.ts`, used in a plain browser. A test sets `window.__yalFakeScenario` before the page loads
   (responses by command line, initial status lines, or `unavailable`) and drives the status stream
-  afterwards through `window.__yalFake.pushStatus(line)`.
+  afterwards through `window.__yalFake.pushStatus(line)`. A response can be a script: lines it
+  prints, status lines it sends while it runs, pauses, and holds that wait until the test calls
+  `release(name)`. A list of responses answers successive runs of the same command, which is how a
+  retry meets a different outcome. Every command line asked for is also kept in the tab's session
+  storage, so that a test can see what a page did before it was reloaded.
 
 The frontend parses lines with `launcher/src/adapter/records.ts`. It reads the same test vectors
 as the Rust reader, `crates/yal/tests/vectors/records.json`.
+
+## The main view
+
+One card: a summary (the state, the application's version, the Runtime's version, each unknown
+until a status record confirms it), the steps of an installation under way, what failed, and the
+actions. Each action has exactly one command behind it:
+
+| State | Primary action | Beside it |
+|---|---|---|
+| `not-installed` | Install: `yal provision` | |
+| `provisioning` | Installing…, disabled: another yal installs | |
+| `stopped` | Start: `yal start` | |
+| `running` | Show: `yal show` | Stop: `yal stop` |
+| `unknown`, no yal | Unknown, disabled, with the reason | |
+| no status yet, or a stream that ended | Checking…, disabled | |
+
+No state's action is shown before a status record has confirmed the state, so that a window
+opened beside a running Session shows nothing but the loading state before Show. Every disabled
+button has a tooltip that says why. The flow is `launcher/src/composables/flow.ts`:
+
+- It reads the `step`, `progress` and `stop` records of the command it runs. Steps are shown by
+  name, each with its state; the step under way shows its progress with the record's numbers, or
+  an indeterminate bar when the record carries none. A run in which every check is satisfied
+  shows no steps.
+- A failed command shows its translated message, its code and Try again, which runs the same
+  command again; Provisioning then reports what is done as satisfied and goes on from the step
+  that failed.
+- A command that succeeded stays under way until the status stream shows its outcome (`running`
+  after Start, not `running` after Stop, installed after Install), and an install or a start that
+  failed until the stream no longer says `provisioning`, for at most ten seconds each, so that the
+  status of a moment before does not show between the command's end and the stream's news. Try
+  again does not wait for it.
+- Stop can be pressed while a start or a show waits for the window. The Supervisor ends them with
+  `session/stopped` (`docs/session.md`), which the window does not show as a failure.
+- Closing the window stops only its own `yal status --watch`. A Session runs under its
+  Supervisor, which is not a child of the window (`docs/session.md`).
 
 ## Words
 
@@ -63,14 +103,20 @@ cd launcher && YAL_BIN=../target/debug/yal npx tauri dev
 ## Tests
 
 `scripts/check` runs the frontend's formatting, lint, type check, unit tests (Vitest) and browser
-tests (Playwright against the fake adapter, in Chromium).
+tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.ts` runs every
+state and transition of the main view in each of the three languages, with the expected words
+read from the translation files. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that
+every state, Provisioning step, progress step and stop level yal reports has a translation.
 
-The real window is tested by `launcher/src-tauri/tests/window.rs`, part of the Rust tests. It
-opens the built Launcher in a Bench of each kind through `tauri-driver` and `WebKitWebDriver`,
-with the real `yal` and a root inside the Bench, and compares what the window shows with what
-`yal status` reports there: the loading state first, the state, a change of state, the language
-setting, the system's language and a real failure. When it fails it keeps a screenshot and the
-page's markup in `target/debug/window-test/`.
+The real window is tested by `launcher/src-tauri/tests/window.rs` and `flow.rs`, part of the
+Rust tests. They open the built Launcher in a Bench of each kind through `tauri-driver` and
+`WebKitWebDriver`, with the real `yal` and a root inside the Bench. `window.rs` compares what the
+window shows with what `yal status` reports there: the loading state first, the state, a change
+of state, the language setting, the system's language and a real failure. `flow.rs` installs,
+starts, closes the window through the compositor, opens it again and stops, with the Stand-in in
+LINE's place; a script in the page notes everything the window shows as it changes, so that a
+state shown in passing is not missed. When they fail they keep a screenshot and the page's markup
+in `target/debug/window-test/`.
 
 A Rust build of the Launcher embeds `launcher/dist` and refuses one older than the frontend's
 sources; `tauri dev` turns that off and uses the development server.

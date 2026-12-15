@@ -33,6 +33,8 @@ pub mod state {
     /// No Session runs, and whether the application is installed cannot be told: there is a
     /// Prefix, but the configuration that names its App profile cannot be read.
     pub const UNKNOWN: &str = "unknown";
+    /// Every state.
+    pub const ALL: [&str; 5] = [NOT_INSTALLED, STOPPED, RUNNING, PROVISIONING, UNKNOWN];
 }
 
 /// What a status stream remembers between looks, so it neither runs Wine nor reads the registry

@@ -188,6 +188,12 @@ The application ended before it showed a window.
 
 **What to do:** Try again. If it happens again, report it with the session log.
 
+### `session/stopped`
+
+The application was stopped before it showed a window.
+
+**What to do:** Start it again when you want it to run.
+
 ### `session/not-running`
 
 The application is not running.

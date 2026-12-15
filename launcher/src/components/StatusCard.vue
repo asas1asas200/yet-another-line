@@ -1,32 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  mdiAlertCircleOutline,
-  mdiCheckCircle,
-  mdiCircleOutline,
-  mdiHelpCircleOutline,
-} from '@mdi/js'
+import { mdiAlertCircleOutline } from '@mdi/js'
+import type { Activity, FlowState } from '../composables/flow'
 import type { YalState } from '../composables/yal'
+import ActionBar from './ActionBar.vue'
 import ErrorAlert from './ErrorAlert.vue'
+import FailureAlert from './FailureAlert.vue'
+import StatusSummary from './StatusSummary.vue'
+import StepList from './StepList.vue'
 
-const props = defineProps<{ yal: YalState; settled: boolean }>()
+/**
+ * The main view: the status summary, the steps of an installation under way, what failed, and
+ * the actions. Until the language is settled it shows only that it is loading, so that nothing
+ * appears in another language first.
+ */
+const props = defineProps<{ yal: YalState; flow: FlowState; settled: boolean }>()
+const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
-const KNOWN_STATES = ['not-installed', 'stopped', 'running']
-
-const state = computed(() => {
-  const value = props.yal.status.state
-  return value && KNOWN_STATES.includes(value) ? value : 'unknown'
-})
-
-const stateIcon = computed(() => {
-  if (state.value === 'running') return mdiCheckCircle
-  if (state.value === 'unknown') return mdiHelpCircleOutline
-  return mdiCircleOutline
-})
-
-const stateColor = computed(() => (state.value === 'running' ? 'success' : undefined))
+/** Steps are worth showing while something is done or failed, not for a run of checks alone. */
+const showSteps = computed(
+  () => props.flow.progress !== null || props.flow.steps.some((step) => step.state !== 'satisfied'),
+)
 </script>
 
 <template>
@@ -35,43 +31,47 @@ const stateColor = computed(() => (state.value === 'running' ? 'success' : undef
       <v-card-title>{{ t('status.title') }}</v-card-title>
     </v-card-item>
     <v-card-text>
-      <div
-        v-if="yal.loading || !settled"
-        class="d-flex align-center ga-3"
-        data-testid="status-loading"
-      >
+      <div v-if="!settled" class="d-flex align-center ga-3" data-testid="status-loading">
         <v-progress-circular indeterminate size="20" width="2" />
         <span>{{ t('status.loading') }}</span>
       </div>
-      <v-alert
-        v-else-if="yal.unavailable"
-        type="error"
-        variant="tonal"
-        :icon="mdiAlertCircleOutline"
-        data-testid="status-unavailable"
-      >
-        {{ t('error.noYal') }}
-      </v-alert>
-      <ErrorAlert v-else-if="yal.error" :error="yal.error" testid="status-error" />
       <template v-else>
-        <div
-          class="d-flex align-center ga-3 text-body-1"
-          data-testid="status-state"
-          :data-state="state"
-        >
-          <v-icon :icon="stateIcon" :color="stateColor" />
-          <span>{{ t(`status.state.${state}`) }}</span>
-        </div>
+        <StatusSummary :yal="yal" />
         <div v-if="yal.lost" class="text-caption mt-2" data-testid="status-lost">
           {{ t('status.lost') }}
         </div>
+        <v-alert
+          v-if="yal.unavailable"
+          class="mt-4"
+          type="error"
+          variant="tonal"
+          :icon="mdiAlertCircleOutline"
+          data-testid="status-unavailable"
+        >
+          {{ t('error.noYal') }}
+        </v-alert>
+        <ErrorAlert v-else-if="yal.error" class="mt-4" :error="yal.error" testid="status-error" />
+        <StepList v-if="showSteps" class="mt-4" :flow="flow" />
+        <div
+          v-if="flow.busy.stop && flow.stopLevel"
+          class="mt-4"
+          data-testid="stop-level"
+          :data-level="flow.stopLevel"
+        >
+          <div class="text-caption">{{ t(`stop.${flow.stopLevel}`) }}</div>
+          <v-progress-linear indeterminate rounded height="6" />
+        </div>
+        <FailureAlert
+          v-if="flow.failure"
+          class="mt-4"
+          :failure="flow.failure"
+          @retry="emit('run', flow.failure.activity)"
+        />
+        <ErrorAlert v-if="yal.failure" class="mt-4" :error="yal.failure" testid="command-error" />
       </template>
-      <ErrorAlert
-        v-if="settled && yal.failure"
-        class="mt-4"
-        :error="yal.failure"
-        testid="command-error"
-      />
     </v-card-text>
+    <v-card-actions class="px-4 pb-4">
+      <ActionBar :yal="yal" :flow="flow" :settled="settled" @run="(a) => emit('run', a)" />
+    </v-card-actions>
   </v-card>
 </template>

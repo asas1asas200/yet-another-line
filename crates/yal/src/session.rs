@@ -154,6 +154,9 @@ pub enum Level {
 }
 
 impl Level {
+    /// Every level, gentlest first.
+    pub const ALL: [Level; 3] = [Level::EndSession, Level::Wineserver, Level::Force];
+
     /// The level's name in records.
     pub fn name(self) -> &'static str {
         match self {

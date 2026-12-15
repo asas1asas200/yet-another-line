@@ -61,6 +61,8 @@ nothing ran):
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
 
+A stop that ends the Session also ends a `yal start` or `yal show` still waiting for the
+application's window: each fails with `session/stopped`, and nothing starts the application again.
 `end-session` is skipped when no wine server runs or the selected Runtime has no `wine`, and
 `wineserver` when no wine server runs. What remains after `force` is reported as
 `session/stop-failed`. A process is signalled only while it is still the Session's, through a

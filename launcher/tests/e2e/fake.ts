@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import type { FakeAdapter, FakeScenario } from '../../src/adapter/fake'
+import { HISTORY_KEY, type FakeAdapter, type FakeScenario } from '../../src/adapter/fake'
 
 declare global {
   interface Window {
@@ -25,5 +26,103 @@ export async function endStatus(page: Page): Promise<void> {
   await page.evaluate(() => window.__yalFake!.endStatus())
 }
 
-export const NOT_INSTALLED =
-  '@@status environment=default state=not-installed installed=no session=stopped'
+/** Waits until a command waits at `hold: name`. */
+export async function reached(page: Page, name: string): Promise<void> {
+  await page.waitForFunction((n) => (window.__yalFake?.waiting(n) ?? 0) > 0, name)
+}
+
+/** Lets the commands waiting at `hold: name` go on. */
+export async function release(page: Page, name: string): Promise<void> {
+  await page.evaluate((n) => window.__yalFake!.release(n), name)
+}
+
+/** Waits until a run of a command line has ended. */
+export async function ended(page: Page, command: string): Promise<void> {
+  await page.waitForFunction((c) => window.__yalFake?.ended.includes(c) ?? false, command)
+}
+
+/** Every command line the window asked for in this tab, across reloads. */
+export async function history(page: Page): Promise<string[]> {
+  return page.evaluate(
+    (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]') as string[],
+    HISTORY_KEY,
+  )
+}
+
+/** How many times the window ran a command line. */
+export async function count(page: Page, command: string): Promise<number> {
+  return page.evaluate((c) => window.__yalFake!.count(c), command)
+}
+
+const DEFAULTS: Record<string, string> = {
+  environment: 'default',
+  state: 'not-installed',
+  installed: 'no',
+  session: 'stopped',
+  supervisor: 'none',
+  processes: '0',
+  'windows.main': '0',
+  'windows.popup': '0',
+  'windows.shadow': '0',
+  'windows.other': '0',
+  stamp: 'unknown',
+  'application.profile': 'stand-in',
+  'application.version': '',
+  'runtime.id': 'kron4ek-11.21-wow64',
+  'runtime.source': 'managed',
+  'runtime.state': 'missing',
+  'runtime.version': '',
+}
+
+/** A status record as `yal status` writes one: every key, these values over the defaults. */
+export function statusLine(fields: Record<string, string> = {}): string {
+  const all = { ...DEFAULTS, ...fields }
+  const pairs = Object.entries(all).map(([key, value]) => `${key}=${value === '' ? '""' : value}`)
+  return `@@status ${pairs.join(' ')}`
+}
+
+const READY = { 'runtime.state': 'ready', 'runtime.version': '11.21' }
+const INSTALLED = { ...READY, installed: 'yes', stamp: 'fresh', 'application.version': '1.0.0' }
+
+export const STATUS = {
+  notInstalled: statusLine(),
+  provisioning: statusLine({ state: 'provisioning', ...READY }),
+  stopped: statusLine({ state: 'stopped', ...INSTALLED }),
+  running: statusLine({
+    state: 'running',
+    session: 'running',
+    supervisor: 'running',
+    processes: '6',
+    'windows.main': '1',
+    ...INSTALLED,
+  }),
+}
+
+/** The old shorthand of the status tests. */
+export const NOT_INSTALLED = STATUS.notInstalled
+
+export interface Language {
+  /** The system language the browser reports. */
+  locale: string
+  name: string
+  messages: unknown
+}
+
+/** The window's translations into one language, as it ships them. */
+function messages(file: string): unknown {
+  return JSON.parse(readFileSync(new URL(`../../src/i18n/${file}.json`, import.meta.url), 'utf8'))
+}
+
+export const LANGUAGES: Language[] = [
+  { locale: 'en-US', name: 'English', messages: messages('en') },
+  { locale: 'ja-JP', name: 'Japanese', messages: messages('ja') },
+  { locale: 'zh-TW', name: 'Traditional Chinese', messages: messages('zh-TW') },
+]
+
+/** A message of the window's translations, with its `{name}` parameters filled in. */
+export function tr(messages: unknown, key: string, params: Record<string, string> = {}): string {
+  let value = messages
+  for (const part of key.split('.')) value = (value as Record<string, unknown>)?.[part]
+  if (typeof value !== 'string') throw new Error(`no message ${key}`)
+  return value.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? `{${name}}`)
+}

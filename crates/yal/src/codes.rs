@@ -152,6 +152,9 @@ registry! {
     SESSION_EXITED_EARLY: "session/exited-early" =>
         "The application ended before it showed a window.",
         "Try again. If it happens again, report it with the session log.";
+    SESSION_STOPPED: "session/stopped" =>
+        "The application was stopped before it showed a window.",
+        "Start it again when you want it to run.";
     SESSION_NOT_RUNNING: "session/not-running" =>
         "The application is not running.",
         "Start it with `yal start`.";

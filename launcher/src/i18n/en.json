@@ -9,14 +9,73 @@
       "not-installed": "Not installed",
       "stopped": "Installed, not running",
       "running": "Running",
+      "provisioning": "Installing",
       "unknown": "Unknown"
     },
-    "lost": "yal stopped reporting; checking again."
+    "lost": "yal stopped reporting; checking again.",
+    "summary": {
+      "state": "State",
+      "version": "Version",
+      "runtime": "Runtime",
+      "unknown": "Unknown",
+      "notInstalled": "Not installed",
+      "notWorking": "Not working",
+      "wine": "Wine {version}"
+    }
+  },
+  "action": {
+    "install": "Install",
+    "installing": "Installing…",
+    "start": "Start",
+    "starting": "Starting…",
+    "show": "Show",
+    "showing": "Showing…",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "retry": "Try again",
+    "why": {
+      "checking": "yal is checking the state.",
+      "unknown": "yal cannot tell the state.",
+      "noYal": "The yal command could not be started.",
+      "provisioning": "An installation is under way.",
+      "wait": "Wait for the action under way to finish."
+    }
+  },
+  "steps": {
+    "runtime": "Runtime",
+    "prefix": "Prefix",
+    "graphics": "Graphics",
+    "application": "Application"
+  },
+  "stepState": {
+    "satisfied": "Ready",
+    "needed": "To do",
+    "unknown": "To check",
+    "applying": "In progress",
+    "applied": "Done",
+    "failed": "Failed"
+  },
+  "progress": {
+    "step": {
+      "download": "Downloading",
+      "verify": "Checking the download",
+      "unpack": "Unpacking",
+      "wait": "Waiting for other work to finish",
+      "prefix": "Creating the Prefix",
+      "install": "Running the installer"
+    },
+    "of": "{done} of {total}"
+  },
+  "stop": {
+    "end-session": "Asking the application to close",
+    "wineserver": "Ending Wine",
+    "force": "Forcing the application to end"
   },
   "error": {
     "code": "Error code: {code}",
     "details": "Details: {reason}",
     "noYal": "The yal command could not be started.",
+    "ended": "yal ended unexpectedly (exit status {status}).",
     "codes": {
       "cli/usage": {
         "message": "The command line could not be understood.",
@@ -129,6 +188,10 @@
       "session/exited-early": {
         "message": "The application ended before it showed a window.",
         "remedy": "Try again. If it happens again, report it with the session log."
+      },
+      "session/stopped": {
+        "message": "The application was stopped before it showed a window.",
+        "remedy": "Start it again when you want it to run."
       },
       "session/not-running": {
         "message": "The application is not running.",
