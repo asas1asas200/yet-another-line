@@ -9,7 +9,9 @@
 //! registers again with a StatusNotifierItem watcher that starts again.
 //!
 //! The icon's picture is read to be shown again: it is the one part of the application's windows
-//! yal reads (ADR 0006), and it goes to the StatusNotifierItem host and nowhere else.
+//! yal reads (ADR 0006), and it goes to the StatusNotifierItem host and to the owner's rules
+//! ([`Options::looks`]), which tell what it shows, and nowhere else. The item asks the host for
+//! attention while the rules say so.
 
 pub mod menu;
 mod sni;
@@ -38,6 +40,19 @@ pub fn session_bus() -> Result<zbus::blocking::Connection, String> {
 pub fn host_registered(bus: &zbus::blocking::Connection) -> Result<bool, String> {
     sni::host_registered(bus)
 }
+
+/// What an icon's picture shows, as the bridge's owner tells it ([`Options::looks`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Looks {
+    /// The name of the state the picture shows; `None` for a picture the owner does not know.
+    pub state: Option<String>,
+    /// Whether the item asks for attention while its icon shows it.
+    pub attention: bool,
+}
+
+/// Tells what an icon's picture shows: given its side, in pixels, and its ARGB32 pixels as the
+/// StatusNotifierItem host gets them.
+pub type LooksOf = Arc<dyn Fn(u16, &[u8]) -> Looks + Send + Sync>;
 
 /// What a StatusNotifierItem host did with an item, told to the bridge's owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +89,9 @@ pub struct Options {
     /// item's connection, which waits for it: it must not wait for anything itself. With none, an
     /// activation clicks the icon.
     pub events: Option<Arc<dyn Fn(Event) + Send + Sync>>,
+    /// Tells what each new picture of an icon shows, from the bridge's own thread: it must be
+    /// quick. With none, no item asks for attention and the state tells no looks.
+    pub looks: Option<LooksOf>,
 }
 
 impl std::fmt::Debug for Options {
@@ -107,6 +125,8 @@ pub struct State {
     pub events: Vec<String>,
     /// How many events happened in all, kept or not.
     pub noted: u64,
+    /// What the picture of each icon it holds shows, by its X window, once a picture was read.
+    pub looks: Vec<(u32, Looks)>,
 }
 
 /// What the bridge's thread is asked to do.

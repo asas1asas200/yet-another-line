@@ -391,6 +391,7 @@ fn start_bridge(
         events: Some(Arc::new(move |happened| {
             let _ = requests.send(Request::Tray(happened));
         })),
+        looks: None,
     };
     match Bridge::start(options) {
         Ok(bridge) => {

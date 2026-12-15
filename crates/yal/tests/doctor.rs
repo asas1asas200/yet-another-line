@@ -662,6 +662,7 @@ fn the_tray_check_fails_without_a_tray_of_either_kind() {
                 environment: "default".into(),
                 menu: Vec::new(),
                 events: None,
+                looks: None,
             })
             .expect("a Tray bridge");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);

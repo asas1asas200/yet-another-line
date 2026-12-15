@@ -47,13 +47,25 @@ pub(super) struct Actions {
     pub choose: Arc<dyn Fn(usize) + Send + Sync>,
 }
 
-/// The item's interface. Its title is fixed; its picture follows the icon's.
+/// The item's interface. Its title is fixed; its picture follows the icon's, and its status
+/// whether it asks for attention.
 struct ItemInterface {
     id: String,
     title: String,
     pixmaps: Pixmaps,
+    attention: bool,
     activate: Arc<dyn Fn() + Send + Sync>,
     menu: bool,
+}
+
+impl ItemInterface {
+    fn status_now(&self) -> &'static str {
+        if self.attention {
+            "NeedsAttention"
+        } else {
+            "Active"
+        }
+    }
 }
 
 #[interface(name = "org.kde.StatusNotifierItem")]
@@ -85,7 +97,7 @@ impl ItemInterface {
 
     #[zbus(property)]
     fn status(&self) -> String {
-        "Active".into()
+        self.status_now().into()
     }
 
     #[zbus(property)]
@@ -118,9 +130,11 @@ impl ItemInterface {
         String::new()
     }
 
+    /// The icon's own picture: it shows what asks for attention, so a host that shows this
+    /// picture in its place shows the icon as it is.
     #[zbus(property)]
     fn attention_icon_pixmap(&self) -> Pixmaps {
-        Vec::new()
+        self.pixmaps.clone()
     }
 
     #[zbus(property)]
@@ -146,6 +160,12 @@ impl ItemInterface {
 
     #[zbus(signal)]
     async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn new_attention_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn new_status(emitter: &SignalEmitter<'_>, status: &str) -> zbus::Result<()>;
 }
 
 /// The item's menu, after the dbusmenu protocol: a root, numbered 0, whose children are the
@@ -311,13 +331,13 @@ pub(super) struct Item {
 }
 
 impl Item {
-    /// Serves an item with `pixmaps` on the bus at `bus` (the session bus for `None`), not yet
-    /// registered with the watcher.
+    /// Serves an item with `pixmaps`, asking for attention or not, on the bus at `bus` (the
+    /// session bus for `None`), not yet registered with the watcher.
     pub(super) fn start(
         bus: Option<&str>,
         id: &str,
         title: &str,
-        pixmaps: Pixmaps,
+        (pixmaps, attention): (Pixmaps, bool),
         actions: Actions,
     ) -> Result<Self, String> {
         let name = format!(
@@ -329,6 +349,7 @@ impl Item {
             id: id.to_owned(),
             title: title.to_owned(),
             pixmaps,
+            attention,
             activate: actions.activate,
             menu: !actions.menu.is_empty(),
         };
@@ -365,16 +386,35 @@ impl Item {
         &self.name
     }
 
-    /// Shows `pixmaps` from now on, and tells the StatusNotifierItem host.
-    pub(super) fn show(&self, pixmaps: Pixmaps) -> Result<(), String> {
+    /// Shows `pixmaps` from now on, when given, and asks for attention or no longer, then
+    /// tells the StatusNotifierItem host what changed: both properties change before either
+    /// signal goes, so that a host that reads the item at the first sees it whole.
+    pub(super) fn update(&self, pixmaps: Option<Pixmaps>, attention: bool) -> Result<(), String> {
         let failed = |e: zbus::Error| format!("cannot change the tray icon: {e}");
         let interface = self
             .connection
             .object_server()
             .interface::<_, ItemInterface>(PATH)
             .map_err(failed)?;
-        interface.get_mut().pixmaps = pixmaps;
-        zbus::block_on(ItemInterface::new_icon(interface.signal_emitter())).map_err(failed)
+        let pictured = pixmaps.is_some();
+        let status = {
+            let mut item = interface.get_mut();
+            if let Some(pixmaps) = pixmaps {
+                item.pixmaps = pixmaps;
+            }
+            let changed = item.attention != attention;
+            item.attention = attention;
+            changed.then(|| item.status_now())
+        };
+        let emitter = interface.signal_emitter();
+        if pictured {
+            zbus::block_on(ItemInterface::new_icon(emitter)).map_err(failed)?;
+            zbus::block_on(ItemInterface::new_attention_icon(emitter)).map_err(failed)?;
+        }
+        if let Some(status) = status {
+            zbus::block_on(ItemInterface::new_status(emitter, status)).map_err(failed)?;
+        }
+        Ok(())
     }
 }
 

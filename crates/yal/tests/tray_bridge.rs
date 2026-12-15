@@ -63,6 +63,7 @@ fn bridge(bench: &Bench, prefix: &Path, take_over: bool) -> Bridge {
         environment: "default".into(),
         menu: Vec::new(),
         events: None,
+        looks: None,
     })
     .unwrap_or_else(|e| panic!("the Tray bridge starts: {e}; {:?}", bench.ended_programs()))
 }
@@ -323,6 +324,7 @@ fn windows_that_go_at_once(kind: Kind) {
         environment: "default".into(),
         menu: Vec::new(),
         events: None,
+        looks: None,
     })
     .expect("the Tray bridge starts");
     wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
@@ -436,6 +438,7 @@ fn a_bridge_that_lost_the_selection(kind: Kind) {
         environment: "default".into(),
         menu: Vec::new(),
         events: None,
+        looks: None,
     })
     .expect("the Tray bridge starts");
     wait_for_bridge("the bridge to take the selection", &bench, &tray, || {

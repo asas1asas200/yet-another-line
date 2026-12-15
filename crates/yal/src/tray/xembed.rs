@@ -33,7 +33,7 @@ use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
 use super::sni::{self, Actions, Item, Observer, Pixmaps, Watching};
-use super::{CLASS, Command, Event as ItemEvent, Options, State, Waker};
+use super::{CLASS, Command, Event as ItemEvent, Looks, Options, State, Waker};
 
 /// `SYSTEM_TRAY_REQUEST_DOCK`, the opcode of an icon that asks to be docked.
 const REQUEST_DOCK: u32 = 0;
@@ -179,6 +179,12 @@ struct Icon {
     item: Option<Item>,
     /// Whether the watcher took the item.
     registered: bool,
+    /// What its picture shows, by the owner's rules, once a picture was read.
+    looks: Option<Looks>,
+    /// Whether its item asks for attention, as the host was last told.
+    attention: bool,
+    /// Whether it is unmapped, as its `_XEMBED_INFO` asks.
+    hidden: bool,
 }
 
 struct Tray<'a> {
@@ -855,6 +861,9 @@ impl<'a> Tray<'a> {
                 picture: None,
                 item: None,
                 registered: false,
+                looks: None,
+                attention: false,
+                hidden: false,
             },
         );
         self.embed(icon, slot);
@@ -879,24 +888,32 @@ impl<'a> Tray<'a> {
     }
 
     /// Maps or unmaps `icon` as its `_XEMBED_INFO` asks; an icon without one is shown. An icon
-    /// hidden takes its item away with it; shown again, it is read again and presented again.
+    /// hidden takes its item and its looks away with it, since nothing of it can be seen; shown
+    /// again, it is read again and presented again.
     fn follow_xembed_info(&mut self, icon: Window) {
         let flags = self.xembed_flags(icon);
         if flags.is_none_or(|f| f & XEMBED_MAPPED != 0) {
             let _ = self.conn.map_window(icon);
             if let Some(held) = self.icons.get_mut(&icon) {
+                held.hidden = false;
                 held.due.get_or_insert_with(|| Instant::now() + SETTLE);
             }
         } else {
             let _ = self.conn.unmap_window(icon);
             if let Some(held) = self.icons.get_mut(&icon)
-                && held.item.take().is_some()
+                && !held.hidden
             {
+                held.hidden = true;
+                let presented = held.item.take().is_some();
+                let looked = held.looks.take().is_some();
                 held.registered = false;
                 held.picture = None;
                 held.due = None;
-                self.note(format!("an icon was hidden (window {icon:#x})"));
-                self.publish();
+                held.attention = false;
+                self.note(format!("an icon asks to be hidden (window {icon:#x})"));
+                if presented || looked {
+                    self.publish();
+                }
             }
         }
     }
@@ -980,24 +997,38 @@ impl<'a> Tray<'a> {
         let Some(icon) = self.icons.get_mut(&window) else {
             return;
         };
-        if icon.picture.as_ref() == Some(&picture) {
+        // What the picture shows is known once it is read, whether a host has it or not.
+        let looks = self
+            .options
+            .looks
+            .as_ref()
+            .map(|looks| looks(side, &picture));
+        let attention = looks.as_ref().is_some_and(|looks| looks.attention);
+        let looked = icon.looks != looks;
+        icon.looks = looks;
+        let pictured = icon.picture.as_ref() != Some(&picture);
+        if !pictured && icon.attention == attention {
+            if looked {
+                self.publish();
+            }
             return;
         }
-        // The picture counts as shown only once the StatusNotifierItem host has it, so that a
-        // failure is tried again at the icon's next change.
+        // The picture and the status count as shown only once the StatusNotifierItem host was
+        // told, so that a failure is tried again at the icon's next read.
         let pixmaps: Pixmaps = vec![(i32::from(side), i32::from(side), picture.clone())];
         if let Some(item) = &icon.item {
-            let shown = item.show(pixmaps);
+            let told = item.update(pictured.then_some(pixmaps), attention);
             // An item the watcher did not take is offered again with each new picture, while a
             // watcher runs.
             let offered = (!icon.registered && self.watcher.is_some()).then(|| item.register());
-            if shown.is_ok() {
+            if told.is_ok() {
                 icon.picture = Some(picture);
+                icon.attention = attention;
             }
             if matches!(offered, Some(Ok(()))) {
                 icon.registered = true;
             }
-            if let Err(e) = shown {
+            if let Err(e) = told {
                 self.note(e);
             }
             let changed = offered.is_some();
@@ -1008,7 +1039,7 @@ impl<'a> Tray<'a> {
                 Some(Err(e)) => self.note(e),
                 None => {}
             }
-            if changed {
+            if changed || looked {
                 self.publish();
             }
             return;
@@ -1017,7 +1048,7 @@ impl<'a> Tray<'a> {
             self.options.bus.as_deref(),
             &self.options.id,
             &self.options.title,
-            pixmaps,
+            (pixmaps, attention),
             self.actions(window),
         );
         match started {
@@ -1028,6 +1059,7 @@ impl<'a> Tray<'a> {
                     icon.item = Some(item);
                     icon.registered = registered.is_ok();
                     icon.picture = Some(picture);
+                    icon.attention = attention;
                 }
                 match registered {
                     Ok(()) => self.note(format!(
@@ -1037,7 +1069,12 @@ impl<'a> Tray<'a> {
                 }
                 self.publish();
             }
-            Err(e) => self.note(e),
+            Err(e) => {
+                self.note(e);
+                if looked {
+                    self.publish();
+                }
+            }
         }
     }
 
@@ -1211,10 +1248,17 @@ impl<'a> Tray<'a> {
                 .filter_map(|icon| icon.item.as_ref().map(|item| item.name().to_owned()))
                 .collect();
             items.sort_unstable();
+            let mut looks: Vec<(u32, Looks)> = self
+                .icons
+                .iter()
+                .filter_map(|(window, icon)| Some((*window, icon.looks.clone()?)))
+                .collect();
+            looks.sort_unstable_by_key(|(window, _)| *window);
             state.icons = icons;
             state.presented = presented;
             state.items = items;
             state.host = self.host;
+            state.looks = looks;
         }
     }
 }
