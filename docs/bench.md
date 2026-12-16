@@ -31,7 +31,9 @@ Each Bench carries fakes that record what they receive; each can be switched off
 Recordings live in the Bench's `rec` directory as JSON lines; `bench::fakes::sni::pictures` decodes
 the pictures of a recorded item. The HTTP server serves the Bench's `www` directory; inside the
 Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches `https://HOST/PATH` from
-`MIRROR/HOST/PATH` instead.
+`MIRROR/HOST/PATH` instead. So a Bench that is to download from the real network, as a run with
+real LINE does, starts without it: `--without http` from a shell, `.without(Fake::Http)` from a
+test; otherwise every download fails with 404 from the local server.
 
 ## Running one
 
