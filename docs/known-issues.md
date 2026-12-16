@@ -37,3 +37,15 @@ main window, as LINE shows them. With the Stand-in on the pinned Runtime it does
 X11 Bench or in the sway Bench: text typed into its main window after a first window closed commits
 (`docs/input.md`). Whether LINE meets it is checked with LINE (ticket 36); no remedy is known yet.
 (Ticket 22.)
+
+## Emoji are monochrome
+
+Emoji show in one colour, drawn from a monochrome emoji font of the Host's, such as Symbola or Noto
+Emoji, where Windows would draw them in colour. Wine's processes see no colour font: Wine gives a Qt
+application, as LINE is, no outline metrics for a colour emoji font made of bitmaps, and the
+application crashes when it draws an emoji (Wine bug 53795). yal hides every colour font, those made
+of layers over outlines too.
+
+What to do: install a monochrome emoji font, such as Symbola (`fonts-symbola` on Debian and Ubuntu)
+or Noto Emoji, to see emoji at all; without one, emoji the application's other fonts lack show as
+boxes. The Display tab says which font shows them. (Ticket 23; `docs/fonts.md`.)

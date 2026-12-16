@@ -25,7 +25,7 @@ the results land in `target/stand-in/`:
 | File | What it is |
 |---|---|
 | `stand-in-setup.exe` | The installer. It carries the other two programs. |
-| `stand-in.exe` | The main program. |
+| `stand-in.exe` | The main program. With `--fonts FILE` it writes what it sees of the fonts to FILE, as the three font commands below answer, and ends without a window or the single-instance check, so that a test can ask outside a Session. |
 | `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. |
 
 The sources are the Rust workspace `standin/`, separate from yal's because it builds for Windows:
@@ -140,6 +140,9 @@ thread.
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
 | `rects` | | `main`, `second`, `strip` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` and `strip` are `null` without one) |
 | `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
+| `fonts` | | `families`: the font families Windows lists, by name, vertical variants left out |
+| `outline-failures` | | `families`: the families Qt takes for outline fonts, TrueType ones and any with a `cmap` table, as Qt's Windows font engine decides, for which Windows gives no outline metrics: what a Qt application such as LINE crashes on (Wine bug 53795). A colour emoji font made of bitmaps is one: Windows calls it a raster font |
+| `glyphs` | draws a text in Chinese (Traditional and Simplified), Japanese, Korean, Thai and emoji, each in the Windows font an application of the language asks for (`Microsoft JhengHei UI`, `Microsoft YaHei UI`, `Yu Gothic UI`, `Malgun Gothic`, `Leelawadee UI`, `Segoe UI Emoji`), a character at a time, without smoothing | `languages`: for each, `face`, the font Windows gave, and `missing`, how many characters drew as that font's missing-glyph shape (an unassigned code point drawn in it) or as nothing |
 | `update VERSION` | schedules VERSION for the next start | `pending` |
 | `exit` | ends the Stand-in after answering, within three seconds | |
 

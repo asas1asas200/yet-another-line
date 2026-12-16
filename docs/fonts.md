@@ -1,0 +1,115 @@
+# Fonts
+
+A user reads Chinese, Japanese, Korean and Thai in the application without boxes, and an emoji
+cannot crash it (ticket 23). The application asks Windows for fonts by name, `Microsoft JhengHei
+UI` or `Meiryo`, and a Prefix has none of Windows' own; Wine's processes see the Host's fonts
+through fontconfig instead. yal decides which of those fonts they see, and which one stands in for
+each Windows font they ask for.
+
+## What Wine's processes see
+
+Every Wine process of a Prefix gets `FONTCONFIG_FILE`, naming yal's font configuration,
+`<environment>/fonts.conf` (`docs/session.md`). The Host's own programs keep their font
+configuration; nothing on the Host changes. A program the application itself opens on the Host
+inherits the application's environment, and with it this configuration, until ticket 26 hands
+links to the Host itself.
+
+A colour emoji font such as Noto Color Emoji has only bitmaps. Wine gives a Qt application no
+outline metrics for such a font (`GetOutlineTextMetricsW` returns 0), and the application crashes
+on it ([Wine bug 53795], reported with LINE; the fix is a draft, unmerged). Most desktop
+distributions install one, so yal assumes it is there, and keeps every colour font and every font
+without outlines from Wine: emoji are monochrome (`docs/known-issues.md`).
+
+A rule of fontconfig's cannot do that. Wine asks fontconfig for its directories and then reads
+fontconfig's cache of each, every font in it, with none of fontconfig's rules applied: a
+`<rejectfont>` hides a font from the Host's programs, not from Wine. So Wine is shown one directory
+only, `<environment>/wine-fonts/`, of links to the font files it may load, and the configuration:
+
+- includes the Host's own, for its rules and preferences: the file `FONTCONFIG_FILE` names in the
+  environment yal was launched with, else fontconfig's `/etc/fonts/fonts.conf`, so the user's own
+  font settings still count;
+- then drops every directory that names (`<reset-dirs/>`) and names the directory of links instead;
+- keeps fontconfig's cache of what it reads in the Environment, `<environment>/fontconfig-cache/`;
+- once Noto Sans CJK is in the Environment, has rules that give each CJK language its own region's
+  face of it, as a distribution's package of it does.
+
+The links lead to each font file fontconfig lists with the Host's configuration and the
+Environment's font folder, `<environment>/fonts/`, where the fonts yal downloads go, that has no
+colour face and no face without outlines (`fc-list` with `%{color}` and `%{outline}`). yal leaves
+the others out itself, so a user's own `<acceptfont>`, which wins over a rule that rejects, lets
+none back in. A file is shown whole or not at all, as Wine loads every face of a file it is shown.
+The links are in a folder for each directory their files are in, under names that change when a
+file does: fontconfig reads a folder again when it changes, as it does for the Host's own
+directories, and only that folder. Provisioning makes the links and the configuration before the
+first Wine process of a new Prefix runs, so that Wine never registers a font it is not shown, and
+again before every start, when the fonts changed; it then lets fontconfig read what changed into
+the Environment's cache (`fc-cache`), which in a new Environment means every font once. Without an
+answer from fontconfig, the links stay as they are, and Doctor says why.
+
+A Prefix that booted without the configuration, one made before it existed or a `wine` run of its
+own, registered the Host's fonts with Wine (`Software\Microsoft\Windows NT\CurrentVersion\Fonts`
+under `HKEY_LOCAL_MACHINE`, `Software\Wine\Fonts\External Fonts` under `HKEY_CURRENT_USER`), and
+Wine would load them from there ever after. The fonts step removes every one that is not a link
+there is now, or one of Wine's own fonts in the Runtime's `share/wine/fonts` (Tahoma, Marlett,
+Symbol, Wingdings, Webdings), which Wine registers again at every start. Doctor checks that no colour or bitmap-only font is among the fonts Wine is shown, as
+Wine reads them (`host/fonts`).
+
+## Which font stands in for which
+
+The `fonts` Provisioning step (`docs/provisioning.md`) writes, under
+`HKCU\Software\Wine\Fonts\Replacements`, a replacement for each Windows font of each language yal
+sees to:
+
+| Language | Windows' sans-serif fonts | Windows' serif fonts |
+|---|---|---|
+| Chinese (Traditional), `zh-tw` | Microsoft JhengHei UI, Microsoft JhengHei | PMingLiU, MingLiU |
+| Chinese (Simplified), `zh-cn` | Microsoft YaHei UI, Microsoft YaHei, SimHei, DengXian | SimSun, NSimSun |
+| Japanese, `ja` | Yu Gothic UI, Yu Gothic, Meiryo UI, Meiryo, MS UI Gothic, MS Gothic, MS PGothic | Yu Mincho, MS Mincho, MS PMincho |
+| Korean, `ko` | Malgun Gothic, Gulim, GulimChe, Dotum, DotumChe | Batang, BatangChe, Gungsuh |
+| Thai, `th` | Leelawadee UI, Leelawadee, Cordia New, Browallia New | Angsana New |
+
+The font chosen is the one fontconfig prefers, under yal's configuration, for sans-serif or serif
+text in that language (`fc-match -s 'sans-serif:lang=zh-tw'`) among the fonts Wine is shown that
+cover the language (`fc-list` with its languages): the user's own font preferences hold. Without a serif font for a
+language, the next font that fontconfig gives for serif text in it and that covers it stands in. The
+name written is the family's English name that Wine knows the font by: fontconfig lists a font's
+typographic family before its family proper, and orders the names by the locale. A language no font covers gets no replacement. Windows'
+emoji fonts, `Segoe UI Emoji` and `Segoe UI Symbol`, get the monochrome emoji font when one has all
+of 😀, 👍, 🎉, 🔥 and ❤; a text font with a few emoticons is not taken for one. Wine uses a replacement
+only while it has no font of the Windows font's name itself.
+
+The choice follows the fonts as they are each time Provisioning runs, which is before every start
+of the application: a font installed or removed on the Host changes the replacements at the next
+start. The step writes all the values in one `reg import`; a value of a Windows font no font
+stands in for any more is removed.
+
+## A language no font covers
+
+Doctor reports each language, passed with the font that shows it or failed with a remedy
+(`host/fonts`, a warning; `docs/doctor.md`). `yal fonts` reports the same (`docs/records.md`), and
+for a language no font covers, the font yal offers to download into the Environment:
+
+| Offer | Covers | Size | Licence |
+|---|---|---|---|
+| `noto-sans-cjk`, Noto Sans CJK, Regular | Chinese (both), Japanese, Korean | 19.5 MB | SIL Open Font License 1.1 |
+| `noto-sans-thai`, Noto Sans Thai, Regular | Thai | 37.8 kB | SIL Open Font License 1.1 |
+
+Each is pinned by its address, a file at a fixed commit of the Noto project's repositories, and its
+SHA-256. `yal fonts download ID` fetches it as Runtimes are fetched (resumed, checked against the
+checksum, `YAL_DOWNLOAD_MIRROR` honoured; `docs/runtime.md`) into the download cache, then moves it
+into `<environment>/fonts/`. Nothing is installed on the Host. The application uses it from its
+next start, when Provisioning writes the replacements anew; Wipe, ticket 30, is to remove it with
+the Environment. The Display tab of the Launcher window shows each language and its font, and offers
+the download with its size and licence (`docs/launcher.md`).
+
+Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from
+6.8, may not read Wine's replacements and then looks for fonts by its own fallback, which yal's
+configuration still keeps from colour fonts; which way LINE goes is for ticket 36.
+
+## What was verified
+
+`crates/yal/tests/fonts.rs`, in an X11 Bench of the check container, with the Stand-in
+(`docs/stand-in.md`): what the Host's own programs see, what the Stand-in sees with and without
+yal's configuration, the replacements as the Host's fonts change, and the download.
+
+[Wine bug 53795]: https://bugs.winehq.org/show_bug.cgi?id=53795
