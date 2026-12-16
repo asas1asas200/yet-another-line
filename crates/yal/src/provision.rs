@@ -87,6 +87,9 @@ pub struct Context<'a> {
     pub choice: Choice,
     /// That Runtime as it is on the Host now.
     pub runtime: Runtime,
+    /// yal's guess at the desktop's scale, made once for the whole run, so that every look of the
+    /// scale step gives the same answer.
+    pub scale_guess: std::cell::OnceCell<crate::scale::Guess>,
 }
 
 impl Context<'_> {
@@ -840,6 +843,59 @@ fn import_values(cx: &Context<'_>, sections: &[RegSection<'_>]) -> Result<(), Fa
     wait_until_written(&prefix, codes::PROVISION_REGISTRY_FAILED)
 }
 
+/// The Prefix's DPI is the scale the settings name, or yal's guess at what the desktop wants
+/// (ticket 24, `docs/scale.md`): `LogPixels` under `HKCU\Control Panel\Desktop`.
+#[derive(Debug)]
+pub struct ScaleStep;
+
+const DESKTOP: &str = r"Control Panel\Desktop";
+
+/// The DPI the Prefix is to have, by the settings, else by the guess made once for this run;
+/// settings that cannot be read are taken to say auto. `None` when nothing is known, as without
+/// an X display to ask (`yal provision` over SSH): the Prefix keeps the DPI it has.
+fn scale_dpi(cx: &Context<'_>) -> Option<u32> {
+    let chosen = Config::load(cx.paths)
+        .ok()
+        .and_then(|config| crate::scale::chosen(&config));
+    let percent = match chosen {
+        Some(percent) => percent,
+        None => {
+            let guess = cx.scale_guess.get_or_init(crate::scale::guess_now);
+            if guess.source == crate::scale::Source::Unavailable {
+                return None;
+            }
+            guess.percent
+        }
+    };
+    Some(crate::scale::log_pixels(percent))
+}
+
+impl Step for ScaleStep {
+    fn id(&self) -> &'static str {
+        "scale"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let hive = cx.environment.user_hive();
+        let have = match hive.value(DESKTOP, "LogPixels") {
+            Some(Value::Number(dpi)) => Some(*dpi),
+            _ => None,
+        };
+        match (scale_dpi(cx), have) {
+            (Some(wanted), Some(dpi)) if dpi == wanted => Check::Satisfied,
+            (Some(wanted), Some(dpi)) => Check::Needed(format!("the DPI is {dpi}, not {wanted}")),
+            // Nothing is known: the Prefix keeps what it has.
+            (None, Some(_)) => Check::Satisfied,
+            (_, None) => Check::Needed("no DPI is set".into()),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let wanted = scale_dpi(cx).unwrap_or(crate::scale::BASE_DPI);
+        cx.set_user_values(&[(DESKTOP, "LogPixels", Data::Number(wanted))])
+    }
+}
+
 /// The application is installed as its App profile says.
 #[derive(Debug)]
 pub struct ApplicationStep;
@@ -1045,6 +1101,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(GraphicsStep),
         Box::new(FontsStep),
         Box::new(InputStep),
+        Box::new(ScaleStep),
         Box::new(ApplicationStep),
     ];
     if profile.id == "line" {
@@ -1178,6 +1235,7 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
         runtime: runtime::resolve(paths, &recommended, &choice),
         environment,
         choice,
+        scale_guess: std::cell::OnceCell::new(),
     })
 }
 
@@ -1240,6 +1298,7 @@ fn provision_when(
         runtime: runtime::resolve(paths, &recommended, &choice),
         environment,
         choice,
+        scale_guess: std::cell::OnceCell::new(),
     };
     let the_steps = steps(&cx.profile);
     let applied = run_steps(&the_steps, &mut cx, out)?;
@@ -1488,6 +1547,7 @@ mod tests {
                 source: runtime::Source::Managed,
                 wine: None,
             },
+            scale_guess: std::cell::OnceCell::new(),
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let fakes: Vec<Box<dyn Step>> = steps
