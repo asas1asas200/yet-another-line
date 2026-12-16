@@ -222,7 +222,7 @@ onMounted(() => {
       </template>
     </v-tooltip>
 
-    <div class="text-subtitle-1 mt-4 mb-1">{{ t('settings.general.places.title') }}</div>
+    <div class="text-title-medium mt-4 mb-1">{{ t('settings.general.places.title') }}</div>
     <v-alert
       v-if="placesFailure"
       type="error"

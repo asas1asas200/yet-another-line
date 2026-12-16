@@ -32,10 +32,10 @@ const remedy = computed(() => {
   >
     <div data-testid="error-message">{{ message }}</div>
     <div v-if="remedy" class="mt-1" data-testid="error-remedy">{{ remedy }}</div>
-    <div v-if="error.reason" class="text-caption mt-2" data-testid="error-reason">
+    <div v-if="error.reason" class="text-body-small mt-2" data-testid="error-reason">
       {{ t('error.details', { reason: error.reason }) }}
     </div>
-    <div class="text-caption mt-2" data-testid="error-code">
+    <div class="text-body-small mt-2" data-testid="error-code">
       {{ t('error.code', { code: error.code }) }}
     </div>
     <div v-if="$slots.default" class="mt-3">

@@ -45,7 +45,7 @@ const showSteps = computed(
           :flow="flow"
           @run="(a) => emit('run', a)"
         />
-        <div v-if="yal.lost" class="text-caption mt-2" data-testid="status-lost">
+        <div v-if="yal.lost" class="text-body-small mt-2" data-testid="status-lost">
           {{ t('status.lost') }}
         </div>
         <v-alert
@@ -66,7 +66,7 @@ const showSteps = computed(
           data-testid="stop-level"
           :data-level="flow.stopLevel"
         >
-          <div class="text-caption">{{ t(`stop.${flow.stopLevel}`) }}</div>
+          <div class="text-body-small">{{ t(`stop.${flow.stopLevel}`) }}</div>
           <v-progress-linear indeterminate rounded height="6" />
         </div>
         <FailureAlert

@@ -36,7 +36,7 @@ const numbers = computed(() => {
     :data-total="progress.total"
     :data-indeterminate="percent === undefined ? 'yes' : 'no'"
   >
-    <div class="d-flex justify-space-between ga-2 text-caption">
+    <div class="d-flex justify-space-between ga-2 text-body-small">
       <span data-testid="progress-label">{{ label }}</span>
       <span data-testid="progress-numbers">{{ numbers }}</span>
     </div>
