@@ -49,18 +49,21 @@ method = "tray-double-click"
 registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LINE'
 registry_value = "DisplayVersion"
 
-# unconfirmed window rules, in the shape the Stand-in's profile uses for a Qt application that
-# draws its own frame. LINE's windows are Content; tickets 15 and 36 observe the login window, a
-# chat window, Popups and Shadow windows with a test account, correct the rules and mark them.
-# Corrected so far, from LINE 26.7.0.4043 in a Bench (2026-12-16): each window has eight Shadow
-# windows 11 pixels thick, four edges and four 11-by-11 corners, so the Shadow rule asks for no
-# length; Wine's 1-by-1 helper windows stay out by their thickness. Still open: the Shadow windows
-# of the dialog the login window shows were not recognised.
+# Window rules, in the shape the Stand-in's profile uses for a Qt application that draws its own
+# frame. LINE's windows are Content; ticket 36 observes them with a test account. confirmed
+# 2026-12-16, from LINE 26.7.0.4043 in a Bench: the login, main and settings windows are managed and
+# owned by no window (Main); the "..." menu and the Popup for a message are override-redirect and
+# owned by no window (Popup); each window has eight Shadow windows, override-redirect and owned, 11
+# pixels thick, four edges and four 11-by-11 corners, so the Shadow rule asks for no length, and
+# Wine's 1-by-1 helper windows stay out by their thickness. A dialog of the login screen has Shadow
+# windows 20 pixels thick; LINE's tooltips, 30 pixels high, are owned by no window, so the rule,
+# which asks for an owner, never takes them, and its largest thickness is 20. unconfirmed: a chat
+# in a window of its own.
 [[windows]]
 class = "shadow"
 override_redirect = true
 transient = true
-max_thickness = 16
+max_thickness = 20
 min_thickness = 2
 
 [[windows]]

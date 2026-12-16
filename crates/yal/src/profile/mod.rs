@@ -738,8 +738,18 @@ mod tests {
             (facts(true, true, 11, 600), WindowClass::Shadow),
             (facts(true, true, 954, 11), WindowClass::Shadow),
             (facts(true, true, 1280, 11), WindowClass::Shadow),
+            // A dialog of the login screen has thicker ones: 20 pixels, its corners 20 by 20.
+            (facts(true, true, 20, 20), WindowClass::Shadow),
+            (facts(true, true, 280, 20), WindowClass::Shadow),
+            (facts(true, true, 20, 192), WindowClass::Shadow),
             // The menu of the main window's "..." button: override-redirect, owned by nothing.
             (facts(true, false, 124, 205), WindowClass::Popup),
+            // The Popup for a message while LINE is in its tray, at the bottom right: the same.
+            (facts(true, false, 246, 60), WindowClass::Popup),
+            // A tooltip of the main window's sidebar: override-redirect and owned by nothing, so
+            // never a Shadow window, however thin; 30 pixels high, thinner than a Popup.
+            (facts(true, false, 57, 30), WindowClass::Other),
+            (facts(true, false, 132, 30), WindowClass::Other),
             // The login window, the main window and the settings window.
             (facts(false, false, 604, 416), WindowClass::Main),
             (facts(false, false, 954, 600), WindowClass::Main),
