@@ -84,6 +84,14 @@ impl Hive {
             .map(|(name, value)| (name.as_str(), value))
     }
 
+    /// Whether the hive has the key, by path (single backslashes), matched without regard to case.
+    /// Wine writes out only keys with values of their own (a key with subkeys alone is not in the
+    /// file), so a key that holds nothing but subkeys reads as absent.
+    pub fn has_key(&self, key: &str) -> bool {
+        self.keys
+            .contains_key(&key.trim_matches('\\').to_lowercase())
+    }
+
     /// A text value.
     pub fn text(&self, key: &str, name: &str) -> Option<&str> {
         match self.value(key, name)? {
