@@ -43,6 +43,7 @@ use crate::compatibility;
 use crate::compositor::{self, Ask, Compositor, Held, Means};
 use crate::config::Config;
 use crate::environment::Environment;
+use crate::input;
 use crate::notify::{self, Mode, Notifier, Words};
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
@@ -373,6 +374,16 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         read: false,
         due: adopted,
     };
+    // The input method Wine is set up for: its variables go to Wine's processes alone.
+    let desktop = input::look(display.as_ref());
+    let input = input::chosen(Some(&config), &desktop);
+    log.write(
+        &event(name, "input")
+            .field("found", desktop.found().name())
+            .field("method", input.method.name())
+            .field("detected", if input.method_detected { "yes" } else { "no" })
+            .field("style", input.style.name()),
+    );
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -410,6 +421,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         compositor_quiet: None,
         version,
         daily: compatibility::fetch::Daily::new(),
+        wine_input: input::wine_variables(&input),
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -773,6 +785,8 @@ struct Supervisor {
     version: Version,
     /// The daily fetch of the Compatibility list.
     daily: compatibility::fetch::Daily,
+    /// The variables of the input method Wine is set up for, which Wine's processes alone get.
+    wine_input: Vec<(&'static str, std::ffi::OsString)>,
 }
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
@@ -1587,6 +1601,7 @@ impl Supervisor {
             &self.profile,
             self.display.as_ref(),
             &members,
+            &self.wine_input,
         );
         match asked {
             Ok(session::Asked::Program(child)) => {
@@ -1625,7 +1640,7 @@ impl Supervisor {
                 format!("DISPLAY={}", std::env::var("DISPLAY").unwrap_or_default()),
             ))
         } else if let Some(wine) = self.wine.clone() {
-            session::launch(&wine, &self.environment, &self.profile)
+            session::launch(&wine, &self.environment, &self.profile, &self.wine_input)
         } else {
             Err(Failure::new(
                 codes::RUNTIME_NOT_FOUND,

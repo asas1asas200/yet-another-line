@@ -7,6 +7,7 @@
 //! profile. Only Structural signals are read (ADR 0006).
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -144,9 +145,15 @@ fn classified(
 }
 
 /// Starts the application's entry point under the Runtime's Wine, with the clean child
-/// environment and no standard streams: its output is not the Session's log, which holds
-/// Structural signals only. The caller reaps the returned process.
-pub fn launch(wine: &Path, environment: &Environment, profile: &Profile) -> Result<Child, Failure> {
+/// environment and `extra`, which Wine's processes alone get (the input method's, ticket 22), and
+/// no standard streams: its output is not the Session's log, which holds Structural signals only.
+/// The caller reaps the returned process.
+pub fn launch(
+    wine: &Path,
+    environment: &Environment,
+    profile: &Profile,
+    extra: &[(&'static str, OsString)],
+) -> Result<Child, Failure> {
     let entry = environment.entry(profile).ok_or_else(|| {
         Failure::new(
             codes::SESSION_START_FAILED,
@@ -155,6 +162,7 @@ pub fn launch(wine: &Path, environment: &Environment, profile: &Profile) -> Resu
     })?;
     let mut command = childenv::wine_command(wine, &environment.prefix(), "");
     command
+        .envs(extra.iter().map(|(name, value)| (name, value)))
         .arg(&entry)
         .args(&profile.entry.arguments)
         .stdout(Stdio::null())
@@ -279,9 +287,10 @@ pub fn ask_to_show(
     profile: &Profile,
     display: Option<&Display>,
     members: &[u32],
+    extra: &[(&'static str, OsString)],
 ) -> Result<Asked, Failure> {
     match profile.show {
-        Show::StartAgain => launch(wine, environment, profile).map(Asked::Program),
+        Show::StartAgain => launch(wine, environment, profile, extra).map(Asked::Program),
         Show::TrayDoubleClick => {
             let failed = |reason: String| Failure::new(codes::SESSION_SHOW_FAILED, reason);
             let display = display.ok_or_else(|| failed("there is no X display".into()))?;
