@@ -86,6 +86,9 @@ pub enum Command {
     /// Show the input method the desktop runs, the one Wine is set up for, and the input style
     /// Wine asks for.
     Input,
+    /// Show the scale the application draws at: the one the settings name, or yal's guess at what
+    /// the desktop wants, and where the guess came from.
+    Scale,
     /// Show which font stands in for Windows' fonts of each language the application shows, and
     /// for emoji, and the open-licence fonts yal offers for a language no font covers.
     Fonts {
@@ -268,6 +271,17 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             out.record(&crate::input::record(
                 config.as_ref(),
                 &crate::input::look_now(),
+            ));
+            Ok(())
+        }
+        Command::Scale => {
+            let paths = Paths::from_env()?;
+            let config = Config::load(&paths)?;
+            let environment = crate::environment::Environment::new(&paths, DEFAULT);
+            out.record(&crate::scale::record(
+                crate::scale::chosen(&config),
+                &crate::scale::guess_now(),
+                crate::scale::prefix_dpi(&environment),
             ));
             Ok(())
         }
