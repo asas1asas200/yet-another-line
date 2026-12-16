@@ -486,6 +486,37 @@ pub fn ibus_xim(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// Whether a font covers each language the application shows, as Wine's processes see the fonts:
+/// through the Environment's font configuration (`docs/fonts.md`).
+pub fn fonts(cx: &Context) -> Vec<Finding> {
+    let environment = crate::environment::Environment::new(cx.paths, cx.environment);
+    let mut findings: Vec<Finding> = match crate::fonts::look_for(&environment.dir) {
+        Err(why) => vec![Finding::unknown(format!(
+            "fontconfig gave no answer, so Wine sees only the Host's fonts yal saw before: {why}"
+        ))],
+        Ok(seen) => crate::fonts::LANGUAGES
+            .iter()
+            .map(|language| match seen.sans(language.id) {
+                Some(family) => Finding::passed(format!("{}: {family}", language.name)),
+                None => Finding::failed(format!("no font covers {}", language.name)),
+            })
+            .collect(),
+    };
+    // What yal's configuration hides must stay hidden: a user's own font settings can let a font
+    // back in, and an emoji font made of bitmaps crashes the application.
+    findings.push(match crate::fonts::forbidden_for(&environment.dir) {
+        Ok(families) if families.is_empty() => {
+            Finding::passed("no colour or bitmap-only font reaches Wine")
+        }
+        Ok(families) => Finding::failed(format!(
+            "colour or bitmap-only fonts reach Wine all the same: {}",
+            families.join(", ")
+        )),
+        Err(why) => Finding::unknown(format!("fontconfig gave no answer: {why}")),
+    });
+    findings
+}
+
 /// What is kept free beside what Provisioning needs.
 const MARGIN: u64 = 200_000_000;
 

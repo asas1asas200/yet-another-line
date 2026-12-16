@@ -330,6 +330,13 @@ pub const CHECKS: &[Check] = &[
         run: host::ibus_xim,
     },
     Check {
+        code: codes::HOST_FONTS,
+        severity: Severity::Warning,
+        about: "A font for each language the application shows, Chinese, Japanese, Korean and Thai, among the fonts Wine's processes see: the Host's, but no colour or bitmap-only one, and those downloaded into the Environment (`docs/fonts.md`).",
+        packages: &[],
+        run: host::fonts,
+    },
+    Check {
         code: codes::HOST_DISK_SPACE,
         severity: Severity::Blocker,
         about: "Free disk space where yal keeps its data, for what Provisioning still has to download and install.",

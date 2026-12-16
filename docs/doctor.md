@@ -132,6 +132,14 @@ While ibus is the input method yal sets Wine up for: ibus-daemon was started wit
 - **When it fails:** ibus runs without its XIM server, which the application needs to use it.
 - **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
 
+## `host/fonts`
+
+A font for each language the application shows, Chinese, Japanese, Korean and Thai, among the fonts Wine's processes see: the Host's, but no colour or bitmap-only one, and those downloaded into the Environment (`docs/fonts.md`).
+
+- **Severity:** warning
+- **When it fails:** No font covers a language the application shows, so its text in that language appears as boxes.
+- **What to do:** Install a font for the language from your distribution's packages (Noto Sans CJK covers Chinese, Japanese and Korean; Noto Sans Thai covers Thai), or download one for the application in the Display settings. If fontconfig gave no answer, install your distribution's fontconfig package first. The application uses the font from its next start.
+
 ## `host/disk-space`
 
 Free disk space where yal keeps its data, for what Provisioning still has to download and install.
