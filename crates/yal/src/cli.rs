@@ -83,6 +83,9 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<CompatibilityCommand>,
     },
+    /// Show the input method the desktop runs, the one Wine is set up for, and the input style
+    /// Wine asks for.
+    Input,
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -240,6 +243,15 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                     compatibility::open_download_page(&paths, out)
                 }
             }
+        }
+        Command::Input => {
+            // Settings that cannot be read are taken to say auto, as Doctor takes them.
+            let config = Config::load(&Paths::from_env()?).ok();
+            out.record(&crate::input::record(
+                config.as_ref(),
+                &crate::input::look_now(),
+            ));
+            Ok(())
         }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
         Command::RestartSupervisor => {
