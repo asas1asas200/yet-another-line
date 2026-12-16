@@ -636,7 +636,27 @@
         "buttonKeep": "Remove all but the settings"
       },
       "waitRuntime": "A change of the Runtime is under way: wait until it has finished.",
-      "waitInstall": "yal is installing the application: wait until it has finished."
+      "waitInstall": "yal is installing the application: wait until it has finished.",
+      "report": {
+        "title": "Diagnostic report",
+        "text": "A text for a bug report: versions, the desktop, Doctor's findings, the settings and the last lines of the logs, with your home folder, user name and computer name taken out. Nothing is sent.",
+        "build": "Build the report",
+        "again": "Build it again",
+        "copy": "Copy",
+        "save": "Save…",
+        "openLogs": "Open the logs folder",
+        "readFirst": "Build the report and read it first.",
+        "copied": "The report is on the clipboard.",
+        "saved": "The report is saved.",
+        "cancelled": "Nothing was saved.",
+        "copyFailed": "The report could not be put on the clipboard ({reason}).",
+        "saveFailed": "The report could not be saved there ({reason}).",
+        "saveTitle": "Save the Diagnostic report",
+        "saveAccept": "Save",
+        "saveCancel": "Cancel",
+        "fileName": "yal-report.txt",
+        "building": "The report is being built."
+      }
     }
   }
 }

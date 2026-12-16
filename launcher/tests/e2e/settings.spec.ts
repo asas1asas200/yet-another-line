@@ -1781,6 +1781,9 @@ async function openMaintenance(page: Page): Promise<void> {
 
 const resetLine = (level: string, state: string): string => `@@reset level=${level} state=${state}`
 
+/** A report's first line, as `yal report` prints it; the fake gives the rest. */
+const yalReportFirstLine = "yal's Diagnostic report: versions, the system, and the rest."
+
 for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
@@ -1912,6 +1915,11 @@ for (const lang of LANGUAGES) {
       await openMaintenance(page)
       await page.getByTestId('reset-repair-button').click()
       await reached(page, 'repair')
+      // The report and the logs' folder wait too: a reset changes what they would show.
+      for (const control of ['report-build', 'report-open-logs']) {
+        await expect(page.getByTestId(control)).toBeDisabled()
+        await expect.poll(() => reasonAt(page, `${control}-area`)).toBe(t('action.why.reset'))
+      }
       // The Runtime's changes wait, and say why.
       await page.getByTestId('tab-runtime').click()
       await expect(page.getByTestId('runtime-use-recommended')).toBeDisabled()
@@ -1961,6 +1969,156 @@ for (const lang of LANGUAGES) {
       await page.getByTestId('reset-repair-button').click()
       await expect.poll(() => count(page, 'reset repair --stop')).toBe(1)
       await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.repair.done'))
+    })
+
+    test('the report is shown before it can be copied or saved, and both take it as shown', async ({
+      page,
+    }) => {
+      const report = [
+        yalReportFirstLine,
+        '',
+        '## Versions',
+        'yal: 0.1.0',
+        '',
+        '## Session log',
+        '    @@session event=started time=2026-12-17T01:02:03Z',
+      ]
+      await open(page, scenario({ report: { lines: report } }))
+      await openMaintenance(page)
+      await expect(page.getByTestId('report-text')).toHaveText(
+        t('settings.maintenance.report.text'),
+      )
+      await expect(page.getByTestId('report-preview')).toHaveCount(0)
+      for (const action of ['copy', 'save']) {
+        await expect(page.getByTestId(`report-${action}`)).toBeDisabled()
+        await expect
+          .poll(() => reasonAt(page, `report-${action}-area`))
+          .toBe(t('settings.maintenance.report.readFirst'))
+      }
+      await page.getByTestId('report-build').click()
+      await expect(page.getByTestId('report-preview')).toHaveText(report.join('\n'))
+      await expect(page.getByTestId('report-build')).toHaveText(
+        t('settings.maintenance.report.again'),
+      )
+      await page.getByTestId('report-copy').click()
+      await expect(page.getByTestId('report-done')).toHaveText(
+        t('settings.maintenance.report.copied'),
+      )
+      expect(await page.evaluate(() => window.__yalFake!.copied)).toEqual([report.join('\n')])
+      await page.getByTestId('report-save').click()
+      await expect(page.getByTestId('report-done')).toHaveText(
+        t('settings.maintenance.report.saved'),
+      )
+      const saves = await page.evaluate(() => window.__yalFake!.saves)
+      expect(saves).toHaveLength(1)
+      expect(saves[0]!.text).toBe(report.join('\n'))
+      expect(saves[0]!.labels).toEqual({
+        title: t('settings.maintenance.report.saveTitle'),
+        accept: t('settings.maintenance.report.saveAccept'),
+        cancel: t('settings.maintenance.report.saveCancel'),
+        name: t('settings.maintenance.report.fileName'),
+      })
+      expect(await count(page, 'report')).toBe(1)
+    })
+
+    test('a save cancelled or failed says so, and the logs folder opens through yal', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          report: { lines: [yalReportFirstLine] },
+          'logs --open': { lines: ['@@logs path=/l opened=yes'] },
+        }),
+        save: ['cancelled', 'failed'],
+      })
+      await openMaintenance(page)
+      await page.getByTestId('report-build').click()
+      await expect(page.getByTestId('report-preview')).toHaveText(yalReportFirstLine)
+      await page.getByTestId('report-save').click()
+      await expect(page.getByTestId('report-done')).toHaveText(
+        t('settings.maintenance.report.cancelled'),
+      )
+      await page.getByTestId('report-save').click()
+      await expect(page.getByTestId('report-action-failure')).toHaveText(
+        t('settings.maintenance.report.saveFailed', { reason: 'permission denied' }),
+      )
+      await expect(page.getByTestId('report-done')).toHaveCount(0)
+      await page.getByTestId('report-open-logs').click()
+      await expect.poll(() => count(page, 'logs --open')).toBe(1)
+      await expect(page.getByTestId('report-failure')).toHaveCount(0)
+    })
+
+    test('Copy waits while the report is built again, a copy that fails says why, and the report stays shown when the Settings open again', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          report: [
+            { lines: [yalReportFirstLine, 'first'] },
+            {
+              script: [{ hold: 'again' }, { out: yalReportFirstLine }, { out: 'second' }],
+            },
+          ],
+          'logs --open': {
+            exitCode: 1,
+            lines: [
+              '@@error code=logs/none message="There are no logs yet." reason="the Environment has no logs yet"',
+            ],
+          },
+        }),
+        copy: 'failed',
+      })
+      await openMaintenance(page)
+      await page.getByTestId('report-build').click()
+      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nfirst`)
+      // Built again: Copy and Save wait, and say why.
+      await page.getByTestId('report-build').click()
+      await reached(page, 'again')
+      for (const action of ['copy', 'save']) {
+        await expect(page.getByTestId(`report-${action}`)).toBeDisabled()
+        await expect
+          .poll(() => reasonAt(page, `report-${action}-area`))
+          .toBe(t('settings.maintenance.report.building'))
+      }
+      await release(page, 'again')
+      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nsecond`)
+      // A copy the desktop refuses says why.
+      await page.getByTestId('report-copy').click()
+      await expect(page.getByTestId('report-action-failure')).toHaveText(
+        t('settings.maintenance.report.copyFailed', { reason: 'no clipboard' }),
+      )
+      // No logs yet: said, with the code's words.
+      await page.getByTestId('report-open-logs').click()
+      await expect(page.getByTestId('report-failure')).toContainText(
+        t('error.codes.logs/none.message'),
+      )
+      // Closed and opened again, the report is still the one built.
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('settings')).toBeHidden()
+      await openMaintenance(page)
+      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nsecond`)
+      expect(await count(page, 'report')).toBe(2)
+    })
+
+    test('a report that cannot be built says why, and nothing can be copied', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          report: {
+            exitCode: 1,
+            lines: [
+              '@@error code=paths/no-home message="There is no home directory." reason="HOME is unset or not an absolute path"',
+            ],
+          },
+        }),
+      )
+      await openMaintenance(page)
+      await page.getByTestId('report-build').click()
+      await expect(page.getByTestId('report-failure')).toContainText(
+        t('error.codes.paths/no-home.message'),
+      )
+      await expect(page.getByTestId('report-preview')).toHaveCount(0)
+      await expect(page.getByTestId('report-copy')).toBeDisabled()
     })
 
     test('a reset that fails says why', async ({ page }) => {

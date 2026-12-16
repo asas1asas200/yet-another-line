@@ -216,7 +216,15 @@ shows; a level done says so, and one that failed shows the error code's message.
 wait, and say why, while yal installs the application or a change of the Runtime runs.
 
 A reset, and a change of the Runtime, belong to the window rather than to the Settings: closed and
-opened again, the Settings show one still under way, and its end. While a reset runs, the main
+opened again, the Settings show one still under way, and its end.
+
+Below the levels, the Diagnostic report (`docs/report.md`): a button that builds it with
+`yal report` and shows its text in a scrollable preview; Copy and Save beside it, disabled until
+the report is shown and while it is built again, each with a tooltip that says why, which take the
+text exactly as shown and say what they did, a save cancelled too, and why one failed; and a button
+that opens the folder of the logs with `yal logs --open`. Building the report and opening the logs'
+folder wait while a reset runs. A report built stays shown when the Settings are closed and opened
+again. While a reset runs, the main
 view's actions, the Supervisor notice's restart and the Runtime's changes are disabled and say
 why.
 

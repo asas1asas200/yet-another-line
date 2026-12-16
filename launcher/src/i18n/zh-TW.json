@@ -636,7 +636,27 @@
         "buttonKeep": "移除設定以外的所有東西"
       },
       "waitRuntime": "正在變更執行環境：請等它完成。",
-      "waitInstall": "yal 正在安裝應用程式：請等它完成。"
+      "waitInstall": "yal 正在安裝應用程式：請等它完成。",
+      "report": {
+        "title": "診斷報告",
+        "text": "用於回報問題的文字：版本、桌面、Doctor 的檢查結果、設定和記錄檔的最後幾行，並已移除您的家目錄、使用者名稱和電腦名稱。不會傳送任何東西。",
+        "build": "產生報告",
+        "again": "重新產生",
+        "copy": "複製",
+        "save": "儲存…",
+        "openLogs": "開啟記錄檔資料夾",
+        "readFirst": "請先產生報告並閱讀內容。",
+        "copied": "報告已複製到剪貼簿。",
+        "saved": "報告已儲存。",
+        "cancelled": "沒有儲存任何東西。",
+        "copyFailed": "無法把報告複製到剪貼簿（{reason}）。",
+        "saveFailed": "無法把報告儲存到該處（{reason}）。",
+        "saveTitle": "儲存診斷報告",
+        "saveAccept": "儲存",
+        "saveCancel": "取消",
+        "fileName": "yal-report.txt",
+        "building": "正在產生報告。"
+      }
     }
   }
 }

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import ProgressLine from '../../components/ProgressLine.vue'
 import { failureText } from '../../composables/failureText'
+import { reportFor } from '../../composables/report'
 import { resetFor, type ResetLevel } from '../../composables/reset'
 import { runtimesFor } from '../../composables/runtime'
 
@@ -12,11 +13,38 @@ import { runtimesFor } from '../../composables/runtime'
  * and removes and a button; while the application may run, each button stops it first and says
  * so. Wipe asks a second time, explicitly, and asks whether the settings go too. A reset is the
  * window's, not this tab's: it goes on, and is shown, when the Settings are closed and opened again.
+ * Below, the Diagnostic report (`docs/report.md`): built, then shown, and only then copied or saved,
+ * exactly as shown; and the folder of the logs, opened by yal.
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te } = useI18n()
 const reset = resetFor(props.adapter)
 const runtimes = runtimesFor(props.adapter)
+const report = reportFor(props.adapter)
+
+/** Why Copy and Save cannot be used now: the report is read before anything is done with it. */
+const unread = computed(() => {
+  if (report.state.building) return t('settings.maintenance.report.building')
+  return report.state.text === null ? t('settings.maintenance.report.readFirst') : ''
+})
+
+/** Why the report and the logs' folder wait: a reset changes what they would show. */
+const resetting = computed(() => (reset.state.running ? t('action.why.reset') : ''))
+const reportFailure = computed(() =>
+  report.state.failure ? failureText(report.state.failure, t, te) : '',
+)
+const openFailure = computed(() =>
+  report.state.openFailure ? failureText(report.state.openFailure, t, te) : '',
+)
+
+async function saveReport(): Promise<void> {
+  await report.save({
+    title: t('settings.maintenance.report.saveTitle'),
+    accept: t('settings.maintenance.report.saveAccept'),
+    cancel: t('settings.maintenance.report.saveCancel'),
+    name: t('settings.maintenance.report.fileName'),
+  })
+}
 
 const LEVELS: ResetLevel[] = ['repair', 'reinstall', 'wipe']
 
@@ -123,6 +151,117 @@ async function wipe(): Promise<void> {
       class="mt-2"
       data-testid="reset-working"
     />
+
+    <v-divider class="my-6" />
+    <div class="text-title-small">{{ t('settings.maintenance.report.title') }}</div>
+    <div class="text-body-medium mb-3" data-testid="report-text">
+      {{ t('settings.maintenance.report.text') }}
+    </div>
+    <div class="d-flex flex-wrap mb-3" style="gap: 12px">
+      <v-tooltip :text="resetting" :disabled="!resetting" location="bottom">
+        <template #activator="{ props: activator }">
+          <span v-bind="activator" data-testid="report-build-area">
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :loading="report.state.building"
+              :disabled="!!resetting"
+              data-testid="report-build"
+              @click="report.build()"
+            >
+              {{
+                t(`settings.maintenance.report.${report.state.text === null ? 'build' : 'again'}`)
+              }}
+            </v-btn>
+          </span>
+        </template>
+      </v-tooltip>
+      <v-tooltip :text="unread" :disabled="!unread" location="bottom">
+        <template #activator="{ props: activator }">
+          <span v-bind="activator" data-testid="report-copy-area">
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :disabled="!!unread"
+              data-testid="report-copy"
+              @click="report.copy()"
+            >
+              {{ t('settings.maintenance.report.copy') }}
+            </v-btn>
+          </span>
+        </template>
+      </v-tooltip>
+      <v-tooltip :text="unread" :disabled="!unread" location="bottom">
+        <template #activator="{ props: activator }">
+          <span v-bind="activator" data-testid="report-save-area">
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :disabled="!!unread"
+              data-testid="report-save"
+              @click="saveReport"
+            >
+              {{ t('settings.maintenance.report.save') }}
+            </v-btn>
+          </span>
+        </template>
+      </v-tooltip>
+      <v-tooltip :text="resetting" :disabled="!resetting" location="bottom">
+        <template #activator="{ props: activator }">
+          <span v-bind="activator" data-testid="report-open-logs-area">
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :loading="report.state.opening"
+              :disabled="!!resetting"
+              data-testid="report-open-logs"
+              @click="report.openLogs()"
+            >
+              {{ t('settings.maintenance.report.openLogs') }}
+            </v-btn>
+          </span>
+        </template>
+      </v-tooltip>
+    </div>
+    <v-alert
+      v-for="text in [reportFailure, openFailure].filter((x) => x)"
+      :key="text"
+      type="error"
+      variant="tonal"
+      density="compact"
+      class="mb-3"
+      data-testid="report-failure"
+    >
+      {{ text }}
+    </v-alert>
+    <v-alert
+      v-if="report.state.actionFailed"
+      type="error"
+      variant="tonal"
+      density="compact"
+      class="mb-3"
+      data-testid="report-action-failure"
+    >
+      {{
+        t(`settings.maintenance.report.${report.state.actionFailed}Failed`, {
+          reason: report.state.actionReason || t('settings.unknown'),
+        })
+      }}
+    </v-alert>
+    <p v-if="report.state.done" class="text-body-medium mb-3" data-testid="report-done">
+      {{ t(`settings.maintenance.report.${report.state.done}`) }}
+    </p>
+    <v-sheet
+      v-if="report.state.text !== null"
+      border
+      rounded
+      class="pa-3"
+      style="max-height: 240px; overflow: auto"
+    >
+      <pre class="text-body-small" style="white-space: pre" data-testid="report-preview">{{
+        report.state.text
+      }}</pre>
+    </v-sheet>
 
     <v-dialog v-model="confirming" max-width="520" data-testid="wipe-confirm">
       <v-card>

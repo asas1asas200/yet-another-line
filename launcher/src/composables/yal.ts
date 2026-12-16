@@ -93,11 +93,15 @@ export async function runCommand(
   adapter: Adapter,
   args: string[],
   onRecord: (record: import('../adapter/records').YalRecord) => void = () => {},
+  onText: (text: string) => void = () => {},
 ): Promise<CommandResult> {
   let error: YalError | null = null
   const exitCode = await adapter.run(args, (line) => {
     const parsed = parseLine(line)
-    if (parsed.type !== 'record') return
+    if (parsed.type !== 'record') {
+      onText(parsed.text)
+      return
+    }
     error = errorOf(parsed.record) ?? error
     onRecord(parsed.record)
   })
