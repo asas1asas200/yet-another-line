@@ -18,6 +18,7 @@ use crate::childenv;
 use crate::codes;
 use crate::config::Config;
 use crate::environment::{Environment, Outcome, Selection, Stamp};
+use crate::fonts;
 use crate::installer;
 use crate::line_signing;
 use crate::out::{Failure, Out};
@@ -468,6 +469,10 @@ fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
         )
     };
     fs::create_dir_all(&home).map_err(|e| fail(&home, e))?;
+    // yal's font configuration and its links to the Host's fonts first: booting without them,
+    // Wine would register every font the Host has, colour emoji fonts too, and load them from its
+    // registry ever after.
+    fonts::prepare(&cx.environment.dir)?;
     // No Mono and no Gecko: their installers would prompt, and LINE needs neither.
     let mut command = cx.wine_command(partial, "mscoree,mshtml=")?;
     command
@@ -619,6 +624,220 @@ impl Step for InputStep {
         let wanted = input_style(cx).registry_value();
         cx.set_user_values(&[(X11_DRIVER, "InputStyle", Data::Text(wanted))])
     }
+}
+
+/// Wine's processes see the fonts through yal's font configuration, and the Prefix names, for the
+/// Windows fonts of Chinese, Japanese, Korean and Thai and for Windows' emoji fonts, the font that
+/// stands in for each, chosen from those fonts (ticket 23, `docs/fonts.md`). The choice follows
+/// the fonts as they are when Provisioning runs, so it changes as the Host's fonts change.
+#[derive(Debug)]
+pub struct FontsStep;
+
+const REPLACEMENTS: &str = r"Software\Wine\Fonts\Replacements";
+/// Where Wine registers the fonts it found on the Host: under `HKEY_LOCAL_MACHINE`, and under
+/// `HKEY_CURRENT_USER`.
+const REGISTERED_FONTS: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
+const EXTERNAL_FONTS: &str = r"Software\Wine\Fonts\External Fonts";
+
+/// The fonts Wine registered that it is not shown, by key and value name: a Prefix that booted
+/// without yal's configuration, before it existed or in a `wine` run of its own, registered fonts
+/// of the Host's own directories, and a link that changed leaves the old one registered; Wine
+/// would go on loading them from its registry. Through the configuration Wine registers the links
+/// and its own fonts, those of the Runtime's `share/wine/fonts` (Tahoma, Marlett and the others),
+/// which it registers again at every start.
+fn hidden_registered_fonts(cx: &Context<'_>) -> Vec<(&'static str, String)> {
+    let links = fonts::wine_fonts(&cx.environment.dir);
+    // Wine's own fonts are found through the Runtime's real path: a Managed runtime may be reached
+    // through a link.
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let wine_own = cx
+        .runtime
+        .wine
+        .as_deref()
+        .and_then(|wine| wine.parent()?.parent())
+        .map(|root| canonical(&root.join("share/wine/fonts")));
+    let mut hidden = Vec::new();
+    for (key, hive) in [
+        (REGISTERED_FONTS, cx.environment.system_hive()),
+        (EXTERNAL_FONTS, cx.environment.user_hive()),
+    ] {
+        for (name, value) in hive.values(key) {
+            let Value::Text(data) = value else { continue };
+            let Some(path) = fonts::host_path_of(data) else {
+                continue;
+            };
+            let path = Path::new(&path);
+            // A link's own path, not where it leads, is what Wine registers for it.
+            let shown = path.starts_with(&links)
+                || wine_own
+                    .as_ref()
+                    .is_some_and(|own| canonical(path).starts_with(own));
+            if !shown || !path.exists() {
+                hidden.push((key, name.to_owned()));
+            }
+        }
+    }
+    hidden
+}
+
+impl Step for FontsStep {
+    fn id(&self) -> &'static str {
+        "fonts"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let file = fonts::scope_file(&cx.environment.dir);
+        match fs::read_to_string(&file) {
+            Ok(text) if text == fonts::configuration(&cx.environment.dir) => {}
+            Ok(_) => return Check::Needed("the font configuration is out of date".into()),
+            Err(_) => return Check::Needed("there is no font configuration".into()),
+        }
+        // Without fontconfig's answers there is nothing to link or name; Doctor says why.
+        let linked = fonts::fonts_linked(&cx.environment.dir);
+        if linked == Ok(false) {
+            return Check::Needed("the fonts changed".into());
+        }
+        let hidden = hidden_registered_fonts(cx);
+        if !hidden.is_empty() {
+            return Check::Needed(format!("Wine keeps {} fonts it is not shown", hidden.len()));
+        }
+        if linked.is_err() {
+            return Check::Satisfied;
+        }
+        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+            return Check::Satisfied;
+        };
+        let wanted = fonts::replacements(&seen);
+        let hive = cx.environment.user_hive();
+        for name in fonts::managed() {
+            if hive.text(REPLACEMENTS, name) != wanted.get(name).map(String::as_str) {
+                return Check::Needed(format!("the font that stands in for {name} changed"));
+            }
+        }
+        Check::Satisfied
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        fonts::prepare(&cx.environment.dir)?;
+        let hidden = hidden_registered_fonts(cx);
+        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+            return remove_registered(cx, &hidden);
+        };
+        let wanted = fonts::replacements(&seen);
+        let hive = cx.environment.user_hive();
+        // What differs: a value to set, or one there that no font stands in for any more.
+        let values: Vec<(&str, Option<&str>)> = fonts::managed()
+            .into_iter()
+            .map(|name| (name, wanted.get(name).map(String::as_str)))
+            .filter(|(name, data)| hive.text(REPLACEMENTS, name) != *data)
+            .filter(|(name, data)| data.is_some() || hive.value(REPLACEMENTS, name).is_some())
+            .collect();
+        let mut sections: Vec<RegSection<'_>> = Vec::new();
+        if !values.is_empty() {
+            sections.push((format!(r"HKEY_CURRENT_USER\{REPLACEMENTS}"), values));
+        }
+        for (key, root) in [
+            (REGISTERED_FONTS, "HKEY_LOCAL_MACHINE"),
+            (EXTERNAL_FONTS, "HKEY_CURRENT_USER"),
+        ] {
+            let removed: Vec<(&str, Option<&str>)> = hidden
+                .iter()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, name)| (name.as_str(), None))
+                .collect();
+            if !removed.is_empty() {
+                sections.push((format!(r"{root}\{key}"), removed));
+            }
+        }
+        if sections.is_empty() {
+            return Ok(());
+        }
+        import_values(cx, &sections)
+    }
+}
+
+/// Removes the fonts Wine registered that yal's configuration keeps from it, when fontconfig gave
+/// nothing to name replacements by.
+fn remove_registered(cx: &Context<'_>, hidden: &[(&'static str, String)]) -> Result<(), Failure> {
+    let mut sections: Vec<RegSection<'_>> = Vec::new();
+    for (key, root) in [
+        (REGISTERED_FONTS, "HKEY_LOCAL_MACHINE"),
+        (EXTERNAL_FONTS, "HKEY_CURRENT_USER"),
+    ] {
+        let removed: Vec<(&str, Option<&str>)> = hidden
+            .iter()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, name)| (name.as_str(), None))
+            .collect();
+        if !removed.is_empty() {
+            sections.push((format!(r"{root}\{key}"), removed));
+        }
+    }
+    if sections.is_empty() {
+        return Ok(());
+    }
+    import_values(cx, &sections)
+}
+
+/// A string of a `.reg` file, quoted.
+fn reg_quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// One key of a `.reg` file, named with its root, and its values: data to set, or `None` to remove
+/// the value.
+type RegSection<'a> = (String, Vec<(&'a str, Option<&'a str>)>);
+
+/// The text of a `.reg` file that, in each key named with its root, sets the values that have data
+/// and removes those that have none.
+fn reg_file(sections: &[RegSection<'_>]) -> String {
+    let mut text = String::from("Windows Registry Editor Version 5.00\r\n");
+    for (key, values) in sections {
+        text.push_str(&format!("\r\n[{key}]\r\n"));
+        for (name, data) in values {
+            let data = data.map_or_else(|| "-".to_owned(), reg_quoted);
+            text.push_str(&format!("{}={data}\r\n", reg_quoted(name)));
+        }
+    }
+    text
+}
+
+/// Sets, and removes where the data is `None`, values of keys named with their roots, through Wine
+/// in one `reg import`, and waits until they are written out.
+fn import_values(cx: &Context<'_>, sections: &[RegSection<'_>]) -> Result<(), Failure> {
+    let prefix = cx.environment.prefix();
+    let dir = prefix.join("drive_c/windows/temp");
+    let file = dir.join("yal-import.reg");
+    // UTF-16 with its byte order mark, as Windows' registry editor writes it.
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in reg_file(sections).encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    fs::create_dir_all(&dir)
+        .and_then(|()| fs::write(&file, bytes))
+        .map_err(|e| {
+            Failure::new(
+                codes::PROVISION_REGISTRY_FAILED,
+                format!("the values to import could not be written: {}", e.kind()),
+            )
+        })?;
+    let mut command = cx.wine_command(&prefix, "")?;
+    command.args(["reg", "import", r"C:\windows\temp\yal-import.reg"]);
+    let status = run(
+        command,
+        &prefix,
+        REGISTRY_TIMEOUT,
+        codes::PROVISION_REGISTRY_FAILED,
+    );
+    let _ = fs::remove_file(&file);
+    let status = status?;
+    if !status.success() {
+        return Err(Failure::new(
+            codes::PROVISION_REGISTRY_FAILED,
+            format!("reg import failed ({status})"),
+        ));
+    }
+    wait_until_written(&prefix, codes::PROVISION_REGISTRY_FAILED)
 }
 
 /// The application is installed as its App profile says.
@@ -824,6 +1043,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(RuntimeStep),
         Box::new(PrefixStep),
         Box::new(GraphicsStep),
+        Box::new(FontsStep),
         Box::new(InputStep),
         Box::new(ApplicationStep),
     ];
@@ -877,10 +1097,12 @@ fn remove_temporary_files(environment: &Environment) {
     };
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let temporary = ["stamp.toml.", "installed.toml."].iter().any(|start| {
-            name.strip_prefix(start)
-                .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
-        });
+        let temporary = ["stamp.toml.", "installed.toml.", "fonts.conf."]
+            .iter()
+            .any(|start| {
+                name.strip_prefix(start)
+                    .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+            });
         if temporary {
             let _ = fs::remove_file(entry.path());
         }
@@ -1164,6 +1386,34 @@ mod tests {
     use std::cell::Cell;
     use std::io::Write;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_reg_file_sets_values_with_data_and_removes_those_without() {
+        let text = reg_file(&[
+            (
+                r"HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements".to_owned(),
+                vec![
+                    ("Meiryo", Some("Noto Sans CJK JP")),
+                    ("Leelawadee UI", None),
+                    (r#"Odd "name" \ here"#, Some(r#"a\b"c"#)),
+                ],
+            ),
+            (
+                r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts".to_owned(),
+                vec![("noto color emoji (truetype)", None)],
+            ),
+        ]);
+        let expected = concat!(
+            "Windows Registry Editor Version 5.00\r\n",
+            "\r\n[HKEY_CURRENT_USER\\Software\\Wine\\Fonts\\Replacements]\r\n",
+            "\"Meiryo\"=\"Noto Sans CJK JP\"\r\n",
+            "\"Leelawadee UI\"=-\r\n",
+            "\"Odd \\\"name\\\" \\\\ here\"=\"a\\\\b\\\"c\"\r\n",
+            "\r\n[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]\r\n",
+            "\"noto color emoji (truetype)\"=-\r\n",
+        );
+        assert_eq!(text, expected);
+    }
 
     #[derive(Clone, Default)]
     struct Shared(Arc<Mutex<Vec<u8>>>);
