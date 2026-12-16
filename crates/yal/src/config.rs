@@ -130,6 +130,14 @@ pub const SETTINGS: &[Setting] = &[
                   a window of its own).",
     },
     Setting {
+        key: crate::scale::SETTING,
+        kind: Kind::Choice(crate::scale::CHOICES),
+        default: crate::scale::AUTO,
+        restart: true,
+        summary: "How large the application draws, in percent: auto (yal's guess at what the \
+                  desktop wants, `yal scale`), or 100 to 300.",
+    },
+    Setting {
         key: crate::supervisor::START_TIMEOUT_SETTING,
         kind: Kind::Integer { min: 5, max: 3600 },
         default: "120",

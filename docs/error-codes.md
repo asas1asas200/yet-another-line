@@ -356,6 +356,12 @@ ibus runs without its XIM server, which the application needs to use it.
 
 **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
 
+### `host/scale`
+
+yal could not tell how large the desktop shows things, so the application draws at 100 percent.
+
+**What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.
+
 ### `host/fonts`
 
 No font covers a language the application shows, so its text in that language appears as boxes.

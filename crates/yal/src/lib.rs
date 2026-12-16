@@ -32,6 +32,7 @@ pub mod provision;
 pub mod records;
 pub mod registry;
 pub mod runtime;
+pub mod scale;
 pub mod session;
 pub mod status;
 pub mod supervisor;

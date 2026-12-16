@@ -233,6 +233,9 @@ registry! {
     HOST_IBUS_XIM: "host/ibus-xim" =>
         "ibus runs without its XIM server, which the application needs to use it.",
         "Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.";
+    HOST_SCALE: "host/scale" =>
+        "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",
+        "If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.";
     HOST_FONTS: "host/fonts" =>
         "No font covers a language the application shows, so its text in that language appears as boxes.",
         "Install a font for the language from your distribution's packages (Noto Sans CJK covers Chinese, Japanese and Korean; Noto Sans Thai covers Thai), or download one for the application in the Display settings. If fontconfig gave no answer, install your distribution's fontconfig package first. The application uses the font from its next start.";
