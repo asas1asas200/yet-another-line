@@ -262,6 +262,20 @@ The download page could not be opened.
 
 **What to do:** Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.
 
+## handoff
+
+### `handoff/refused`
+
+The link was not opened: only web links (http and https) are handed to your browser.
+
+**What to do:** Open it yourself if you trust it; yal hands nothing else to the Host.
+
+### `handoff/failed`
+
+The link could not be handed to your browser.
+
+**What to do:** Install xdg-utils, which provides xdg-open, and set a default web browser in your desktop's settings.
+
 ## fonts
 
 ### `fonts/no-such-offer`
@@ -355,6 +369,12 @@ The input method's XIM server does not answer, so the application cannot use the
 ibus runs without its XIM server, which the application needs to use it.
 
 **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
+
+### `host/opener`
+
+Links the application opens cannot reach your browser the way yal hands them on.
+
+**What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
 
 ### `host/scale`
 

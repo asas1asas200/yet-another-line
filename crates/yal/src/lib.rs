@@ -16,6 +16,7 @@ pub mod control;
 pub mod doctor;
 pub mod environment;
 pub mod fonts;
+pub mod handoff;
 pub mod http;
 pub mod input;
 pub mod installer;

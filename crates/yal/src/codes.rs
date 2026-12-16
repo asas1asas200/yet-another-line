@@ -188,6 +188,12 @@ registry! {
     COMPATIBILITY_OPEN_FAILED: "compatibility/open-failed" =>
         "The download page could not be opened.",
         "Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.";
+    HANDOFF_REFUSED: "handoff/refused" =>
+        "The link was not opened: only web links (http and https) are handed to your browser.",
+        "Open it yourself if you trust it; yal hands nothing else to the Host.";
+    HANDOFF_FAILED: "handoff/failed" =>
+        "The link could not be handed to your browser.",
+        "Install xdg-utils, which provides xdg-open, and set a default web browser in your desktop's settings.";
     FONTS_NO_SUCH_OFFER: "fonts/no-such-offer" =>
         "yal offers no font under that name.",
         "Name one of the fonts `yal fonts` lists as offered.";
@@ -233,6 +239,9 @@ registry! {
     HOST_IBUS_XIM: "host/ibus-xim" =>
         "ibus runs without its XIM server, which the application needs to use it.",
         "Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.";
+    HOST_OPENER: "host/opener" =>
+        "Links the application opens cannot reach your browser the way yal hands them on.",
+        "Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.";
     HOST_SCALE: "host/scale" =>
         "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",
         "If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.";
