@@ -120,7 +120,10 @@ pub fn compatibility(cx: &Context) -> Vec<Finding> {
                 .about("profile", profile.id.clone()),
         ];
     }
-    let Some(version) = environment.installed_version(profile) else {
+    // While a Session runs, the version its Supervisor read through the wine server as it started,
+    // as the status says it: the registry files lag the server.
+    let running = crate::control::running_version(cx.paths, cx.environment);
+    let Some(version) = running.or_else(|| environment.installed_version(profile)) else {
         return vec![
             Finding::unknown(format!("{}'s version cannot be read", profile.name))
                 .about("profile", profile.id.clone()),

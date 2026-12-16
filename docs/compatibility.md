@@ -148,8 +148,9 @@ Supervisor, `yal status` reads the registry files.
 read, empty when nothing is installed), the advisory while it is broken (`application.advisory`),
 the newest yal the list names (`yal.newest`), and whether it is newer than the `yal` that reports
 the status (`yal.newer`): the Supervisor may be of another version. Doctor reports the same
-(`environment/compatibility`) and the list in use with its age (`environment/compatibility-list`,
-`docs/doctor.md`).
+(`environment/compatibility`): while a Session runs, of the version its Supervisor reports, and of
+the version in the registry files otherwise; and the list in use with its age
+(`environment/compatibility-list`, `docs/doctor.md`).
 
 ## In the Launcher window
 

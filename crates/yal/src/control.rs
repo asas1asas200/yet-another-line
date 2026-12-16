@@ -454,6 +454,21 @@ fn status_now(paths: &Paths, name: &str, probe: &mut Probe) -> (Record, Option<F
     )
 }
 
+/// The application's version as a running Supervisor reports it, which it read through the wine
+/// server as its Session started; `None` when none answers, or it names none.
+pub fn running_version(paths: &Paths, name: &str) -> Option<String> {
+    let Ok(Some(mut records)) = subscription(paths, name, CLIENT_WAIT) else {
+        return None;
+    };
+    match records.next() {
+        Ok(Next::Record(record)) if record.is(kind::STATUS) => record
+            .get("application.version")
+            .filter(|version| !version.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    }
+}
+
 /// `yal status`.
 pub fn status(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     let (record, failure) = status_now(paths, name, &mut Probe::default());

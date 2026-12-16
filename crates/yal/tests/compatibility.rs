@@ -648,6 +648,21 @@ fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
         "{}",
         f.log()
     );
+    // Doctor, while the Session runs, tells of the version the Supervisor read, as the status
+    // does: the registry files may still hold the one before.
+    let doctor = f.yal(&["doctor"]);
+    let running = doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/compatibility")
+        .unwrap_or_else(|| panic!("no environment/compatibility in:\n{}", doctor.stdout))
+        .clone();
+    assert_eq!(
+        (get(&running, "version"), get(&running, "status")),
+        ("2.0.0", "broken"),
+        "{}",
+        running.to_line()
+    );
     // Only the first Supervisor of the day fetched.
     assert_eq!(list_requests(), 1);
 
