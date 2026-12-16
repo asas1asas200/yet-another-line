@@ -909,8 +909,14 @@ mod tests {
             (unread.state.as_str(), unread.unread),
             ("unread", Unread::Yes)
         );
-        // Grey while LINE starts and while it is logged out: no known state.
-        assert_eq!(p.tray_state(&line_icon((0xbc, 0xbc, 0xbc), false)), None);
+        // Grey while LINE starts and while it is logged out: inactive, and unread unknown.
+        let inactive = p.tray_state(&line_icon((0xbc, 0xbc, 0xbc), false)).unwrap();
+        assert_eq!(
+            (inactive.state.as_str(), inactive.unread),
+            ("inactive", Unread::Unknown)
+        );
+        // A picture of another colour is in no known state.
+        assert_eq!(p.tray_state(&line_icon((0x20, 0x40, 0xc0), false)), None);
     }
 
     /// A 24-pixel icon like the Stand-in's: a teal disc, and a red dot at the top right.
