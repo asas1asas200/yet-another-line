@@ -99,8 +99,10 @@ seconds for a `start`, then ends.
 It looks at the process table and the X display four times a second. Windows are the display's
 mapped windows that name a process (`_NET_WM_PID`) of the Session, made by one of the application's
 own programs (`processes.images` in the App profile, so that Wine's helpers do not count), and
-classified by the profile's window rules. A window on a workspace that is not shown is still
-mapped, and counts. Only Structural signals are read (ADR 0006).
+classified by the profile's window rules. A window counts while it is mapped, also on a workspace
+that is not shown, as one i3 hid with its workspace; i3 does not map a window it opens on such a
+workspace, which a start and a show request count all the same (Compositor rules). Only Structural
+signals are read (ADR 0006).
 
 A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a `start`
 or `show` that comes during a stop waits for its end, and what the tray asks for during a stop is
@@ -176,7 +178,9 @@ and the application goes on counting it open and closes it as it would. The Popu
 while Native notifications can go in their place: while a notification service serves the session
 bus, which a thread of the Supervisor's asks every two seconds, and no notification failed since
 it came. When one fails, the Popups hidden and still open show again, and the next ones are not
-hidden; a Popup watch whose display failed starts again within five seconds.
+hidden; a Popup watch whose display failed starts again within five seconds. On sway the Popup
+watch runs in every mode while the Compositor rules are on, which keep the application's
+override-redirect windows from the keyboard's focus there.
 
 The session log notes the mode and the service as the Supervisor starts (`event=notifications
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
@@ -186,6 +190,74 @@ and its status records leave out the counts of Popups and Shadow windows, so tha
 when messages arrived. `yal status` says whether a notification service serves the session bus
 (`notifications`), and Doctor warns when none does while the setting asks for Native
 notifications, and skips the check otherwise (`host/notifications`).
+
+### Compositor rules
+
+The Supervisor tells the compositor of the Host's session as it starts. sway and i3 by the first
+IPC socket that answers, of the one i3 names on the display's root window (`I3_SOCKET_PATH`),
+`SWAYSOCK` and `I3SOCK`, so that a variable another session left behind names nothing; Hyprland by
+`HYPRLAND_INSTANCE_SIGNATURE`, which yal tells apart but gives no command. Any other desktop is
+none of them.
+
+On sway and i3, unless the `compositor.rules` setting is `false`, the main window a start or a show
+request asks for (`yal start`, `yal show`, the tray's Show, a click on a Native notification) is
+brought into view when the compositor holds it where it does not show it, such as on a workspace
+that is not shown. That window is the first the compositor takes after the request, or that the
+application asks since to be shown, which the compositor marks urgent, and not another of the
+application's windows that was there already; when the application shows none anew after a show
+request, as when its window was shown already where the user does not see it, it is, two seconds
+after the program that asks the application to show itself has ended, the first main window the
+compositor holds. While the user is still on the workspace
+they asked from, the Supervisor asks the compositor to focus the window, which shows its
+workspace; when they have moved to another since, it has the window marked urgent instead, rather
+than take them back. It looks from the request until its time is up (a start's, or a show
+request's thirty seconds), at main windows mapped or not, since i3 does not map a window it opens
+where it is not shown. A window the compositor shows, or keeps in its scratchpad where its user
+put it, is left where it is, and so are an adopted Session's windows until a show request asks for
+one. Whatever the setting, a start and a show request count a main window the compositor holds,
+unmapped, where it does not show it as one the application showed (one it holds on a workspace it
+shows, it maps a moment later, and that is waited for), and activating the application's tray item
+takes a main window the compositor holds where it does not show it for a hidden one, and shows the
+application rather than hide it; one in the scratchpad counts as shown.
+
+On sway, unless the setting is `false`, the Supervisor also keeps the application's
+override-redirect windows from the keyboard's focus: sway gives such a window the focus as it
+shows unless one of its types is of a few (a menu, a tooltip, a notification, a utility window and
+the like), and Wine marks every one of them normal or dialog, so that each of the application's
+Popups and Shadow windows would take the keys from the window the user types into, X11 or native
+Wayland. As each such window of the application's is made, and whenever Wine sets its types anew,
+the Popup watch adds `_NET_WM_WINDOW_TYPE_NOTIFICATION` to them, as no X11 window manager gives an
+override-redirect window the focus either; the window's own types stay first. To the windows the
+application made before the Popup watch began, as when a Supervisor started again takes the
+Session over, the watch adds the type as it begins. A window the application makes and shows at
+once may still take the keys before the type comes; no Bench has shown it.
+
+yal never writes a compositor's configuration and adds no rule: what it asks of a compositor is for
+one window of the Session's, and goes with the window. sway takes a command (`[id=N] focus`, `[id=N]
+urgent enable`); i3 takes the focus as a command and urgency, for which it has no command, as
+EWMH's `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client other than the window's may ask a window
+manager for. Of the compositor's tree yal reads the kinds of its nodes, their ids, windows and
+urgency, never a window's title (ADR 0006). The session log notes the compositor and the setting as
+the Supervisor starts (`event=compositor kind=sway|i3|hyprland|none rules=on|off`), each window
+brought into view or marked urgent (`event=compositor action=bring` or `action=urgent`, and
+`failed` with why), and a question the compositor did not answer while a look ran
+(`action=query failed=...`). After a question it did not answer, the compositor is asked nothing
+more for ten seconds. No record names a socket's path, which can hold a user's name.
+
+The Stand-in's Popups need no rule of the compositor's: Wine makes them override-redirect, so
+neither compositor tiles them, and with the rules on, keys typed into another window while they
+come and go all arrive there, an X window in both kinds and a native Wayland window on sway. Whether
+LINE's own Popups are override-redirect, and whether an input method's candidate window needs a
+rule, is not known yet.
+
+Seen with the Stand-in on i3, and not of yal's doing:
+
+- A user who moves to another workspace just as the focus falls to a window of the application's,
+  as when the window that had it closes, can be taken back: i3 follows the focus request Wine makes
+  then.
+- A window the application hides while i3 shows another workspace stays in i3's tree.
+- A main window hidden and shown again may float: once i3 tiled it, Wine gives the window size
+  hints of that one size, and i3 floats a window of a fixed size.
 
 ### Another version's Supervisor
 

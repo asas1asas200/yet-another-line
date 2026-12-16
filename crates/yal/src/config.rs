@@ -86,6 +86,15 @@ pub const SETTINGS: &[Setting] = &[
                   StatusNotifierItem host when the desktop has no XEmbed tray.",
     },
     Setting {
+        key: crate::compositor::SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the Supervisor asks a tiling compositor (sway, i3) to bring the \
+                  application's window into view when it opens where it is not shown, and keeps \
+                  its Popups from the keyboard's focus on sway.",
+    },
+    Setting {
         key: crate::notify::SETTING,
         kind: Kind::Choice(crate::notify::Mode::NAMES),
         default: "popups",

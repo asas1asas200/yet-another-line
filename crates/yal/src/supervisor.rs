@@ -24,6 +24,7 @@
 //! closes the connections it has, so that a client whose request came too late can turn to a new
 //! Supervisor at once.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStringExt;
@@ -38,6 +39,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::appimage;
 use crate::codes::{self, Code};
+use crate::compositor::{self, Ask, Compositor, Held, Means};
 use crate::config::Config;
 use crate::environment::Environment;
 use crate::notify::{self, Mode, Notifier, Words};
@@ -70,6 +72,17 @@ const TICK: Duration = Duration::from_millis(250);
 const IDLE_LIMIT: Duration = Duration::from_secs(10);
 /// How long `show` waits for a main window.
 const SHOW_TIME: Duration = Duration::from_secs(30);
+/// How long, after the programs a show request started have ended, its look waits for a main
+/// window shown anew before it takes the first one the compositor held already for the one asked
+/// for: the application shows none anew when its window was shown already, where the user does not
+/// see it.
+const SETTLE: Duration = Duration::from_secs(2);
+/// How long after a show request its look waits at the most for the programs it started to end,
+/// before it may take a window the compositor held already.
+const SETTLE_AT_MOST: Duration = Duration::from_secs(10);
+/// How long the Supervisor asks the compositor nothing more after a question it did not answer:
+/// one that hangs takes a second a question.
+const COMPOSITOR_QUIET: Duration = Duration::from_secs(10);
 /// How long a client may take to send its request, and to read an answer.
 const CLIENT_TIME: Duration = Duration::from_secs(10);
 /// How often, and how far apart, a new Supervisor tries for a lock: a command that only looks
@@ -323,12 +336,21 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // Before the application starts, so that Wine finds a tray for its icon: without one it
     // would keep the icon hidden.
     let bridge = start_bridge(&config, &environment, &profile, name, from_tray, &mut log);
+    let display = Display::open().ok();
+    let (compositor, rules) = start_compositor(&config, display.as_ref(), name, &mut log);
+    // On sway, the Popup watch keeps the application's override-redirect windows from the
+    // keyboard's focus while the rules are on.
+    let no_focus = rules
+        && compositor
+            .as_ref()
+            .is_some_and(|c| c.kind == compositor::Kind::Sway);
     let notifications = start_notifications(
         &config,
         &environment,
         &profile,
         name,
         &from_notifications,
+        no_focus,
         &mut log,
     );
     drop(from_notifications);
@@ -341,7 +363,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         profile,
         wine,
         timeout,
-        display: Display::open().ok(),
+        display,
         log,
         subscribers: Vec::new(),
         last: None,
@@ -362,6 +384,10 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         notifications,
         last_arrival: None,
         last_unread: status::unread::UNKNOWN,
+        compositor,
+        rules,
+        bringing: None,
+        compositor_quiet: None,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -394,14 +420,17 @@ fn looks_by(profile: Profile) -> tray::LooksOf {
 /// Starts what `notifications.mode` asks for (ticket 19): the watch of the notification service,
 /// in every mode; in native and both modes, a connection to the service, whose clicked
 /// notifications come back as requests, and the Popup watch, which tells of each Popup as a
-/// request and hides it while the Supervisor says so. What cannot start is noted in the session
-/// log, and the Session goes on without it.
+/// request and hides it while the Supervisor says so. The Popup watch runs as well when
+/// `no_focus` asks it to keep the application's override-redirect windows from the keyboard's
+/// focus (ticket 20). What cannot start is noted in the session log, and the Session goes on
+/// without it.
 fn start_notifications(
     config: &Config,
     environment: &Environment,
     profile: &Profile,
     name: &str,
     requests: &Sender<Request>,
+    no_focus: bool,
     log: &mut SessionLog,
 ) -> Notifications {
     let mode = Mode::from_setting(&config.value(notify::SETTING));
@@ -432,22 +461,24 @@ fn start_notifications(
             .field("mode", mode_name)
             .field("service", noted_service),
     );
-    if !mode.native() {
+    if !mode.native() && !no_focus {
         return notifications;
     }
-    let clicked = requests.clone();
-    match Notifier::start(
-        None,
-        Arc::new(move || {
-            let _ = clicked.send(Request::Notification);
-        }),
-    ) {
-        Ok(notifier) => notifications.notifier = Some(notifier),
-        Err(reason) => log.write(
-            &event(name, "notifications")
-                .field("state", "failed")
-                .field("reason", reason),
-        ),
+    if mode.native() {
+        let clicked = requests.clone();
+        match Notifier::start(
+            None,
+            Arc::new(move || {
+                let _ = clicked.send(Request::Notification);
+            }),
+        ) {
+            Ok(notifier) => notifications.notifier = Some(notifier),
+            Err(reason) => log.write(
+                &event(name, "notifications")
+                    .field("state", "failed")
+                    .field("reason", reason),
+            ),
+        }
     }
     // A process of the Prefix that runs the application, told by that process alone: the
     // watch asks as a Popup maps, and must not hold it back.
@@ -469,7 +500,7 @@ fn start_notifications(
             popped: Box::new(move || {
                 let _ = popped.send(Request::Popup);
             }),
-            no_focus: false,
+            no_focus,
         })
     };
     match start_watch() {
@@ -674,6 +705,94 @@ struct Supervisor {
     last_arrival: Option<Instant>,
     /// The Unread indicator at the last look.
     last_unread: &'static str,
+    /// The tiling compositor of the session, which the Supervisor asks what it holds, and, while
+    /// `compositor.rules` is on, asks for its Compositor rules.
+    compositor: Option<Compositor>,
+    /// Whether `compositor.rules` is on.
+    rules: bool,
+    /// The look for the main window a start or a show request asked for, while
+    /// `compositor.rules` is on.
+    bringing: Option<Look>,
+    /// Until when the Supervisor asks the compositor nothing, after a question it did not answer.
+    compositor_quiet: Option<Instant>,
+}
+
+/// A look for the main window a start or a show request asked for, to bring it into view, once,
+/// when the compositor holds it where it does not show it.
+struct Look {
+    /// Until when it looks.
+    until: Instant,
+    /// The workspace that had the focus when it began: where the user asked from.
+    from: Option<String>,
+    /// The main windows the compositor held as it began, each with whether it was urgent. The
+    /// window asked for is one the compositor takes after, or one the application asks since to
+    /// be shown, which the compositor marks urgent: not another of its windows that was there.
+    before: HashMap<u32, bool>,
+    /// For a show request, when the first window the compositor held already is taken for the
+    /// one asked for, when the application showed none anew.
+    settle: Option<Settling>,
+}
+
+/// When a show request's look may take a window the compositor held already for the one asked
+/// for: not while a program the request started runs, as the application started again, which
+/// tells the running one to show itself (as LINE's launcher starts LINE, and ends, and LINE ends
+/// once it told), and a moment after the last of them ended; at the most a while after the
+/// request.
+#[derive(Debug)]
+struct Settling {
+    /// The Session's processes as the request came, but the one it started.
+    before: HashSet<u32>,
+    /// When the look may take such a window, once no program the request started runs.
+    at: Option<Instant>,
+    /// When it may in any case.
+    at_most: Instant,
+}
+
+impl Settling {
+    fn new(members: &[procs::Process], started: u32, now: Instant) -> Self {
+        Self {
+            before: members
+                .iter()
+                .map(|p| p.pid)
+                .filter(|pid| *pid != started)
+                .collect(),
+            at: None,
+            at_most: now + SETTLE_AT_MOST,
+        }
+    }
+
+    /// Whether the look may take a window the compositor held already, with the Session's
+    /// processes `members` now: a program that started after the request and runs puts it off.
+    fn settled(&mut self, members: &[procs::Process], now: Instant) -> bool {
+        if members.iter().any(|p| !self.before.contains(&p.pid)) {
+            self.at = None;
+        } else if self.at.is_none() {
+            self.at = Some(now + SETTLE);
+        }
+        self.at.is_some_and(|at| now >= at) || now >= self.at_most
+    }
+}
+
+/// The compositor of the Host's session, and whether `compositor.rules` is on, as the session log
+/// notes them. i3 names its IPC socket on the display's root window too, for a Supervisor started
+/// where `I3SOCK` is not set.
+fn start_compositor(
+    config: &Config,
+    display: Option<&Display>,
+    name: &str,
+    log: &mut SessionLog,
+) -> (Option<Compositor>, bool) {
+    let on = config.value(compositor::SETTING) == "true";
+    let root_socket = display
+        .and_then(|display| display.root_text("I3_SOCKET_PATH"))
+        .map(std::path::PathBuf::from);
+    let found = Compositor::detect(|variable| std::env::var_os(variable), root_socket);
+    log.write(
+        &event(name, "compositor")
+            .field("kind", found.as_ref().map_or("none", |c| c.kind.name()))
+            .field("rules", if on { "on" } else { "off" }),
+    );
+    (found, on)
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
@@ -690,7 +809,8 @@ struct Notifications {
     noted_service: &'static str,
     /// Whether a notification could not be sent since the service last came.
     failed: bool,
-    /// The Popup watch, in native and both modes, and how to start it again.
+    /// The Popup watch, in native and both modes and on sway with the Compositor rules on, and
+    /// how to start it again.
     watch: Option<popups::Watch>,
     start_watch: Option<Box<dyn Fn() -> Result<popups::Watch, String>>>,
     /// When the watch was last started.
@@ -879,7 +999,23 @@ impl Supervisor {
         self.follow_notifications();
         let (record, members, windows) = self.status();
         self.publish(&record);
-        if windows.is_some_and(|w| w.main > 0) {
+        let unmapped = windows.is_some_and(|w| w.main == 0);
+        let waiting = self.starting.is_some() || !self.showing.is_empty();
+        // One look at the compositor's tree a tick, and only when something asks for it.
+        let held = if self.bringing.is_some() || (waiting && unmapped) {
+            self.held_main_windows(&members)
+        } else {
+            Ok(Vec::new())
+        };
+        self.bring_first_window(&held, &members);
+        // A start or a show request counts a main window the compositor holds, unmapped, where it
+        // does not show it, as i3 does with one it opens on a workspace not shown: the
+        // application showed it. One it holds where it shows it, it is about to map, as i3 maps a
+        // window a moment after it takes it: the start waits for that, so that what it answers
+        // and the status agree.
+        let held =
+            waiting && unmapped && held.is_ok_and(|held| held.iter().any(|window| !window.shown));
+        if windows.is_some_and(|w| w.main > 0) || held {
             if !self.seen_main {
                 self.seen_main = true;
                 self.log.write(&event(&self.name, "window"));
@@ -1032,6 +1168,126 @@ impl Supervisor {
         }
     }
 
+    /// Where the compositor holds the Session's main windows, mapped or not: none without a
+    /// compositor yal asks or a display, while the compositor is left alone after a question it
+    /// did not answer, or when the display could not tell the windows, which it may at the next
+    /// look.
+    fn held_main_windows(&mut self, members: &[procs::Process]) -> Result<Vec<Held>, String> {
+        let (Some(compositor), Some(display)) = (self.compositor_to_ask(), &self.display) else {
+            return Ok(Vec::new());
+        };
+        let Ok(windows) = session::main_windows_mapped_or_not(display, members, &self.profile)
+        else {
+            return Ok(Vec::new());
+        };
+        let held = compositor.holding(&windows);
+        if held.is_err() {
+            self.compositor_quiet = Some(Instant::now() + COMPOSITOR_QUIET);
+        }
+        held
+    }
+
+    /// The compositor yal asks: none for one it does not, or while the compositor is left alone
+    /// after a question it did not answer.
+    fn compositor_to_ask(&self) -> Option<&Compositor> {
+        let quiet = self
+            .compositor_quiet
+            .is_some_and(|until| Instant::now() < until);
+        self.compositor.as_ref().filter(|c| c.asked() && !quiet)
+    }
+
+    /// Begins a look for the main window a start or a show request asks for, until `until`,
+    /// while `compositor.rules` is on: it notes the workspace that has the focus, where the user
+    /// asks from, and the main windows the compositor holds already. For a show request, `asking`
+    /// is the program it started to ask the application to show itself.
+    fn begin_look(&mut self, until: Instant, asking: Option<u32>) {
+        if !self.rules {
+            return;
+        }
+        let Some(compositor) = self.compositor_to_ask() else {
+            return;
+        };
+        let from = compositor.focused_workspace().ok().flatten();
+        let members = procs::members(&self.environment.prefix());
+        let before = self
+            .held_main_windows(&members)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|held| (held.window, held.urgent))
+            .collect();
+        self.bringing = Some(Look {
+            until,
+            from,
+            before,
+            settle: asking.map(|started| Settling::new(&members, started, Instant::now())),
+        });
+    }
+
+    /// While a look is under way, brings the main window its request asked for into view when
+    /// the compositor holds it where it does not show it, such as on a workspace not shown. That
+    /// window is the first the compositor took after the request, or that the application asked
+    /// since to be shown, which the compositor marks urgent; for a show request after which the
+    /// application showed none anew, a moment after the programs the request started ended, the
+    /// first it held already (`compositor::asked_for`, `Settling`). While the user is
+    /// still on the workspace they asked from, it focuses the window, which shows its workspace;
+    /// otherwise it marks it urgent, rather than take them from where they went. A window the
+    /// compositor shows, or keeps in its scratchpad where its user put it, ends the look with
+    /// nothing asked; one it does not hold yet is looked for again at the next tick, as i3 does
+    /// not map a window it opens where it is not shown. A question the compositor does not
+    /// answer ends the look, and the session log says so.
+    fn bring_first_window(&mut self, held: &Result<Vec<Held>, String>, members: &[procs::Process]) {
+        let Some(look) = &mut self.bringing else {
+            return;
+        };
+        let now = Instant::now();
+        if now > look.until {
+            self.bringing = None;
+            return;
+        }
+        let settled = look
+            .settle
+            .as_mut()
+            .is_some_and(|settle| settle.settled(members, now));
+        let held = match held {
+            Ok(held) => held,
+            Err(reason) => {
+                self.bringing = None;
+                self.log.write(
+                    &event(&self.name, "compositor")
+                        .field("action", "query")
+                        .field("failed", reason.clone()),
+                );
+                return;
+            }
+        };
+        let Some(look) = &self.bringing else {
+            return;
+        };
+        let Some(first) = compositor::asked_for(held, &look.before, settled).cloned() else {
+            return;
+        };
+        let (Some(look), Some(compositor)) = (self.bringing.take(), &self.compositor) else {
+            return;
+        };
+        let Some(ask) = Ask::for_window(&first, look.from.as_deref(), || {
+            compositor.focused_workspace().ok().flatten()
+        }) else {
+            return;
+        };
+        let done = match compositor.means(ask, first.window) {
+            Means::Command(command) => compositor.run(&command),
+            Means::DemandAttention => match &self.display {
+                Some(display) => display.demand_attention(first.window),
+                None => Err("no X display".into()),
+            },
+        };
+        let mut record = event(&self.name, "compositor").field("action", ask.name());
+        if let Err(reason) = done {
+            record = record.field("failed", reason);
+        }
+        self.log.write(&record);
+    }
+
     /// Follows what serves notifications: notes a change of the service in the session log,
     /// has the Popup watch hide the Popups only while Native notifications can go in their place
     /// (native mode, a connection to the service, the service there and no notification failed
@@ -1109,14 +1365,28 @@ impl Supervisor {
 
     /// Hides the application's main windows when any is shown, as their close buttons do, which
     /// an application that lives in the tray takes as hiding there; shows the application
-    /// otherwise.
+    /// otherwise. On sway and i3 a main window on a workspace not shown is mapped, and out of
+    /// sight: it is not shown, and the application is shown, as a hidden one is. One in the
+    /// scratchpad, where its user put it, counts as shown, and is hidden.
     fn toggle(&mut self) {
         let members = procs::members(&self.environment.prefix());
         if members.is_empty() {
             return;
         }
         let shown = self.display.as_ref().map(|display| {
-            session::main_windows(display, &members, &self.profile).unwrap_or_default()
+            let mapped =
+                session::main_windows(display, &members, &self.profile).unwrap_or_default();
+            match self.compositor_to_ask().map(|c| c.holding(&mapped)) {
+                Some(Ok(held)) => mapped
+                    .into_iter()
+                    .filter(|window| {
+                        held.iter()
+                            .find(|h| h.window == *window)
+                            .is_none_or(|h| h.shown || h.workspace.is_none())
+                    })
+                    .collect(),
+                _ => mapped,
+            }
         });
         match (shown, &self.display) {
             (Some(shown), Some(display)) if !shown.is_empty() => {
@@ -1166,8 +1436,10 @@ impl Supervisor {
         self.log.write(&event(&self.name, "show"));
         match session::ask_to_show(&wine, &self.environment, &self.profile) {
             Ok(child) => {
+                let asking = child.id();
                 self.children.push(child);
                 self.showing.push((Instant::now() + SHOW_TIME, waiter));
+                self.begin_look(Instant::now() + SHOW_TIME, Some(asking));
             }
             Err(failure) => {
                 let _ = waiter.send(failure.code.record(Some(&failure.reason)));
@@ -1207,6 +1479,9 @@ impl Supervisor {
                 self.children.push(child);
                 self.log.write(&event(&self.name, "launched"));
                 self.ever_members = true;
+                // A start's first window, and the one a show request asks for: an adopted
+                // Session's other windows stay where their user left them.
+                self.begin_look(Instant::now() + self.timeout, None);
                 self.starting = Some(Starting {
                     since: Instant::now(),
                     waiters: vec![waiter],
@@ -1377,6 +1652,37 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_show_request_settles_after_the_programs_it_started_end() {
+        let process = |pid: u32| procs::Process {
+            pid,
+            comm: "stand-in.exe".into(),
+            provisioning: false,
+        };
+        let t0 = Instant::now();
+        // Process 7 is the program the request started, 8 another it starts in turn.
+        let mut settling = Settling::new(&[process(1), process(7)], 7, t0);
+        assert!(!settling.settled(&[process(1), process(7)], t0));
+        // The first ended before the other began: a moment, but not yet settled.
+        assert!(!settling.settled(&[process(1)], t0 + Duration::from_millis(100)));
+        assert!(!settling.settled(&[process(1), process(8)], t0 + Duration::from_millis(200)));
+        // The other runs on, past the moment that had begun.
+        assert!(!settling.settled(
+            &[process(1), process(8)],
+            t0 + SETTLE + Duration::from_secs(1)
+        ));
+        let ended = t0 + SETTLE + Duration::from_secs(2);
+        assert!(!settling.settled(&[process(1)], ended));
+        assert!(settling.settled(&[process(1)], ended + SETTLE));
+        // One that never ends is waited for no longer than at most.
+        let mut stuck = Settling::new(&[process(1)], 7, t0);
+        assert!(!stuck.settled(
+            &[process(1), process(9)],
+            t0 + SETTLE_AT_MOST - Duration::from_millis(1)
+        ));
+        assert!(stuck.settled(&[process(1), process(9)], t0 + SETTLE_AT_MOST));
+    }
 
     #[test]
     fn days_are_dates() {

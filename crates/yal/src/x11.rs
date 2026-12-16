@@ -121,6 +121,30 @@ impl Display {
         })
     }
 
+    /// The text of the root window's property `name`, as i3 keeps its IPC socket in
+    /// `I3_SOCKET_PATH`; `None` when the root has none.
+    pub fn root_text(&self, name: &str) -> Option<String> {
+        let atom = self
+            .conn
+            .intern_atom(true, name.as_bytes())
+            .ok()?
+            .reply()
+            .ok()?
+            .atom;
+        if atom == u32::from(AtomEnum::NONE) {
+            return None;
+        }
+        let reply = self
+            .conn
+            .get_property(false, self.root, atom, AtomEnum::ANY, 0, 1024)
+            .ok()?
+            .reply()
+            .ok()?;
+        String::from_utf8(reply.value)
+            .ok()
+            .filter(|text| !text.is_empty())
+    }
+
     /// The outputs of the screen, from RandR 1.5's monitors: one for each active output.
     pub fn monitors(&self) -> Result<Vec<Monitor>, String> {
         use x11rb::protocol::randr::ConnectionExt as _;
@@ -193,6 +217,40 @@ impl Display {
         );
         self.conn
             .send_event(false, window, EventMask::NO_EVENT, event)
+            .map_err(failed)?
+            .check()
+            .map_err(failed)
+    }
+
+    /// Asks the window manager to mark `window` as one that wants the user: EWMH's
+    /// `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client other than the window's (a pager) may
+    /// ask for, and which i3 takes for urgency.
+    pub fn demand_attention(&self, window: u32) -> Result<(), String> {
+        let atom = |name: &str| -> Result<u32, String> {
+            Ok(self
+                .conn
+                .intern_atom(false, name.as_bytes())
+                .map_err(failed)?
+                .reply()
+                .map_err(failed)?
+                .atom)
+        };
+        // Add, the state, no second state, and a pager's request.
+        const ADD: u32 = 1;
+        const PAGER: u32 = 2;
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            atom("_NET_WM_STATE")?,
+            [ADD, atom("_NET_WM_STATE_DEMANDS_ATTENTION")?, 0, PAGER, 0],
+        );
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
             .map_err(failed)?
             .check()
             .map_err(failed)

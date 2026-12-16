@@ -72,7 +72,7 @@ impl Windows {
         profile: &Profile,
     ) -> Result<Self, String> {
         let mut counts = Self::default();
-        for (_, class) in classified(display, members, profile)? {
+        for (_, class) in classified(display, members, profile, true)? {
             match class {
                 WindowClass::Main => counts.main += 1,
                 WindowClass::Popup => counts.popup += 1,
@@ -90,24 +90,40 @@ pub fn main_windows(
     members: &[Process],
     profile: &Profile,
 ) -> Result<Vec<u32>, String> {
-    Ok(classified(display, members, profile)?
+    Ok(classified(display, members, profile, true)?
         .into_iter()
         .filter(|(_, class)| *class == WindowClass::Main)
         .map(|(window, _)| window)
         .collect())
 }
 
-/// The application's mapped windows, each with the class the profile gives it.
+/// The application's main windows, mapped or not: a window manager may keep one the application
+/// asked to show from being mapped, as i3 does with a window it opens on a workspace not shown.
+pub fn main_windows_mapped_or_not(
+    display: &Display,
+    members: &[Process],
+    profile: &Profile,
+) -> Result<Vec<u32>, String> {
+    Ok(classified(display, members, profile, false)?
+        .into_iter()
+        .filter(|(_, class)| *class == WindowClass::Main)
+        .map(|(window, _)| window)
+        .collect())
+}
+
+/// The application's windows, the mapped ones only when `mapped`, each with the class the
+/// profile gives it.
 fn classified(
     display: &Display,
     members: &[Process],
     profile: &Profile,
+    mapped: bool,
 ) -> Result<Vec<(u32, WindowClass)>, String> {
     let pids: HashSet<u32> = members.iter().map(|p| p.pid).collect();
     let mut application: HashMap<u32, bool> = HashMap::new();
     let mut windows = Vec::new();
     for window in display.windows()? {
-        if !window.mapped || !pids.contains(&window.pid) {
+        if (mapped && !window.mapped) || !pids.contains(&window.pid) {
             continue;
         }
         let ours = *application.entry(window.pid).or_insert_with(|| {
