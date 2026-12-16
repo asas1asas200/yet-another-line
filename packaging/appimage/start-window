@@ -7,6 +7,21 @@
 # The window uses the GTK and WebKit the image carries, set up by the GTK plugin's hook. WebKit
 # finds its helper programs by paths relative to the working directory, which the GTK plugin made
 # of /usr in its library, so the window runs in usr/.
+#
+# The graphics drivers' shader caches of the window's WebKit go into the window's own cache folder,
+# which Wipe removes with it (docs/reset.md), unless the user placed them for every program; a
+# Fresh-install run found Mesa's in the home after a Wipe. The window keeps GTK's own settings, such
+# as the file chooser's, in memory rather than in the desktop's settings store (dconf), whose files
+# in the home and the runtime folder Wipe would not know to be yal's; GTK takes the desktop's look
+# from the X server's settings, which this leaves alone. The programs yal starts get none of this:
+# they start from the environment the AppImage was started with.
 . "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+case "${XDG_CACHE_HOME:-}" in
+/*) cache=$XDG_CACHE_HOME/app.yal.launcher ;;
+*) cache=$HOME/.cache/app.yal.launcher ;;
+esac
+export MESA_SHADER_CACHE_DIR="${MESA_SHADER_CACHE_DIR:-$cache}"
+export __GL_SHADER_DISK_CACHE_PATH="${__GL_SHADER_DISK_CACHE_PATH:-$cache}"
+export GSETTINGS_BACKEND="${GSETTINGS_BACKEND:-memory}"
 cd "$APPDIR/usr" || exit 1
 exec "$APPDIR/usr/bin/yal-launcher"

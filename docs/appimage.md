@@ -146,8 +146,16 @@ help, it does three things before it runs anything:
 
 Then it runs the image's `yal` with the command it was given, or `start-window`, which adds the
 GTK plugin's variables (GTK's modules and schemas inside the image, the X11 backend, the Adwaita
-theme) and starts the window in `usr/`, since the GTK plugin rewrote the paths of WebKit's helper
-programs in its library to be relative to the working directory.
+theme), puts the graphics drivers' shader caches of the window in the window's own cache folder
+(`MESA_SHADER_CACHE_DIR`, `__GL_SHADER_DISK_CACHE_PATH`, unless the user set them), which Wipe
+removes (`docs/reset.md`), keeps GTK's own settings in memory rather than in the desktop's settings
+store (`GSETTINGS_BACKEND=memory`, unless the user set it), whose files Wipe would not know to be
+yal's, and starts the window in `usr/`, since the GTK plugin rewrote the paths of WebKit's helper
+programs in its library to be relative to the working directory. GTK takes the desktop's look from
+the X server's settings, which this leaves alone. The GTK plugin's variables come first: they read
+the desktop's colour scheme from its portal or, without one, with `gsettings`, which makes dconf's
+file of the session in the runtime folder (`dconf/user`), as any program that reads the desktop's
+settings does.
 
 The runtime also passes two file descriptors on to what it starts: a pipe, and the directory where
 it mounted the image. It keeps the image mounted while any process holds that pipe, so the window
