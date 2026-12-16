@@ -34,7 +34,11 @@ nothing of it is left running, and the command fails with `session/no-window`; w
 fails too, the command fails with `session/stop-failed` and the Supervisor goes on looking after
 what is left. An application that ends before it shows a window fails it with
 `session/exited-early`. A `yal start` while the application runs starts nothing and asks it to show
-its window (`event=shown`).
+its window (`event=shown`). The Supervisor starts the application only while no Provisioning and no
+reset holds the Environment's Provisioning lock, which it holds itself for the moment the
+application starts: one that came between the start's Provisioning and the Supervisor fails the
+start with `session/environment-busy`, and one that comes after finds the application running
+(`docs/reset.md`).
 
 ```bash
 yal show

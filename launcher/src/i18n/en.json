@@ -231,6 +231,10 @@
         "message": "The application could not be started.",
         "remedy": "Try again. If it happens again, report it with the details."
       },
+      "session/environment-busy": {
+        "message": "yal is changing the Environment, so the application cannot start now.",
+        "remedy": "Wait until the install, Repair or reset that runs has finished, then start the application again."
+      },
       "session/no-window": {
         "message": "The application did not show a window in time, so it was stopped.",
         "remedy": "Try again. On a slow computer, allow it more time with the session.start_timeout setting."

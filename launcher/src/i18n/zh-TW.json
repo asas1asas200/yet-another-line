@@ -231,6 +231,10 @@
         "message": "無法啟動應用程式。",
         "remedy": "請再試一次。若問題反覆發生，請附上詳細資訊回報。"
       },
+      "session/environment-busy": {
+        "message": "yal 正在變更環境，所以現在無法啟動應用程式。",
+        "remedy": "請等正在進行的安裝、修復或重設完成後，再啟動應用程式。"
+      },
       "session/no-window": {
         "message": "應用程式未在時限內顯示視窗，因此已將其停止。",
         "remedy": "請再試一次。若電腦較慢，請透過 session.start_timeout 設定延長等待時間。"

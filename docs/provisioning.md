@@ -112,8 +112,15 @@ fills them.
 
 Every Wine process yal starts gets the launch environment yal was started with, without
 `WINEARCH`, `WINELOADER`, `WINESERVER` and `WINEDLLPATH`, which would make it use files other than
-the Runtime's own, and with `WINEPREFIX`, `WINEDEBUG=-all` and `WINEDLLOVERRIDES` set
-(`crates/yal/src/childenv.rs`).
+the Runtime's own, and with `WINEPREFIX`, `WINEDEBUG=-all`, `WINEDLLOVERRIDES`, the Environment's
+cache folder as `XDG_CACHE_HOME` and NVIDIA's shader cache in it set (`crates/yal/src/childenv.rs`,
+`docs/session.md`).
+
+A Provisioning that is to change the Environment, `yal provision` and a reset's, refuses while the
+application runs or a Supervisor holds the Environment, as one that is about to start it does; a
+`yal start` that finds another start's Supervisor there leaves the Environment to it. The
+application, in turn, does not start while a Provisioning or a reset holds the Environment's
+Provisioning lock (`session/environment-busy`, `docs/session.md`).
 
 ## Registry changes
 

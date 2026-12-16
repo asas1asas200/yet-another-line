@@ -194,6 +194,12 @@ The application could not be started.
 
 **What to do:** Try again. If it happens again, report it with the reason.
 
+### `session/environment-busy`
+
+yal is changing the Environment, so the application cannot start now.
+
+**What to do:** Wait until the install, Repair or reset that runs has finished, then start the application again.
+
 ### `session/no-window`
 
 The application did not show a window in time, so it was stopped.

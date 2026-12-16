@@ -1525,12 +1525,20 @@ fn provision_when(
     // Wine's processes keep their caches there (`childenv::CACHE`), Provisioning's too.
     let _ = fs::create_dir_all(environment.dir.join(crate::childenv::CACHE));
     // The Session's programs are not waited for: they end only when the application is stopped.
-    if !procs::members(&environment.prefix()).is_empty() {
+    // A Supervisor that holds the Environment counts as well: it is about to start the
+    // application, which waits for no Provisioning (`session::launch`), or has just ended it.
+    let members = !procs::members(&environment.prefix()).is_empty();
+    if members || crate::session::supervised(paths, name) {
         return match when_running {
             WhenRunning::Skip => Ok(()),
-            WhenRunning::Refuse => Err(Failure::new(
+            WhenRunning::Refuse if members => Err(Failure::new(
                 codes::PROVISION_PREFIX_BUSY,
                 "the application runs: stop it with `yal stop` first",
+            )),
+            WhenRunning::Refuse => Err(Failure::new(
+                codes::PROVISION_PREFIX_BUSY,
+                "the application is starting or ending under its Supervisor: stop it with \
+                 `yal stop`, or try again in a moment",
             )),
         };
     }

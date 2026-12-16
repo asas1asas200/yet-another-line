@@ -144,16 +144,54 @@ fn classified(
     Ok(windows)
 }
 
+/// How long a launch tries for the Environment's Provisioning lock before it gives up.
+const LAUNCH_LOCK_TIME: Duration = Duration::from_secs(1);
+
+/// Holds the Environment's Provisioning lock for the moment the application starts: a Provisioning
+/// or a reset that holds it changes the Environment now, and the application does not start under
+/// it; one that takes it after finds the application's first program running and leaves the
+/// Environment alone (`provision.rs`, `reset.rs`). A `yal start` lets go of the lock before it asks
+/// its Supervisor to start the application, so only a Provisioning that came in between holds it.
+fn hold_environment(environment: &Environment) -> Result<std::fs::File, Failure> {
+    let busy = |why: String| Failure::new(codes::SESSION_ENVIRONMENT_BUSY, why);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(environment.provision_lock())
+        .map_err(|e| busy(format!("the Environment's lock: {}", e.kind())))?;
+    let deadline = Instant::now() + LAUNCH_LOCK_TIME;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(busy(
+                    "a Provisioning or a reset is changing the Environment".into(),
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(busy(format!("the Environment's lock: {}", e.kind())));
+            }
+        }
+    }
+}
+
 /// Starts the application's entry point under the Runtime's Wine, with the clean child
 /// environment and `extra`, which Wine's processes alone get (the input method's, ticket 22), and
 /// no standard streams: its output is not the Session's log, which holds Structural signals only.
-/// The caller reaps the returned process.
+/// It starts only while it holds the Environment ([`hold_environment`]); once started, its first
+/// program is in the process table, where a Provisioning or a reset looks. The caller reaps the
+/// returned process. A failure names no path: it goes into the session log.
 pub fn launch(
     wine: &Path,
     environment: &Environment,
     profile: &Profile,
     extra: &[(&'static str, OsString)],
 ) -> Result<Child, Failure> {
+    let _held = hold_environment(environment)?;
     // Wine's processes keep their caches there (`childenv::CACHE`); a driver that does not make
     // its folder itself finds it.
     let _ = std::fs::create_dir_all(environment.dir.join(childenv::CACHE));
@@ -177,7 +215,7 @@ pub fn launch(
     command.spawn().map_err(|e| {
         Failure::new(
             codes::SESSION_START_FAILED,
-            format!("{}: {e}", wine.display()),
+            format!("the Runtime's Wine could not be started: {}", e.kind()),
         )
     })
 }
@@ -458,11 +496,7 @@ pub fn stop(
         if Instant::now() >= deadline {
             return Err(Failure::new(
                 codes::SESSION_STOP_FAILED,
-                format!(
-                    "{} processes of {} are still running",
-                    left.len(),
-                    prefix.display()
-                ),
+                format!("{} processes of the Session are still running", left.len()),
             ));
         }
         signal_members(prefix, &left, Signal::KILL);
@@ -473,6 +507,41 @@ pub fn stop(
 #[cfg(test)]
 mod tests {
     use super::value_in_answer;
+
+    #[test]
+    fn the_application_does_not_start_while_a_provisioning_or_a_reset_holds_the_environment() {
+        use crate::environment::Environment;
+        let dir = tempfile::tempdir().unwrap();
+        let environment = Environment {
+            name: "default".into(),
+            dir: dir.path().to_owned(),
+        };
+        let held = std::fs::File::create(environment.provision_lock()).unwrap();
+        held.lock().unwrap();
+        let start = std::time::Instant::now();
+        let err = super::hold_environment(&environment).unwrap_err();
+        assert_eq!(err.code, crate::codes::SESSION_ENVIRONMENT_BUSY);
+        assert!(!err.reason.contains('/'), "a path in {}", err.reason);
+        // It tried for a moment, and no longer.
+        assert!(
+            start.elapsed() >= super::LAUNCH_LOCK_TIME,
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(
+            start.elapsed() < super::LAUNCH_LOCK_TIME * 3,
+            "{:?}",
+            start.elapsed()
+        );
+        drop(held);
+        let mine = super::hold_environment(&environment).unwrap();
+        // Held while the application starts: a Provisioning that comes now waits.
+        assert!(crate::environment::lock_held(&environment.provision_lock()));
+        drop(mine);
+        assert!(!crate::environment::lock_held(
+            &environment.provision_lock()
+        ));
+    }
 
     #[test]
     fn the_version_is_read_from_what_reg_query_prints() {

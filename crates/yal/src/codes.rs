@@ -155,6 +155,9 @@ registry! {
     SESSION_START_FAILED: "session/start-failed" =>
         "The application could not be started.",
         "Try again. If it happens again, report it with the reason.";
+    SESSION_ENVIRONMENT_BUSY: "session/environment-busy" =>
+        "yal is changing the Environment, so the application cannot start now.",
+        "Wait until the install, Repair or reset that runs has finished, then start the application again.";
     SESSION_NO_WINDOW: "session/no-window" =>
         "The application did not show a window in time, so it was stopped.",
         "Try again. On a slow computer, allow it more time with `yal config set session.start_timeout SECONDS`.";
