@@ -128,20 +128,22 @@ the tests. Without one, its fetch fails at once and asks no resolver for the nam
 ## The application's version
 
 The installed application's version is read as its App profile says (`docs/app-profile.md`), at
-every Session's start and end. A Supervisor reads it from the Prefix's registry files as it starts,
-as the last Session left them; once a start's first main window shows, or at once for a Session it
-adopts, it reads it again through the wine server, with Wine's own `reg query` (from outside the
-application's processes, ADR 0002, and marked as yal's own, so that it is no member of the
-Session): an application that updates itself as it starts, as LINE does, changes the value in the
-wine server first, and the files show the change only when the server writes them out. The start
-is answered once that read is done, so that the start's status, and the status after it, tell the
-version the Session runs. As the Session ends, when the wine server has written the registry out,
-the Supervisor reads the files again.
+every Session's start, and at its end when the Supervisor sees it end. A Supervisor reads it from
+the Prefix's registry files as it starts, as the last Session left them; once a start's first main
+window shows, or at once for a Session it adopts, it reads it again through the wine server, with
+Wine's own `reg query` (from outside the application's processes, ADR 0002, and marked as yal's own,
+so that it is no member of the Session): an application that updates itself as it starts, as LINE
+does, changes the value in the wine server first, and the files show the change only when the server
+writes them out. The start is answered once that read is done, so that the start's status, and the
+status after it, tell the version the Session runs. As the Session ends, when the wine server has
+written the registry out, the Supervisor reads the files again.
 
 Each change is a session log event, `event=version`, with `read` (`start` or `end`), the new
 `version`, the `previous` one, and what the list in use says of the new one (`compatibility`,
 `advisory`). The status the Supervisor publishes carries the version it read last; without a
-Supervisor, `yal status` reads the registry files.
+Supervisor, `yal status` reads the registry files. A version the application writes later in a
+Session, as an updater might once its window shows, shows at the Session's end; a Supervisor that
+is killed, as at a logout, reads no end, and the next start reads the version anew.
 
 `yal status` reports what the list in use says of the installed version with the selected Runtime
 (`application.compatibility`: `works`, `broken`, `untested`, `unknown` when the version cannot be
