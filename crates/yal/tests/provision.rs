@@ -264,6 +264,15 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
             "no shortcut in {place}: {shortcuts:?}"
         );
     }
+    // Wine ran as yal's one Windows user, not as the Bench's user: the only profile beside
+    // Wine's shared one is that user's, so a run under another Unix name finds the same data.
+    let mut profiles: Vec<String> = fs::read_dir(f.prefix().join("drive_c/users"))
+        .expect("users")
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    profiles.sort();
+    assert_eq!(profiles, ["Public", yal::environment::WINDOWS_USER]);
     // The Prefix's personal folders are its own: none is a link to the Host's.
     for user in fs::read_dir(f.prefix().join("drive_c/users"))
         .expect("users")

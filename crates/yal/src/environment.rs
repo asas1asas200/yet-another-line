@@ -17,6 +17,11 @@ use crate::registry::Hive;
 pub const DEFAULT: &str = "default";
 /// The setting that names an Environment's App profile; `*` is the Environment's name.
 pub const PROFILE_SETTING: &str = "environment.*.profile";
+/// The Windows user every Wine process of a Prefix runs as, whoever runs yal. Wine names the
+/// user's profile (`C:\users\NAME`, with the application's data in it) after `USER`, so a Prefix
+/// used under another Unix user name, moved to another account or started by another tool would
+/// otherwise get a second, empty profile and seem to have lost the application's data.
+pub const WINDOWS_USER: &str = "user";
 
 /// The key of the profile setting for one Environment.
 pub fn profile_key(name: &str) -> String {
@@ -79,22 +84,12 @@ impl Environment {
         Hive::read(&self.prefix().join("system.reg")).unwrap_or_default()
     }
 
-    /// The Windows user's profile directory in the Prefix (`C:\users\NAME`): the one named after
-    /// the Unix user, else the only one there is.
+    /// The profile directory of the Windows user every Wine process of the Prefix runs as
+    /// ([`WINDOWS_USER`]), when it exists. A profile under another name is never taken for it:
+    /// Wine would not look there.
     fn user_profile(&self) -> Option<PathBuf> {
-        let users = self.prefix().join("drive_c/users");
-        if let Some(user) = std::env::var_os("USER")
-            && users.join(&user).is_dir()
-        {
-            return Some(users.join(user));
-        }
-        let mut found: Vec<PathBuf> = fs::read_dir(&users)
-            .ok()?
-            .filter_map(Result::ok)
-            .filter(|e| e.file_name() != "Public" && e.path().is_dir())
-            .map(|e| e.path())
-            .collect();
-        (found.len() == 1).then(|| found.remove(0))
+        let profile = self.prefix().join("drive_c/users").join(WINDOWS_USER);
+        profile.is_dir().then_some(profile)
     }
 
     /// Where a Windows path of the Prefix lies on the Host. `%LOCALAPPDATA%`, `%APPDATA%` and
@@ -353,7 +348,9 @@ mod tests {
         let (_dir, env) = environment();
         let local = env
             .prefix()
-            .join("drive_c/users/someone/AppData/Local/YalStandIn/bin");
+            .join("drive_c/users")
+            .join(WINDOWS_USER)
+            .join("AppData/Local/YalStandIn/bin");
         fs::create_dir_all(&local).unwrap();
         fs::write(local.join("stand-in-launcher.exe"), b"MZ").unwrap();
         fs::create_dir_all(env.prefix().join("drive_c/users/Public")).unwrap();
@@ -370,9 +367,30 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_is_the_fixed_windows_users_and_no_other() {
+        let (_dir, env) = environment();
+        let users = env.prefix().join("drive_c/users");
+        // A profile under another name, as a Wine run under another user name left it, is not
+        // taken for the one Wine uses now.
+        fs::create_dir_all(users.join("someone/AppData/Local/LINE/bin")).unwrap();
+        fs::create_dir_all(users.join("Public")).unwrap();
+        assert_eq!(env.host_path(r"%LOCALAPPDATA%\LINE\bin"), None);
+        assert_eq!(env.host_place(r"%LOCALAPPDATA%\LINE\Data"), None);
+        fs::create_dir_all(users.join(WINDOWS_USER).join("AppData/Local/LINE/bin")).unwrap();
+        assert_eq!(
+            env.host_path(r"%LOCALAPPDATA%\LINE\bin").unwrap(),
+            users.join(WINDOWS_USER).join("AppData/Local/LINE/bin")
+        );
+    }
+
+    #[test]
     fn a_path_still_to_be_made_is_placed_after_the_parts_that_exist() {
         let (_dir, env) = environment();
-        let local = env.prefix().join("drive_c/users/someone/AppData/Local");
+        let local = env
+            .prefix()
+            .join("drive_c/users")
+            .join(WINDOWS_USER)
+            .join("AppData/Local");
         fs::create_dir_all(local.join("line")).unwrap();
         assert_eq!(env.host_path(r"%LOCALAPPDATA%\LINE\Data"), None);
         assert_eq!(

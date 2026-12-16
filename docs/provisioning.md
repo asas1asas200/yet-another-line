@@ -83,6 +83,13 @@ place outside the Prefix that is left all the same is turned into a folder. An i
 desktop shortcut therefore stays in the Prefix. Which folders are shared with the Host is the
 Shared folders step's to decide (ticket 25).
 
+Every Wine process yal starts in a Prefix runs as one Windows user, `user` (`USER` and `LOGNAME`
+are set to it), whoever runs yal. Wine names the user's profile, `C:\users\NAME`, where the
+application keeps its data, after `USER`; a Prefix used under another Unix user name, moved to
+another account or started by another tool would otherwise get a second, empty profile, and the
+application would seem to have lost its data, LINE its login among it. yal looks for the
+application in that one profile only.
+
 The pinned Runtime is built without the menu builder (`winemenubuilder.exe`), so with it the
 switches change nothing; a distribution's Wine, used as a System runtime, has it, and starts it
 whenever a program saves a shortcut into the Start menu or onto the desktop, as installers do. The

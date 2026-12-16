@@ -10,6 +10,8 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::environment::WINDOWS_USER;
+
 /// The environment yal was launched with, when something changed it before yal ran: its
 /// `NAME=value` entries, each ended by a NUL byte, written as lowercase hexadecimal. A long one is
 /// split: this variable holds the first [`PART`] digits, and `YAL_LAUNCH_ENVIRONMENT_1`,
@@ -204,9 +206,10 @@ pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
 /// own, or another architecture: Wine never gets them from the launch environment.
 const NOT_PASSED_TO_WINE: &[&str] = &["WINEARCH", "WINELOADER", "WINESERVER", "WINEDLLPATH"];
 
-/// The variables every Wine process of a Prefix gets: the Prefix, quiet debug output, and Wine's
-/// menu builder off, so Wine writes no menu entries or file associations on the Host. `overrides`
-/// are further DLL overrides (`name,name=` form), put before the menu builder's.
+/// The variables every Wine process of a Prefix gets: the Prefix, quiet debug output, Wine's menu
+/// builder off, so Wine writes no menu entries or file associations on the Host, and one Windows
+/// user ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it.
+/// `overrides` are further DLL overrides (`name,name=` form), put before the menu builder's.
 pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsString)> {
     let overrides = if overrides.is_empty() {
         "winemenubuilder.exe=d".to_owned()
@@ -217,6 +220,8 @@ pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsSt
         ("WINEPREFIX", prefix.as_os_str().to_owned()),
         ("WINEDEBUG", "-all".into()),
         ("WINEDLLOVERRIDES", overrides.into()),
+        ("USER", WINDOWS_USER.into()),
+        ("LOGNAME", WINDOWS_USER.into()),
     ]
 }
 
@@ -390,6 +395,22 @@ mod tests {
             "WINEDLLOVERRIDES",
             "mscoree,mshtml=;winemenubuilder.exe=d".into()
         )));
+    }
+
+    #[test]
+    fn every_wine_process_of_a_prefix_runs_as_the_same_windows_user() {
+        let vars = wine_variables(Path::new("/p"), "");
+        assert!(vars.contains(&("USER", WINDOWS_USER.into())));
+        assert!(vars.contains(&("LOGNAME", WINDOWS_USER.into())));
+        // Whoever starts it, the command names the same user: Wine names the profile after it.
+        let command = wine_command("wine", Path::new("/p"), "");
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        for name in ["USER", "LOGNAME"] {
+            assert!(
+                envs.contains(&(OsStr::new(name), Some(OsStr::new(WINDOWS_USER)))),
+                "{name}"
+            );
+        }
     }
 
     #[test]

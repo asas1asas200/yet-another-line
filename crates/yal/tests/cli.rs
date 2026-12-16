@@ -272,9 +272,11 @@ fn status_watch_reports_now_and_again_only_on_a_change() {
     let quiet = yal::status::WATCH_INTERVAL * 3;
     assert_eq!(watch.next(quiet), None, "a record without a change");
     // Something changes: the application's entry point appears in the Environment's Prefix.
-    let bin = dirs.root().join(
-        "data/environments/default/prefix/drive_c/users/someone/AppData/Local/YalStandIn/bin",
-    );
+    let bin = dirs
+        .root()
+        .join("data/environments/default/prefix/drive_c/users")
+        .join(yal::environment::WINDOWS_USER)
+        .join("AppData/Local/YalStandIn/bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("stand-in-launcher.exe"), "MZ").unwrap();
     let second = watch
