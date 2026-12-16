@@ -81,7 +81,10 @@ pub fn managed_runtime(bench: &Bench) -> PathBuf {
     );
     let served = bench.www().join(pin.url.trim_start_matches("https://"));
     fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-    std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+    // A Bench that serves it already, such as a Fixture's, serves it as it is.
+    if !served.exists() {
+        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+    }
     let run = Run::from(
         bench
             .command(yal_binary())
