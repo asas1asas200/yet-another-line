@@ -324,6 +324,24 @@ The desktop has no system tray, so the application's icon has nowhere to appear.
 
 **What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.
 
+### `host/input-method`
+
+No input method runs, so text can be typed in the application only as the keyboard's layout gives it.
+
+**What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); yal sets Wine up for it at the next start of the application.
+
+### `host/xim`
+
+The input method's XIM server does not answer, so the application cannot use the input method.
+
+**What to do:** Have the input method serve XIM, which Wine needs: fcitx5 does unless its XIM frontend is turned off, and ibus does when it starts with `--xim`. Then start the application again.
+
+### `host/ibus-xim`
+
+ibus runs without its XIM server, which the application needs to use it.
+
+**What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
+
 ### `host/disk-space`
 
 There is not enough free disk space to install what the application needs.
@@ -348,7 +366,7 @@ The Environment was not made ready by this build of yal with the selected Runtim
 
 A Provisioning step is not satisfied.
 
-**What to do:** Run `yal provision` to apply it.
+**What to do:** Run `yal provision` to apply it; while the application runs, it is applied when the application starts again.
 
 ### `environment/application`
 

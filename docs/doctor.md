@@ -108,6 +108,30 @@ A system tray: an XEmbed tray of the Host's on the X display (a Tray bridge that
 - **When it fails:** The desktop has no system tray, so the application's icon has nowhere to appear.
 - **What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.
 
+## `host/input-method`
+
+An input method of the desktop's, fcitx5 or ibus or one yal does not know, by its XIM server on the X display or its process there, or the one `input.method` names, running: the one yal sets Wine up for (`docs/input.md`).
+
+- **Severity:** info
+- **When it fails:** No input method runs, so text can be typed in the application only as the keyboard's layout gives it.
+- **What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); yal sets Wine up for it at the next start of the application.
+
+## `host/xim`
+
+The XIM server of the input method yal sets Wine up for: its selection on the X display has an owner. Wine's X11 driver reaches input methods through XIM only. Unknown when the display does not answer in time.
+
+- **Severity:** warning
+- **When it fails:** The input method's XIM server does not answer, so the application cannot use the input method.
+- **What to do:** Have the input method serve XIM, which Wine needs: fcitx5 does unless its XIM frontend is turned off, and ibus does when it starts with `--xim`. Then start the application again.
+
+## `host/ibus-xim`
+
+While ibus is the input method yal sets Wine up for: ibus-daemon was started with its XIM server (`--xim`).
+
+- **Severity:** warning
+- **When it fails:** ibus runs without its XIM server, which the application needs to use it.
+- **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
+
 ## `host/disk-space`
 
 Free disk space where yal keeps its data, for what Provisioning still has to download and install.
@@ -138,7 +162,7 @@ Each Provisioning step's check, one finding per step (`step`).
 
 - **Severity:** warning
 - **When it fails:** A Provisioning step is not satisfied.
-- **What to do:** Run `yal provision` to apply it.
+- **What to do:** Run `yal provision` to apply it; while the application runs, it is applied when the application starts again.
 
 ## `environment/application`
 

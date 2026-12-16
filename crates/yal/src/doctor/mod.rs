@@ -18,6 +18,7 @@ use std::cell::OnceCell;
 use std::time::Duration;
 
 use crate::codes::{self, Code};
+use crate::config::Config;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::provision;
@@ -145,6 +146,7 @@ pub struct Context<'a> {
     display: OnceCell<Result<host::Display, String>>,
     bus: OnceCell<Result<zbus::blocking::Connection, String>>,
     survey: OnceCell<Result<provision::Context<'a>, Failure>>,
+    input: OnceCell<(crate::input::Chosen, crate::input::Desktop)>,
 }
 
 impl std::fmt::Debug for Context<'_> {
@@ -164,6 +166,7 @@ impl<'a> Context<'a> {
             display: OnceCell::new(),
             bus: OnceCell::new(),
             survey: OnceCell::new(),
+            input: OnceCell::new(),
         }
     }
 
@@ -177,6 +180,17 @@ impl<'a> Context<'a> {
         self.display.get_or_init(|| {
             let name = std::env::var("DISPLAY").unwrap_or_default();
             within(&format!("the X display {name}"), host::Display::open)
+        })
+    }
+
+    /// The input method yal sets Wine up for and the desktop it found it on, looked at once for
+    /// every check, its XIM servers asked of the display only when that answered in time.
+    pub fn input(&self) -> &(crate::input::Chosen, crate::input::Desktop) {
+        self.input.get_or_init(|| {
+            let display = self.display().as_ref().ok().map(|d| &d.display);
+            let desktop = crate::input::look(display);
+            let config = Config::load(self.paths).ok();
+            (crate::input::chosen(config.as_ref(), &desktop), desktop)
         })
     }
 
@@ -293,6 +307,27 @@ pub const CHECKS: &[Check] = &[
         about: "A system tray: an XEmbed tray of the Host's on the X display (a Tray bridge that holds the selection is none), or, while the Tray bridge is on (`tray.bridge`), a StatusNotifierItem host registered with the watcher on the session bus.",
         packages: &[],
         run: host::tray,
+    },
+    Check {
+        code: codes::HOST_INPUT_METHOD,
+        severity: Severity::Info,
+        about: "An input method of the desktop's, fcitx5 or ibus or one yal does not know, by its XIM server on the X display or its process there, or the one `input.method` names, running: the one yal sets Wine up for (`docs/input.md`).",
+        packages: &[],
+        run: host::input_method,
+    },
+    Check {
+        code: codes::HOST_XIM,
+        severity: Severity::Warning,
+        about: "The XIM server of the input method yal sets Wine up for: its selection on the X display has an owner. Wine's X11 driver reaches input methods through XIM only. Unknown when the display does not answer in time.",
+        packages: &[],
+        run: host::xim,
+    },
+    Check {
+        code: codes::HOST_IBUS_XIM,
+        severity: Severity::Warning,
+        about: "While ibus is the input method yal sets Wine up for: ibus-daemon was started with its XIM server (`--xim`).",
+        packages: &[],
+        run: host::ibus_xim,
     },
     Check {
         code: codes::HOST_DISK_SPACE,

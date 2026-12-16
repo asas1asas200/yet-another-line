@@ -7,6 +7,7 @@ use super::distro::Package;
 use super::{Context, Finding};
 use crate::bus::{Served, owned, served};
 use crate::config::Config;
+use crate::input::{Found, Method};
 use crate::x11::TrayOwner;
 
 /// The oldest C library yal supports: the floor the AppImage is built for.
@@ -425,6 +426,64 @@ pub fn tray(cx: &Context) -> Vec<Finding> {
             "the session bus or the X display could not be asked",
         )],
     }
+}
+
+pub fn input_method(cx: &Context) -> Vec<Finding> {
+    let (chosen, desktop) = cx.input();
+    let setting = crate::input::METHOD_SETTING;
+    vec![match (chosen.method, chosen.method_detected) {
+        (Method::None, false) => Finding::skipped(format!("no input method, as {setting} says")),
+        (Method::None, true) => match desktop.found() {
+            Found::Other(server) => Finding::passed(format!(
+                "an input method yal does not know answers as @server={server}"
+            )),
+            Found::Unknown => Finding::unknown(
+                "the X display could not be asked, and no input method's process runs on it",
+            ),
+            _ => Finding::failed("no input method runs"),
+        },
+        (method, true) => Finding::passed(format!("{} runs", method.name())),
+        (method, false) if desktop.runs(method) => {
+            Finding::passed(format!("{}, as {setting} says, runs", method.name()))
+        }
+        (method, false) => Finding::failed(format!(
+            "{}, as {setting} says, does not run",
+            method.name()
+        )),
+    }]
+}
+
+pub fn xim(cx: &Context) -> Vec<Finding> {
+    let (chosen, desktop) = cx.input();
+    let Some(server) = chosen.method.xim_server() else {
+        return vec![Finding::skipped("no input method to reach")];
+    };
+    vec![match desktop.answers(chosen.method) {
+        Some(true) => Finding::passed(format!("the XIM server @server={server} answers")),
+        Some(false) => Finding::failed(format!(
+            "the XIM server @server={server} of {} does not answer",
+            chosen.method.name()
+        )),
+        None => Finding::unknown("the X display could not be asked for its XIM servers"),
+    }]
+}
+
+pub fn ibus_xim(cx: &Context) -> Vec<Finding> {
+    let (chosen, desktop) = cx.input();
+    if chosen.method != Method::Ibus {
+        return vec![Finding::skipped("ibus is not the input method")];
+    }
+    // Whether its XIM server answers decides; how ibus-daemon was started only explains a failure:
+    // a desktop may start ibus's XIM server apart from the daemon, as GNOME on Wayland does.
+    vec![match (desktop.answers(Method::Ibus), desktop.ibus) {
+        (Some(true), _) => Finding::passed("ibus's XIM server answers"),
+        (Some(false), Some(false)) => Finding::failed("ibus-daemon runs without --xim"),
+        (Some(false), Some(true)) => {
+            Finding::failed("ibus-daemon runs with --xim, but its XIM server does not answer")
+        }
+        (Some(false), None) => Finding::failed("ibus does not run on this display"),
+        (None, _) => Finding::unknown("the X display could not be asked for its XIM servers"),
+    }]
 }
 
 /// What is kept free beside what Provisioning needs.
