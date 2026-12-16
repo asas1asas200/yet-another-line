@@ -1123,10 +1123,16 @@ impl Bench {
             stopped.extend(procs::stop(&[pid], || vec![pid], procs::GRACE));
             let _ = child.wait();
         }
-        // Anything the session's processes started on their way out, such as XWayland.
-        let late = self.processes();
-        stopped.extend(self.stop_members(&late));
-        let left = self.processes();
+        // Anything the session's processes started on their way out, such as XWayland, and what
+        // that started in turn: swept again while any is left, a few times at the most.
+        let mut left = self.processes();
+        for _ in 0..5 {
+            if left.is_empty() {
+                break;
+            }
+            stopped.extend(self.stop_members(&left));
+            left = self.processes();
+        }
         let unmounted = unmount_inside(&self.dir);
         // What is still mounted inside would lose its files to the removal: the directory stays.
         let mounted = mounts_inside(&self.dir);
