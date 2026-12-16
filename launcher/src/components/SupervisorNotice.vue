@@ -9,7 +9,7 @@ import type { YalState } from '../composables/yal'
  * the AppImage was replaced while it ran, and offers to restart it (docs/appimage.md). The
  * restart leaves the application running; it waits while another action is under way.
  */
-const props = defineProps<{ yal: YalState; flow: FlowState }>()
+const props = defineProps<{ yal: YalState; flow: FlowState; held?: string }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
@@ -17,9 +17,10 @@ const version = computed(() => props.yal.status['supervisor.version'] ?? '')
 const otherAction = computed(() =>
   (Object.keys(props.flow.busy) as Activity[]).some((a) => a !== 'restart' && props.flow.busy[a]),
 )
-const why = computed(() =>
-  props.flow.busy.restart || otherAction.value ? t('action.why.wait') : '',
-)
+const why = computed(() => {
+  if (props.flow.busy.restart || otherAction.value) return t('action.why.wait')
+  return props.held ?? ''
+})
 </script>
 
 <template>
@@ -34,7 +35,7 @@ const why = computed(() =>
             color="primary"
             variant="flat"
             :loading="flow.busy.restart"
-            :disabled="flow.busy.restart || otherAction"
+            :disabled="flow.busy.restart || otherAction || !!held"
             data-testid="supervisor-restart"
             @click="emit('run', 'restart')"
           >

@@ -68,6 +68,21 @@ export interface Runtimes {
   use(choice: string): Promise<boolean>
 }
 
+const kept = new WeakMap<Adapter, Runtimes>()
+
+/**
+ * The window's Runtimes of `adapter`: one for the window's life, so that an update goes on, and is
+ * shown, when the Settings are closed and opened again.
+ */
+export function runtimesFor(adapter: Adapter): Runtimes {
+  let runtimes = kept.get(adapter)
+  if (!runtimes) {
+    runtimes = createRuntimes(adapter)
+    kept.set(adapter, runtimes)
+  }
+  return runtimes
+}
+
 export function createRuntimes(adapter: Adapter): Runtimes {
   const state = reactive<RuntimesState>({
     runtimes: undefined,

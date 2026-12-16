@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import ProgressLine from '../../components/ProgressLine.vue'
 import { failureText } from '../../composables/failureText'
-import { createRuntimes, type RuntimeEntry } from '../../composables/runtime'
+import { resetFor } from '../../composables/reset'
+import { runtimesFor, type RuntimeEntry } from '../../composables/runtime'
 import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 
@@ -17,7 +18,9 @@ import { formatBytes } from '../../format/bytes'
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
-const runtimes = createRuntimes(props.adapter)
+// The window's, not this tab's: an update goes on, and is shown, when the Settings open again.
+const runtimes = runtimesFor(props.adapter)
+const reset = resetFor(props.adapter)
 const selection = createSetting(props.adapter, 'runtime.selected')
 const path = ref('')
 
@@ -102,6 +105,7 @@ function keptAbout(entry: RuntimeEntry): string {
 const busy = computed(() => {
   if (runtimes.state.busy === 'update') return t('settings.runtime.updating')
   if (runtimes.state.busy) return t('settings.saving')
+  if (reset.state.running) return t('action.why.reset')
   if (runtimes.state.loading) return t('settings.loading')
   return ''
 })
@@ -149,7 +153,8 @@ async function rollback(): Promise<void> {
 }
 
 onMounted(() => {
-  void runtimes.load()
+  // A change that runs asks for the list again once it is done.
+  if (!runtimes.state.busy) void runtimes.load()
   void selection.load()
 })
 </script>

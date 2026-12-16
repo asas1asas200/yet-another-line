@@ -66,7 +66,8 @@
       "unknown": "yal 無法判斷目前的狀態。",
       "noYal": "無法啟動 yal 指令。",
       "provisioning": "安裝正在進行中。",
-      "wait": "請等候進行中的操作完成。"
+      "wait": "請等候進行中的操作完成。",
+      "reset": "正在重設：請等它完成。"
     }
   },
   "steps": {
@@ -593,6 +594,41 @@
       "noPrevious": "沒有保留更新前的執行環境。",
       "rollbackGeneric": "回復到上次更新前的執行環境",
       "followingRecommended": "已選擇建議的執行環境。"
+    },
+    "maintenance": {
+      "runs": "應用程式正在執行：以下每一項都會先停止它。",
+      "working": "正在重設…",
+      "repair": {
+        "title": "修復",
+        "text": "重新執行每個安裝步驟，不移除任何東西。",
+        "button": "修復",
+        "stopButton": "停止並修復",
+        "done": "已修復。"
+      },
+      "reinstall": {
+        "title": "重新安裝",
+        "text": "重新安裝應用程式的程式檔案，保留它的資料和您的設定。",
+        "button": "重新安裝",
+        "stopButton": "停止並重新安裝",
+        "done": "已重新安裝。"
+      },
+      "wipe": {
+        "title": "清除",
+        "text": "移除 yal 放在這台電腦上的所有東西，包括應用程式與它的資料；除非您選擇一併移除，否則保留設定。",
+        "button": "清除…",
+        "stopButton": "停止並清除…",
+        "done": "已移除 yal 放在這台電腦上的所有東西。"
+      },
+      "confirm": {
+        "title": "要清除嗎？",
+        "text": "應用程式和它的資料（包括您的登入資訊）會從這台電腦移除，而且無法復原。",
+        "settings": "也移除我的設定",
+        "cancel": "取消",
+        "buttonAll": "全部移除",
+        "buttonKeep": "移除設定以外的所有東西"
+      },
+      "waitRuntime": "正在變更執行環境：請等它完成。",
+      "waitInstall": "yal 正在安裝應用程式：請等它完成。"
     }
   }
 }

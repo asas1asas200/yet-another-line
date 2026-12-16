@@ -66,7 +66,8 @@
       "unknown": "yal cannot tell the state.",
       "noYal": "The yal command could not be started.",
       "provisioning": "An installation is under way.",
-      "wait": "Wait for the action under way to finish."
+      "wait": "Wait for the action under way to finish.",
+      "reset": "A reset is under way: wait until it has finished."
     }
   },
   "steps": {
@@ -593,6 +594,41 @@
       "noPrevious": "No Runtime is kept from before an update.",
       "rollbackGeneric": "Go back to the Runtime from before the last update",
       "followingRecommended": "The recommended Runtime is selected already."
+    },
+    "maintenance": {
+      "runs": "The application runs: each of these stops it first.",
+      "working": "Resetting…",
+      "repair": {
+        "title": "Repair",
+        "text": "Applies every installation step again and removes nothing.",
+        "button": "Repair",
+        "stopButton": "Stop and repair",
+        "done": "Repaired."
+      },
+      "reinstall": {
+        "title": "Reinstall",
+        "text": "Replaces the application's program files with a fresh install and keeps its data and your settings.",
+        "button": "Reinstall",
+        "stopButton": "Stop and reinstall",
+        "done": "Reinstalled."
+      },
+      "wipe": {
+        "title": "Wipe",
+        "text": "Removes everything yal put on this computer, the application and its data with it, and keeps your settings unless you choose to remove them too.",
+        "button": "Wipe…",
+        "stopButton": "Stop and wipe…",
+        "done": "Everything yal put on this computer is removed."
+      },
+      "confirm": {
+        "title": "Wipe?",
+        "text": "The application and its data, your login among them, are removed from this computer. This cannot be undone.",
+        "settings": "Also remove my settings",
+        "cancel": "Cancel",
+        "buttonAll": "Remove everything",
+        "buttonKeep": "Remove all but the settings"
+      },
+      "waitRuntime": "A change of the Runtime is under way: wait until it has finished.",
+      "waitInstall": "yal is installing the application: wait until it has finished."
     }
   }
 }

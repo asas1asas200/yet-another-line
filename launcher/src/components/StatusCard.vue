@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { mdiAlertCircleOutline } from '@mdi/js'
 import type { Adapter } from '../adapter/types'
 import type { Activity, FlowState } from '../composables/flow'
+import { resetFor } from '../composables/reset'
 import type { YalState } from '../composables/yal'
 import ActionBar from './ActionBar.vue'
 import CompatibilityAdvisory from './CompatibilityAdvisory.vue'
@@ -28,6 +29,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
+
+/** Why the actions wait: a reset of the Settings' Maintenance runs; '' when none does. */
+const held = computed(() =>
+  props.adapter && resetFor(props.adapter).state.running ? t('action.why.reset') : '',
+)
 
 /** Steps are worth showing while something is done or failed, not for a run of checks alone. */
 const showSteps = computed(
@@ -63,6 +69,7 @@ const showSteps = computed(
           class="mt-4"
           :yal="yal"
           :flow="flow"
+          :held="held"
           @run="(a) => emit('run', a)"
         />
         <div v-if="yal.lost" class="text-body-small mt-2" data-testid="status-lost">
@@ -99,7 +106,13 @@ const showSteps = computed(
       </template>
     </v-card-text>
     <v-card-actions class="px-4 pb-4">
-      <ActionBar :yal="yal" :flow="flow" :settled="settled" @run="(a) => emit('run', a)" />
+      <ActionBar
+        :yal="yal"
+        :flow="flow"
+        :settled="settled"
+        :held="held"
+        @run="(a) => emit('run', a)"
+      />
     </v-card-actions>
   </v-card>
 </template>

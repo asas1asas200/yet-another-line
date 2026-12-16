@@ -7,8 +7,9 @@ import type { YalState } from '../composables/yal'
 /**
  * The one primary action that follows the state (Install, Start, Show), and Stop beside Show
  * while a Session runs. A button that cannot be used stays in place, disabled, and says why.
+ * `held` says why every action waits, as while a reset runs; '' when nothing holds them.
  */
-const props = defineProps<{ yal: YalState; flow: FlowState; settled: boolean }>()
+const props = defineProps<{ yal: YalState; flow: FlowState; settled: boolean; held?: string }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
@@ -39,7 +40,15 @@ function enabled(action: Activity, label: string, disabled = false): Button {
   return { action, label, loading: false, disabled, why: disabled ? t('action.why.wait') : '' }
 }
 
-const primary = computed<Button>(() => {
+/** A button as `held` leaves it: one that could be used waits, and says why. */
+function hold(button: Button): Button {
+  if (!props.held || button.loading || button.disabled) return button
+  return { ...button, disabled: true, why: props.held }
+}
+
+const primary = computed<Button>(() => hold(primaryButton()))
+
+function primaryButton(): Button {
   const flow = props.flow.busy
   const state = props.yal.status.state
   if (flow.install) return busy('install', t('action.installing'))
@@ -57,13 +66,13 @@ const primary = computed<Button>(() => {
     return enabled('show', t('action.show'), flow.stop || flow.restart)
   }
   return none(t('status.state.unknown'), false, t('action.why.unknown'))
-})
+}
 
 const stop = computed<Button | null>(() => {
   const flow = props.flow.busy
   if (flow.stop) return busy('stop', t('action.stopping'))
   if (checking.value || props.yal.status.state !== 'running') return null
-  return enabled('stop', t('action.stop'), flow.install || flow.restart)
+  return hold(enabled('stop', t('action.stop'), flow.install || flow.restart))
 })
 
 function press(button: Button): void {

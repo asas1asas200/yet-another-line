@@ -1763,3 +1763,225 @@ for (const lang of LANGUAGES) {
     })
   })
 }
+
+/** The reason the tooltip of `area` gives, as a person hovering it reads it. */
+async function reasonAt(page: Page, area: string): Promise<string | null> {
+  const at = page.getByTestId(area)
+  await page.mouse.move(0, 0)
+  await at.hover()
+  const id = await at.getAttribute('aria-describedby')
+  return id === null ? null : page.locator(`[id="${id}"]`).textContent()
+}
+
+async function openMaintenance(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-maintenance').click()
+  await expect(page.getByTestId('panel-maintenance')).toBeVisible()
+}
+
+const resetLine = (level: string, state: string): string => `@@reset level=${level} state=${state}`
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+
+  test.describe(`Maintenance, in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test('Maintenance shows the three levels with what each keeps and removes, and repairs with its progress', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'reset repair': {
+            script: [
+              { out: resetLine('repair', 'started') },
+              { out: '@@progress step=install done=0 total=0' },
+              { hold: 'repair' },
+              { out: resetLine('repair', 'done') },
+            ],
+          },
+        }),
+      )
+      await openMaintenance(page)
+      for (const level of ['repair', 'reinstall', 'wipe']) {
+        await expect(page.getByTestId(`reset-${level}-text`)).toHaveText(
+          t(`settings.maintenance.${level}.text`),
+        )
+        await expect(page.getByTestId(`reset-${level}-button`)).toHaveText(
+          t(`settings.maintenance.${level}.button`),
+        )
+      }
+      await expect(page.getByTestId('reset-runs')).toHaveCount(0)
+      await page.getByTestId('reset-repair-button').click()
+      await reached(page, 'repair')
+      await expect(page.getByTestId('reset-reinstall-button')).toBeDisabled()
+      await expect
+        .poll(() => reasonAt(page, 'reset-reinstall-area'))
+        .toBe(t('settings.maintenance.working'))
+      await expect(page.getByTestId('progress')).toBeVisible()
+      await release(page, 'repair')
+      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.repair.done'))
+      expect(await count(page, 'reset repair')).toBe(1)
+      await expect(page.getByTestId('reset-reinstall-button')).toBeEnabled()
+    })
+
+    test('while the application runs, each level says it stops it first, and does', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'reset reinstall --stop': {
+            lines: [resetLine('reinstall', 'started'), resetLine('reinstall', 'done')],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openMaintenance(page)
+      await expect(page.getByTestId('reset-runs')).toHaveText(t('settings.maintenance.runs'))
+      await expect(page.getByTestId('reset-reinstall-button')).toHaveText(
+        t('settings.maintenance.reinstall.stopButton'),
+      )
+      await page.getByTestId('reset-reinstall-button').click()
+      expect(await count(page, 'reset reinstall --stop')).toBe(1)
+      await expect(page.getByTestId('reset-done')).toHaveText(
+        t('settings.maintenance.reinstall.done'),
+      )
+    })
+
+    test('Wipe asks a second time, explicitly, and takes the settings only when asked', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'reset wipe': {
+            lines: [resetLine('wipe', 'started'), resetLine('wipe', 'done')],
+          },
+          'reset wipe --settings': {
+            lines: [resetLine('wipe', 'started'), resetLine('wipe', 'done')],
+          },
+        }),
+      )
+      await openMaintenance(page)
+      await page.getByTestId('reset-wipe-button').click()
+      await expect(page.getByTestId('wipe-confirm-text')).toHaveText(
+        t('settings.maintenance.confirm.text'),
+      )
+      await page.getByTestId('wipe-cancel').click()
+      await expect(page.getByTestId('wipe-confirm-text')).toHaveCount(0)
+      expect(await count(page, 'reset wipe')).toBe(0)
+      expect(await count(page, 'reset wipe --settings')).toBe(0)
+      // Without the settings, and the button says so.
+      await page.getByTestId('reset-wipe-button').click()
+      await expect(page.getByTestId('wipe-confirmed')).toHaveText(
+        t('settings.maintenance.confirm.buttonKeep'),
+      )
+      await page.getByTestId('wipe-confirmed').click()
+      await expect.poll(() => count(page, 'reset wipe')).toBe(1)
+      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.wipe.done'))
+      expect(await count(page, 'reset wipe --settings')).toBe(0)
+      // With them, asked for, and the button says so.
+      await page.getByTestId('reset-wipe-button').click()
+      await page.getByTestId('wipe-settings').locator('input').check()
+      await expect(page.getByTestId('wipe-confirmed')).toHaveText(
+        t('settings.maintenance.confirm.buttonAll'),
+      )
+      await page.getByTestId('wipe-confirmed').click()
+      await expect.poll(() => count(page, 'reset wipe --settings')).toBe(1)
+      expect(await count(page, 'reset wipe')).toBe(1)
+      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.wipe.done'))
+    })
+
+    test('a reset goes on while the Settings are closed, the main view and the Runtime wait for it, and it is shown when they open again', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'reset repair': {
+            script: [
+              { out: resetLine('repair', 'started') },
+              { hold: 'repair' },
+              { out: resetLine('repair', 'done') },
+            ],
+          },
+          'runtime list': { lines: [] },
+        }),
+      )
+      await openMaintenance(page)
+      await page.getByTestId('reset-repair-button').click()
+      await reached(page, 'repair')
+      // The Runtime's changes wait, and say why.
+      await page.getByTestId('tab-runtime').click()
+      await expect(page.getByTestId('runtime-use-recommended')).toBeDisabled()
+      await expect
+        .poll(() => reasonAt(page, 'runtime-use-recommended-area'))
+        .toBe(t('action.why.reset'))
+      // Closed, the main view's action waits, and says why.
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('settings')).toBeHidden()
+      await expect(page.getByTestId('action-primary')).toBeDisabled()
+      await expect.poll(() => reasonAt(page, 'action-primary-area')).toBe(t('action.why.reset'))
+      // Opened again, the reset is still shown as under way.
+      await openMaintenance(page)
+      await expect(page.getByTestId('reset-repair-button')).toBeDisabled()
+      await expect(page.getByTestId('reset-working')).toBeVisible()
+      await release(page, 'repair')
+      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.repair.done'))
+      expect(await count(page, 'reset repair')).toBe(1)
+      await expect(page.getByTestId('reset-reinstall-button')).toBeEnabled()
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('action-primary')).toBeEnabled()
+    })
+
+    test('while yal installs the levels wait and say why, and while the state is not known each stops the application first', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'reset repair --stop': {
+            lines: [resetLine('repair', 'started'), resetLine('repair', 'done')],
+          },
+        }),
+        status: [STATUS.provisioning],
+      })
+      await openMaintenance(page)
+      await expect(page.getByTestId('reset-repair-button')).toBeDisabled()
+      await expect
+        .poll(() => reasonAt(page, 'reset-repair-area'))
+        .toBe(t('settings.maintenance.waitInstall'))
+      await pushStatus(page, statusLine({ state: 'unknown' }))
+      await expect(page.getByTestId('reset-repair-button')).toBeEnabled()
+      await expect(page.getByTestId('reset-repair-button')).toHaveText(
+        t('settings.maintenance.repair.stopButton'),
+      )
+      // It is not said to run: only that a reset stops it first.
+      await expect(page.getByTestId('reset-runs')).toHaveCount(0)
+      await page.getByTestId('reset-repair-button').click()
+      await expect.poll(() => count(page, 'reset repair --stop')).toBe(1)
+      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.repair.done'))
+    })
+
+    test('a reset that fails says why', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'reset repair': {
+            exitCode: 1,
+            lines: [
+              resetLine('repair', 'started'),
+              '@@error code=reset/failed message="Something could not be removed." reason="the logs could not be removed: permission denied"',
+            ],
+          },
+        }),
+      )
+      await openMaintenance(page)
+      await page.getByTestId('reset-repair-button').click()
+      await expect(page.getByTestId('reset-failure')).toContainText(
+        t('error.codes.reset/failed.message'),
+      )
+      await expect(page.getByTestId('reset-done')).toHaveCount(0)
+    })
+  })
+}

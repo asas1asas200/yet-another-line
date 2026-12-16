@@ -198,6 +198,21 @@ effect when the application restarts. The status summary names the system's Wine
 path as such, says the list does not know them, that the application runs on the Runtime it
 started with until it restarts, and the update the list recommends.
 
+Maintenance holds the reset levels (`docs/reset.md`): Repair, Reinstall and Wipe, each with one
+sentence on what it keeps and removes and a button that runs `yal reset`. While the application
+runs, the tab says so; whenever the status does not say it is stopped or not installed, each button
+says it stops it first and runs the level with `--stop`. Wipe asks a second time, in a dialog that
+says what goes and that it cannot be undone, with a box to tick for the settings to go too
+(`--settings`) and a button that says what it removes, everything or all but the settings; until
+then nothing is done. While a level runs, the buttons are disabled, say why, and its progress
+shows; a level done says so, and one that failed shows the error code's message. The levels also
+wait, and say why, while yal installs the application or a change of the Runtime runs.
+
+A reset, and a change of the Runtime, belong to the window rather than to the Settings: closed and
+opened again, the Settings show one still under way, and its end. While a reset runs, the main
+view's actions, the Supervisor notice's restart and the Runtime's changes are disabled and say
+why.
+
 ## Words
 
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that
