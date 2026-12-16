@@ -230,6 +230,32 @@ The Supervisor was sent a request it does not understand.
 
 **What to do:** Send one of the requests the control socket takes: subscribe, start, show or stop.
 
+## compatibility
+
+### `compatibility/no-address`
+
+This build of yal has no address to fetch the Compatibility list from, so it never fetches one.
+
+**What to do:** Use a release of yal, which fetches the list from the project; this build goes by the list it carries.
+
+### `compatibility/fetch-off`
+
+Fetching the Compatibility list is switched off.
+
+**What to do:** Switch it on in the General settings or with `yal config set compatibility.fetch true`, then try again.
+
+### `compatibility/fetch-failed`
+
+The Compatibility list could not be fetched.
+
+**What to do:** Check the network connection and any proxy settings, then try again; meanwhile yal goes by the list it has.
+
+### `compatibility/open-failed`
+
+The download page could not be opened.
+
+**What to do:** Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.
+
 ## host
 
 ### `host/architecture`

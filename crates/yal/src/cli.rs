@@ -11,7 +11,10 @@ use crate::environment::DEFAULT;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
-use crate::{appimage, childenv, control, doctor, places, provision, runtime, supervisor, version};
+use crate::{
+    appimage, childenv, compatibility, control, doctor, places, provision, runtime, supervisor,
+    version,
+};
 
 /// yal installs and runs the official LINE for Windows client through Wine.
 ///
@@ -72,6 +75,14 @@ pub enum Command {
     /// Show where yal keeps its configuration, data, cache and logs, and the disk space each
     /// takes: every place at once, then each again once measured.
     Paths,
+    /// Show the Compatibility list in use: which versions of the application work with which
+    /// Runtimes, and the newest yal. Also whether and from where yal fetches a newer list, once a
+    /// day unless `compatibility.fetch` is off, and what the last fetch came to.
+    Compatibility {
+        /// What to do instead of showing it.
+        #[command(subcommand)]
+        action: Option<CompatibilityCommand>,
+    },
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -99,6 +110,17 @@ pub enum ConfigCommand {
         /// The new value.
         value: String,
     },
+}
+
+/// `yal compatibility`.
+#[derive(Debug, Subcommand)]
+pub enum CompatibilityCommand {
+    /// Fetch the Compatibility list now: one HTTPS request that carries nothing that identifies
+    /// you. A newer list becomes the one in use; another is ignored, and the record says why.
+    Fetch,
+    /// Open the download page of the newest yal the list names in your web browser. Nothing is
+    /// downloaded.
+    OpenDownloadPage,
 }
 
 /// `yal runtime`.
@@ -205,6 +227,19 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         Command::Paths => {
             places::report(&Paths::from_env()?, out);
             Ok(())
+        }
+        Command::Compatibility { action } => {
+            let paths = Paths::from_env()?;
+            match action {
+                None => {
+                    compatibility::report(&paths, out);
+                    Ok(())
+                }
+                Some(CompatibilityCommand::Fetch) => compatibility::fetch_now(&paths, out),
+                Some(CompatibilityCommand::OpenDownloadPage) => {
+                    compatibility::open_download_page(&paths, out)
+                }
+            }
         }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
         Command::RestartSupervisor => {

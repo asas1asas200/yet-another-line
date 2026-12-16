@@ -39,6 +39,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::appimage;
 use crate::codes::{self, Code};
+use crate::compatibility;
 use crate::compositor::{self, Ask, Compositor, Held, Means};
 use crate::config::Config;
 use crate::environment::Environment;
@@ -360,6 +361,9 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         &mut log,
     );
     drop(from_notifications);
+    // Whether the daily fetch of the Compatibility list runs, as the setting is now; the fetch
+    // reads the setting again each time it looks.
+    log.write(&event(name, "compatibility").field("fetch", compatibility::fetching(paths)));
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -394,6 +398,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         rules,
         bringing: None,
         compositor_quiet: None,
+        daily: compatibility::fetch::Daily::new(),
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -729,6 +734,8 @@ struct Supervisor {
     bringing: Option<Look>,
     /// Until when the Supervisor asks the compositor nothing, after a question it did not answer.
     compositor_quiet: Option<Instant>,
+    /// The daily fetch of the Compatibility list.
+    daily: compatibility::fetch::Daily,
 }
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
@@ -1058,6 +1065,13 @@ impl Supervisor {
         self.children
             .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
         self.follow_notifications();
+        if let Some(attempt) = self.daily.tick(&self.paths) {
+            self.log.write(
+                &event(&self.name, "compatibility")
+                    .field("outcome", attempt.outcome.map_or("", |o| o.name()))
+                    .field("reason", attempt.reason),
+            );
+        }
         let (record, members, windows) = self.status();
         self.publish(&record);
         let unmapped = windows.is_some_and(|w| w.main == 0);

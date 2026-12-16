@@ -7,6 +7,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MUSL_TARGET=x86_64-unknown-linux-musl
+# The builds the check tests are a development build, which fetches the Compatibility list from an
+# address only a Bench's local server answers, and a release build given no address, which never
+# fetches (docs/compatibility.md); an address set for other builds is not theirs.
+unset YAL_COMPATIBILITY_URL
 # Every part reads build output from one place, even when the caller set its own target dir.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YAL="$CARGO_TARGET_DIR/$MUSL_TARGET/release/yal"
@@ -59,7 +63,7 @@ part "test assets" scripts/fetch-test-assets
 part "rust tests" cargo test --workspace --locked
 part "static build of yal" cargo build --release --locked -p yal --target "$MUSL_TARGET"
 part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
-    cargo test --locked -p yal --test static_binary -- --ignored
+    cargo test --locked -p yal --test static_binary --test compatibility -- --ignored
 part "command tests on the static binary" env YAL_TEST_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test cli --test runtime --test runtime_pinned --test provision \
     --test doctor \

@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use super::fetch::{self, Attempt, DAY, Outcome};
 use super::*;
 use crate::runtime::manifest::{self, Manifest};
 
@@ -297,6 +298,32 @@ fn a_fetched_list_is_used_only_while_it_was_published_later_than_the_built_in_on
         assert_eq!(chosen.source, Source::BuiltIn);
         assert_eq!(chosen.list, built_in);
     }
+}
+
+#[test]
+fn the_daily_fetch_is_due_a_day_after_the_last_attempt_began() {
+    let now = Time::parse("2026-12-16T12:00:00Z").unwrap();
+    let began = |seconds_ago: i64| Attempt {
+        began: Time(now.0.checked_add_signed(-seconds_ago).unwrap()),
+        outcome: Some(Outcome::Failed),
+        reason: String::new(),
+    };
+    assert!(fetch::due(None, now));
+    assert!(!fetch::due(Some(&began(0)), now));
+    assert!(!fetch::due(Some(&began(DAY as i64 - 1)), now));
+    assert!(fetch::due(Some(&began(DAY as i64)), now));
+    assert!(fetch::due(Some(&began(3 * DAY as i64)), now));
+    // An attempt cut short counts as one.
+    let cut = Attempt {
+        outcome: None,
+        ..began(60)
+    };
+    assert!(!fetch::due(Some(&cut), now));
+    // A clock put back a little waits; one that seems to lie more than a day ahead does not hold
+    // the fetch back for good.
+    assert!(!fetch::due(Some(&began(-3600)), now));
+    assert!(!fetch::due(Some(&began(-(DAY as i64))), now));
+    assert!(fetch::due(Some(&began(-(DAY as i64) - 1)), now));
 }
 
 #[test]

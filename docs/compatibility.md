@@ -1,0 +1,122 @@
+# The Compatibility list
+
+The Compatibility list is data the project publishes that says which versions of an application
+work with which Runtimes, which Runtime yal recommends, and which yal is the newest. LINE updates
+itself whenever it starts, and has stopped working on a Wine version within a day of a release;
+the list is how yal tells a user, after such an update, whether the version they now run is known
+to work, and what to do when it is not. The code is `crates/yal/src/compatibility/`.
+
+## The list
+
+The list's source is `compatibility/list.json` at the top of the repository, the one file that
+holds it. yal carries it, built in, and the project publishes it at the address yal builds are
+given (below). It is JSON, described by the published schema `compatibility/schema.json` (JSON
+Schema, draft 07):
+
+| Field | Meaning |
+|---|---|
+| `schema` | The format's version, `1`. A yal reads only lists of a schema it understands; a change that an older yal could not read takes a new schema, published at an address of its own. |
+| `published` | When the list was published, `YYYY-MM-DDTHH:MM:SSZ` in UTC. Of two lists, the one published later is the newer; a list's age counts from it. |
+| `recommended` | The identifier of the Runtime yal recommends, one of `runtimes`. |
+| `runtimes` | The Runtimes the list knows, each as the Runtime manifest names one (`docs/runtime.md`): `id`, `wine`, `url` (HTTPS), `sha256`, `size`, `unpacked` (optional) and `root`. |
+| `applications` | By App profile identifier (`line`, `stand-in`), the versions of that application the list knows, each an object of: |
+| `applications.*[].version` | The version exactly as the App profile reads it from the registry. |
+| `applications.*[].status` | By Runtime identifier, `works`, `broken` or `untested`. A Runtime not named here is untested with this version. |
+| `applications.*[].advisory` | Optional: what a user of the version does while it is broken: `update-yal` (a newer yal works with it), `switch-runtime` (the recommended Runtime works with it), or `wait` (nothing works with it yet). |
+| `yal` | Optional: the newest yal, `version` (`MAJOR.MINOR.PATCH`) and `download`, the HTTPS page a user downloads it from. |
+
+yal reads a list as the schema says, and refuses what the schema cannot say: a Runtime listed
+twice; a recommended Runtime, or a version's status for a Runtime, that the list does not list; a
+version of one application named twice; and a publication time that is no date, such as the 30th
+of February. It reads fields the schema does not name and ignores them, so that a later list of
+the same schema can add fields without leaving older yal builds behind; the schema itself names
+every field, so that the source cannot carry a misspelt one.
+
+`scripts/check` holds the source to the schema: `launcher/tests/unit/compatibility.test.ts`
+validates `compatibility/list.json` against `compatibility/schema.json` with a JSON Schema
+validator (Ajv), and checks the schema against the shared vectors
+`crates/yal/tests/vectors/compatibility.json`, lists that the schema and yal each accept or
+refuse; yal's reader is held to the same vectors by its unit tests
+(`crates/yal/src/compatibility/tests.rs`), which also check that the built-in list reads, that its
+Runtimes are the manifest's, and that it names no yal newer than the build that carries it.
+
+### What a version's status means
+
+The status of the installed version is the list's entry for that version and the selected
+Runtime: `works`, `broken`, or `untested`. A version the list does not name, an application it has
+no entry for, and a Runtime it does not know, such as the System runtime or a Wine at a path of
+the user's, are all untested: the project has not tried them. The advisory comes only with a
+broken version.
+
+### Publishing a list
+
+1. Edit `compatibility/list.json`: add or change the versions, and set `published` to the time of
+   publication, later than the list it replaces.
+2. Run `scripts/check`, which validates it against the schema.
+3. Publish the file at the address the builds were given. yal takes it at its next fetch: within
+   a day while the application runs, or when the user asks.
+
+A list whose `published` is not later than the one a yal uses is ignored by that yal, so a list is
+published with a new time even when only one entry changed.
+
+## Which list yal uses
+
+yal uses the newest list it has: the fetched copy, kept in yal's cache directory
+(`<cache>/compatibility/list.json`), while it was published later than the built-in one, and the
+built-in one otherwise, as after an update of yal that carries a newer list. A kept copy that no
+longer reads as the schema says is passed over.
+
+`yal compatibility` reports the list in use, in a `compatibility` record (`docs/records.md`): where
+it came from (`source`, `built-in` or `fetched`), when it was published and its age in whole days,
+the address this build fetches from, whether it fetches (`fetch`: `on`, `off`, `unavailable` for a
+build without an address, `unknown` when the setting cannot be read), the last attempt to fetch it
+(`checked`, `outcome`, `reason`), and the newest yal it names (`newest`, `newer`, `download`).
+
+## Fetching
+
+```bash
+yal compatibility fetch
+```
+
+The fetch is one HTTPS GET of the address the build was given:
+
+- **When.** When the user asks, by this command; and at most
+  once a day from the Supervisor, which looks as it starts and every hour after whether a day has
+  passed since the last attempt began. An attempt is noted as it begins
+  (`<cache>/compatibility/fetch.toml`), so one cut short counts for the day too. Nothing else
+  fetches: not `yal status`, not Doctor, not the Launcher window by itself.
+- **What it sends.** No cookie (yal keeps none), no query, no conditional request (whose tag a
+  server could make unique to a user), and the client name `yal`, the same for every copy and
+  version of yal. The request carries the headers `Host`, `User-Agent: yal` and `Accept: */*`, and
+  nothing else. It follows no redirect: a server that redirects fails the fetch, so the request
+  goes to the address and nowhere else. A mirror (`YAL_DOWNLOAD_MIRROR`, `docs/runtime.md`) is
+  used only when it is on this machine, as for installers: what the list says decides which
+  Runtime yal offers to install.
+- **What it takes.** A list of at most 1 MiB, within 30 seconds. It becomes the one in use when it
+  reads as the schema says and was published later than the list in use (`outcome=updated`).
+  Otherwise it is ignored, and the reason is noted with the attempt and reported: a list that is
+  not newer (`not-newer`), one that does not read as the schema this yal understands says, or is
+  dated more than a day ahead of this computer's clock, which would keep it the newest for good
+  (`unusable`). A fetch that receives no list fails (`failed`, and the command fails with
+  `compatibility/fetch-failed`); its reason names the kind of failure only, never a proxy's
+  address, which can hold credentials.
+- **Turning it off.** The setting `compatibility.fetch` (`true` by default) turns every fetch off,
+  the user's own included: with it `false`, no request is made at all, and `yal compatibility
+  fetch` fails with `compatibility/fetch-off`. The Supervisor reads the setting each time it looks,
+  so a change takes effect without a restart.
+
+### The address
+
+The address is build-time configuration: `YAL_COMPATIBILITY_URL`, an `https://` address, in the
+environment of the build (`crates/yal/build.rs`). `scripts/build-appimage` passes it on to the
+build of the AppImage and checks that the image reports it (`docs/appimage.md`). A release build
+given no address, or an empty one, never fetches: `yal compatibility` says `fetch=unavailable`,
+`yal compatibility fetch` fails with `compatibility/no-address`, and the Supervisor makes no
+request.
+
+A development build (Cargo's `debug` profile) given none fetches from
+`https://compatibility.yal.invalid/compatibility-1.json`: a host under `.invalid`, which no network
+resolves, so that only a mirror on the same machine answers it, as a Bench's local server does for
+the tests. Without one, its fetch fails at once and asks no resolver for the name
+(`docs/runtime.md`). The tests of a build without an address run on the static release build
+(`crates/yal/tests/compatibility.rs`, run by `scripts/check`).

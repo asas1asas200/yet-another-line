@@ -84,6 +84,10 @@ options considered are in section 1.5 of the research document.
 To try a manifest before building it in, point `YAL_RUNTIME_MANIFEST` at a file in the same
 format. Tests use the same variable.
 
+The Compatibility list (`docs/compatibility.md`) names the same Runtimes with the same fields, and
+the same recommended one; a unit test keeps the built-in list and the manifest in step, so a moved
+pin is moved in `compatibility/list.json` too.
+
 ## Where things live
 
 | Location | What |

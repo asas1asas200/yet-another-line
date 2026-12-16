@@ -7,6 +7,9 @@
 #                                    target/appimage/yal-VERSION-x86_64.AppImage
 #   scripts/build-appimage COMMIT    builds COMMIT instead
 #
+# YAL_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
+# from (docs/compatibility.md); without it the image fetches none.
+#
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
 # allowed ones, none of LINE's), the build container's own downloads included, before it fetches
@@ -47,6 +50,8 @@ case "${1:-}" in
     fi
     export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
     : "${YAL_BUILD_ID:?the commit the source was exported from}"
+    # The address the image fetches the Compatibility list from, or none (docs/compatibility.md).
+    export YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}"
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
     name="yal-$version-x86_64.AppImage"
 
@@ -109,6 +114,15 @@ case "${1:-}" in
         exit 1
     fi
     echo "The image reports \"$reported\""
+    # It fetches the Compatibility list from the address it was given, and from none without one.
+    fetches=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$ROOT/out/$name" compatibility |
+        grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//')
+    if [ "$fetches" != "$YAL_COMPATIBILITY_URL" ]; then
+        echo "The image fetches the Compatibility list from \"$fetches\"," \
+            "not \"$YAL_COMPATIBILITY_URL\"" >&2
+        exit 1
+    fi
+    echo "The image fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
     exit 0
     ;;
 -*)
@@ -141,6 +155,7 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
 done
 docker run "${args[@]}" "${proxies[@]}" --network host "$IMAGE" scripts/build-appimage --fetch
 docker run "${args[@]}" --network none -e YAL_BUILD_ID="$commit" \
+    -e YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}" \
     -e YAL_HOST_HOME="$HOME" -e YAL_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage --build
 
 built=$(ls "$WORK"/out/*.AppImage)

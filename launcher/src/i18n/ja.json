@@ -226,6 +226,22 @@
         "message": "Supervisor が理解できない要求を受け取りました。",
         "remedy": "コントロールソケットが受け付ける要求（subscribe、start、show、stop）のいずれかを送ってください。"
       },
+      "compatibility/no-address": {
+        "message": "この yal のビルドには互換性リストの取得先がないため、リストを取得しません。",
+        "remedy": "プロジェクトからリストを取得する yal のリリース版を使ってください。このビルドは同梱のリストを使います。"
+      },
+      "compatibility/fetch-off": {
+        "message": "互換性リストの取得はオフになっています。",
+        "remedy": "「一般」設定でオンにしてから、もう一度お試しください。"
+      },
+      "compatibility/fetch-failed": {
+        "message": "互換性リストを取得できませんでした。",
+        "remedy": "ネットワーク接続とプロキシの設定を確認して、もう一度お試しください。それまで yal は手元のリストを使います。"
+      },
+      "compatibility/open-failed": {
+        "message": "ダウンロードページを開けませんでした。",
+        "remedy": "詳細に示されたページを、Web ブラウザーで直接開いてください。"
+      },
       "host/architecture": {
         "message": "このコンピューターのプロセッサーでは yal を実行できません。yal には 64 ビットの x86 プロセッサー（x86_64）が必要です。",
         "remedy": "64 ビットの x86 プロセッサーを搭載したコンピューターで yal を使ってください。"

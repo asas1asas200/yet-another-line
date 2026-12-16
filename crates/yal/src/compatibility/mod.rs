@@ -2,27 +2,51 @@
 //! data the project publishes that says which versions of an application work with which
 //! Runtimes, which Runtime yal recommends, and which yal is the newest.
 //!
-//! yal carries a copy, the repository's `compatibility/list.json`, and uses a copy kept in its
-//! cache instead while that copy is newer, of a schema this yal understands.
+//! yal carries a copy, the repository's `compatibility/list.json`. A fetched copy (`fetch`) is
+//! used instead while it is newer, of a schema this yal understands. `yal status` reports the
+//! installed application's version as the list in use judges it with the selected Runtime, and
+//! the newest yal it names; Doctor reports the same and the list's age.
 //!
 //! A list is JSON, described by the published schema `compatibility/schema.json`. yal reads it
 //! as the schema says, refuses what the schema cannot express (a Runtime named that the list does
 //! not list, a version named twice, a date that does not exist), and ignores fields it does not
 //! know, which a later list of the same schema may add.
 
+pub mod fetch;
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use serde::Deserialize;
 
+use crate::childenv;
+use crate::codes;
+use crate::config::Config;
+use crate::out::{Failure, Out};
 use crate::paths::Paths;
+use crate::records::Record;
 
 /// The schema this yal reads.
 pub const SCHEMA: u64 = 1;
 
 /// The copy this build carries: the repository's `compatibility/list.json`.
 pub const BUILT_IN: &str = include_str!("../../../../compatibility/list.json");
+
+/// The address this build fetches the list from, as the build was configured
+/// (`YAL_COMPATIBILITY_URL`, read by `build.rs`); empty when it was given none.
+const ADDRESS: &str = env!("YAL_COMPATIBILITY_URL");
+
+/// The address this build fetches the list from; `None` for a build that was given none, which
+/// never fetches.
+pub fn address() -> Option<&'static str> {
+    (!ADDRESS.is_empty()).then_some(ADDRESS)
+}
+
+/// The setting that turns the fetch off.
+pub const SETTING: &str = "compatibility.fetch";
 
 /// A time, in whole seconds since 1970-01-01 UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -540,6 +564,150 @@ fn choose(built_in: List, fetched: Option<List>) -> InUse {
             source: Source::BuiltIn,
         },
     }
+}
+
+/// The record kind of `yal compatibility`.
+pub const KIND: &str = "compatibility";
+
+/// Whether this yal fetches the list, as records say it: `on`, `off` (the setting is off),
+/// `unavailable` (the build names no address) or `unknown` (the setting cannot be read).
+pub fn fetching(paths: &Paths) -> &'static str {
+    if address().is_none() {
+        return "unavailable";
+    }
+    match Config::load(paths) {
+        Ok(config) if config.value(SETTING) == "true" => "on",
+        Ok(_) => "off",
+        Err(_) => "unknown",
+    }
+}
+
+/// The `compatibility` record: the list in use, whether and from where yal fetches it, the last
+/// attempt, and the newest yal it names.
+pub fn record(paths: &Paths) -> Record {
+    let now = Time::now();
+    let in_use = in_use(paths);
+    let attempt = fetch::last_attempt(paths);
+    let yal = in_use.list.yal.as_ref();
+    Record::new(KIND)
+        .field("source", in_use.source.name())
+        .field("published", in_use.list.published.to_string())
+        .field("age", in_use.list.published.days_until(now).to_string())
+        .field("address", address().unwrap_or_default())
+        .field("fetch", fetching(paths))
+        .field(
+            "checked",
+            attempt
+                .as_ref()
+                .map(|a| a.began.to_string())
+                .unwrap_or_default(),
+        )
+        .field(
+            "outcome",
+            attempt
+                .as_ref()
+                .and_then(|a| a.outcome)
+                .map_or("", fetch::Outcome::name),
+        )
+        .field(
+            "reason",
+            attempt
+                .as_ref()
+                .map(|a| a.reason.as_str())
+                .unwrap_or_default(),
+        )
+        .field(
+            "newest",
+            yal.map(|y| y.version.as_str()).unwrap_or_default(),
+        )
+        .field(
+            "newer",
+            match yal {
+                Some(yal) if newer_than_this(&yal.version) => "yes",
+                Some(_) => "no",
+                None => "",
+            },
+        )
+        .field(
+            "download",
+            yal.map(|y| y.download.as_str()).unwrap_or_default(),
+        )
+}
+
+/// `yal compatibility`: the list in use and its fetching.
+pub fn report(paths: &Paths, out: &mut Out) {
+    out.record(&record(paths));
+}
+
+/// `yal compatibility fetch`: fetches the list now, then reports as `yal compatibility` does.
+/// Fails without a request when the build names no address or the setting is off, and when no
+/// list was received; a list received and ignored is no failure, and the record says why.
+pub fn fetch_now(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
+    let attempt = match fetch::fetch(paths, fetch::When::Asked) {
+        Ok(attempt) => attempt,
+        Err(fetch::Refused::NoAddress) => {
+            return Err(Failure::new(
+                codes::COMPATIBILITY_NO_ADDRESS,
+                "this build was made without YAL_COMPATIBILITY_URL",
+            ));
+        }
+        Err(fetch::Refused::Off) => {
+            return Err(Failure::new(
+                codes::COMPATIBILITY_FETCH_OFF,
+                format!("{SETTING} is false"),
+            ));
+        }
+        // Not for a fetch the user asked for, which waits for another and is always due.
+        Err(fetch::Refused::NotDue | fetch::Refused::Busy) => {
+            return Err(Failure::new(
+                codes::INTERNAL_UNEXPECTED,
+                "a fetch asked for was taken for the daily one",
+            ));
+        }
+        Err(fetch::Refused::Failure(failure)) => return Err(failure),
+    };
+    out.record(&record(paths));
+    match attempt.outcome {
+        Some(fetch::Outcome::Failed) => Err(Failure::new(
+            codes::COMPATIBILITY_FETCH_FAILED,
+            attempt.reason,
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// `yal compatibility open-download-page`: opens the download page of the newest yal the list in
+/// use names, through the Host's opener (`xdg-open`) with the clean child environment, and does
+/// not wait for it. Nothing is downloaded: the user downloads from the page.
+pub fn open_download_page(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
+    let Some(yal) = in_use(paths).list.yal else {
+        return Err(Failure::new(
+            codes::COMPATIBILITY_OPEN_FAILED,
+            "the Compatibility list in use names no download page",
+        ));
+    };
+    let mut command = childenv::command("xdg-open", std::iter::empty::<(&str, &str)>());
+    command
+        .arg(&yal.download)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut child = command.spawn().map_err(|e| {
+        Failure::new(
+            codes::COMPATIBILITY_OPEN_FAILED,
+            format!(
+                "xdg-open could not be started ({e}); the page is {}",
+                yal.download
+            ),
+        )
+    })?;
+    // The opener may run for as long as the browser it started; it is left to itself, and a
+    // thread reaps it should this command still run when it ends.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    out.record(&Record::new(KIND).field("opened", &yal.download));
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,6 +1,13 @@
-//! Embeds the build identifier shown in `yal --version` and recorded in an Environment's stamp.
+//! Embeds the build identifier shown in `yal --version` and recorded in an Environment's stamp,
+//! and the address the build fetches the Compatibility list from (`docs/compatibility.md`).
 
 use std::process::Command;
+
+/// The address a development build (Cargo's `debug` profile) fetches the Compatibility list from
+/// when the build names none: a host under `.invalid`, which no network resolves, so that only a
+/// mirror on the same machine answers it, as a Bench's local server does for the tests. A release
+/// build that names none has no address and never fetches.
+const DEVELOPMENT_ADDRESS: &str = "https://compatibility.yal.invalid/compatibility-1.json";
 
 fn main() {
     println!("cargo:rerun-if-env-changed=YAL_BUILD_ID");
@@ -10,6 +17,25 @@ fn main() {
         .or_else(git_id)
         .unwrap_or_else(|| "unknown".to_owned());
     println!("cargo:rustc-env=YAL_BUILD_ID={id}");
+
+    // Set, even to nothing, the variable decides; unset, the profile does.
+    println!("cargo:rerun-if-env-changed=YAL_COMPATIBILITY_URL");
+    let address = match std::env::var("YAL_COMPATIBILITY_URL") {
+        Ok(address) => address,
+        Err(_) if std::env::var("PROFILE").as_deref() == Ok("debug") => {
+            DEVELOPMENT_ADDRESS.to_owned()
+        }
+        Err(_) => String::new(),
+    };
+    let usable = address.is_empty()
+        || (address.starts_with("https://")
+            && address.len() > "https://".len()
+            && !address.chars().any(|c| c.is_whitespace() || c.is_control()));
+    assert!(
+        usable,
+        "YAL_COMPATIBILITY_URL must be empty or an https:// address, not {address:?}"
+    );
+    println!("cargo:rustc-env=YAL_COMPATIBILITY_URL={address}");
 }
 
 /// The checkout's commit, with `.dirty` when the working tree has changes. The value is

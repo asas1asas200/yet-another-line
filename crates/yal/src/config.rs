@@ -119,6 +119,14 @@ pub const SETTINGS: &[Setting] = &[
         summary: "How many seconds starting the application may take before its first window \
                   shows; past that it is stopped and the start fails.",
     },
+    Setting {
+        key: crate::compatibility::SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: false,
+        summary: "Whether yal fetches the Compatibility list from the project, once a day and when \
+                  asked: one HTTPS request that carries nothing that identifies the user.",
+    },
 ];
 
 /// The names a `*` segment stands for that `config get` lists even when the file has none.

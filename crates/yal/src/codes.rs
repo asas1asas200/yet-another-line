@@ -173,6 +173,18 @@ registry! {
     SESSION_BAD_REQUEST: "session/bad-request" =>
         "The Supervisor was sent a request it does not understand.",
         "Send one of the requests the control socket takes: subscribe, start, show or stop.";
+    COMPATIBILITY_NO_ADDRESS: "compatibility/no-address" =>
+        "This build of yal has no address to fetch the Compatibility list from, so it never fetches one.",
+        "Use a release of yal, which fetches the list from the project; this build goes by the list it carries.";
+    COMPATIBILITY_FETCH_OFF: "compatibility/fetch-off" =>
+        "Fetching the Compatibility list is switched off.",
+        "Switch it on in the General settings or with `yal config set compatibility.fetch true`, then try again.";
+    COMPATIBILITY_FETCH_FAILED: "compatibility/fetch-failed" =>
+        "The Compatibility list could not be fetched.",
+        "Check the network connection and any proxy settings, then try again; meanwhile yal goes by the list it has.";
+    COMPATIBILITY_OPEN_FAILED: "compatibility/open-failed" =>
+        "The download page could not be opened.",
+        "Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.";
     HOST_ARCHITECTURE: "host/architecture" =>
         "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "Use yal on a computer with a 64-bit x86 processor.";

@@ -47,6 +47,16 @@ Both containers work in `/yal-build`, a directory no other build uses, so that t
 checked for any path of its build (below). Downloads are kept in `target/appimage-cache/` between
 builds; nothing that was built is.
 
+The address the image fetches the Compatibility list from is the build's configuration
+(`docs/compatibility.md`): `YAL_COMPATIBILITY_URL`, an `https://` address, in the environment of
+`scripts/build-appimage`, which passes it on to the build of `yal` and then checks that the image
+reports it (`yal compatibility`'s `address`). Without it the image fetches no list at all, and the
+build says so:
+
+```bash
+YAL_COMPATIBILITY_URL=https://example.org/yal/compatibility-1.json scripts/build-appimage
+```
+
 ### The tools, pinned
 
 The build container holds fixed releases of the AppImage tools, each checked against its SHA-256

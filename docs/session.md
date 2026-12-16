@@ -110,6 +110,15 @@ dropped. As it ends, the Supervisor removes its socket and releases its locks be
 closes the connections it has: a client whose request came too late gets no answer at all, and sends
 the request once more, to a new Supervisor.
 
+### The Compatibility list
+
+As it starts, the Supervisor notes whether it fetches the Compatibility list (`event=compatibility
+fetch=on|off|unavailable`), and it fetches it at most once a day, as it starts and, while the
+Session runs, whenever an hour has passed and a day has passed since the last attempt began, on a
+thread of its own; it reads the `compatibility.fetch` setting each time. What each attempt came to
+is noted (`event=compatibility outcome=updated|not-newer|unusable|failed reason=...`); the status
+then tells what the new list says.
+
 ### The Tray bridge
 
 Unless the `tray.bridge` setting is `false`, the Supervisor starts the Tray bridge before it starts
@@ -362,7 +371,8 @@ streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
 adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
-`window`, `started`, `show`, `stop`, `ended`, `supervisor-end`), its status records as they change,
+`window`, `started`, `show`, `compatibility`, `stop`, `ended`, `supervisor-end`), its status
+records as they change,
 without `unread`, so that the log does not keep when messages arrived, `stop` records and errors: Structural signals only, never a window's title or a program's output
 (ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
 on in a new one that begins with `event=log-continued`, so the newest records are the ones kept.
