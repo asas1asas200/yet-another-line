@@ -45,6 +45,9 @@ const trayBridge = (value: string, extra = 'restart=no'): string =>
 const compositorRules = (value: string, extra = 'restart=no'): string =>
   `@@config key=compositor.rules value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
+const shadowsHide = (value: string, extra = 'restart=no'): string =>
+  `@@config key=shadows.hide value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
+
 const notificationsMode = (value: string, extra = 'restart=no'): string =>
   `@@config key=notifications.mode value=${value} default=popups set=${value === 'popups' ? 'no' : 'yes'} ${extra}`
 
@@ -83,6 +86,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get tray.bridge': { lines: [trayBridge('true')] },
       'config get notifications.mode': { lines: [notificationsMode('popups')] },
       'config get compositor.rules': { lines: [compositorRules('true')] },
+      'config get shadows.hide': { lines: [shadowsHide('true')] },
       paths: PATHS,
       ...responses,
     },
@@ -107,6 +111,8 @@ const compositorSwitch = (page: Page) =>
   page.getByTestId('setting-compositor-rules').locator('input')
 const compositorMessagesOf = (page: Page) =>
   page.getByTestId('setting-compositor-rules').locator('.v-messages')
+const shadowsSwitch = (page: Page) => page.getByTestId('setting-shadows').locator('input')
+const shadowsMessagesOf = (page: Page) => page.getByTestId('setting-shadows').locator('.v-messages')
 const modeMessagesOf = (page: Page) =>
   page.getByTestId('setting-notifications').locator('.v-messages')
 
@@ -434,6 +440,69 @@ for (const lang of LANGUAGES) {
       await release(page, 'rules')
       await expect(compositorSwitch(page)).toBeEnabled()
       await expect(compositorSwitch(page)).not.toBeChecked()
+    })
+
+    test('General switches the hiding of shadow frames through yal config set', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config set shadows.hide false': { lines: [shadowsHide('false')] },
+          'config set shadows.hide true': { lines: [shadowsHide('true')] },
+        }),
+      )
+      await openSettings(page)
+      await expect(page.getByTestId('setting-shadows')).toContainText(t('settings.general.shadows'))
+      await expect(shadowsMessagesOf(page)).toHaveText(t('settings.general.shadowsHint'))
+      await expect(shadowsSwitch(page)).toBeChecked()
+      await shadowsSwitch(page).click()
+      await expect(shadowsSwitch(page)).not.toBeChecked()
+      expect(await count(page, 'config set shadows.hide false')).toBe(1)
+      await shadowsSwitch(page).click()
+      await expect(shadowsSwitch(page)).toBeChecked()
+      expect(await count(page, 'config set shadows.hide true')).toBe(1)
+    })
+
+    test('shadow frames switched while the application runs say it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set shadows.hide false': { lines: [shadowsHide('false', 'restart=yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await shadowsSwitch(page).click()
+      await expect(shadowsMessagesOf(page)).toContainText(t('settings.restart'))
+      await expect(shadowsSwitch(page)).not.toBeChecked()
+    })
+
+    test('while the shadow frames setting is read the switch is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get shadows.hide': {
+            script: [{ hold: 'shadows' }, { out: shadowsHide('false') }],
+          },
+        }),
+      )
+      await openSettings(page)
+      const area = page.getByTestId('setting-shadows-area')
+      await reached(page, 'shadows')
+      await expect(shadowsSwitch(page)).toBeDisabled()
+      await expect(shadowsMessagesOf(page)).toHaveText(t('settings.loading'))
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'shadows')
+      await expect(shadowsSwitch(page)).toBeEnabled()
+      await expect(shadowsSwitch(page)).not.toBeChecked()
     })
 
     test('Notifications chooses how new messages announce themselves through yal config set', async ({

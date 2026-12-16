@@ -11,7 +11,8 @@ import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
 /**
  * General: the window's language, whether the Tray bridge presents the application's tray icon,
  * whether yal asks a tiling compositor to bring the application's window into view and keep its
- * popups from the keyboard, and where yal keeps its files with the space each takes.
+ * popups from the keyboard, whether it hides the shadow frames the application draws around its
+ * windows, and where yal keeps its files with the space each takes.
  */
 // `status` is the dialog's for every tab; General does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -20,6 +21,7 @@ const { t, te, locale } = useI18n()
 const language = createSetting(props.adapter, 'general.language')
 const trayBridge = createSetting(props.adapter, 'tray.bridge')
 const compositorRules = createSetting(props.adapter, 'compositor.rules')
+const shadows = createSetting(props.adapter, 'shadows.hide')
 const places = createPlaces(props.adapter)
 
 const LANGUAGES = ['system', ...LOCALES] as const
@@ -72,6 +74,22 @@ const compositorMessages = computed(() => {
 const compositorErrors = computed(() =>
   compositorRules.state.failure ? [failureText(compositorRules.state.failure, t, te)] : [],
 )
+/** Why the shadow switch cannot be used now, or '' when it can. */
+const shadowsBusy = computed(() => {
+  if (shadows.state.loading) return t('settings.loading')
+  if (shadows.state.saving) return t('settings.saving')
+  return shadows.state.value === undefined ? t('settings.unknown') : ''
+})
+const shadowsMessages = computed(() => {
+  if (shadows.state.loading) return [t('settings.loading')]
+  return [
+    t('settings.general.shadowsHint'),
+    ...(shadows.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const shadowsErrors = computed(() =>
+  shadows.state.failure ? [failureText(shadows.state.failure, t, te)] : [],
+)
 const placesFailure = computed(() =>
   places.state.failure ? failureText(places.state.failure, t, te) : '',
 )
@@ -95,10 +113,15 @@ async function switchCompositor(on: boolean | null): Promise<void> {
   await compositorRules.change(on ? 'true' : 'false')
 }
 
+async function switchShadows(on: boolean | null): Promise<void> {
+  await shadows.change(on ? 'true' : 'false')
+}
+
 onMounted(() => {
   void language.load()
   void trayBridge.load()
   void compositorRules.load()
+  void shadows.load()
   void places.load()
 })
 </script>
@@ -167,6 +190,29 @@ onMounted(() => {
             color="primary"
             data-testid="setting-compositor-rules"
             @update:model-value="switchCompositor"
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-switch>
+        </div>
+      </template>
+    </v-tooltip>
+
+    <v-tooltip :text="shadowsBusy" :disabled="!shadowsBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" class="mt-2" data-testid="setting-shadows-area">
+          <v-switch
+            :label="t('settings.general.shadows')"
+            :model-value="shadows.state.value === 'true'"
+            :indeterminate="shadows.state.value === undefined"
+            :loading="shadows.state.loading || shadows.state.saving"
+            :disabled="!!shadowsBusy"
+            :messages="shadowsMessages"
+            :error-messages="shadowsErrors"
+            color="primary"
+            data-testid="setting-shadows"
+            @update:model-value="switchShadows"
           >
             <template #message="{ message }">
               <span class="text-body-small">{{ message }}</span>

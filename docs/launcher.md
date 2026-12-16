@@ -112,6 +112,10 @@ General holds:
   sway and i3, the application's window is brought into view when it opens on a workspace that is
   not shown, and on sway the application's popups do not take the keyboard (`docs/session.md`). It
   reaches a running application when it restarts.
+- Hiding the shadow frames (`shadows.hide`), a switch with a sentence that says what it does: on,
+  the frames the application draws around its windows are hidden, as they would otherwise stay
+  above other windows and catch their clicks (`docs/session.md`). It reaches a running application
+  when it restarts.
 - Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
   each takes. Each place says it is being measured until its size is known, and says unknown when
   it could not be measured; when yal could not be run, its path and size both say unknown.

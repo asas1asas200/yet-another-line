@@ -326,6 +326,8 @@
       "trayBridgeHint": "Shows the application's tray icon in panels that have no classic system tray.",
       "compositorRules": "Compositor rules",
       "compositorRulesHint": "On sway and i3, brings the application's window into view when it opens on a workspace that is not shown; on sway, it also keeps the application's popups from taking the keyboard.",
+      "shadows": "Hide shadow frames",
+      "shadowsHint": "Hides the frames the application draws around its windows, which would otherwise stay above other windows and catch their clicks.",
       "places": {
         "title": "Where yal keeps its files",
         "config": "Configuration",
