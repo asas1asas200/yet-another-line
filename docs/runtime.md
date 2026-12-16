@@ -108,6 +108,9 @@ format. Tests use the same variable.
 - `YAL_DOWNLOAD_MIRROR` sends every download to a mirror: `https://HOST/PATH` is fetched from
   `MIRROR/HOST/PATH`. The checksum is verified all the same. A mirror is an `https://` address, or
   an `http://` address on this machine (loopback); Benches set it to their local server.
+- An address whose host is under `.invalid`, which no network resolves (RFC 6761), such as the
+  Stand-in's installer's, is fetched from a mirror only: without one, the download fails at once,
+  and no resolver is asked for the name.
 - A download that cannot be written to the cache directory fails with `download/cache-failed`,
   one that fails on the way with `runtime/download-failed`.
 

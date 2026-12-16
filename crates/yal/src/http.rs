@@ -17,9 +17,17 @@ pub fn mirror() -> Option<String> {
 }
 
 /// The address to fetch: the mirror's when one is set. A mirror is HTTPS, or plain HTTP on this
-/// machine.
+/// machine. An address whose host is under `.invalid`, which no network resolves (RFC 6761), as
+/// the Stand-in's installer's and a development build's Compatibility list's are, is fetched from
+/// a mirror only: without one it is refused at once, and no resolver is asked for it.
 pub fn mirrored(url: &str, mirror: Option<&str>) -> Result<String, String> {
     let Some(mirror) = mirror.filter(|m| !m.is_empty()) else {
+        let host = host_of(url);
+        if is_invalid(host) {
+            return Err(format!(
+                "{host} is under .invalid, which only a mirror answers ({MIRROR_VAR})"
+            ));
+        }
         return Ok(url.to_owned());
     };
     let allowed = mirror.starts_with("https://")
@@ -42,6 +50,12 @@ pub fn host_of(url: &str) -> &str {
         return v6.split(']').next().unwrap_or_default();
     }
     host.split(':').next().unwrap_or_default()
+}
+
+/// Whether a host is under `.invalid`, the domain no network resolves (RFC 6761).
+fn is_invalid(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host == "invalid" || host.ends_with(".invalid")
 }
 
 /// Whether a host is this machine.
@@ -213,6 +227,34 @@ mod tests {
         for bad in ["http://mirror.example", "ftp://127.0.0.1", "127.0.0.1:8080"] {
             let reason = mirrored(url, Some(bad)).unwrap_err();
             assert!(reason.contains(MIRROR_VAR), "{bad}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_host_under_invalid_is_asked_of_a_mirror_only() {
+        for url in [
+            "https://stand-in.yal.invalid/stand-in-setup.exe",
+            "https://A.INVALID./x",
+            "https://invalid/x",
+        ] {
+            let reason = mirrored(url, None).unwrap_err();
+            assert!(
+                reason.contains(".invalid") && reason.contains(MIRROR_VAR),
+                "{url}: {reason}"
+            );
+            assert!(mirrored(url, Some("")).is_err(), "{url}");
+            assert!(
+                mirrored(url, Some("http://127.0.0.1:8080")).is_ok(),
+                "{url}"
+            );
+            assert!(
+                mirrored(url, Some("https://mirror.example/m")).is_ok(),
+                "{url}"
+            );
+        }
+        // A name that merely contains the word is another.
+        for url in ["https://invalid.example/x", "https://notinvalid/x"] {
+            assert_eq!(mirrored(url, None).unwrap(), url);
         }
     }
 
