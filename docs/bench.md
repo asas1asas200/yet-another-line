@@ -47,10 +47,11 @@ let notifications = bench.recorded(bench::Fake::Notifications);
 bench.stop()?;
 ```
 
-`Options` chooses the fakes (`only`, `without`), the screen's size and VNC, and can add lines to
-the end of the compositor's configuration before it starts (`compositor`), for a test that needs a
-rule the compositor takes only from its configuration, such as i3's `assign`. Each Bench a process
-starts has an id and a directory of its own, so tests may start Benches on several threads at once.
+`Options` chooses the fakes (`only`, `without`), the screen's size and VNC, the DPI the X server of
+an X11 Bench declares (`dpi`), and can add lines to the end of the compositor's configuration before
+it starts (`compositor`), for a test that needs a rule the compositor takes only from its
+configuration, such as i3's `assign` or sway's `output * scale 2`. Each Bench a process starts has
+an id and a directory of its own, so tests may start Benches on several threads at once.
 
 From a shell, with the `yal-bench` program. The command runs in your working directory, with the
 Bench's environment; the exit status is the command's, and 125 when `yal-bench` itself failed (a

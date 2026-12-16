@@ -153,7 +153,11 @@ A setting that could not be read can still be chosen. After a change the tab ask
 again; a report that fails leaves nothing of the last one shown. While the input method's XIM
 server does not answer (`xim=no`), a warning says the application cannot use it.
 
-Display lists, as `yal fonts` reports it (`docs/fonts.md`), each language the application shows
+Display holds the scale the application draws at (`display.scale`, `docs/scale.md`): a choice of
+Automatic, which names the scale `yal scale` guessed once it has said, and 100 to 300 percent; when
+nothing told yal the desktop's scale, it says so, Automatic being 100 percent. A change made while
+the application runs says it takes effect when the application restarts. Below it, Display lists,
+as `yal fonts` reports it (`docs/fonts.md`), each language the application shows
 and emoji, with the font that shows it, or that none does, with a warning sign, or unknown. For a
 language no font covers it offers the font yal can download for the application, with its size and
 licence, and a button that runs `yal fonts download`, its progress shown as it comes; a download
