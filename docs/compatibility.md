@@ -88,7 +88,8 @@ The fetch is one HTTPS GET of the address the build was given:
 - **What it sends.** No cookie (yal keeps none), no query, no conditional request (whose tag a
   server could make unique to a user), and the client name `yal`, the same for every copy and
   version of yal. The request carries the headers `Host`, `User-Agent: yal` and `Accept: */*`, and
-  nothing else. It follows no redirect: a server that redirects fails the fetch, so the request
+  nothing else; through an HTTPS proxy, the request for the tunnel names the client `yal` too. It
+  follows no redirect: a server that redirects fails the fetch, so the request
   goes to the address and nowhere else. A mirror (`YAL_DOWNLOAD_MIRROR`, `docs/runtime.md`) is
   used only when it is on this machine, as for installers: what the list says decides which
   Runtime yal offers to install.

@@ -252,13 +252,10 @@ fn judge(bytes: &[u8], paths: &Paths, now: Time) -> Result<(), (Outcome, String)
 /// a transport's own message can carry a proxy's address and its credentials.
 fn get(address: &str) -> Result<Vec<u8>, String> {
     let url = url_for(address, http::mirror())?;
-    let agent = http::agent(&url, Redirects::Return)?;
-    let response = match agent
-        .get(&url)
-        .set("User-Agent", CLIENT)
-        .timeout(TIMEOUT)
-        .call()
-    {
+    // The agent itself is named as the request is, so that a proxy, told the client's name as
+    // the tunnel is asked for, learns no more than the server.
+    let agent = http::agent_as(&url, Redirects::Return, CLIENT)?;
+    let response = match agent.get(&url).timeout(TIMEOUT).call() {
         Ok(response) => response,
         Err(ureq::Error::Status(code, _)) => return Err(format!("the server answered {code}")),
         Err(ureq::Error::Transport(transport)) => return Err(transport_reason(transport.kind())),

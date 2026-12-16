@@ -114,13 +114,18 @@ pub enum Redirects {
     Return,
 }
 
-/// The client for an address.
+/// The client for an address, named `yal/<version>`.
 pub fn agent(url: &str, redirects: Redirects) -> Result<ureq::Agent, String> {
+    agent_as(url, redirects, concat!("yal/", env!("CARGO_PKG_VERSION")))
+}
+
+/// The client for an address, named `client` in its requests and in what it asks of a proxy.
+pub fn agent_as(url: &str, redirects: Redirects, client: &str) -> Result<ureq::Agent, String> {
     let mut builder = ureq::AgentBuilder::new()
         .tls_config(Arc::new(tls_config()?))
         .timeout_connect(Duration::from_secs(30))
         .timeout_read(Duration::from_secs(60))
-        .user_agent(concat!("yal/", env!("CARGO_PKG_VERSION")))
+        .user_agent(client)
         // The proxy is chosen below, with NO_PROXY honoured; ureq's own choice ignores NO_PROXY
         // and may be switched on by another crate's features.
         .try_proxy_from_env(false)
