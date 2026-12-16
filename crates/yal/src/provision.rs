@@ -896,6 +896,66 @@ impl Step for ScaleStep {
     }
 }
 
+/// Wine hands the links the application opens to yal's handler, which hands them to the
+/// Supervisor (ticket 26, `docs/handoff.md`): the handler is written, and Wine's browser list,
+/// `Browsers` and `Mailers` under `HKCU\Software\Wine\WineBrowser`, names it alone.
+#[derive(Debug)]
+pub struct HandoffStep;
+
+const WINE_BROWSER: &str = r"Software\Wine\WineBrowser";
+
+impl Step for HandoffStep {
+    fn id(&self) -> &'static str {
+        "handoff"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        use std::os::unix::fs::PermissionsExt as _;
+        let handler = crate::handoff::handler(cx.paths);
+        // A path Wine's list cannot hold leaves the list as Wine has it; Doctor says so.
+        let Some(entry) = crate::handoff::list_entry(&handler) else {
+            return Check::Satisfied;
+        };
+        let text = crate::handoff::handler_text(&crate::control::copy_path(cx.paths));
+        let runnable = fs::metadata(&handler).is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+        if fs::read_to_string(&handler).ok().as_deref() != Some(text.as_str()) || !runnable {
+            return Check::Needed("yal's handler of links is missing or out of date".into());
+        }
+        let hive = cx.environment.user_hive();
+        for name in ["Browsers", "Mailers"] {
+            if hive.text(WINE_BROWSER, name) != Some(entry.as_str()) {
+                return Check::Needed(format!("Wine's {name} list does not name yal's handler"));
+            }
+        }
+        Check::Satisfied
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let handler = crate::handoff::handler(cx.paths);
+        let Some(entry) = crate::handoff::list_entry(&handler) else {
+            return Ok(());
+        };
+        let text = crate::handoff::handler_text(&crate::control::copy_path(cx.paths));
+        let unwritable = |what: &str, e: std::io::Error| {
+            Failure::new(
+                codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+                format!("yal's handler of links could not be {what}: {}", e.kind()),
+            )
+        };
+        if let Some(dir) = handler.parent() {
+            fs::create_dir_all(dir).map_err(|e| unwritable("written", e))?;
+        }
+        crate::environment::write_atomically(&handler, &text)?;
+        fs::set_permissions(&handler, fs::Permissions::from_mode(0o755))
+            .map_err(|e| unwritable("made runnable", e))?;
+        cx.set_user_values(&[
+            (WINE_BROWSER, "Browsers", Data::Text(&entry)),
+            (WINE_BROWSER, "Mailers", Data::Text(&entry)),
+        ])
+    }
+}
+
 /// The application is installed as its App profile says.
 #[derive(Debug)]
 pub struct ApplicationStep;
@@ -1102,6 +1162,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(FontsStep),
         Box::new(InputStep),
         Box::new(ScaleStep),
+        Box::new(HandoffStep),
         Box::new(ApplicationStep),
     ];
     if profile.id == "line" {
