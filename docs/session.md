@@ -261,6 +261,29 @@ application made before the Popup watch began, as when a Supervisor started agai
 Session over, the watch adds the type as it begins. A window the application makes and shows at
 once may still take the keys before the type comes; no Bench has shown it.
 
+On sway and i3, unless the setting is `false`, the Supervisor also hides a main window of the
+application's that the application minimized. Neither compositor minimizes a window: one that Wine
+maps minimized, as LINE maps its main window when a message arrives while it is in its tray, is
+shown and focused, and Wine, which waits for the window manager to make it iconic, keeps it
+minimized on its side, drawn as a small caption that takes clicks at the wrong places, until the
+application starts again (journal D168). A main window, as the App profile tells it, that maps
+with `WM_HINTS` that ask for the iconic state, as Wine maps a window the application shows
+minimized, and that the window manager keeps in the normal state (`WM_STATE`), is asked to close
+as the Tray bridge hides the application, with `WM_DELETE_WINDOW`: an application that lives in its
+tray hides its window there, and Wine's state is in step again, so that a show request shows the
+window as it should be. A window the user minimizes while it shows is left alone: i3 and sway
+refuse that, and Wine takes the window back.
+The compositor gives the focus back to the window that had it. The Popup watch follows every window
+made at the top level for this, as Wine may make a window managed only as it first shows it, until
+the window is known to be of another program, and as it begins, as when a Supervisor started again
+takes the Session over, the application's windows at the top level and those the window manager
+lists as its clients: one minimized and shown then is hidden at once. The session log notes the
+duty as the Supervisor starts (`event=minimized hide=on|off`), and nothing each time it hides a
+window, so that it does not keep when messages arrived. On other desktops a minimized window is
+left to the window manager, which minimizes it; the window manager's answer alone does not tell
+yal enough there, as GNOME's reports the normal state for a moment as it minimizes a window, by a
+remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21).
+
 yal never writes a compositor's configuration and adds no rule: what it asks of a compositor is for
 one window of the Session's, and goes with the window. sway takes a command (`[id=N] focus`, `[id=N]
 urgent enable`); i3 takes the focus as a command and urgency, for which it has no command, as

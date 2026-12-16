@@ -31,6 +31,23 @@
 //! Supervisor started again takes the Session over, it adds the type to as the watch begins. A
 //! window that the application made and showed at once may still take the keys before the type
 //! comes, which no Bench has shown.
+//!
+//! On sway and i3, while its owner asks, it also hides each main window of the application's that
+//! the application minimized and the window manager shows all the same: neither minimizes a
+//! window, so a window Wine maps minimized, as LINE maps its main window when a message arrives
+//! while it is in its tray, is shown and focused, and Wine, which waits for the window manager to
+//! make it iconic, keeps the window minimized on its side, drawn as a small caption that takes
+//! clicks at the wrong places. A main window, as the App profile tells it, that maps with
+//! `WM_HINTS` that ask for the iconic state, as Wine maps a window the application shows
+//! minimized, and that its window manager keeps in the normal state (`WM_STATE`), is asked to
+//! close as the Tray bridge hides the application, with `WM_DELETE_WINDOW`, which an application
+//! that lives in its tray takes as hiding there, and which brings Wine's state back in step. A
+//! window the user minimizes while it shows needs nothing: i3 and sway refuse that, and Wine takes
+//! the window back. The watch follows every window made
+//! at the top level for it, as Wine may make a window managed only as it first shows it, until
+//! the window is known to be of another program; and, as it begins, the application's windows at
+//! the top level and those the window manager lists as its clients. It keeps no record of what it
+//! hid, so that nothing keeps when messages arrived.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -85,6 +102,9 @@ pub struct Options {
     pub no_focus: bool,
     /// Whether to hide each Shadow window of the application's.
     pub hide_shadows: bool,
+    /// Whether to hide each main window of the application's that the application minimized and
+    /// the window manager shows all the same, as sway and i3 do.
+    pub hide_minimized: bool,
 }
 
 impl std::fmt::Debug for Options {
@@ -95,6 +115,7 @@ impl std::fmt::Debug for Options {
             .field("hide", &self.hide)
             .field("no_focus", &self.no_focus)
             .field("hide_shadows", &self.hide_shadows)
+            .field("hide_minimized", &self.hide_minimized)
             .finish_non_exhaustive()
     }
 }
@@ -144,6 +165,10 @@ impl Watch {
         let pid = atom(b"_NET_WM_PID")?;
         let window_type = atom(b"_NET_WM_WINDOW_TYPE")?;
         let notification = atom(b"_NET_WM_WINDOW_TYPE_NOTIFICATION")?;
+        let wm_state = atom(b"WM_STATE")?;
+        let protocols = atom(b"WM_PROTOCOLS")?;
+        let delete = atom(b"WM_DELETE_WINDOW")?;
+        let client_list = atom(b"_NET_CLIENT_LIST")?;
         let stopping = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -155,12 +180,19 @@ impl Watch {
                     pid,
                     window_type,
                     notification,
+                    wm_state,
+                    protocols,
+                    delete,
+                    client_list,
                     options,
                     hidden: HashSet::new(),
                     hidden_owned: HashSet::new(),
                     followed: HashSet::new(),
                     hidden_shadows: HashMap::new(),
                     shown_ors: HashMap::new(),
+                    managed: HashSet::new(),
+                    closing: HashSet::new(),
+                    awaiting: HashSet::new(),
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -199,6 +231,21 @@ struct Facts {
     types: Vec<u32>,
 }
 
+/// What the watch reads of a window to tell whether the window manager shows it though the
+/// application minimized it.
+struct ManagedFacts {
+    pid: Option<u32>,
+    facts: WindowFacts,
+    /// Whether it is mapped: the application shows it, whether or not the window manager shows its
+    /// place.
+    mapped: bool,
+    /// Whether its `WM_HINTS` ask for the iconic state, as Wine keeps them while the window is
+    /// minimized.
+    minimized: bool,
+    /// Whether its window manager keeps it in the normal state (`WM_STATE`), in which it shows it.
+    normal: bool,
+}
+
 struct Watching {
     conn: RustConnection,
     root: Window,
@@ -208,6 +255,14 @@ struct Watching {
     window_type: u32,
     /// `_NET_WM_WINDOW_TYPE_NOTIFICATION`.
     notification: u32,
+    /// `WM_STATE`.
+    wm_state: u32,
+    /// `WM_PROTOCOLS`.
+    protocols: u32,
+    /// `WM_DELETE_WINDOW`.
+    delete: u32,
+    /// `_NET_CLIENT_LIST`.
+    client_list: u32,
     options: Options,
     /// The Popups it hid, while they last.
     hidden: HashSet<Window>,
@@ -221,6 +276,15 @@ struct Watching {
     /// The application's override-redirect windows that show, while it hides Shadow windows, with
     /// what each shows of itself: one that turns into a Shadow window as it changes size is hidden.
     shown_ors: HashMap<Window, WindowFacts>,
+    /// The windows whose map and state it follows, to hide a main window of the application's
+    /// that the application minimized and the window manager shows: those not yet known to be of
+    /// another program, while they last.
+    managed: HashSet<Window>,
+    /// The windows it asked to close as minimized and shown, until they unmap.
+    closing: HashSet<Window>,
+    /// The application's main windows that mapped minimized before their window manager set the
+    /// state it keeps them in, until it does or they unmap.
+    awaiting: HashSet<Window>,
 }
 
 /// A Shadow window the watch hid: what it showed of itself then, and when.
@@ -234,10 +298,27 @@ fn thickness(facts: &WindowFacts) -> u32 {
     facts.width.min(facts.height)
 }
 
+/// Whether `WM_HINTS`, as their 32-bit values, ask for the iconic state (ICCCM: the flags, then
+/// the input hint, then the initial state, which counts when the flags have `StateHint`). Wine
+/// keeps a window's initial state iconic while the window is minimized.
+fn hints_iconic(hints: &[u32]) -> bool {
+    const STATE_HINT: u32 = 1 << 1;
+    const ICONIC: u32 = 3;
+    hints.first().is_some_and(|flags| flags & STATE_HINT != 0) && hints.get(2) == Some(&ICONIC)
+}
+
+/// Whether `WM_STATE`, as its 32-bit values, is the normal state, in which a window manager shows
+/// a window (ICCCM: the state, then the icon window).
+fn state_normal(state: &[u32]) -> bool {
+    const NORMAL: u32 = 1;
+    state.first() == Some(&NORMAL)
+}
+
 impl Watching {
     fn run(&mut self, stopping: &AtomicBool) {
         self.follow_those_there();
         self.hide_shadows_there();
+        self.follow_managed_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.conn.poll_for_event() {
@@ -263,21 +344,49 @@ impl Watching {
                 if self.options.no_focus && ev.override_redirect {
                     self.follow(ev.window);
                 }
+                if self.options.hide_minimized {
+                    // Asked at once, so that a window that names another program is let go.
+                    self.follow_managed(ev.window);
+                    let _ = self.ours_managed(ev.window);
+                }
             }
             Event::PropertyNotify(ev)
                 if self.followed.contains(&ev.window)
                     && (ev.atom == self.pid || ev.atom == self.window_type) =>
             {
                 self.keep_from_focus(ev.window);
+                if self.managed.contains(&ev.window) && ev.atom == self.pid {
+                    let _ = self.ours_managed(ev.window);
+                }
+            }
+            Event::PropertyNotify(ev)
+                if self.managed.contains(&ev.window) && ev.atom == self.pid =>
+            {
+                let _ = self.ours_managed(ev.window);
+            }
+            Event::PropertyNotify(ev)
+                if self.awaiting.contains(&ev.window) && ev.atom == self.wm_state =>
+            {
+                self.mapped_managed(ev.window);
             }
             Event::MapNotify(ev) if ev.event == self.root => {
                 self.mapped(ev.window, ev.override_redirect);
             }
+            // Heard from the window itself, wherever the window manager put it.
+            Event::MapNotify(ev)
+                if ev.event == ev.window
+                    && !ev.override_redirect
+                    && self.managed.contains(&ev.window) =>
+            {
+                self.mapped_managed(ev.window);
+            }
             Event::ConfigureNotify(ev) if ev.event == self.root => {
                 self.configured(ev);
             }
-            Event::UnmapNotify(ev) if ev.event == self.root => {
+            Event::UnmapNotify(ev) if ev.event == self.root || ev.event == ev.window => {
                 self.shown_ors.remove(&ev.window);
+                self.closing.remove(&ev.window);
+                self.awaiting.remove(&ev.window);
             }
             Event::DestroyNotify(ev) => {
                 self.hidden.remove(&ev.window);
@@ -285,6 +394,9 @@ impl Watching {
                 self.followed.remove(&ev.window);
                 self.hidden_shadows.remove(&ev.window);
                 self.shown_ors.remove(&ev.window);
+                self.managed.remove(&ev.window);
+                self.closing.remove(&ev.window);
+                self.awaiting.remove(&ev.window);
             }
             _ => {}
         }
@@ -429,17 +541,27 @@ impl Watching {
     /// Follows the properties of an override-redirect window, and keeps it from sway's focus when
     /// it is of the application's.
     fn follow(&mut self, window: Window) {
-        let listening = self
-            .conn
-            .change_window_attributes(
-                window,
-                &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-            )
-            .is_ok();
-        if listening {
-            self.followed.insert(window);
+        self.followed.insert(window);
+        if self.listen(window) {
             self.keep_from_focus(window);
+        } else {
+            self.followed.remove(&window);
         }
+    }
+
+    /// Asks of `window` the events its duties need, as the sets it is in say: its properties
+    /// while it is followed for either duty, and its own map while it is followed as managed.
+    fn listen(&self, window: Window) -> bool {
+        let mut mask = EventMask::NO_EVENT;
+        if self.followed.contains(&window) || self.managed.contains(&window) {
+            mask |= EventMask::PROPERTY_CHANGE;
+        }
+        if self.managed.contains(&window) {
+            mask |= EventMask::STRUCTURE_NOTIFY;
+        }
+        self.conn
+            .change_window_attributes(window, &ChangeWindowAttributesAux::new().event_mask(mask))
+            .is_ok()
     }
 
     /// Adds the type sway does not focus to a followed window's types, when it is of the
@@ -464,10 +586,7 @@ impl Watching {
         let Some(pid) = pid else { return };
         if !(self.options.accept)(pid) {
             self.followed.remove(&window);
-            let _ = self.conn.change_window_attributes(
-                window,
-                &ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT),
-            );
+            let _ = self.listen(window);
             let _ = self.conn.flush();
             return;
         }
@@ -485,6 +604,152 @@ impl Watching {
             &[self.notification],
         );
         let _ = self.conn.flush();
+    }
+
+    /// Follows `window`, made at the top level, as a window the window manager may manage: its own
+    /// map, wherever the window manager puts it, and the properties that tell whether it is
+    /// minimized and shown.
+    fn follow_managed(&mut self, window: Window) {
+        self.managed.insert(window);
+        if !self.listen(window) {
+            self.managed.remove(&window);
+        }
+    }
+
+    /// Follows the application's windows that are there as the watch begins, as when a Supervisor
+    /// started again takes the Session over: those at the top level, which a window manager does
+    /// not manage while they are hidden, and those it lists as its clients, which may sit in its
+    /// frames. One that mapped minimized and shows is asked to close at once.
+    fn follow_managed_there(&mut self) {
+        if !self.options.hide_minimized {
+            return;
+        }
+        let tree = self
+            .conn
+            .query_tree(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let clients = self
+            .conn
+            .get_property(
+                false,
+                self.root,
+                self.client_list,
+                AtomEnum::WINDOW,
+                0,
+                4096,
+            )
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let mut windows: Vec<Window> = tree.map(|t| t.children).unwrap_or_default();
+        windows.extend(
+            clients
+                .and_then(|r| Some(r.value32()?.collect::<Vec<_>>()))
+                .unwrap_or_default(),
+        );
+        windows.sort_unstable();
+        windows.dedup();
+        for window in windows {
+            let ours = self
+                .managed_facts(window)
+                .and_then(|seen| seen.pid)
+                .is_some_and(|pid| (self.options.accept)(pid));
+            if ours {
+                self.follow_managed(window);
+                self.mapped_managed(window);
+            }
+        }
+    }
+
+    /// The facts of `window`, a window it follows as managed, when it is of the application's;
+    /// `None` while it names no process, and when it is gone. A window of another program is let
+    /// go.
+    fn ours_managed(&mut self, window: Window) -> Option<ManagedFacts> {
+        let seen = self.managed_facts(window)?;
+        // A window that names no process yet may name one soon.
+        let pid = seen.pid?;
+        if (self.options.accept)(pid) {
+            return Some(seen);
+        }
+        self.managed.remove(&window);
+        self.awaiting.remove(&window);
+        let _ = self.listen(window);
+        let _ = self.conn.flush();
+        None
+    }
+
+    /// A window it follows as managed mapped, or its window manager set the state it keeps it in
+    /// after it mapped minimized. A main window of the application's that is minimized, as Wine
+    /// maps a window the application shows minimized, and that the window manager keeps in the
+    /// normal state, which shows it, is asked to close, as the Tray bridge hides the application;
+    /// once while it stays mapped. One whose window manager has not set its state yet is looked at
+    /// again when it does. A window minimized while it shows is never looked at here: i3 and sway
+    /// refuse that, and Wine takes the window back.
+    fn mapped_managed(&mut self, window: Window) {
+        if self.closing.contains(&window) {
+            return;
+        }
+        let Some(seen) = self.ours_managed(window) else {
+            return;
+        };
+        let main = self.options.profile.classify(&seen.facts) == WindowClass::Main;
+        if !(seen.mapped && seen.minimized && main) {
+            self.awaiting.remove(&window);
+            return;
+        }
+        if !seen.normal {
+            self.awaiting.insert(window);
+            return;
+        }
+        self.awaiting.remove(&window);
+        let request = crate::x11::close_request(self.protocols, self.delete, window);
+        let _ = self
+            .conn
+            .send_event(false, window, EventMask::NO_EVENT, request);
+        let _ = self.conn.flush();
+        self.closing.insert(window);
+    }
+
+    /// What the watch reads of `window` to tell whether it is minimized and shown, asked in one
+    /// round trip; `None` when it is gone.
+    fn managed_facts(&self, window: Window) -> Option<ManagedFacts> {
+        let property = |name: u32, length: u32| {
+            self.conn
+                .get_property(false, window, name, AtomEnum::ANY, 0, length)
+                .ok()
+        };
+        let attributes = self.conn.get_window_attributes(window).ok()?;
+        let geometry = self.conn.get_geometry(window).ok()?;
+        let pid = property(self.pid, 1)?;
+        let owner = property(u32::from(AtomEnum::WM_TRANSIENT_FOR), 1)?;
+        let hints = property(u32::from(AtomEnum::WM_HINTS), 9)?;
+        let state = property(self.wm_state, 2)?;
+        let attributes = attributes.reply().ok()?;
+        let geometry = geometry.reply().ok()?;
+        let values = |reply: Option<x11rb::protocol::xproto::GetPropertyReply>| -> Vec<u32> {
+            reply
+                .and_then(|r| Some(r.value32()?.collect()))
+                .unwrap_or_default()
+        };
+        let pid = values(pid.reply().ok()).first().copied();
+        let owner = values(owner.reply().ok())
+            .first()
+            .copied()
+            .filter(|w| *w != 0);
+        let hints = values(hints.reply().ok());
+        let state = values(state.reply().ok());
+        Some(ManagedFacts {
+            pid,
+            facts: WindowFacts {
+                override_redirect: attributes.override_redirect,
+                transient: owner.is_some(),
+                width: u32::from(geometry.width),
+                height: u32::from(geometry.height),
+            },
+            mapped: attributes.map_state != MapState::UNMAPPED,
+            minimized: hints_iconic(&hints),
+            normal: state_normal(&state),
+        })
     }
 
     /// A window mapped at the top level: a Popup of the application's is told of, and hidden
@@ -665,5 +930,31 @@ impl Watching {
                 self.hidden_owned.insert(child);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_ask_for_the_iconic_state_only_with_the_state_hint_and_the_iconic_value() {
+        // Wine's hints: input, state and window group, the state iconic while minimized.
+        let flags = 1 | (1 << 1) | (1 << 6);
+        assert!(hints_iconic(&[flags, 1, 3, 0, 0, 0, 0, 0, 7]));
+        assert!(!hints_iconic(&[flags, 1, 1, 0, 0, 0, 0, 0, 7]));
+        // The initial state counts only with StateHint.
+        assert!(!hints_iconic(&[1 | (1 << 6), 1, 3, 0, 0, 0, 0, 0, 7]));
+        // No hints, or hints cut short before the initial state.
+        assert!(!hints_iconic(&[]));
+        assert!(!hints_iconic(&[flags, 1]));
+    }
+
+    #[test]
+    fn the_window_manager_shows_a_window_in_the_normal_state_only() {
+        assert!(state_normal(&[1, 0]));
+        assert!(!state_normal(&[3, 0]));
+        assert!(!state_normal(&[0, 0]));
+        assert!(!state_normal(&[]));
     }
 }

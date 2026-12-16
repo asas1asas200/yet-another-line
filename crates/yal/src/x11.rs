@@ -96,6 +96,18 @@ impl std::fmt::Debug for Display {
     }
 }
 
+/// The message that asks the client window `window` to close, as the close button of its window
+/// manager's frame does: `WM_DELETE_WINDOW` (ICCCM), with the atoms `WM_PROTOCOLS` and
+/// `WM_DELETE_WINDOW` as the display names them.
+pub(crate) fn close_request(protocols: u32, delete: u32, window: u32) -> ClientMessageEvent {
+    ClientMessageEvent::new(
+        32,
+        window,
+        protocols,
+        [delete, x11rb::CURRENT_TIME, 0, 0, 0],
+    )
+}
+
 fn failed(e: impl std::fmt::Display) -> String {
     format!("the X display: {e}")
 }
@@ -369,12 +381,7 @@ impl Display {
     /// frame does: with `WM_DELETE_WINDOW` (ICCCM). What it does then is its program's to choose:
     /// an application that lives in the tray hides its window there.
     pub fn close(&self, window: u32) -> Result<(), String> {
-        let event = ClientMessageEvent::new(
-            32,
-            window,
-            self.protocols_atom,
-            [self.delete_atom, x11rb::CURRENT_TIME, 0, 0, 0],
-        );
+        let event = close_request(self.protocols_atom, self.delete_atom, window);
         self.conn
             .send_event(false, window, EventMask::NO_EVENT, event)
             .map_err(failed)?

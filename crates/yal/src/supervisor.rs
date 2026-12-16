@@ -370,6 +370,13 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // The Popup watch hides the application's Shadow windows unless the setting says not to.
     let hide_shadows = config.value(popups::SHADOWS_SETTING) == "true";
     log.write(&event(name, "shadows").field("hide", if hide_shadows { "on" } else { "off" }));
+    // On sway and i3, which minimize nothing, the Popup watch hides a main window the application
+    // minimized while the rules are on.
+    let hide_minimized = rules
+        && compositor
+            .as_ref()
+            .is_some_and(compositor::Compositor::asked);
+    log.write(&event(name, "minimized").field("hide", if hide_minimized { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -379,6 +386,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         Duties {
             no_focus,
             hide_shadows,
+            hide_minimized,
         },
         &mut log,
     );
@@ -476,7 +484,8 @@ fn looks_by(profile: Profile) -> tray::LooksOf {
 /// notifications come back as requests, and the Popup watch, which tells of each Popup as a
 /// request and hides it while the Supervisor says so. The Popup watch runs as well for its other
 /// `duties`: to keep the application's override-redirect windows from the keyboard's focus
-/// (ticket 20), and to hide its Shadow windows (ticket 21). What cannot start is noted in the
+/// (ticket 20), to hide its Shadow windows (ticket 21), and to hide a main window it minimized
+/// that the window manager shows all the same (ticket 36). What cannot start is noted in the
 /// session log, and the Session goes on without it.
 fn start_notifications(
     config: &Config,
@@ -515,7 +524,7 @@ fn start_notifications(
             .field("mode", mode_name)
             .field("service", noted_service),
     );
-    if !mode.native() && !duties.no_focus && !duties.hide_shadows {
+    if !mode.native() && !duties.no_focus && !duties.hide_shadows && !duties.hide_minimized {
         return notifications;
     }
     if mode.native() {
@@ -556,6 +565,7 @@ fn start_notifications(
             }),
             no_focus: duties.no_focus,
             hide_shadows: duties.hide_shadows,
+            hide_minimized: duties.hide_minimized,
         })
     };
     match start_watch() {
@@ -909,6 +919,8 @@ struct Duties {
     no_focus: bool,
     /// Hide the application's Shadow windows.
     hide_shadows: bool,
+    /// Hide a main window the application minimized, which sway and i3 show all the same.
+    hide_minimized: bool,
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
