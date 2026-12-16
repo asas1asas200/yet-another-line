@@ -29,6 +29,7 @@ const IPC_TIMEOUT: Duration = Duration::from_secs(1);
 /// The i3 IPC's message types yal sends (sway speaks the same protocol).
 const RUN_COMMAND: u32 = 0;
 const GET_WORKSPACES: u32 = 1;
+const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
 const GET_VERSION: u32 = 7;
 const MAGIC: &[u8] = b"i3-ipc";
@@ -224,6 +225,30 @@ impl Compositor {
             }
         }
         None
+    }
+
+    /// The scales of sway's active outputs, by which sway enlarges every XWayland window on them;
+    /// `None` for another compositor, whose outputs yal does not read.
+    pub fn output_scales(&self) -> Option<Result<Vec<f64>, String>> {
+        #[derive(Deserialize)]
+        struct Output {
+            #[serde(default)]
+            active: bool,
+            #[serde(default)]
+            scale: Option<f64>,
+        }
+        if self.kind != Kind::Sway {
+            return None;
+        }
+        Some(
+            ask::<Vec<Output>>(&self.socket, GET_OUTPUTS, "").map(|outputs| {
+                outputs
+                    .into_iter()
+                    .filter(|o| o.active)
+                    .map(|o| o.scale.unwrap_or(1.0))
+                    .collect()
+            }),
+        )
     }
 
     /// Whether yal asks this compositor anything: sway and i3.
