@@ -6,8 +6,9 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 # In order: building (Rust's C toolchain, musl for the static yal, MinGW for Windows programs);
-# the Launcher window and the WebDriver that drives it; Benches; the distribution's Wine, which
-# one Provisioning test runs as a System runtime; the libraries Playwright's Chromium needs;
+# the Launcher window and the WebDriver that drives it; Benches, with a Wayland terminal and a
+# virtual keyboard for the tests that type into a native Wayland window; the distribution's Wine,
+# which one Provisioning test runs as a System runtime; the libraries Playwright's Chromium needs;
 # fonts for the Launcher's three languages; the Docker client, for the tests that start
 # containers through the Host's Docker.
 RUN apt-get update \
@@ -16,7 +17,7 @@ RUN apt-get update \
         gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 gcc-mingw-w64-i686 \
         libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev webkit2gtk-driver \
         xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc dbus dbus-x11 systemd \
-        x11-utils xdotool locales \
+        x11-utils xdotool locales foot wtype \
         wine64 \
         libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 \
         libxdamage1 libxrandr2 libgbm1 libasound2t64 libxshmfence1 \
