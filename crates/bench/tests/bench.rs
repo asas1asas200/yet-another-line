@@ -738,14 +738,23 @@ fn a_person_can_attach_by_vnc_to_either_kind() {
 #[test]
 fn a_person_can_attach_by_vnc_on_the_address_asked_for_in_either_kind() {
     for kind in Kind::ALL {
-        // A port that is free now, as a container that publishes one has it.
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-            .and_then(|l| l.local_addr())
-            .unwrap()
-            .port();
-        // The loopback interface: a test serves no desktop beyond this machine.
-        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let bench = start(&Options::new(kind).only(&[]).vnc_on(address));
+        // A port that is free now, as a container that publishes one has it. Another test can
+        // take it before the VNC server binds it, which then ends: another port is chosen.
+        let (bench, port) = (0..5)
+            .find_map(|_| {
+                let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+                    .and_then(|l| l.local_addr())
+                    .unwrap()
+                    .port();
+                // The loopback interface: a test serves no desktop beyond this machine.
+                let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                match Bench::start(&Options::new(kind).only(&[]).vnc_on(address)) {
+                    Ok(bench) => Some((bench, port)),
+                    Err(e) if e.to_string().contains("Address already in use") => None,
+                    Err(e) => panic!("the Bench did not start: {e}"),
+                }
+            })
+            .expect("a free port within five tries");
         assert_eq!(bench.vnc_port(), Some(port), "{kind:?}");
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream
