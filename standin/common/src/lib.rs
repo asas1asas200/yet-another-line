@@ -63,6 +63,13 @@ pub fn second_start_delay_file() -> PathBuf {
     data_dir().join("second-start.delay")
 }
 
+/// The file that, while it exists, has the Stand-in open a first window and close it before it
+/// makes its main window, as an application that shows a login window first does
+/// (`login-first`).
+pub fn login_first_file() -> PathBuf {
+    data_dir().join("login-first")
+}
+
 /// An open key under `HKEY_CURRENT_USER`, closed when dropped.
 #[derive(Debug)]
 pub struct Key(HKEY);

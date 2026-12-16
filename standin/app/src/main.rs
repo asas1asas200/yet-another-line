@@ -17,8 +17,8 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use stand_in_common::{
-    MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, second_start_delay_file, set_pending_version,
-    wide,
+    MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, login_first_file, second_start_delay_file,
+    set_pending_version, wide,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
@@ -48,10 +48,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumThreadWindows, FindWindowW, GW_OWNER, GetClassNameW, GetClientRect, GetCursorPos,
     GetMessageW, GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU,
     IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
-    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
+    MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE,
+    SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor,
+    SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
     WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT,
@@ -233,6 +233,11 @@ fn main() {
         ] {
             register_class(instance, class, procedure);
         }
+        // As an application that shows a login window first may, when a test asks (`login-first`):
+        // the thread's first top-level window, opened and closed before the main window is made.
+        if login_first_file().exists() {
+            open_and_close_a_first_window(instance);
+        }
         let main = CreateWindowExW(
             0,
             wide(MAIN_CLASS).as_ptr(),
@@ -272,6 +277,43 @@ fn main() {
 }
 
 type WindowProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+/// Opens a top-level window of the second window's class, shows it for half a second while the
+/// thread's messages go on, and closes it.
+fn open_and_close_a_first_window(instance: HINSTANCE) {
+    // SAFETY: the class name outlives the call; the window belongs to this thread, and messages
+    // are dispatched to its own procedure.
+    unsafe {
+        let first = CreateWindowExW(
+            0,
+            wide(SECOND_CLASS).as_ptr(),
+            wide("Login").as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            320,
+            200,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if first.is_null() {
+            return;
+        }
+        ShowWindow(first, SW_SHOW);
+        let until = std::time::Instant::now() + Duration::from_millis(500);
+        let mut message: MSG = std::mem::zeroed();
+        while std::time::Instant::now() < until {
+            while PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        DestroyWindow(first);
+    }
+}
 
 /// Makes this process the one Stand-in, and returns the mutex that says so. A Stand-in that runs
 /// already is asked to show its window instead, as LINE does, and this process ends. One that is
@@ -1380,6 +1422,17 @@ fn run(
             }
             done(Answer::new())
         }
+        "login-first" => {
+            let file = login_first_file();
+            match word {
+                "on" => std::fs::write(&file, b"").map_err(|e| e.to_string())?,
+                "off" => {
+                    let _ = std::fs::remove_file(&file);
+                }
+                _ => return Err("login-first takes on or off".into()),
+            }
+            done(Answer::new())
+        }
         "second" => {
             open_second();
             if with(|s| s.second.is_null()) {
@@ -1559,6 +1612,10 @@ fn run(
         "title" => {
             set_text(main, argument);
             done(Answer::new())
+        }
+        "edit-rect" => {
+            let edit = with(|s| s.edit);
+            done(Answer::new().raw("edit", &rect_json(edit)))
         }
         "rects" => {
             let (second, popups, strip) = with(|s| (s.second, s.popups.clone(), s.strip));
