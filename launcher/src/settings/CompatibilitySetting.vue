@@ -30,6 +30,8 @@ const busy = computed(() => {
   return setting.state.value === undefined ? t('settings.unknown') : ''
 })
 const messages = computed(() => {
+  // A build that fetches nothing says so, rather than what fetching would do.
+  if (unavailable.value) return [t('settings.general.compatibilityUnavailable')]
   if (setting.state.loading) return [t('settings.loading')]
   return [t('settings.general.compatibilityHint')]
 })

@@ -48,6 +48,9 @@ function settings(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get compositor.rules': {
         lines: ['@@config key=compositor.rules value=true default=true set=no restart=no'],
       },
+      'config get shadows.hide': {
+        lines: ['@@config key=shadows.hide value=true default=true set=no restart=no'],
+      },
       'config get compatibility.fetch': { lines: [fetchSetting('true')] },
       compatibility: { lines: [compatibilityLine()] },
       paths: { lines: [] },

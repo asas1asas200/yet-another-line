@@ -365,7 +365,7 @@
         "ja": "日本語"
       },
       "compatibility": "互換性リスト",
-      "compatibilityHint": "yal は 1 日に 1 回、アプリケーションのどのバージョンが動作するか、新しい yal が出ているかをプロジェクトに問い合わせます。その要求には、あなたを特定できる情報は含まれません。",
+      "compatibilityHint": "アプリケーションの実行中、yal は 1 日に 1 回、アプリケーションのどのバージョンが動作するか、新しい yal が出ているかをプロジェクトに問い合わせます。その要求には、あなたを特定できる情報は含まれません。",
       "compatibilityInUse": "使用中のリスト：{date}",
       "compatibilityCheck": "今すぐ確認",
       "compatibilityChecking": "確認しています…",

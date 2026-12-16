@@ -365,7 +365,7 @@
         "ja": "日本語"
       },
       "compatibility": "Compatibility list",
-      "compatibilityHint": "Once a day, yal asks the project which versions of the application work and whether a newer yal is out. The request carries nothing that identifies you.",
+      "compatibilityHint": "While the application runs, yal asks the project once a day which versions of the application work and whether a newer yal is out. The request carries nothing that identifies you.",
       "compatibilityInUse": "List in use: {date}",
       "compatibilityCheck": "Check now",
       "compatibilityChecking": "Checking…",

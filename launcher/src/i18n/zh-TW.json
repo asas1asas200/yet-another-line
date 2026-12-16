@@ -365,7 +365,7 @@
         "ja": "日本語"
       },
       "compatibility": "相容性清單",
-      "compatibilityHint": "yal 每天會向專案詢問一次：應用程式的哪些版本可以運作，以及是否已推出新版 yal。這個請求不含任何可辨識你身分的資訊。",
+      "compatibilityHint": "應用程式執行期間，yal 每天會向專案詢問一次：應用程式的哪些版本可以運作，以及是否已推出新版 yal。這個請求不含任何可辨識您身分的資訊。",
       "compatibilityInUse": "使用中的清單：{date}",
       "compatibilityCheck": "立即檢查",
       "compatibilityChecking": "正在檢查…",
