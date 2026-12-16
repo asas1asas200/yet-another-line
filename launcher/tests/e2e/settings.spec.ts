@@ -1183,3 +1183,219 @@ for (const lang of LANGUAGES) {
     })
   })
 }
+
+/** `yal folders`: a Shared folder. */
+const folderLine = (
+  kind: string,
+  windows: string,
+  shared: string,
+  host: string,
+  exists = 'yes',
+  extra = '',
+): string =>
+  `@@folder kind=${kind} windows=${windows} shared=${shared} host=${host} exists=${exists} prefix=${shared === 'yes' && exists === 'yes' ? 'link' : 'folder'}${extra}`
+
+const PERSONAL = [
+  ['desktop', 'Desktop'],
+  ['documents', 'Documents'],
+  ['downloads', 'Downloads'],
+  ['pictures', 'Pictures'],
+  ['videos', 'Videos'],
+] as const
+
+/** The five personal folders, shared, each the Host's own; `change` replaces some of them. */
+const folderLines = (change: Record<string, string> = {}, drives: string[] = []): string[] => [
+  ...PERSONAL.map(
+    ([kind, windows]) =>
+      change[kind] ?? folderLine(kind, windows, 'yes', `/home/someone/${windows}`),
+  ),
+  ...drives,
+]
+
+const driveLine = (letter: string, host: string, exists = 'yes'): string =>
+  folderLine('drive', `${letter.toUpperCase()}:`, 'yes', host, exists, ` letter=${letter}`)
+
+async function openFiles(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-files').click()
+  await expect(page.getByTestId('panel-files')).toBeVisible()
+}
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+
+  test.describe(`Files, in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test('Files lists the Shared folders and says in one sentence that they are tidiness, not security', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: {
+            lines: folderLines({
+              pictures: folderLine('pictures', 'Pictures', 'no', '/home/someone/Pictures'),
+              videos: folderLine('videos', 'Videos', 'yes', '/home/someone/Videos', 'no'),
+              desktop: folderLine('desktop', 'Desktop', 'yes', '', 'no'),
+            }),
+          },
+        }),
+      )
+      await openFiles(page)
+      await expect(page.getByTestId('files-statement')).toHaveText(t('settings.files.statement'))
+      const folder = (kind: string) => page.getByTestId(`folder-${kind}`)
+      await expect(folder('downloads')).toContainText(t('settings.files.personal.downloads'))
+      await expect(folder('downloads')).toContainText('/home/someone/Downloads')
+      await expect(folder('downloads').locator('input')).toBeChecked()
+      await expect(folder('pictures').locator('input')).not.toBeChecked()
+      await expect(folder('pictures')).toContainText(t('settings.files.notShared'))
+      await expect(folder('videos')).toContainText(
+        t('settings.files.missing', { path: '/home/someone/Videos' }),
+      )
+      await expect(folder('desktop')).toContainText(t('settings.files.notLocated'))
+      await expect(page.getByTestId('drives-none')).toHaveText(t('settings.files.noDrives'))
+      await expect(page.getByTestId('files-restart')).toHaveCount(0)
+    })
+
+    test('Files stops sharing a folder through yal config set, and says a running application sees it at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          folders: [
+            { lines: folderLines() },
+            {
+              lines: folderLines({
+                downloads: folderLine('downloads', 'Downloads', 'no', '/home/someone/Downloads'),
+              }),
+            },
+          ],
+          'config set folders.downloads false': { lines: [] },
+        }),
+        status: [STATUS.running],
+      })
+      await openFiles(page)
+      await page.getByTestId('folder-downloads').locator('input').click()
+      expect(await count(page, 'config set folders.downloads false')).toBe(1)
+      await expect(page.getByTestId('folder-downloads').locator('input')).not.toBeChecked()
+      await expect(page.getByTestId('files-restart')).toHaveText(t('settings.restart'))
+    })
+
+    test('Files shares another folder through yal, which picks its letter, and stops sharing it', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: [
+            { lines: folderLines() },
+            { lines: folderLines({}, [driveLine('d', '/home/someone/Projects')]) },
+            { lines: folderLines() },
+          ],
+          'folders share /home/someone/Projects': { lines: [] },
+          'config unset folders.drive.d': { lines: [] },
+        }),
+      )
+      await openFiles(page)
+      const area = page.getByTestId('drive-add-area')
+      const reason = async (): Promise<string | null> => {
+        await page.mouse.move(0, 0)
+        await area.hover()
+        const id = await area.getAttribute('aria-describedby')
+        return id === null ? null : page.locator(`[id="${id}"]`).textContent()
+      }
+      // Disabled, and saying why, until the field holds a folder yal would take.
+      await expect(page.getByTestId('drive-add')).toBeDisabled()
+      await expect.poll(reason).toBe(t('settings.files.addNeedsPath'))
+      for (const refused of ['relative/path', '/', '/..']) {
+        await page.getByTestId('drive-path').locator('input').fill(refused)
+        await expect(page.getByTestId('drive-add')).toBeDisabled()
+      }
+      await page.getByTestId('drive-path').locator('input').fill('/home/someone/Projects')
+      await page.getByTestId('drive-add').click()
+      expect(await count(page, 'folders share /home/someone/Projects')).toBe(1)
+      await expect(page.getByTestId('drive-d')).toContainText('D:')
+      await expect(page.getByTestId('drive-d')).toContainText('/home/someone/Projects')
+      // Changed while the application does not run: nothing waits for a restart.
+      await expect(page.getByTestId('files-restart')).toHaveCount(0)
+      await page.getByTestId('drive-d-remove').click()
+      expect(await count(page, 'config unset folders.drive.d')).toBe(1)
+      await expect(page.getByTestId('drives-none')).toBeVisible()
+    })
+
+    test('Files says why a folder is not shared and where the files from before went', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: {
+            lines: folderLines(
+              {
+                downloads: folderLine('downloads', 'Downloads', 'yes', '/', 'yes', ' refused=root'),
+                documents: folderLine(
+                  'documents',
+                  'Documents',
+                  'yes',
+                  '/home/someone/.local/share/yal/prefix/x',
+                  'yes',
+                  ' refused=prefix',
+                ),
+                pictures: folderLine(
+                  'pictures',
+                  'Pictures',
+                  'yes',
+                  '/home/someone/Pictures',
+                  'yes',
+                  ' kept="Pictures (kept), Pictures (kept 2)"',
+                ),
+              },
+              [
+                driveLine('d', '/home/someone/Gone', 'no'),
+                folderLine('drive', 'E:', 'yes', '/', 'yes', ' letter=e refused=root'),
+                '@@folder kind=drive windows=F: shared=yes host=/home/someone/Media exists=yes prefix=other-link letter=f',
+              ],
+            ),
+          },
+          'folders share /home/someone/More': {
+            exitCode: 1,
+            lines: [
+              '@@error code=folders/no-free-letter message="No drive letter is free." reason="every letter from D to Y is taken"',
+            ],
+          },
+        }),
+      )
+      await openFiles(page)
+      const folder = (kind: string) => page.getByTestId(`folder-${kind}`)
+      await expect(folder('downloads')).toContainText(t('settings.files.refusedRoot'))
+      await expect(folder('documents')).toContainText(
+        t('settings.files.refusedPrefix', { path: '/home/someone/.local/share/yal/prefix/x' }),
+      )
+      await expect(folder('pictures')).toContainText('/home/someone/Pictures')
+      await expect(folder('pictures')).toContainText(
+        t('settings.files.kept', { names: 'Pictures (kept)”, “Pictures (kept 2)' }),
+      )
+      await expect(page.getByTestId('drive-d')).toContainText(
+        t('settings.files.driveMissing', { path: '/home/someone/Gone' }),
+      )
+      await expect(page.getByTestId('drive-e')).toContainText(t('settings.files.driveRefusedRoot'))
+      await expect(page.getByTestId('drive-f')).toContainText(
+        t('settings.files.driveTaken', { path: '/home/someone/Media' }),
+      )
+      // No letter left: yal says so, and nothing is added.
+      await page.getByTestId('drive-path').locator('input').fill('/home/someone/More')
+      await page.getByTestId('drive-add').click()
+      await expect(page.getByTestId('files-failure')).toContainText(
+        t('error.codes.folders/no-free-letter.message'),
+      )
+    })
+
+    test('a list yal could not give says why, and no folder shows', async ({ page }) => {
+      await open(page, scenario({ folders: { lines: [], exitCode: 1 } }))
+      await openFiles(page)
+      await expect(page.getByTestId('files-failure')).toBeVisible()
+      await expect(page.getByTestId('folder-downloads')).toHaveCount(0)
+    })
+  })
+}
