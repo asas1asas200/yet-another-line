@@ -85,8 +85,12 @@ Tray bridge, or nowhere (ADR 0007).
 Making a Prefix, Wine links its personal folders (Desktop, Documents, Downloads, Music, Pictures,
 Videos, Templates) to the Host's folders of the same purpose, which it finds through the home
 directory, and then writes into them (`Pictures/Screenshots`). So `wineboot` makes the Prefix with
-an empty home of its own, and the Prefix's personal folders are folders inside it; any link to a
-place outside the Prefix that is left all the same is turned into a folder. Which folders are
+an empty home of its own, without the XDG variables of the Host's configuration, data and state,
+and the Prefix's personal folders are folders inside it; any link to a place outside the Prefix
+that is left all the same is turned into a folder. Its cache stays the Environment's
+(`XDG_CACHE_HOME`): without it, Mesa would keep the shader cache of `wineboot`'s windows in the
+`.cache` of the home the user database names, which an empty `HOME` does not change, as a
+Fresh-install run found. Which folders are
 shared with the Host is the `folders` step's to decide: it links those the settings share
 (`docs/folders.md`). An installer's desktop shortcut stays in the Prefix all the same: the
 `application` step runs the installer with the personal folders made folders of the Prefix's own

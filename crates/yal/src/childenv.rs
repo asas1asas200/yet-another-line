@@ -202,17 +202,38 @@ pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     command
 }
 
+/// The folder in the Environment that Wine's processes keep their caches in, as their
+/// `XDG_CACHE_HOME`: the graphics drivers' shader caches (Mesa's, for all of its OpenGL and Vulkan
+/// drivers, and NVIDIA's), GStreamer's registry, and whatever else a library of theirs caches there.
+pub const CACHE: &str = "cache";
+
+/// Where NVIDIA's driver keeps its shader cache: older drivers keep it in the home whatever
+/// `XDG_CACHE_HOME` says, so it is named as well.
+const NVIDIA_CACHE: &str = "__GL_SHADER_DISK_CACHE_PATH";
+
 /// Variables of the launch environment that would make Wine use files other than the Runtime's
 /// own, or another architecture: Wine never gets them from the launch environment.
 const NOT_PASSED_TO_WINE: &[&str] = &["WINEARCH", "WINELOADER", "WINESERVER", "WINEDLLPATH"];
 
 /// The variables every Wine process of a Prefix gets: the Prefix, quiet debug output, Wine's menu
 /// builder off, so Wine writes no menu entries or file associations on the Host, one Windows user
-/// ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it, and yal's
-/// font configuration once Provisioning has written it, so that no colour or bitmap-only font
-/// reaches Wine (docs/fonts.md). `overrides` are further DLL overrides (`name,name=` form), put
-/// before the menu builder's.
+/// ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it, its caches in
+/// the Environment ([`CACHE`]), so that nothing of Wine's lands in the user's home and Wipe takes
+/// all of it (ticket 30), and yal's font configuration once Provisioning has written it, so that no
+/// colour or bitmap-only font reaches Wine (docs/fonts.md). `overrides` are further DLL overrides
+/// (`name,name=` form), put before the menu builder's.
 pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsString)> {
+    wine_variables_with(prefix, overrides, &launch_environment())
+}
+
+/// [`wine_variables`] for a process whose launch environment is `launch`. A shader cache the user
+/// placed there for every program (`MESA_SHADER_CACHE_DIR`, [`NVIDIA_CACHE`]) stays where they
+/// placed it: what is written there is theirs, and yal leaves it.
+fn wine_variables_with(
+    prefix: &Path,
+    overrides: &str,
+    launch: &[(OsString, OsString)],
+) -> Vec<(&'static str, OsString)> {
     let overrides = if overrides.is_empty() {
         "winemenubuilder.exe=d".to_owned()
     } else {
@@ -225,6 +246,14 @@ pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsSt
         ("USER", WINDOWS_USER.into()),
         ("LOGNAME", WINDOWS_USER.into()),
     ];
+    if let Some(environment) = prefix.parent() {
+        let cache = environment.join(CACHE).into_os_string();
+        variables.push(("XDG_CACHE_HOME", cache.clone()));
+        // Mesa's follows `XDG_CACHE_HOME` unless the user placed it.
+        if !launch.iter().any(|(name, _)| name == NVIDIA_CACHE) {
+            variables.push((NVIDIA_CACHE, cache));
+        }
+    }
     if let Some(scope) = crate::fonts::scope_for(prefix) {
         variables.push(("FONTCONFIG_FILE", scope.into_os_string()));
     }
@@ -389,6 +418,35 @@ mod tests {
         assert!(envs.contains(&(OsStr::new("YAL_TEST_EXTRA"), Some(OsStr::new("1")))));
         let path = std::env::var_os("PATH").unwrap();
         assert!(envs.contains(&(OsStr::new("PATH"), Some(path.as_os_str()))));
+    }
+
+    #[test]
+    fn wine_keeps_its_caches_in_the_environment_unless_the_user_placed_the_shader_caches() {
+        let prefix = Path::new("/data/environments/default/prefix");
+        let cache: OsString = "/data/environments/default/cache".into();
+        let got = wine_variables_with(prefix, "", &vars(&[("HOME", "/home/someone")]));
+        assert!(got.contains(&("XDG_CACHE_HOME", cache.clone())), "{got:?}");
+        assert!(got.contains(&(NVIDIA_CACHE, cache.clone())), "{got:?}");
+        assert!(
+            !got.iter().any(|(n, _)| *n == "MESA_SHADER_CACHE_DIR"),
+            "{got:?}"
+        );
+        // A cache the user placed for every program stays there: Mesa's, which the launch
+        // environment passes on, and NVIDIA's.
+        for placed in ["MESA_SHADER_CACHE_DIR", NVIDIA_CACHE] {
+            let got = wine_variables_with(prefix, "", &vars(&[(placed, "/elsewhere")]));
+            assert!(got.contains(&("XDG_CACHE_HOME", cache.clone())), "{got:?}");
+            assert!(!got.iter().any(|(n, _)| *n == placed), "{placed}: {got:?}");
+        }
+        let mesa_placed = wine_variables_with(
+            prefix,
+            "",
+            &vars(&[("MESA_SHADER_CACHE_DIR", "/elsewhere")]),
+        );
+        assert!(
+            mesa_placed.contains(&(NVIDIA_CACHE, cache)),
+            "{mesa_placed:?}"
+        );
     }
 
     #[test]

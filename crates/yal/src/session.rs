@@ -154,6 +154,9 @@ pub fn launch(
     profile: &Profile,
     extra: &[(&'static str, OsString)],
 ) -> Result<Child, Failure> {
+    // Wine's processes keep their caches there (`childenv::CACHE`); a driver that does not make
+    // its folder itself finds it.
+    let _ = std::fs::create_dir_all(environment.dir.join(childenv::CACHE));
     let entry = environment.entry(profile).ok_or_else(|| {
         Failure::new(
             codes::SESSION_START_FAILED,

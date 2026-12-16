@@ -381,8 +381,14 @@ counts as not set. Nor does any child get a file descriptor yal inherited beyond
 streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 
 Wine's programs get the variables that pick the Prefix and quiet Wine, yal's font configuration
-(`FONTCONFIG_FILE`, once Provisioning has written it; `docs/fonts.md`), and the application's
-Wine processes, as the Supervisor starts the application, the input method's `XMODIFIERS`
+(`FONTCONFIG_FILE`, once Provisioning has written it; `docs/fonts.md`), the Environment's cache
+folder as their cache home (`XDG_CACHE_HOME`, `<environment>/cache`), where the graphics drivers
+keep their shader caches and GStreamer its registry, and NVIDIA's shader cache there too
+(`__GL_SHADER_DISK_CACHE_PATH`, which older NVIDIA drivers read instead), unless the launch
+environment places it, so that nothing of theirs lands in the home and Wipe takes all of it
+(`docs/reset.md`); a Mesa shader cache the user placed for every program
+(`MESA_SHADER_CACHE_DIR`) stays where they placed it. The application's Wine processes, as the
+Supervisor starts the application, get the input method's `XMODIFIERS` as well
 (`docs/input.md`). Host programs yal starts get none of them, and so does the web browser a link
 of the application's opens: yal hands the link to the Host itself (`docs/handoff.md`).
 

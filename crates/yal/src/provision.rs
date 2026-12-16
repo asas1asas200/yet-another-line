@@ -455,13 +455,11 @@ impl Step for PrefixStep {
     }
 }
 
-/// The variables through which Wine finds the Host's personal folders, besides `HOME`.
-const HOST_FOLDER_VARIABLES: [&str; 4] = [
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_STATE_HOME",
-];
+/// The variables through which Wine finds the Host's personal folders, besides `HOME`. The cache's
+/// (`XDG_CACHE_HOME`) is not among them, and stays the Environment's (`childenv::CACHE`): without
+/// it, Mesa keeps its shader cache in the `.cache` of the home the user database names, not in
+/// `HOME`'s, as a Fresh-install run found Wine's `wineboot` doing.
+const HOST_FOLDER_VARIABLES: [&str; 3] = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"];
 
 fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
     // Making a Prefix, Wine links its personal folders (Desktop, Documents and the others) to the
@@ -1524,6 +1522,8 @@ fn provision_when(
         )
     })?;
     let _lock = lock(&environment, out)?;
+    // Wine's processes keep their caches there (`childenv::CACHE`), Provisioning's too.
+    let _ = fs::create_dir_all(environment.dir.join(crate::childenv::CACHE));
     // The Session's programs are not waited for: they end only when the application is stopped.
     if !procs::members(&environment.prefix()).is_empty() {
         return match when_running {
