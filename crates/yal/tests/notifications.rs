@@ -6,13 +6,17 @@
 //! - native: a burst of Popups brings one Native notification, under the application's name, with
 //!   a fixed sentence, yal's icon and an action that shows the application; a Popup a few seconds
 //!   later is of the same burst, one more than ten seconds after the last brings the next. Neither the Popups
-//!   nor the windows they own show: each is unmapped within a moment of its map, as another client
+//!   nor the windows they own show, their Shadow windows among them with `shadows.hide` off (ticket
+//!   21 hides them otherwise): each is unmapped within a moment of its map, as another client
 //!   of the display sees, and stays so when the Stand-in moves it and shows it again; the Stand-in
 //!   still counts them open. Its tray menu still shows. Nothing any Popup says reaches the service
 //!   or any session log. Clicking the notification shows the application; a click on another
 //!   program's does not. The Unread indicator turning to yes without a Popup brings a notification
 //!   of its own once the burst is over.
 //! - both: the Popup shows, and one Native notification comes; so it does for the indicator.
+//! - native again, with the Shadow windows hidden as by default: a Popup is hidden while the
+//!   notification service serves the bus; when the service goes, the Popup shows again within the
+//!   two seconds in which the Supervisor asks, and none of its Shadow windows maps.
 //!
 //! A second Bench has no notification service: Doctor skips its check in popups mode, and warns
 //! in native mode, naming the setting; `yal status` says `notifications=none`; and a Session in
@@ -104,9 +108,11 @@ fn exercise(kind: Kind) {
     let before = f.status_until("windows.popup", "0");
     f.ask(&format!("popup 0 {SECRET}"));
     let shown = f.status_until("windows.popup", "1");
-    assert!(
-        number(&shown, "windows.shadow") > number(&before, "windows.shadow"),
-        "the Popup's Shadow windows show with it: {}",
+    // Its Shadow windows are hidden, as every Shadow window is by default (ticket 21).
+    assert_eq!(
+        number(&shown, "windows.shadow"),
+        number(&before, "windows.shadow"),
+        "{}",
         shown.to_line()
     );
     std::thread::sleep(QUIET);
@@ -114,7 +120,9 @@ fn exercise(kind: Kind) {
     f.ask("close-popups");
     f.succeed(&["stop"]);
 
-    // Native: a burst of Popups brings one notification, and none of them shows.
+    // Native: a burst of Popups brings one notification, and none of them shows. Shadow windows are
+    // left to show, so that those of the Popups are hidden as windows a hidden Popup owns.
+    f.succeed(&["config", "set", "shadows.hide", "false"]);
     f.succeed(&["config", "set", "notifications.mode", "native"]);
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -254,6 +262,50 @@ fn exercise(kind: Kind) {
         assert!(!logs.contains(piece), "{piece} reached a session log");
     }
     assert!(!logs.contains("windows.popup="), "{logs}");
+
+    // Native again, with the Shadow windows hidden as by default: when the notification service
+    // goes, the Popup hidden and still open shows again, and none of its Shadow windows maps.
+    f.succeed(&["config", "set", "shadows.hide", "true"]);
+    f.succeed(&["config", "set", "notifications.mode", "native"]);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    f.status_until("windows.popup", "0");
+    f.ask("popup 0 Popup");
+    std::thread::sleep(QUIET);
+    let now = f.status();
+    assert_eq!(get(&now, "windows.popup"), "0", "{}", now.to_line());
+    let members = f.members();
+    let shadows: Vec<u32> = f
+        .bench
+        .x11_windows()
+        .expect("the windows")
+        .into_iter()
+        .filter(|w| {
+            w.pid.is_some_and(|pid| members.contains(&pid))
+                && f.profile.classify(&yal::profile::WindowFacts {
+                    override_redirect: w.override_redirect,
+                    transient: w.transient_for.is_some(),
+                    width: w.width,
+                    height: w.height,
+                }) == yal::profile::WindowClass::Shadow
+        })
+        .map(|w| w.id)
+        .collect();
+    assert_eq!(
+        shadows.len(),
+        8,
+        "the Shadow windows of the main window and the Popup"
+    );
+    let maps = Maps::start(&f.bench);
+    f.bench.stop_notifications();
+    f.status_until("windows.popup", "1");
+    std::thread::sleep(QUIET);
+    let (_, mapped) = maps.shown_of(|w| shadows.contains(&w));
+    assert_eq!(mapped, 0, "Shadow windows mapped as the Popup showed again");
+    assert_eq!(get(&f.status(), "windows.shadow"), "0");
+    drop(maps);
+    f.ask("close-popups");
+    f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
 
     // No notification service.
@@ -282,7 +334,10 @@ fn exercise(kind: Kind) {
         doctor.stdout
     );
     assert!(!get(found, "remedy").is_empty(), "{}", doctor.stdout);
-    // With no notification to go in their place, the Popups show, and are never hidden.
+    // With no notification to go in their place, the Popups show, and are never hidden. (Shadow
+    // windows, which yal hides by default, are left to show here, so that what is hidden is what
+    // the notifications hide.)
+    g.succeed(&["config", "set", "shadows.hide", "false"]);
     g.succeed(&["start"]);
     g.main_until("shown");
     let maps = Maps::start(&g.bench);

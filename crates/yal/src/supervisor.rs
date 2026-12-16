@@ -344,13 +344,19 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         && compositor
             .as_ref()
             .is_some_and(|c| c.kind == compositor::Kind::Sway);
+    // The Popup watch hides the application's Shadow windows unless the setting says not to.
+    let hide_shadows = config.value(popups::SHADOWS_SETTING) == "true";
+    log.write(&event(name, "shadows").field("hide", if hide_shadows { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
         &profile,
         name,
         &from_notifications,
-        no_focus,
+        Duties {
+            no_focus,
+            hide_shadows,
+        },
         &mut log,
     );
     drop(from_notifications);
@@ -420,17 +426,17 @@ fn looks_by(profile: Profile) -> tray::LooksOf {
 /// Starts what `notifications.mode` asks for (ticket 19): the watch of the notification service,
 /// in every mode; in native and both modes, a connection to the service, whose clicked
 /// notifications come back as requests, and the Popup watch, which tells of each Popup as a
-/// request and hides it while the Supervisor says so. The Popup watch runs as well when
-/// `no_focus` asks it to keep the application's override-redirect windows from the keyboard's
-/// focus (ticket 20). What cannot start is noted in the session log, and the Session goes on
-/// without it.
+/// request and hides it while the Supervisor says so. The Popup watch runs as well for its other
+/// `duties`: to keep the application's override-redirect windows from the keyboard's focus
+/// (ticket 20), and to hide its Shadow windows (ticket 21). What cannot start is noted in the
+/// session log, and the Session goes on without it.
 fn start_notifications(
     config: &Config,
     environment: &Environment,
     profile: &Profile,
     name: &str,
     requests: &Sender<Request>,
-    no_focus: bool,
+    duties: Duties,
     log: &mut SessionLog,
 ) -> Notifications {
     let mode = Mode::from_setting(&config.value(notify::SETTING));
@@ -461,7 +467,7 @@ fn start_notifications(
             .field("mode", mode_name)
             .field("service", noted_service),
     );
-    if !mode.native() && !no_focus {
+    if !mode.native() && !duties.no_focus && !duties.hide_shadows {
         return notifications;
     }
     if mode.native() {
@@ -481,7 +487,7 @@ fn start_notifications(
         }
     }
     // A process of the Prefix that runs the application, told by that process alone: the
-    // watch asks as a Popup maps, and must not hold it back.
+    // watch asks as an override-redirect window maps or is made, and must not hold it back.
     let prefix = environment.prefix().into_os_string().into_vec();
     let application = profile.clone();
     let popped = requests.clone();
@@ -500,7 +506,8 @@ fn start_notifications(
             popped: Box::new(move || {
                 let _ = popped.send(Request::Popup);
             }),
-            no_focus,
+            no_focus: duties.no_focus,
+            hide_shadows: duties.hide_shadows,
         })
     };
     match start_watch() {
@@ -795,6 +802,15 @@ fn start_compositor(
     (found, on)
 }
 
+/// What the Popup watch does besides telling of Popups, as the Supervisor started.
+#[derive(Debug, Clone, Copy)]
+struct Duties {
+    /// Keep the application's override-redirect windows from sway's keyboard focus.
+    no_focus: bool,
+    /// Hide the application's Shadow windows.
+    hide_shadows: bool,
+}
+
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
 struct Notifications {
     mode: Mode,
@@ -809,8 +825,8 @@ struct Notifications {
     noted_service: &'static str,
     /// Whether a notification could not be sent since the service last came.
     failed: bool,
-    /// The Popup watch, in native and both modes and on sway with the Compositor rules on, and
-    /// how to start it again.
+    /// The Popup watch, in native and both modes, while the Shadow windows are hidden, and on sway
+    /// with the Compositor rules on; and how to start it again.
     watch: Option<popups::Watch>,
     start_watch: Option<Box<dyn Fn() -> Result<popups::Watch, String>>>,
     /// When the watch was last started.

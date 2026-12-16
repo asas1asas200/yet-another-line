@@ -95,6 +95,14 @@ pub const SETTINGS: &[Setting] = &[
                   its Popups from the keyboard's focus on sway.",
     },
     Setting {
+        key: crate::popups::SHADOWS_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the Supervisor hides the frames the application draws around its \
+                  windows, which would otherwise hang above other windows and take their clicks.",
+    },
+    Setting {
         key: crate::notify::SETTING,
         kind: Kind::Choice(crate::notify::Mode::NAMES),
         default: "popups",

@@ -178,9 +178,10 @@ and the application goes on counting it open and closes it as it would. The Popu
 while Native notifications can go in their place: while a notification service serves the session
 bus, which a thread of the Supervisor's asks every two seconds, and no notification failed since
 it came. When one fails, the Popups hidden and still open show again, and the next ones are not
-hidden; a Popup watch whose display failed starts again within five seconds. On sway the Popup
-watch runs in every mode while the Compositor rules are on, which keep the application's
-override-redirect windows from the keyboard's focus there.
+hidden; a Popup watch whose display failed starts again within five seconds. The Popup watch runs
+in every mode while the Shadow windows are hidden (the default), and on sway while the Compositor
+rules are on, which keep the application's override-redirect windows from the keyboard's focus
+there.
 
 The session log notes the mode and the service as the Supervisor starts (`event=notifications
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
@@ -258,6 +259,41 @@ Seen with the Stand-in on i3, and not of yal's doing:
 - A window the application hides while i3 shows another workspace stays in i3's tree.
 - A main window hidden and shown again may float: once i3 tiled it, Wine gives the window size
   hints of that one size, and i3 floats a window of a fixed size.
+
+### Shadow windows
+
+The application draws a shadow around each of its windows with thin borderless windows of its own
+along the window's edges (Shadow windows), as an application that draws its own frame does on
+Windows. Under Wine each is an X window that bypasses the window manager: on i3 they stay above a
+window the user moves the focus to, where Wine stacks them, and they take the clicks meant for what
+lies beneath them; sway draws them above every window. Unless the `shadows.hide` setting is
+`false`, the Popup watch hides each Shadow window of the application's, as the App profile tells
+them by Structural signals only (they bypass the window manager, belong to another window and are a
+few pixels thick), by unmapping it as it maps, and again whenever Wine maps it again; and those
+that show as the watch begins, as when a Supervisor started again takes the Session over. A window
+is told again at each map and as it changes size: one hidden that grows thicker out of the
+profile's rule within two seconds, as a menu the application first made thin would, shows again,
+while one that grows later stays hidden until the application shows it anew, since X does not tell
+when the application hides a window already unmapped; and a window of the application's that shows
+and turns into a Shadow window is hidden. The application goes on drawing them, as Windows still
+shows them. Any other window of the application's, a dialog or a menu, is left alone, and so are
+the Shadow windows of another Prefix's programs. A Shadow window that Wine made managed, as it may
+one that is not disabled when it activates it (D21), would be left alone too, as the rule asks for
+one that bypasses the window manager; with the Stand-in's Shadow windows enabled, closing its
+second window made none of them managed. The session log notes the setting as the Supervisor starts
+(`event=shadows hide=on|off`), and a Popup watch that failed or ended as above; `windows.shadow`
+counts the Shadow windows that show, none while they are hidden. Switched off, the setting reaches a
+Supervisor started again, and the Shadow windows the one before it hid show again as the
+application shows their windows anew.
+
+A drag from just outside the window's edge reaches what lies beneath once the Shadow windows are
+hidden; an application that resizes its window from its Shadow windows can no longer be resized
+there, and is resized through the window manager (`docs/known-issues.md`). The Stand-in's Shadow
+windows do not resize their window, and LINE's are not known to until ticket 36. With the
+Stand-in, a drag from just inside the window's edge resized a window i3 floats, through i3's border
+or through Wine's request to i3, which the test does not tell apart; on sway the same drag, sent
+with X's input, which reaches no border sway draws, changed nothing. The Bench's sway has no input
+device of its own, so that no test moves sway's own pointer.
 
 ### Another version's Supervisor
 

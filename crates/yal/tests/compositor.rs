@@ -12,7 +12,8 @@
 //!   another X window while they come, and while half of them close on their own, all arrive there,
 //!   on the Stand-in's workspace and away from it, and the focus stays where it was. On sway, keys
 //!   typed into a native Wayland window on the Stand-in's workspace while Popups come and go all
-//!   arrive there too: sway would give the Popups and the Shadow windows the keyboard.
+//!   arrive there too: sway would give the Popups and the Shadow windows the keyboard. (Shadow
+//!   windows, which yal hides by default, are left to show, so that the rules keep them from it.)
 //! - A main window hidden and shown again by `yal show`, while another main window of the
 //!   Session's waits on workspace 5, opens on workspace 9 again, and it, not the other, is brought
 //!   into view, also when the application takes a while to answer. Activating the application's item at the panel while its window is on a workspace
@@ -521,6 +522,9 @@ fn exercise(kind: Kind) {
             .without(Fake::XEmbed),
     );
     let bench = &f.bench;
+    // Shadow windows show, so that what keeps them from sway's focus is the rules: yal hides them
+    // otherwise (ticket 21).
+    f.succeed(&["config", "set", "shadows.hide", "false"]);
     let config_home = bench.home().join(".config");
     let config_before = files(&config_home);
     let rules_before = rules(bench);

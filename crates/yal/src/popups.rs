@@ -10,6 +10,15 @@
 //! as one the application moves may, is hidden again and is no new Popup. When its owner stops it
 //! hiding, it shows again what it hid that is still there.
 //!
+//! While its owner asks, it hides each Shadow window of the application's as it maps, and those
+//! that show as it begins (ticket 21): the frames the application draws around its windows would
+//! otherwise hang above other windows, Wine stacking them above the windows the window manager
+//! raises, and take the pointer meant for what lies beneath. A window is told again at each map and
+//! as it changes size: one hidden that grows thicker out of the rule within a moment, as a menu the
+//! application first made thin would, shows again, and one of the application's that shows and
+//! turns into a Shadow window is hidden. A window that the App profile does not call a Shadow
+//! window, such as a dialog or a menu, is left alone.
+//!
 //! On sway, while its owner asks, it also keeps each override-redirect window of the application's
 //! from the keyboard's focus (ticket 20). sway gives an override-redirect window the keyboard's
 //! focus as it shows unless one of its types is of a few (a menu, a tooltip, a notification, a
@@ -23,21 +32,31 @@
 //! window that the application made and showed at once may still take the keys before the type
 //! comes, which no Bench has shown.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState, PropMode, Window,
+    AtomEnum, ChangeWindowAttributesAux, ConfigureNotifyEvent, ConnectionExt as _, EventMask,
+    MapState, PropMode, Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::profile::{Profile, WindowClass, WindowFacts};
+
+/// The setting that switches the hiding of the application's Shadow windows on and off.
+pub const SHADOWS_SETTING: &str = "shadows.hide";
+
+/// How soon after the watch hid a window as a Shadow window a growth out of the rule shows it
+/// again: a menu that opens growing grows at once, while a window that grows later may have been
+/// hidden by the application meanwhile, which X does not tell of a window already unmapped.
+const OPENING: Duration = Duration::from_secs(2);
 
 /// How long the watch's thread waits for the display between looks at whether it is to stop.
 const TICK: Timespec = Timespec {
@@ -50,9 +69,10 @@ pub struct Options {
     /// The X display; `None` for the one `DISPLAY` names.
     pub display: Option<String>,
     /// Whether a window's process, named by its id, is one of the Session's and runs the
-    /// application; asked of a Popup only, as it maps.
+    /// application; asked of the override-redirect windows its duties concern, as they map or are
+    /// made.
     pub accept: Box<dyn Fn(u32) -> bool + Send>,
-    /// The App profile whose window rules tell a Popup.
+    /// The App profile whose window rules tell a Popup and a Shadow window.
     pub profile: Profile,
     /// Whether to hide each Popup as it maps, with the windows it owns; its owner may change it
     /// at any time.
@@ -63,6 +83,8 @@ pub struct Options {
     /// Whether to keep each override-redirect window of the application's from the keyboard's
     /// focus, as sway would give it otherwise.
     pub no_focus: bool,
+    /// Whether to hide each Shadow window of the application's.
+    pub hide_shadows: bool,
 }
 
 impl std::fmt::Debug for Options {
@@ -72,6 +94,7 @@ impl std::fmt::Debug for Options {
             .field("profile", &self.profile.id)
             .field("hide", &self.hide)
             .field("no_focus", &self.no_focus)
+            .field("hide_shadows", &self.hide_shadows)
             .finish_non_exhaustive()
     }
 }
@@ -136,6 +159,8 @@ impl Watch {
                     hidden: HashSet::new(),
                     hidden_owned: HashSet::new(),
                     followed: HashSet::new(),
+                    hidden_shadows: HashMap::new(),
+                    shown_ors: HashMap::new(),
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -191,11 +216,28 @@ struct Watching {
     /// The override-redirect windows whose properties it follows, to keep them from sway's
     /// focus: those not yet known to be of another program, while they last.
     followed: HashSet<Window>,
+    /// The Shadow windows it hid, while they last.
+    hidden_shadows: HashMap<Window, Hidden>,
+    /// The application's override-redirect windows that show, while it hides Shadow windows, with
+    /// what each shows of itself: one that turns into a Shadow window as it changes size is hidden.
+    shown_ors: HashMap<Window, WindowFacts>,
+}
+
+/// A Shadow window the watch hid: what it showed of itself then, and when.
+struct Hidden {
+    facts: WindowFacts,
+    at: Instant,
+}
+
+/// How thick a window is: its smaller side.
+fn thickness(facts: &WindowFacts) -> u32 {
+    facts.width.min(facts.height)
 }
 
 impl Watching {
     fn run(&mut self, stopping: &AtomicBool) {
         self.follow_those_there();
+        self.hide_shadows_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.conn.poll_for_event() {
@@ -231,10 +273,18 @@ impl Watching {
             Event::MapNotify(ev) if ev.event == self.root => {
                 self.mapped(ev.window, ev.override_redirect);
             }
+            Event::ConfigureNotify(ev) if ev.event == self.root => {
+                self.configured(ev);
+            }
+            Event::UnmapNotify(ev) if ev.event == self.root => {
+                self.shown_ors.remove(&ev.window);
+            }
             Event::DestroyNotify(ev) => {
                 self.hidden.remove(&ev.window);
                 self.hidden_owned.remove(&ev.window);
                 self.followed.remove(&ev.window);
+                self.hidden_shadows.remove(&ev.window);
+                self.shown_ors.remove(&ev.window);
             }
             _ => {}
         }
@@ -272,6 +322,107 @@ impl Watching {
             .collect();
         for window in bypassing {
             self.follow(window);
+        }
+    }
+
+    /// A window at the top level changed its size or place. A Shadow window it hid that grows
+    /// thicker out of the App profile's rule within [`OPENING`] of being hidden, as a menu the
+    /// application first made thin would, shows again; one that grows later stays hidden, as the
+    /// application may have hidden it meanwhile; one made smaller stays hidden, so that it does
+    /// not show as it grows back. A window of the application's that shows and turns into a
+    /// Shadow window is hidden.
+    fn configured(&mut self, ev: &ConfigureNotifyEvent) {
+        let now = |was: &WindowFacts| WindowFacts {
+            override_redirect: ev.override_redirect,
+            transient: was.transient,
+            width: u32::from(ev.width),
+            height: u32::from(ev.height),
+        };
+        if let Some(hidden) = self.hidden_shadows.get(&ev.window) {
+            let now = now(&hidden.facts);
+            if thickness(&now) > thickness(&hidden.facts)
+                && hidden.at.elapsed() < OPENING
+                && self.options.profile.classify(&now) != WindowClass::Shadow
+            {
+                self.hidden_shadows.remove(&ev.window);
+                let _ = self.conn.map_window(ev.window);
+                let _ = self.conn.flush();
+                self.shown_ors.insert(ev.window, now);
+            }
+            return;
+        }
+        if let Some(seen) = self.shown_ors.get(&ev.window) {
+            let now = now(seen);
+            if self.options.profile.classify(&now) == WindowClass::Shadow {
+                self.hide_shadow(ev.window, now);
+            } else {
+                self.shown_ors.insert(ev.window, now);
+            }
+        }
+    }
+
+    /// Hides `window`, a Shadow window of the application's that shows, keeping what it showed of
+    /// itself and when.
+    fn hide_shadow(&mut self, window: Window, seen: WindowFacts) {
+        self.unmap(window);
+        self.shown_ors.remove(&window);
+        self.hidden_shadows.insert(
+            window,
+            Hidden {
+                facts: seen,
+                at: Instant::now(),
+            },
+        );
+    }
+
+    /// Hides the Shadow windows of the application's that show as the watch begins, as when a
+    /// Supervisor started again takes the Session over, and follows its other override-redirect
+    /// windows that show.
+    fn hide_shadows_there(&mut self) {
+        if !self.options.hide_shadows {
+            return;
+        }
+        let Some(tree) = self
+            .conn
+            .query_tree(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            return;
+        };
+        // Every question first, then every answer: one round trip for all the windows.
+        let asked: Vec<_> = tree
+            .children
+            .iter()
+            .map(|child| (*child, self.conn.get_window_attributes(*child).ok()))
+            .collect();
+        let shown: Vec<Window> = asked
+            .into_iter()
+            .filter_map(|(child, attributes)| {
+                let shown = attributes
+                    .and_then(|c| c.reply().ok())
+                    .is_some_and(|a| a.override_redirect && a.map_state != MapState::UNMAPPED);
+                shown.then_some(child)
+            })
+            .collect();
+        for window in shown {
+            let Some(facts) = self.facts(window) else {
+                continue;
+            };
+            if !facts.pid.is_some_and(|pid| (self.options.accept)(pid)) {
+                continue;
+            }
+            let seen = WindowFacts {
+                override_redirect: true,
+                transient: facts.owner.is_some(),
+                width: facts.width,
+                height: facts.height,
+            };
+            if self.options.profile.classify(&seen) == WindowClass::Shadow {
+                self.hide_shadow(window, seen);
+            } else {
+                self.shown_ors.insert(window, seen);
+            }
         }
     }
 
@@ -340,6 +491,15 @@ impl Watching {
     /// while the watch hides them; a window a hidden Popup owns is hidden with it.
     fn mapped(&mut self, window: Window, override_redirect: bool) {
         let hide = self.options.hide.load(Ordering::SeqCst);
+        if !override_redirect {
+            // A window the window manager manages is no Popup and no Shadow window, and the only
+            // duty there is for one, hiding what a hidden Popup owns, is for while Popups are.
+            self.hidden_shadows.remove(&window);
+            self.shown_ors.remove(&window);
+            if !hide {
+                return;
+            }
+        }
         if self.hidden.contains(&window) {
             // Mapped again, as an application that moves its Popup may have Wine do.
             if hide {
@@ -350,16 +510,31 @@ impl Watching {
         let Some(facts) = self.facts(window) else {
             return;
         };
+        let seen = WindowFacts {
+            override_redirect,
+            transient: facts.owner.is_some(),
+            width: facts.width,
+            height: facts.height,
+        };
+        let class = self.options.profile.classify(&seen);
+        // Whether it is the application's, asked only of an override-redirect window a duty
+        // concerns.
+        let concerned =
+            self.options.no_focus || self.options.hide_shadows || class == WindowClass::Popup;
+        let ours = override_redirect
+            && concerned
+            && facts.pid.is_some_and(|pid| (self.options.accept)(pid));
         // First of all: a window that maps without the type, too late for this map, has it for
         // the next.
-        let mut ours = None;
-        if self.options.no_focus && override_redirect {
-            let of_the_application = facts.pid.is_some_and(|pid| (self.options.accept)(pid));
-            ours = Some(of_the_application);
-            if of_the_application && !facts.types.contains(&self.notification) {
-                self.add_notification_type(window);
-            }
+        if self.options.no_focus && ours && !facts.types.contains(&self.notification) {
+            self.add_notification_type(window);
         }
+        // Told again at each map, as Wine maps a Shadow window again when its window shows again.
+        if self.options.hide_shadows && ours && class == WindowClass::Shadow {
+            self.hide_shadow(window, seen);
+            return;
+        }
+        self.hidden_shadows.remove(&window);
         if hide
             && facts
                 .owner
@@ -369,24 +544,22 @@ impl Watching {
             self.hidden_owned.insert(window);
             return;
         }
-        let class = self.options.profile.classify(&WindowFacts {
-            override_redirect,
-            transient: facts.owner.is_some(),
-            width: facts.width,
-            height: facts.height,
-        });
-        let ours =
-            || ours.unwrap_or_else(|| facts.pid.is_some_and(|pid| (self.options.accept)(pid)));
-        if class != WindowClass::Popup || !ours() {
-            return;
+        if class == WindowClass::Popup && ours {
+            if hide {
+                self.unmap(window);
+                self.hidden.insert(window);
+                self.hide_owned(window);
+                let _ = self.conn.flush();
+            }
+            (self.options.popped)();
+            if hide {
+                return;
+            }
         }
-        if hide {
-            self.unmap(window);
-            self.hidden.insert(window);
-            self.hide_owned(window);
-            let _ = self.conn.flush();
+        // Followed while it shows, so that it is hidden should it turn into a Shadow window.
+        if self.options.hide_shadows && ours {
+            self.shown_ors.insert(window, seen);
         }
-        (self.options.popped)();
     }
 
     fn unmap(&self, window: Window) {
@@ -398,7 +571,10 @@ impl Watching {
     /// as when no notification can be sent in their place.
     fn show_hidden(&mut self) {
         for window in self.hidden.drain().chain(self.hidden_owned.drain()) {
-            let _ = self.conn.map_window(window);
+            // A Shadow window stays hidden while Shadow windows are.
+            if !self.hidden_shadows.contains_key(&window) {
+                let _ = self.conn.map_window(window);
+            }
         }
     }
 
