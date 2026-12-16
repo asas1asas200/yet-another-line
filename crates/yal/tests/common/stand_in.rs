@@ -118,7 +118,17 @@ pub fn managed_runtime(bench: &Bench) -> PathBuf {
     );
     run.assert_exit_matches_errors();
     assert_eq!(run.status, 0, "{}", run.stdout);
-    PathBuf::from(run.first("runtime").get("path").expect("a wine"))
+    let wine = PathBuf::from(run.first("runtime").get("path").expect("a wine"));
+    // A store an older yal installed has no record of the Runtime's files, which Repair would
+    // take for a Runtime to install again: it gets one, as yal records a Runtime it installs.
+    let dir = wine
+        .parent()
+        .and_then(Path::parent)
+        .expect("the Runtime's directory");
+    if !dir.join(yal::runtime::seal::FILE).is_file() {
+        yal::runtime::seal::seal(dir).expect("the store's Runtime recorded");
+    }
+    wine
 }
 
 /// What a program printed, and how it ended.

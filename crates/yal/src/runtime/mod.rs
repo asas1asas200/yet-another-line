@@ -14,6 +14,7 @@
 pub mod download;
 pub mod kept;
 pub mod manifest;
+pub mod seal;
 pub mod unpack;
 
 use std::collections::BTreeSet;
@@ -742,7 +743,7 @@ fn remove_unkept(paths: &Paths, kept: &Kept, installed_now: &str) {
 
 /// Holds the Runtimes' install lock, waiting for another holder, for as long as the file lives:
 /// installs, removals and every change to the kept record take it.
-fn install_lock(paths: &Paths) -> Result<fs::File, Failure> {
+pub(crate) fn install_lock(paths: &Paths) -> Result<fs::File, Failure> {
     let runtimes = paths.runtimes();
     fs::create_dir_all(&runtimes).map_err(|e| unpack_failed(&runtimes, &e))?;
     let path = runtimes.join(LOCK);
@@ -767,6 +768,40 @@ fn unpack_failed(path: &Path, e: &std::io::Error) -> Failure {
 /// directory. A Runtime that is installed but no longer answers (a file of it was removed, say)
 /// is installed again. One install runs at a time; another reports that it waits, and waits.
 pub fn install(paths: &Paths, entry: &Entry, out: &mut Out) -> Result<PathBuf, Failure> {
+    install_with(paths, entry, out, false)
+}
+
+/// Installs a Managed runtime again, whether or not it answers: Repair's, for a Runtime that is
+/// not the tree yal installed ([`seal::verify`]). The new one takes the old one's place in one
+/// step, as an update's does.
+pub fn reinstall(paths: &Paths, entry: &Entry, out: &mut Out) -> Result<PathBuf, Failure> {
+    install_with(paths, entry, out, true)
+}
+
+/// Records a Managed runtime's tree as it is now ([`seal::seal`]), after the LINE step signed its
+/// libraries; nothing for a Runtime yal did not install.
+pub fn reseal(paths: &Paths, runtime: &Runtime) -> Result<(), Failure> {
+    if runtime.source != Source::Managed {
+        return Ok(());
+    }
+    let dir = paths.runtimes().join(&runtime.id);
+    if !dir.join(STAMP).is_file() {
+        return Ok(());
+    }
+    seal::seal(&dir).map_err(|e| {
+        Failure::new(
+            codes::RUNTIME_UNPACK_FAILED,
+            format!("the record of the Runtime's files: {}", e.kind()),
+        )
+    })
+}
+
+fn install_with(
+    paths: &Paths,
+    entry: &Entry,
+    out: &mut Out,
+    again: bool,
+) -> Result<PathBuf, Failure> {
     let runtimes = paths.runtimes();
     fs::create_dir_all(&runtimes).map_err(|e| unpack_failed(&runtimes, &e))?;
     let lock_path = runtimes.join(LOCK);
@@ -792,7 +827,10 @@ pub fn install(paths: &Paths, entry: &Entry, out: &mut Out) -> Result<PathBuf, F
         let wine = dir.join("bin/wine");
         is_executable(&wine) && wine_version(&wine).is_ok()
     };
-    if read_stamp(&dir).is_some_and(|s| s.id == entry.id && s.sha256 == entry.sha256) && answers() {
+    if !again
+        && read_stamp(&dir).is_some_and(|s| s.id == entry.id && s.sha256 == entry.sha256)
+        && answers()
+    {
         return Ok(dir);
     }
     let archive = download::fetch(
@@ -833,6 +871,13 @@ fn unpack_into(
     }
     let version =
         wine_version(&wine).map_err(|why| Failure::new(codes::RUNTIME_NOT_RUNNABLE, why))?;
+    // What the Runtime holds, file by file, for Repair to compare it with.
+    seal::seal(partial).map_err(|e| {
+        Failure::new(
+            codes::RUNTIME_UNPACK_FAILED,
+            format!("the record of the Runtime's files: {}", e.kind()),
+        )
+    })?;
     write_stamp(partial, entry, &version)?;
     // Everything is on disk before the Runtime appears under its name.
     if let Ok(dir_handle) = fs::File::open(partial) {
