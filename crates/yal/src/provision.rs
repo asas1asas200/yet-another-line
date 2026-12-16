@@ -716,7 +716,7 @@ impl Step for LineStep {
     }
 
     fn check(&self, cx: &Context<'_>) -> Check {
-        let Some(data) = cx.environment.host_path(LINE_DATA) else {
+        let Some(data) = cx.environment.host_place(LINE_DATA) else {
             return Check::Needed("LINE's data folder path is unknown".into());
         };
         let wine = match cx.wine() {
@@ -749,7 +749,7 @@ impl Step for LineStep {
             Self::trust(cx, &cert)?;
             crate::environment::write_atomically(&Self::stamp(cx), &cert.thumbprint)?;
         }
-        let data = cx.environment.host_path(LINE_DATA).ok_or_else(|| {
+        let data = cx.environment.host_place(LINE_DATA).ok_or_else(|| {
             Failure::new(
                 codes::PROVISION_LINE_FAILED,
                 "LINE's data folder path is unknown",

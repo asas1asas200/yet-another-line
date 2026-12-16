@@ -101,19 +101,37 @@ impl Environment {
     /// `%USERPROFILE%` stand for the user's folders; `C:\` is the Prefix's `drive_c`. Each part is
     /// matched without regard to case, as Windows does. `None` when it does not exist.
     pub fn host_path(&self, windows: &str) -> Option<PathBuf> {
-        let (base, rest) = if let Some(rest) = strip_prefix_ignore_case(windows, "%LOCALAPPDATA%") {
-            (self.user_profile()?.join("AppData/Local"), rest)
+        let (base, rest) = self.windows_base(windows)?;
+        windows_parts(rest).try_fold(base, |dir, part| find_ignore_case(&dir, part))
+    }
+
+    /// Where a Windows path of the Prefix lies on the Host, or will lie once it is made, for a
+    /// folder a step makes: the parts that exist are matched as [`Self::host_path`] matches them,
+    /// the first one that does not and those after it are taken as written. `None` when the path
+    /// is not one of the Prefix's, or the user's folder it starts from cannot be told.
+    pub fn host_place(&self, windows: &str) -> Option<PathBuf> {
+        let (mut place, rest) = self.windows_base(windows)?;
+        let mut exists = true;
+        for part in windows_parts(rest) {
+            let found = exists.then(|| find_ignore_case(&place, part)).flatten();
+            exists = found.is_some();
+            place = found.unwrap_or_else(|| place.join(part));
+        }
+        Some(place)
+    }
+
+    /// The Host folder a Windows path of the Prefix starts from, and the rest of the path.
+    fn windows_base<'a>(&self, windows: &'a str) -> Option<(PathBuf, &'a str)> {
+        if let Some(rest) = strip_prefix_ignore_case(windows, "%LOCALAPPDATA%") {
+            Some((self.user_profile()?.join("AppData/Local"), rest))
         } else if let Some(rest) = strip_prefix_ignore_case(windows, "%APPDATA%") {
-            (self.user_profile()?.join("AppData/Roaming"), rest)
+            Some((self.user_profile()?.join("AppData/Roaming"), rest))
         } else if let Some(rest) = strip_prefix_ignore_case(windows, "%USERPROFILE%") {
-            (self.user_profile()?, rest)
+            Some((self.user_profile()?, rest))
         } else {
             let rest = strip_prefix_ignore_case(windows, "C:")?;
-            (self.prefix().join("drive_c"), rest)
-        };
-        rest.split('\\')
-            .filter(|part| !part.is_empty())
-            .try_fold(base, |dir, part| find_ignore_case(&dir, part))
+            Some((self.prefix().join("drive_c"), rest))
+        }
     }
 
     /// The application's entry point on the Host, when it is installed.
@@ -141,6 +159,11 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
     let head = text.get(..prefix.len())?;
     head.eq_ignore_ascii_case(prefix)
         .then(|| &text[prefix.len()..])
+}
+
+/// The parts of the rest of a Windows path, without empty ones.
+fn windows_parts(rest: &str) -> impl Iterator<Item = &str> {
+    rest.split('\\').filter(|part| !part.is_empty())
 }
 
 /// The entry of `dir` whose name matches `name` without regard to case; the exact name first.
@@ -344,6 +367,38 @@ mod tests {
         );
         assert_eq!(env.host_path(r"%LOCALAPPDATA%\Missing\x.exe"), None);
         assert_eq!(env.host_path(r"D:\x"), None);
+    }
+
+    #[test]
+    fn a_path_still_to_be_made_is_placed_after_the_parts_that_exist() {
+        let (_dir, env) = environment();
+        let local = env.prefix().join("drive_c/users/someone/AppData/Local");
+        fs::create_dir_all(local.join("line")).unwrap();
+        assert_eq!(env.host_path(r"%LOCALAPPDATA%\LINE\Data"), None);
+        assert_eq!(
+            env.host_place(r"%LOCALAPPDATA%\LINE\Data").unwrap(),
+            local.join("line/Data")
+        );
+        assert_eq!(
+            env.host_place(r"%LOCALAPPDATA%\New\Deeper").unwrap(),
+            local.join("New/Deeper")
+        );
+        fs::create_dir_all(local.join("line/data")).unwrap();
+        assert_eq!(
+            env.host_place(r"%LOCALAPPDATA%\LINE\Data").unwrap(),
+            local.join("line/data")
+        );
+        assert_eq!(env.host_place(r"D:\x"), None);
+    }
+
+    #[test]
+    fn no_place_is_given_in_a_user_folder_that_cannot_be_told() {
+        let (_dir, env) = environment();
+        assert_eq!(env.host_place(r"%LOCALAPPDATA%\LINE\Data"), None);
+        assert_eq!(
+            env.host_place(r"C:\windows").unwrap(),
+            env.prefix().join("drive_c/windows")
+        );
     }
 
     #[test]
