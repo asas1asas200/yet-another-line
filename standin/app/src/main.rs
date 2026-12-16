@@ -67,6 +67,7 @@ use crate::draw::Side;
 const SECOND_CLASS: &str = "YalStandInSecond";
 const POPUP_CLASS: &str = "YalStandInPopup";
 const SHADOW_CLASS: &str = "YalStandInShadow";
+const STRIP_CLASS: &str = "YalStandInStrip";
 /// Held while a Stand-in runs, so a second start can tell.
 const RUNNING_MUTEX: &str = r"Local\YalStandIn.Running";
 
@@ -122,6 +123,8 @@ struct State {
     popups: Vec<(HWND, i32)>,
     popup_serial: u32,
     shadows: HashMap<usize, [HWND; 4]>,
+    /// The strip, while it is open.
+    strip: HWND,
     icons: [HICON; 3],
     look: draw::Look,
     tray_added: bool,
@@ -166,6 +169,7 @@ impl State {
             popups: Vec::new(),
             popup_serial: 0,
             shadows: HashMap::new(),
+            strip: null_mut(),
             icons: [null_mut(); 3],
             look: draw::Look::Idle,
             tray_added: false,
@@ -216,6 +220,8 @@ fn main() {
             (SECOND_CLASS, second_proc),
             (POPUP_CLASS, popup_proc),
             (SHADOW_CLASS, shadow_proc),
+            // The strip takes no activation either.
+            (STRIP_CLASS, shadow_proc),
         ] {
             register_class(instance, class, procedure);
         }
@@ -1054,6 +1060,43 @@ fn move_popups() {
     }
 }
 
+/// Opens the strip: a window the main window owns, borderless and not activated, so that Wine maps
+/// it override-redirect, in the middle of the main window and 10 by 120 pixels, as thin as a Shadow
+/// window though it is none, as a menu that opens growing is at first. Disabled, as the Shadow
+/// windows are, so that Wine never activates it and makes it a managed window.
+fn open_strip() -> Result<(), String> {
+    if !with(|s| s.strip.is_null()) {
+        return Err("the strip is open".into());
+    }
+    let (instance, main) = with(|s| (s.instance, s.main));
+    // SAFETY: the rectangle is written by GetWindowRect; the class name outlives the call; the
+    // windows belong to this thread.
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(main, &mut rect);
+        let strip = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            wide(STRIP_CLASS).as_ptr(),
+            null(),
+            WS_POPUP | WS_DISABLED,
+            (rect.left + rect.right) / 2,
+            (rect.top + rect.bottom) / 2,
+            10,
+            120,
+            main,
+            null_mut(),
+            instance,
+            null(),
+        );
+        if strip.is_null() {
+            return Err("the strip could not be created".into());
+        }
+        with(|s| s.strip = strip);
+        ShowWindow(strip, SW_SHOWNOACTIVATE);
+    }
+    Ok(())
+}
+
 fn close_popups() {
     let popups: Vec<HWND> = with(|s| s.popups.iter().map(|(p, _)| *p).collect());
     for popup in popups {
@@ -1354,6 +1397,54 @@ fn run(
             move_popups();
             done(Answer::new().number("popups", with(|s| s.popups.len())))
         }
+        "strip" => {
+            open_strip()?;
+            done(Answer::new())
+        }
+        "strip-size" => {
+            let strip = with(|s| s.strip);
+            if strip.is_null() {
+                return Err("there is no strip".into());
+            }
+            let size = word.split_once(' ').and_then(|(width, height)| {
+                Some((
+                    width.parse::<i32>().ok()?,
+                    height.trim().parse::<i32>().ok()?,
+                ))
+            });
+            let Some((width, height)) = size else {
+                return Err("strip-size takes a width and a height in pixels".into());
+            };
+            // SAFETY: the strip belongs to this thread; the rectangle is written by GetWindowRect.
+            unsafe {
+                let mut rect: RECT = std::mem::zeroed();
+                GetWindowRect(strip, &mut rect);
+                MoveWindow(strip, rect.left, rect.top, width, height, 1);
+            }
+            done(Answer::new())
+        }
+        "strip-hide" | "strip-show" => {
+            let strip = with(|s| s.strip);
+            if strip.is_null() {
+                return Err("there is no strip".into());
+            }
+            let how = if name == "strip-hide" {
+                SW_HIDE
+            } else {
+                SW_SHOWNOACTIVATE
+            };
+            // SAFETY: the strip belongs to this thread.
+            unsafe { ShowWindow(strip, how) };
+            done(Answer::new())
+        }
+        "strip-close" => {
+            let strip = with(|s| std::mem::replace(&mut s.strip, null_mut()));
+            if !strip.is_null() {
+                // SAFETY: the strip belongs to this thread.
+                unsafe { DestroyWindow(strip) };
+            }
+            done(Answer::new())
+        }
         "close-popups" => {
             close_popups();
             done(Answer::new().number("popups", with(|s| s.popups.len())))
@@ -1453,16 +1544,18 @@ fn run(
             done(Answer::new())
         }
         "rects" => {
-            let (second, popups) = with(|s| (s.second, s.popups.clone()));
-            let mut answer = Answer::new().raw("main", &rect_json(main));
-            answer = answer.raw(
-                "second",
-                &if second.is_null() {
+            let (second, popups, strip) = with(|s| (s.second, s.popups.clone(), s.strip));
+            let or_null = |window: HWND| {
+                if window.is_null() {
                     "null".to_owned()
                 } else {
-                    rect_json(second)
-                },
-            );
+                    rect_json(window)
+                }
+            };
+            let mut answer = Answer::new().raw("main", &rect_json(main));
+            answer = answer
+                .raw("second", &or_null(second))
+                .raw("strip", &or_null(strip));
             let popups: Vec<String> = popups.into_iter().map(|(p, _)| rect_json(p)).collect();
             done(answer.raw("popups", &format!("[{}]", popups.join(","))))
         }

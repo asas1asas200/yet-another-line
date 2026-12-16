@@ -73,6 +73,10 @@ well under a second, and a test that looks for the installer's process every so 
   another closes, passes over disabled windows but not over `WS_EX_NOACTIVATE` ones, and a window
   Wine activates becomes a managed one. Under sway, Windows' rectangle of a tiled window can stay at
   its maximized size while sway shows it smaller, and the Shadow windows follow Windows' rectangle.
+- **The strip**, on request: a borderless window the main window owns, in the middle of the main
+  window, first 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens
+  growing is at first, never activated and disabled, made larger or smaller, hidden and shown on
+  request. Under Wine's X11 driver it is override-redirect and transient for the main window.
 - **A tray icon** with three looks: idle (a teal disc), unread (the disc with a red dot at the top
   right), and other (a grey disc, which no rule of its profile knows, as an icon an update changed). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
   tray menu: Show, Open a second window, Exit. When the shell's tray is not there yet, it adds the
@@ -113,6 +117,10 @@ thread.
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
 | `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
+| `strip` | opens the strip: a window the main window owns that bypasses the window manager, in the middle of the main window, 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens growing is at first | |
+| `strip-size <width> <height>` | makes the strip that size, its top left corner where it was | |
+| `strip-hide` / `strip-show` | hides the strip, or shows it again, not activated | |
+| `strip-close` | closes the strip | |
 | `tray idle` / `tray unread` / `tray other` | sets the tray icon's look: a teal disc, the disc with a red dot, or a grey disc that no rule of the Stand-in's profile knows; fails while there is no icon, which then shows that look when it comes | |
 | `tray-click` | does what a left click on the tray icon does, without counting as a click | |
 | `menu` | opens the tray menu, as a right click does; answers once it shows | |
@@ -125,7 +133,7 @@ thread.
 | `file-dialog-choose PATH` | types PATH (a Windows path) into the open dialog and confirms; answers once the dialog has closed with the choice, or fails when the dialog refuses the path, after closing its message box | `chosen` |
 | `file-dialog-cancel` | cancels the open dialog, closing its message box first if it shows one; answers once the dialog has closed | |
 | `title TEXT` | sets the main window's title | |
-| `rects` | | `main`, `second` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` is `null` without one) |
+| `rects` | | `main`, `second`, `strip` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` and `strip` are `null` without one) |
 | `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
 | `update VERSION` | schedules VERSION for the next start | `pending` |
 | `exit` | ends the Stand-in after answering, within three seconds | |
