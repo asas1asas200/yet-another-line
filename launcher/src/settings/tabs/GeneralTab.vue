@@ -119,7 +119,13 @@ onMounted(() => {
             variant="outlined"
             data-testid="setting-language"
             @update:model-value="choose"
-          />
+          >
+            <!-- Vuetify sets a hint's lines 12 pixels apart, which CJK glyphs overflow when a hint
+                 wraps: the hint takes the small body text's line height. -->
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-select>
         </div>
       </template>
     </v-tooltip>
@@ -138,7 +144,11 @@ onMounted(() => {
             color="primary"
             data-testid="setting-tray-bridge"
             @update:model-value="switchTray"
-          />
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-switch>
         </div>
       </template>
     </v-tooltip>
@@ -157,7 +167,11 @@ onMounted(() => {
             color="primary"
             data-testid="setting-compositor-rules"
             @update:model-value="switchCompositor"
-          />
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-switch>
         </div>
       </template>
     </v-tooltip>

@@ -370,6 +370,29 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'config set compositor.rules true')).toBe(1)
     })
 
+    test('a hint that wraps keeps its lines apart', async ({ page }) => {
+      // Narrow enough that the Compositor rules' hint takes more than one line.
+      await page.setViewportSize({ width: 640, height: 800 })
+      await open(page, scenario())
+      await openSettings(page)
+      // The hint, not the word that it is loading, which may still be leaving as it comes.
+      const text = t('settings.general.compositorRulesHint')
+      const hint = compositorMessagesOf(page).locator('span', { hasText: text })
+      await expect(hint).toHaveText(text)
+      // Its own line height, not where its lines' boxes lie: a line of CJK and Latin text has a
+      // box for each font, each as high as its font.
+      const { lineHeight, size, height } = await hint.evaluate((element) => {
+        const style = getComputedStyle(element)
+        const size = parseFloat(style.fontSize)
+        const lineHeight = style.lineHeight.endsWith('px')
+          ? parseFloat(style.lineHeight)
+          : parseFloat(style.lineHeight) * size
+        return { lineHeight, size, height: element.getBoundingClientRect().height }
+      })
+      expect(height).toBeGreaterThan(lineHeight * 1.5)
+      expect(lineHeight).toBeGreaterThanOrEqual(size * 1.25)
+    })
+
     test('Compositor rules switched while the application runs say they take effect at a restart', async ({
       page,
     }) => {
