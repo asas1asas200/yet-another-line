@@ -318,8 +318,11 @@ fn exercise(kind: Kind) {
     eventually("the icon to dock in the XEmbed tray", || {
         (!f.docked().is_empty()).then_some(())
     });
-    let status = f.status_until("tray", "xembed");
-    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
+    f.status_until("tray", "xembed");
+    // The two can come apart in one record, as the bridge takes the tray before it sees the
+    // icon: each is waited for.
+    let status = f.status_until("unread", "unknown");
+    assert_eq!(get(&status, "tray"), "xembed", "{}", status.to_line());
     f.no_item("the icon docked in the XEmbed tray");
     // The tray starts again at once: the bridge leaves the selection to it, also to a tray that
     // would not take it from an owner, as the Bench's does not, and Wine docks the icon there.
@@ -344,8 +347,16 @@ fn exercise(kind: Kind) {
     assert_eq!(labels(&shown), MENU_JA, "{shown}");
     assert_eq!(shown["title"], TITLE, "{shown}");
     assert_eq!(shown["status"], "NeedsAttention", "{shown}");
-    let status = f.status_until("tray", "statusnotifier");
-    assert_eq!(get(&status, "unread"), "yes", "{}", status.to_line());
+    f.status_until("tray", "statusnotifier");
+    // The two can come apart in one record, as the bridge takes the tray before it sees the
+    // icon: each is waited for.
+    let status = f.status_until("unread", "yes");
+    assert_eq!(
+        get(&status, "tray"),
+        "statusnotifier",
+        "{}",
+        status.to_line()
+    );
     f.ask("tray idle");
     f.one_item("idle");
     // A tray comes back: the icon docks there, and the item goes.
@@ -359,8 +370,11 @@ fn exercise(kind: Kind) {
     eventually("the item to go", || {
         items(&f.bench).is_empty().then_some(())
     });
-    let status = f.status_until("tray", "xembed");
-    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
+    f.status_until("tray", "xembed");
+    // The two can come apart in one record, as the bridge takes the tray before it sees the
+    // icon: each is waited for.
+    let status = f.status_until("unread", "unknown");
+    assert_eq!(get(&status, "tray"), "xembed", "{}", status.to_line());
     f.succeed(&["stop"]);
 
     // No StatusNotifierItem host: when the XEmbed tray goes, the bridge leaves the selection free,
@@ -383,8 +397,11 @@ fn exercise(kind: Kind) {
     // No tray of either kind.
     f.bench.stop_xembed();
     f.succeed(&["start"]);
-    let status = f.status_until("tray", "none");
-    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
+    f.status_until("tray", "none");
+    // The two can come apart in one record, as the bridge takes the tray before it sees the
+    // icon: each is waited for.
+    let status = f.status_until("unread", "unknown");
+    assert_eq!(get(&status, "tray"), "none", "{}", status.to_line());
     let doctor = f.yal(&["doctor"]);
     let tray = check(&doctor, "host/tray");
     assert_eq!(get(tray, "severity"), "info", "{}", doctor.stdout);
@@ -401,8 +418,11 @@ fn exercise(kind: Kind) {
     f.succeed(&["config", "set", "tray.bridge", "false"]);
     f.bench.start_sni().expect("the host starts");
     f.succeed(&["start"]);
-    let status = f.status_until("tray", "none");
-    assert_eq!(get(&status, "unread"), "unknown", "{}", status.to_line());
+    f.status_until("tray", "none");
+    // The two can come apart in one record, as the bridge takes the tray before it sees the
+    // icon: each is waited for.
+    let status = f.status_until("unread", "unknown");
+    assert_eq!(get(&status, "tray"), "none", "{}", status.to_line());
     f.no_item("the Tray bridge is switched off");
     assert!(f.log().contains("event=tray bridge=off"), "{}", f.log());
     let doctor = f.yal(&["doctor"]);
