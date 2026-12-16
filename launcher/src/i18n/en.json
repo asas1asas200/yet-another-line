@@ -68,7 +68,8 @@
     "runtime": "Runtime",
     "prefix": "Prefix",
     "graphics": "Graphics",
-    "application": "Application"
+    "application": "Application",
+    "line-runnable": "Signing"
   },
   "stepState": {
     "satisfied": "Ready",
@@ -195,6 +196,10 @@
       "provision/install-failed": {
         "message": "The application's installer did not finish successfully.",
         "remedy": "Try again; the installer is downloaded again. If it happens again, report it with the reason."
+      },
+      "provision/line-failed": {
+        "message": "LINE could not be made ready to run under Wine.",
+        "remedy": "Install osslsigncode and openssl, which this step needs, then provision again. The reason says what failed."
       },
       "provision/step-unsatisfied": {
         "message": "A Provisioning step ran, but the Environment is still not as it should be.",

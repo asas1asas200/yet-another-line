@@ -68,7 +68,8 @@
     "runtime": "執行環境",
     "prefix": "Prefix",
     "graphics": "圖形",
-    "application": "應用程式"
+    "application": "應用程式",
+    "line-runnable": "簽署"
   },
   "stepState": {
     "satisfied": "已就緒",
@@ -195,6 +196,10 @@
       "provision/install-failed": {
         "message": "應用程式的安裝程式未能順利完成。",
         "remedy": "請再試一次，安裝程式會重新下載。若仍發生，請附上原因回報此問題。"
+      },
+      "provision/line-failed": {
+        "message": "無法把 LINE 準備成能在 Wine 下執行。",
+        "remedy": "請安裝這一步需要的 osslsigncode 與 openssl,然後重新 provision;原因會說明哪裡失敗。"
       },
       "provision/step-unsatisfied": {
         "message": "佈建步驟已執行，但環境仍未達到應有的狀態。",

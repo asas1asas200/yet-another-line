@@ -19,6 +19,7 @@ use crate::codes;
 use crate::config::Config;
 use crate::environment::{Environment, Outcome, Selection, Stamp};
 use crate::installer;
+use crate::line_signing;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
@@ -653,14 +654,130 @@ impl Step for ApplicationStep {
     }
 }
 
-/// The steps of v1, in order.
-pub fn steps() -> Vec<Box<dyn Step>> {
-    vec![
+/// LINE's maintainer-supplied step (ticket 14, ADR 0008): it makes LINE runnable under Wine, which
+/// the installed files alone do not, by signing the Runtime's Windows libraries with yal's
+/// certificate, trusting that certificate in the Prefix's Root store, and creating LINE's data
+/// folder. It runs only for LINE's profile, from outside LINE (ADR 0002).
+#[derive(Debug)]
+pub struct LineStep;
+
+/// LINE's data folder, which LineLauncher needs and does not create.
+const LINE_DATA: &str = r"%LOCALAPPDATA%\LINE\Data";
+/// The certificate, copied into the Prefix to import it and removed after.
+const LINE_CERT_IN_PREFIX: &str = "yal-line-root.der";
+
+impl LineStep {
+    /// The file that records the fingerprint of the certificate the Prefix was made to trust.
+    fn stamp(cx: &Context<'_>) -> PathBuf {
+        cx.environment.dir.join("line-signing.stamp")
+    }
+
+    /// Whether the Prefix is recorded as trusting the certificate yal keeps now.
+    fn trusted(cx: &Context<'_>) -> bool {
+        let stamp = fs::read_to_string(Self::stamp(cx)).unwrap_or_default();
+        line_signing::stored_thumbprint(&cx.paths.data).is_some_and(|t| stamp.trim() == t)
+    }
+
+    /// Imports yal's certificate into the Prefix's Root store, with the Runtime's `certutil`, and
+    /// waits until the wine server has written the registry out.
+    fn trust(cx: &Context<'_>, cert: &line_signing::Cert) -> Result<(), Failure> {
+        let prefix = cx.environment.prefix();
+        let in_prefix = prefix.join("drive_c").join(LINE_CERT_IN_PREFIX);
+        fs::copy(&cert.der, &in_prefix).map_err(|e| {
+            Failure::new(
+                codes::PROVISION_LINE_FAILED,
+                format!("the certificate into the Prefix: {}", e.kind()),
+            )
+        })?;
+        let mut command = cx.wine_command(&prefix, "")?;
+        command
+            .args(["certutil", "-user", "-addstore", "-f", "Root"])
+            .arg(format!("C:\\{LINE_CERT_IN_PREFIX}"));
+        let status = run(
+            command,
+            &prefix,
+            Duration::from_secs(60),
+            codes::PROVISION_LINE_FAILED,
+        );
+        let _ = fs::remove_file(&in_prefix);
+        if !status?.success() {
+            return Err(Failure::new(
+                codes::PROVISION_LINE_FAILED,
+                "certutil did not trust the certificate",
+            ));
+        }
+        wait_until_written(&prefix, codes::PROVISION_LINE_FAILED)
+    }
+}
+
+impl Step for LineStep {
+    fn id(&self) -> &'static str {
+        "line-runnable"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let Some(data) = cx.environment.host_path(LINE_DATA) else {
+            return Check::Needed("LINE's data folder path is unknown".into());
+        };
+        let wine = match cx.wine() {
+            Ok(wine) => wine,
+            Err(failure) => return Check::Needed(failure.reason),
+        };
+        let cert_pem = line_signing::cert_dir(&cx.paths.data).join("cert.pem");
+        if !cert_pem.exists() {
+            return Check::Needed("the signing certificate is not made yet".into());
+        }
+        if !line_signing::runtime_signed(wine, &cert_pem) {
+            return Check::Needed("the Runtime's libraries are not signed for LINE".into());
+        }
+        if !data.is_dir() {
+            return Check::Needed("LINE's data folder is missing".into());
+        }
+        if !Self::trusted(cx) {
+            return Check::Needed("the certificate is not trusted in the Prefix".into());
+        }
+        Check::Satisfied
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let cert = line_signing::ensure_cert(&cx.paths.data)?;
+        let wine = cx.wine()?.to_path_buf();
+        if !line_signing::runtime_signed(&wine, &cert.pem) {
+            line_signing::sign_runtime(&wine, &cert)?;
+        }
+        if !Self::trusted(cx) {
+            Self::trust(cx, &cert)?;
+            crate::environment::write_atomically(&Self::stamp(cx), &cert.thumbprint)?;
+        }
+        let data = cx.environment.host_path(LINE_DATA).ok_or_else(|| {
+            Failure::new(
+                codes::PROVISION_LINE_FAILED,
+                "LINE's data folder path is unknown",
+            )
+        })?;
+        fs::create_dir_all(&data).map_err(|e| {
+            Failure::new(
+                codes::PROVISION_LINE_FAILED,
+                format!("LINE's data folder: {}", e.kind()),
+            )
+        })?;
+        Ok(())
+    }
+}
+
+/// The steps of v1, in order, for `profile`. LINE gets one more, the maintainer-supplied step
+/// that makes it runnable under Wine (ticket 14, ADR 0008); no other profile needs it.
+pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
+    let mut steps: Vec<Box<dyn Step>> = vec![
         Box::new(RuntimeStep),
         Box::new(PrefixStep),
         Box::new(GraphicsStep),
         Box::new(ApplicationStep),
-    ]
+    ];
+    if profile.id == "line" {
+        steps.push(Box::new(LineStep));
+    }
+    steps
 }
 
 /// The file that records which installer installed the application, for the Diagnostic report:
@@ -839,7 +956,8 @@ fn provision_when(
         environment,
         choice,
     };
-    let applied = run_steps(&steps(), &mut cx, out)?;
+    let the_steps = steps(&cx.profile);
+    let applied = run_steps(&the_steps, &mut cx, out)?;
     let stamp = write_stamp(&cx, applied)?;
     let now = Selection {
         runtime: &cx.runtime.id,

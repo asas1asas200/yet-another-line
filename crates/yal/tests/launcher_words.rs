@@ -50,7 +50,12 @@ fn every_state_has_a_translation() {
 
 #[test]
 fn every_provisioning_step_has_a_translation() {
-    let ids: Vec<&str> = provision::steps().iter().map(|step| step.id()).collect();
+    // LINE's profile has every step, the maintainer-supplied one included.
+    let profile = yal::profile::Profile::built_in("line").expect("LINE's profile");
+    let ids: Vec<&str> = provision::steps(&profile)
+        .iter()
+        .map(|step| step.id())
+        .collect();
     assert!(!ids.is_empty());
     assert_translated(&["steps"], &ids);
 }

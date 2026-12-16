@@ -56,6 +56,7 @@ not even a file's time.
 | `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder and its stand-alone tray window are switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the settings it lacks. |
 | `graphics` | Wine's graphics driver is `x11` (ADR 0004). | Sets `HKCU\Software\Wine\Drivers` `Graphics` to `x11`. |
 | `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
+| `line-runnable` | LINE's profile only (ticket 14, ADR 0008): the Runtime's libraries are signed with yal's certificate, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with `osslsigncode`, imports the certificate into the Prefix's Root store with the Runtime's `certutil`, and creates LINE's data folder. Needs `osslsigncode` and `openssl`. |
 
 Later tickets add their steps (fonts, input method, scale, Shared folders, desktop entry) to the
 same list, in the order the spec gives.
@@ -145,10 +146,10 @@ it `fresh`, whatever it had left to do. `yal status` reports the stamp's state i
 
 ## Configuration
 
-`environment.<name>.profile` names the App profile of an Environment. It takes a built-in
-profile's identifier; until LINE's profile ships (ticket 13) the only one, and the default, is
-`stand-in`. `yal status` reports the profile in `application.profile` and the installed
-application's version in `application.version`.
+`environment.<name>.profile` names the App profile of an Environment. It takes a built-in profile's
+identifier: `stand-in` (the default, `docs/stand-in.md`) or `line`. LINE does not start until its
+maintainer-supplied step is in place (ticket 14, ADR 0008). `yal status` reports the profile in
+`application.profile` and the installed application's version in `application.version`.
 
 ## Errors
 

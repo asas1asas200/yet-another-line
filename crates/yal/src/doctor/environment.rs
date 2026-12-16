@@ -68,7 +68,7 @@ pub fn steps(cx: &Context) -> Vec<Finding> {
         Ok(survey) => survey,
         Err(failure) => return vec![Finding::unknown(failure.reason.clone())],
     };
-    provision::steps()
+    provision::steps(&survey.profile)
         .iter()
         .map(|step| {
             match step.check(survey) {

@@ -137,6 +137,9 @@ registry! {
     PROVISION_INSTALL_FAILED: "provision/install-failed" =>
         "The application's installer did not finish successfully.",
         "Try again; the installer is downloaded again. If it happens again, report it with the reason.";
+    PROVISION_LINE_FAILED: "provision/line-failed" =>
+        "LINE could not be made ready to run under Wine.",
+        "Install osslsigncode and openssl, which this step needs, then run `yal provision` again. The reason says what failed.";
     PROVISION_STEP_UNSATISFIED: "provision/step-unsatisfied" =>
         "A Provisioning step ran, but the Environment is still not as it should be.",
         "Report it with the reason: the step or the App profile needs a fix.";

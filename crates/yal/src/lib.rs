@@ -17,6 +17,7 @@ pub mod doctor;
 pub mod environment;
 pub mod http;
 pub mod installer;
+pub mod line_signing;
 pub mod notify;
 pub mod out;
 pub mod paths;

@@ -156,6 +156,12 @@ The application's installer did not finish successfully.
 
 **What to do:** Try again; the installer is downloaded again. If it happens again, report it with the reason.
 
+### `provision/line-failed`
+
+LINE could not be made ready to run under Wine.
+
+**What to do:** Install osslsigncode and openssl, which this step needs, then run `yal provision` again. The reason says what failed.
+
 ### `provision/step-unsatisfied`
 
 A Provisioning step ran, but the Environment is still not as it should be.
