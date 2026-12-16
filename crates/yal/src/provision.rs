@@ -235,7 +235,7 @@ fn run(
 
 /// Ends every process of a Prefix, and waits until they are gone: first the wine server, which
 /// writes the registry out as it ends, then by force whatever is left.
-fn end_processes(prefix: &Path) {
+pub(crate) fn end_processes(prefix: &Path) {
     let servers: Vec<procs::Process> = procs::of_prefix(prefix)
         .into_iter()
         .filter(|p| p.comm.starts_with("wineserver"))
@@ -1866,7 +1866,7 @@ fn write_stamp(cx: &Context<'_>, applied: bool) -> Result<Stamp, Failure> {
 }
 
 /// One Provisioning of an Environment at a time; another reports that it waits, and waits.
-fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
+pub(crate) fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
     let path = environment.provision_lock();
     let fail = |e: std::io::Error| {
         Failure::new(

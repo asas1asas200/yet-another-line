@@ -97,8 +97,8 @@ Each is pinned by its address, a file at a fixed commit of the Noto project's re
 SHA-256. `yal fonts download ID` fetches it as Runtimes are fetched (resumed, checked against the
 checksum, `YAL_DOWNLOAD_MIRROR` honoured; `docs/runtime.md`) into the download cache, then moves it
 into `<environment>/fonts/`. Nothing is installed on the Host. The application uses it from its
-next start, when Provisioning writes the replacements anew; Wipe, ticket 30, is to remove it with
-the Environment. The Display tab of the Launcher window shows each language and its font, and offers
+next start, when Provisioning writes the replacements anew; Wipe removes it with the Environment
+(`docs/reset.md`), as a Bench test sees (`crates/yal/tests/reset.rs`). The Display tab of the Launcher window shows each language and its font, and offers
 the download with its size and licence (`docs/launcher.md`).
 
 Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from

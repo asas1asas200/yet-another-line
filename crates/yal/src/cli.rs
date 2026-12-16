@@ -103,6 +103,19 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<FontsCommand>,
     },
+    /// Fix a broken setup: `repair` applies every Provisioning step again and removes nothing;
+    /// `reinstall` replaces the application's program files and keeps its data; `wipe` removes
+    /// everything yal put on the machine, the settings only with `--settings`.
+    Reset {
+        /// The level: repair, reinstall or wipe.
+        level: ResetLevel,
+        /// Stop the application first when it runs, instead of refusing.
+        #[arg(long)]
+        stop: bool,
+        /// With wipe, remove the settings too.
+        #[arg(long)]
+        settings: bool,
+    },
     /// Show the Shared folders: Windows' personal folders and the folders shared as drives, the
     /// Host folder each is, whether it is there, and what the Prefix has for it.
     Folders {
@@ -164,6 +177,14 @@ pub enum FontsCommand {
         /// The font's identifier, as `yal fonts` lists it.
         id: String,
     },
+}
+
+/// A reset level, as `yal reset` takes it.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum ResetLevel {
+    Repair,
+    Reinstall,
+    Wipe,
 }
 
 /// `yal folders`.
@@ -335,6 +356,24 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         Command::Folders {
             action: Some(FoldersCommand::Share { path }),
         } => crate::folders::share(&Paths::from_env()?, &path, out),
+        Command::Reset {
+            level,
+            stop,
+            settings,
+        } => {
+            let level = match level {
+                ResetLevel::Repair => crate::reset::Level::Repair,
+                ResetLevel::Reinstall => crate::reset::Level::Reinstall,
+                ResetLevel::Wipe => crate::reset::Level::Wipe,
+            };
+            if settings && level != crate::reset::Level::Wipe {
+                return Err(Failure::new(
+                    codes::CLI_USAGE,
+                    "--settings goes with wipe only",
+                ));
+            }
+            crate::reset::reset(&Paths::from_env()?, DEFAULT, level, stop, settings, out)
+        }
         Command::Folders { action: None } => {
             let paths = Paths::from_env()?;
             let config = Config::load(&paths)?;

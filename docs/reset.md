@@ -1,0 +1,126 @@
+# Reset levels
+
+A broken setup is fixed at the cost it deserves (ticket 30). Each level is a command and a button in
+the Launcher window's Maintenance tab, and each says, before it does anything, what it keeps and
+what it removes.
+
+```bash
+yal reset repair
+yal reset reinstall
+yal reset wipe
+yal reset wipe --settings
+```
+
+| Level | Keeps | Removes |
+|---|---|---|
+| `repair` | everything | nothing: it applies every Provisioning step again, whatever its check says |
+| `reinstall` | the application's data, the settings, the Runtimes, the other downloads, the logs and the window's data | the application's program files and the kept installer; it installs the application again with the installer downloaded anew |
+| `wipe` | the settings | everything else yal put on the machine |
+| `wipe --settings` | nothing | everything yal put on the machine |
+
+Each level prints a `reset` record first, with the level and what it keeps (`keeps`) and removes
+(`removes`), and a second one, `state=done`, when it is done (`docs/records.md`). They name these
+parts:
+
+| Name | What it is |
+|---|---|
+| `environments` | the Environments, each with its Prefix, fonts and caches |
+| `application` | the application's program files and the record of its install |
+| `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history |
+| `installer` | the installer kept since the install |
+| `downloads` | the other files yal downloaded and keeps: a Runtime's archive, the compatibility list |
+| `runtimes` | the Managed runtimes |
+| `yal-files` | yal's own files in its data folder: its copy of itself, the link handler, where the AppImage is, LINE's signing certificate |
+| `settings` | the configuration file |
+| `logs` | yal's logs, the session logs among them |
+| `runtime-files` | the Supervisors' sockets and locks |
+| `window` | the Launcher window's own data and cache |
+
+## While the application runs
+
+A level refuses while the application runs (`reset/application-runs`); with `--stop` it stops it
+first, as `yal stop` does, and the Maintenance tab offers the same. A level then works holding each
+Environment's Provisioning lock: it waits for an install or another reset that runs, and the
+application does not start while it works (`session/environment-busy`). In the Launcher window,
+while a reset runs, the other levels, the main view's actions and the Runtime's changes wait, and
+say why; a reset goes on and is shown when the Settings are closed and opened again.
+
+## Repair
+
+Provisioning, with every step applied, whatever its check says, then checked as always
+(`docs/provisioning.md`). Each step does in full what it would do for an Environment it had never
+made ready, beyond what its check looks at:
+
+- The Runtime: a Managed runtime is compared, file by file, with the record yal made of it when it
+  installed it (`yal-runtime.files`, `docs/runtime.md`), and installed again when anything differs,
+  or when there is no record, as for a Runtime an older yal installed; one no list names cannot be
+  installed again, and Repair says so when it differs. The System runtime and a Wine at a path are
+  not yal's to install: Repair uses them as they are when they answer.
+- The Prefix: Wine brings it up to the Runtime again (`wineboot --update`, with an empty home, as
+  when it was made), which puts back Wine's own programs and libraries in it, and every value the
+  step sets is set again.
+- The graphics driver, the fonts, the input style, the scale, the link handler and the Shared
+  folders: each sets again what it sets, or, where it compares first, what differs; their checks
+  look at all of what they make, so nothing of it is left that they would not see.
+- The application: its installer runs again over it. It is the installer kept since the install
+  while the application is still the version it installed, as the record of the install says;
+  an application that has updated itself since, as LINE does, gets the installer the server serves
+  now, so that its program files are not taken back to an older version.
+- LINE's step: the Runtime is signed when it is not, and the certificate is trusted in the Prefix
+  again.
+
+Nothing is removed.
+
+## Reinstall
+
+First the installer is downloaded anew, as the server serves it now, after the settings have been
+read: offline, or with settings that cannot be read, Reinstall stops before it has removed
+anything. Then the record of the install and the application's program folders, as its App profile
+names them (`files.program`), are removed, and Provisioning installs the application again. A
+program folder is removed only when it lies inside the Prefix's drive `C:`, followed through any
+link, and holds none of the data folders; Reinstall refuses otherwise (`reset/failed`). Its data
+folders (`files.data`) are not touched. A profile whose data folder lies in a program folder, or a
+program folder in a data folder, is refused (`docs/app-profile.md`). The record goes first, so that
+a Reinstall cut short leaves an application that the next Provisioning installs again.
+
+With the Stand-in, a Bench test shows the data folder byte for byte the same after a Reinstall.
+That LINE keeps its user logged in through it, as its data folder holds the login, is not
+confirmed yet with LINE itself (`line.toml`).
+
+## Wipe
+
+Everything yal put on the machine goes, in this order: the Environments, the Managed runtimes, the
+rest of yal's data folder, its cache and its logs, its runtime folder, the Launcher window's own
+data and cache beside yal's, and, with `--settings`, the configuration; then the folders in `/tmp`
+in which Wine kept the Prefixes' servers. Links among them, such as the Shared folders', are
+removed, never what they lead to. Each place is renamed aside before it is removed, so that a Wipe
+cut short leaves nothing under yal's names that claims to be ready, and the next Wipe removes what
+was set aside, the settings' too; the next install continues from what is left. A place that cannot
+be removed stops the Wipe with `reset/failed`, naming the place, not its path.
+
+Wipe removes nothing, and says why (`reset/failed`), when what it would remove might not be yal's:
+
+- With `YAL_ROOT`, the folder it names, or one of yal's folders in it, holds names yal does not
+  make there: a root shared with other files.
+- One of yal's places, an Environment or the Runtimes is a link to another place, as when it was
+  moved to another disk: Wipe would remove the link and leave what it leads to. Move it back, or
+  remove it and the link, then wipe again.
+- The settings share a folder with a place Wipe removes, as when `XDG_CONFIG_HOME` and
+  `XDG_DATA_HOME` are one folder, and the settings are to be kept.
+
+What Wipe leaves:
+
+- The XDG base folders (`~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache`) and `~/.local`,
+  which a desktop makes and other programs share, even when yal was the first to make one; a
+  Fresh-install run checks that each is empty when it was not there before.
+- With `YAL_ROOT`, the Launcher window's own data, which the window keeps where the XDG base folders
+  put it, whatever `YAL_ROOT` says.
+- dconf's file of the session in the runtime folder (`dconf/user`), which the desktop's settings
+  store makes the first time a program reads the desktop's settings, as the window's start reads the
+  colour scheme (`docs/appimage.md`): it is the desktop's, and goes when the session ends.
+- The System runtime, or a Wine at a path, is not yal's: the signatures LINE's step put in its
+  libraries stay.
+- A desktop entry and an autostart file: yal makes neither yet (ticket 27); Wipe will remove them
+  once it does.
+
+A yal command run while Wipe runs, such as a start from a terminal, may make its own places again.

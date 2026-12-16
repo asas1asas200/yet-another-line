@@ -28,6 +28,9 @@ pub struct Paths {
     pub state: PathBuf,
     /// Holds the control sockets and the Supervisors' locks.
     pub runtime: PathBuf,
+    /// The one directory every location lies under, when [`ROOT_VAR`] names one; `None` in the
+    /// XDG layout, where each location is a directory of yal's own name.
+    pub root: Option<PathBuf>,
 }
 
 impl Paths {
@@ -71,6 +74,7 @@ impl Paths {
             cache: base("XDG_CACHE_HOME", ".cache"),
             state,
             runtime,
+            root: None,
         })
     }
 
@@ -82,6 +86,7 @@ impl Paths {
             cache: root.join("cache"),
             state: root.join("state"),
             runtime: root.join("run"),
+            root: Some(root.to_owned()),
         }
     }
 

@@ -33,6 +33,7 @@ pub mod progress;
 pub mod provision;
 pub mod records;
 pub mod registry;
+pub mod reset;
 pub mod runtime;
 pub mod scale;
 pub mod session;
