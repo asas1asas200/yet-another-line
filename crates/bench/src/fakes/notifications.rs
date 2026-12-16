@@ -172,6 +172,11 @@ impl Notifications {
         Ok(Self { connection })
     }
 
+    /// Stops serving, as a notification daemon that exits would: the name leaves the session bus.
+    pub fn stop(self) {
+        let _ = self.connection.release_name(NAME);
+    }
+
     /// Invokes an action of a notification, as a click would, and closes it.
     pub fn invoke(&self, id: u32, action: &str) -> Result<()> {
         let iface = self

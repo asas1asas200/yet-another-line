@@ -956,6 +956,13 @@ impl Bench {
         }
     }
 
+    /// Stops the notification service, as a notification daemon that exits would.
+    pub fn stop_notifications(&mut self) {
+        if let Some(notifications) = self.notifications.take() {
+            notifications.stop();
+        }
+    }
+
     /// The items registered at the StatusNotifierItem host now.
     pub fn sni_items(&self) -> Vec<String> {
         self.sni.as_ref().map(SniHost::items).unwrap_or_default()
