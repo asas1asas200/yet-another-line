@@ -61,6 +61,11 @@ fn server_time(conn: &RustConnection, window: Window, property: u32) -> Result<u
 pub struct XEmbedTray {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// The display, the selection and the window that holds it: a stop waits until the server
+    /// has given the selection up.
+    display: String,
+    selection: u32,
+    manager: Window,
 }
 
 impl XEmbedTray {
@@ -156,6 +161,7 @@ impl XEmbedTray {
         conn.flush()?;
         recorder.record(&json!({ "event": "started", "manager": manager }));
         let stop = Arc::new(AtomicBool::new(false));
+        let selection = atoms.selection;
         let thread = {
             let stop = Arc::clone(&stop);
             std::thread::spawn(move || {
@@ -172,6 +178,9 @@ impl XEmbedTray {
         Ok(Self {
             stop,
             thread: Some(thread),
+            display: display.to_owned(),
+            selection,
+            manager,
         })
     }
 
@@ -184,6 +193,28 @@ impl XEmbedTray {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
+            self.wait_until_given_up();
+        }
+    }
+
+    /// Waits, a few seconds at the most, until the server has given the selection up: it does as
+    /// it takes in that the tray's connection closed, which a tray started at once might come
+    /// before. Another tray may hold it by then. A display that is gone has nothing to wait for.
+    fn wait_until_given_up(&self) {
+        let Ok((conn, _)) = x11rb::connect(Some(&self.display)) else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            let owner = conn
+                .get_selection_owner(self.selection)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map(|r| r.owner);
+            if owner != Some(self.manager) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
