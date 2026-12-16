@@ -455,14 +455,14 @@ fn type_natively_as(
     std::thread::sleep(Duration::from_secs(1));
     let warm = bench
         .command("wtype")
-        .args(["-d", "40", "warm", "-k", "Return"])
+        .args(typing("warm", 40))
         .output()
         .expect("wtype runs");
     assert!(warm.status.success(), "{warm:?}");
     std::thread::sleep(Duration::from_millis(500));
     before(f);
     let mut typer = bench.command("wtype");
-    typer.args(["-d", "80", TYPED, "-k", "Return"]);
+    typer.args(typing(TYPED, 80));
     let typing = std::thread::spawn(move || typer.output().expect("wtype runs"));
     meanwhile(f);
     let typed = typing.join().expect("the typing thread");
@@ -480,6 +480,16 @@ fn type_natively_as(
 /// On sway: types a line into a native Wayland terminal of the test's own, which it opens on the
 /// workspace that has the focus, has `between` happen, and types [`TYPED`]; gives what the
 /// terminal read, line by line.
+/// wtype's arguments for typing `text` and Return, `delay` milliseconds between keys. Each run of
+/// wtype is a new virtual keyboard, and sway now and then loses the first key one sends: a Shift
+/// first, which types nothing, and a pause.
+fn typing(text: &str, delay: u32) -> Vec<String> {
+    let delay = delay.to_string();
+    ["-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
 fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
     let bench = &f.bench;
     let got = bench.dir().join("typed-around.txt");
@@ -501,7 +511,7 @@ fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
     let line = |text: &str| {
         let typed = bench
             .command("wtype")
-            .args(["-d", "40", text, "-k", "Return"])
+            .args(typing(text, 40))
             .output()
             .expect("wtype runs");
         assert!(typed.status.success(), "{typed:?}");
