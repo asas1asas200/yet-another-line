@@ -165,10 +165,11 @@ fn download(installer: &Installer, part: &Path, out: &mut Out) -> Result<String,
         let response = match agent.get(&url).call() {
             Ok(response) => response,
             Err(ureq::Error::Status(code, response)) => {
-                return Err(failed(format!(
-                    "the server answered {code} {} for {}",
+                return Err(failed(http::refused(
+                    code,
                     response.status_text(),
-                    http::host_of(&address)
+                    &address,
+                    mirror.as_deref(),
                 )));
             }
             Err(e) => return Err(failed(e.to_string())),
@@ -187,11 +188,11 @@ fn download(installer: &Installer, part: &Path, out: &mut Out) -> Result<String,
         address = redirect_target(&address, &location, &installer.redirect_hosts)?;
     };
     if response.status() != 200 {
-        return Err(failed(format!(
-            "the server answered {} {} for {}",
+        return Err(failed(http::refused(
             response.status(),
             response.status_text(),
-            http::host_of(&address)
+            &address,
+            mirror.as_deref(),
         )));
     }
     let total: u64 = response

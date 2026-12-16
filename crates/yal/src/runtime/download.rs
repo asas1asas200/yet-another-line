@@ -80,10 +80,11 @@ pub fn fetch(download: &Download<'_>, dir: &Path, out: &mut Out) -> Result<PathB
         }
         let _ = fs::remove_file(&complete);
     }
-    let url = http::mirrored(download.url, http::mirror().as_deref()).map_err(failed)?;
+    let mirror = http::mirror();
+    let url = http::mirrored(download.url, mirror.as_deref()).map_err(failed)?;
     let mut restarted = false;
     loop {
-        match transfer(download, &url, &part, out)? {
+        match transfer(download, &url, mirror.as_deref(), &part, out)? {
             Transfer::Done => break,
             // The server could not continue the partial file; start once from the beginning.
             Transfer::Restart if !restarted => {
@@ -110,10 +111,11 @@ enum Transfer {
     Restart,
 }
 
-/// Fetches the rest of `part`.
+/// Fetches the rest of `part` from `url`, the download's address or the `mirror`'s for it.
 fn transfer(
     download: &Download<'_>,
     url: &str,
+    mirror: Option<&str>,
     part: &Path,
     out: &mut Out,
 ) -> Result<Transfer, Failure> {
@@ -130,10 +132,11 @@ fn transfer(
         Ok(response) => response,
         Err(ureq::Error::Status(416, _)) if have > 0 => return Ok(Transfer::Restart),
         Err(ureq::Error::Status(code, response)) => {
-            return Err(failed(format!(
-                "the server answered {code} {} for {}",
+            return Err(failed(http::refused(
+                code,
                 response.status_text(),
-                http::host_of(url)
+                download.url,
+                mirror,
             )));
         }
         Err(e) => return Err(failed(e.to_string())),

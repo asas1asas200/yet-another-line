@@ -16,6 +16,20 @@ pub fn mirror() -> Option<String> {
     std::env::var(MIRROR_VAR).ok().filter(|m| !m.is_empty())
 }
 
+/// Why a server refused a request for `url`, as a reason: the status and the host. When a mirror
+/// answered in the server's place, the reason says so and names the mirror's host, so that a
+/// refusal by a mirror, such as a test's local server, is not taken for one by the server itself.
+pub fn refused(code: u16, text: &str, url: &str, mirror: Option<&str>) -> String {
+    match mirror.filter(|m| !m.is_empty()) {
+        Some(mirror) => format!(
+            "the mirror {MIRROR_VAR} names ({}) answered {code} {text} for {}",
+            host_of(mirror),
+            host_of(url)
+        ),
+        None => format!("the server answered {code} {text} for {}", host_of(url)),
+    }
+}
+
 /// The address to fetch: the mirror's when one is set. A mirror is HTTPS, or plain HTTP on this
 /// machine. An address whose host is under `.invalid`, which no network resolves (RFC 6761), as
 /// the Stand-in's installer's and a development build's Compatibility list's are, is fetched from
@@ -211,6 +225,23 @@ mod tests {
         assert_eq!(
             proxy_for("http://plain.example/a", only_all).as_deref(),
             Some("http://p:1")
+        );
+    }
+
+    #[test]
+    fn a_refusal_says_whether_the_mirror_or_the_server_answered() {
+        let url = "https://github.com/o/r/a.tar.xz";
+        assert_eq!(
+            refused(404, "Not Found", url, None),
+            "the server answered 404 Not Found for github.com"
+        );
+        assert_eq!(
+            refused(404, "Not Found", url, Some("")),
+            "the server answered 404 Not Found for github.com"
+        );
+        assert_eq!(
+            refused(404, "Not Found", url, Some("http://127.0.0.1:8080/")),
+            "the mirror YAL_DOWNLOAD_MIRROR names (127.0.0.1) answered 404 Not Found for github.com"
         );
     }
 
