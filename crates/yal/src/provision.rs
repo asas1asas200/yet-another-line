@@ -388,6 +388,11 @@ impl Step for PrefixStep {
         if env.system_hive().arch.as_deref() != Some("win64") {
             return Check::Needed("the Prefix is not 64-bit".into());
         }
+        if let Some(wine) = cx.runtime.wine.as_deref()
+            && wine_update_due(env, wine)
+        {
+            return Check::Needed("the Prefix was made ready by another Wine".into());
+        }
         let hive = env.user_hive();
         match switched_off(Some(&hive)).first() {
             None => Check::Satisfied,
@@ -412,6 +417,9 @@ impl Step for PrefixStep {
                     codes::PROVISION_PREFIX_FAILED,
                     format!("{} is not a 64-bit Prefix", prefix.display()),
                 ));
+            }
+            if wine_update_due(&cx.environment, cx.wine()?) {
+                update_prefix(cx, &prefix)?;
             }
             let hive = cx.environment.user_hive();
             return cx.set_user_values(&switched_off(Some(&hive)));
@@ -501,6 +509,115 @@ fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
     fs::remove_dir_all(&home).map_err(|e| fail(&home, e))?;
     keep_folders_inside(partial)?;
     set_values(cx, partial, &switched_off(None))
+}
+
+/// The time of the Runtime's `wine.inf`, in whole seconds, as Wine reads it: beside the loader's
+/// `bin` directory, in `share/wine`. `None` when it is not there.
+fn wine_inf_time(wine: &Path) -> Option<i64> {
+    use std::os::unix::fs::MetadataExt as _;
+    let root = fs::canonicalize(wine).ok()?.parent()?.parent()?.to_owned();
+    Some(fs::metadata(root.join("share/wine/wine.inf")).ok()?.mtime())
+}
+
+/// The file in the Environment that records the Wine the Prefix was last brought up to by
+/// [`update_prefix`]: its loader, the time of its `wine.inf` as yal found it, and the time the
+/// Prefix's `.update-timestamp` held after the update.
+fn prefix_wine_file(environment: &Environment) -> PathBuf {
+    environment.dir.join("prefix-wine.toml")
+}
+
+/// The Prefix's `.update-timestamp`: `None` when updates are switched off in it (`disable`), and
+/// otherwise the time it holds, as Wine reads it (leading digits), 0 for none.
+fn update_timestamp(prefix: &Path) -> Option<i64> {
+    let stamp = fs::read_to_string(prefix.join(".update-timestamp")).unwrap_or_default();
+    if stamp.starts_with("disable") {
+        return None;
+    }
+    let digits: String = stamp.chars().take_while(char::is_ascii_digit).collect();
+    Some(digits.parse::<i64>().unwrap_or(0))
+}
+
+/// What [`prefix_wine_file`] records for `wine` and the Prefix as they are now.
+fn prefix_wine_note(prefix: &Path, wine: &Path, inf: i64) -> String {
+    let loader = fs::canonicalize(wine).unwrap_or_else(|_| wine.to_owned());
+    let mut doc = toml_edit::DocumentMut::new();
+    doc.insert("loader", toml_edit::value(loader.display().to_string()));
+    doc.insert("inf", toml_edit::value(inf));
+    doc.insert(
+        "timestamp",
+        toml_edit::value(update_timestamp(prefix).unwrap_or(0)),
+    );
+    doc.to_string()
+}
+
+/// Whether Wine would update the Prefix for this Runtime before it ran anything in it (ticket 29):
+/// the Prefix's `.update-timestamp` does not hold the time of the Runtime's `wine.inf`, as Wine
+/// compares them. A Prefix whose updates were switched off (`disable`) and a Runtime without a
+/// `wine.inf` where Wine keeps it are taken as current; so is a Prefix this very Wine was brought
+/// up to by [`update_prefix`] and that has not changed since, should Wine have found its
+/// `wine.inf` elsewhere than yal does, so that no start updates it again and again.
+fn wine_update_due(environment: &Environment, wine: &Path) -> bool {
+    let prefix = environment.prefix();
+    let Some(time) = wine_inf_time(wine) else {
+        return false;
+    };
+    let Some(stamp) = update_timestamp(&prefix) else {
+        return false;
+    };
+    if stamp == time {
+        return false;
+    }
+    let noted = fs::read_to_string(prefix_wine_file(environment)).unwrap_or_default();
+    noted != prefix_wine_note(&prefix, wine, time)
+}
+
+/// Brings an existing Prefix up to the selected Runtime, as Wine does by itself in the first
+/// program it runs there, but now, before the steps after this one are checked again, and with an
+/// empty home, as when the Prefix was made: updating it, Wine would link its empty personal
+/// folders to the Host's, which only the Shared folders decide. Then it notes the Wine it brought
+/// the Prefix up to ([`prefix_wine_file`]).
+fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
+    let wine = cx.wine()?.to_owned();
+    let home = prefix.join(".yal-home");
+    // Places named by where they are in the Prefix: a reason goes into logs and reports.
+    let fail = |what: &str, e: std::io::Error| {
+        Failure::new(
+            codes::PROVISION_PREFIX_FAILED,
+            format!("{what} in the Prefix: {}", e.kind()),
+        )
+    };
+    fs::create_dir_all(&home).map_err(|e| fail("the empty home", e))?;
+    let result = (|| {
+        let mut command = cx.wine_command(prefix, "mscoree,mshtml=")?;
+        command.env("HOME", &home).args(["wineboot", "--update"]);
+        for name in HOST_FOLDER_VARIABLES {
+            command.env_remove(name);
+        }
+        let status = run(
+            command,
+            prefix,
+            PREFIX_TIMEOUT,
+            codes::PROVISION_PREFIX_FAILED,
+        )?;
+        if !status.success() {
+            return Err(Failure::new(
+                codes::PROVISION_PREFIX_FAILED,
+                format!("wineboot --update failed ({status})"),
+            ));
+        }
+        wait_until_written(prefix, codes::PROVISION_PREFIX_FAILED)
+    })();
+    // The empty home goes whatever happened; one a run cut short left goes at the next start.
+    let removed = fs::remove_dir_all(&home);
+    result?;
+    removed.map_err(|e| fail("the empty home", e))?;
+    if let Some(inf) = wine_inf_time(&wine) {
+        crate::environment::write_atomically(
+            &prefix_wine_file(&cx.environment),
+            &prefix_wine_note(prefix, &wine, inf),
+        )?;
+    }
+    Ok(())
 }
 
 /// Turns any link from the new Prefix's personal folders to a place outside it into a folder of
@@ -1305,12 +1422,17 @@ fn remove_temporary_files(environment: &Environment) {
     };
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let temporary = ["stamp.toml.", "installed.toml.", "fonts.conf."]
-            .iter()
-            .any(|start| {
-                name.strip_prefix(start)
-                    .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
-            });
+        let temporary = [
+            "stamp.toml.",
+            "installed.toml.",
+            "fonts.conf.",
+            "prefix-wine.toml.",
+        ]
+        .iter()
+        .any(|start| {
+            name.strip_prefix(start)
+                .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        });
         if temporary {
             let _ = fs::remove_file(entry.path());
         }
@@ -1425,6 +1547,8 @@ fn provision_when(
     remove_partial_prefixes(&environment);
     remove_temporary_files(&environment);
     wait_until_idle(&environment.prefix(), out)?;
+    // The empty home a Prefix update cut short left, now that nothing runs in the Prefix.
+    let _ = fs::remove_dir_all(environment.prefix().join(".yal-home"));
     let choice = Choice::parse(&config.value(runtime::SETTING))
         .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
     // The recommended Runtime is the manifest's; a manifest that cannot be read fails the
@@ -1804,6 +1928,53 @@ mod tests {
         let (result, log, _) = engine(&[("a", Check::Satisfied, Apply::Works)]);
         assert!(!result.unwrap(), "nothing was applied");
         assert_eq!(log, ["check a"]);
+    }
+
+    #[test]
+    fn an_update_is_due_when_the_prefix_was_made_ready_by_another_wine() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let environment = Environment::new(&paths, "default");
+        let prefix = environment.prefix();
+        fs::create_dir_all(&prefix).unwrap();
+        let root = dir.path().join("rt");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("share/wine")).unwrap();
+        let wine = root.join("bin/wine");
+        fs::write(&wine, "").unwrap();
+        // No wine.inf where Wine keeps it: nothing can be told, and nothing is due.
+        assert!(!wine_update_due(&environment, &wine));
+        let inf = fs::File::create(root.join("share/wine/wine.inf")).unwrap();
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        inf.set_modified(time).unwrap();
+        // A Prefix without a timestamp, one with another time, and one with this time.
+        assert!(wine_update_due(&environment, &wine));
+        fs::write(prefix.join(".update-timestamp"), "1600000000\n").unwrap();
+        assert!(wine_update_due(&environment, &wine));
+        fs::write(prefix.join(".update-timestamp"), "1700000000\n").unwrap();
+        assert!(!wine_update_due(&environment, &wine));
+        // Updates switched off in the Prefix.
+        fs::write(prefix.join(".update-timestamp"), "disable\n").unwrap();
+        assert!(!wine_update_due(&environment, &wine));
+        // The loader reached through a link, as a System runtime's often is.
+        let link = dir.path().join("wine-link");
+        std::os::unix::fs::symlink(&wine, &link).unwrap();
+        fs::write(prefix.join(".update-timestamp"), "1600000000\n").unwrap();
+        assert!(wine_update_due(&environment, &link));
+        // A Wine that found its wine.inf elsewhere and wrote another time: once this Wine brought
+        // the Prefix up and noted it, it is not due again until something changes.
+        fs::write(
+            prefix_wine_file(&environment),
+            prefix_wine_note(&prefix, &wine, 1_700_000_000),
+        )
+        .unwrap();
+        assert!(!wine_update_due(&environment, &wine));
+        assert!(!wine_update_due(&environment, &link));
+        fs::write(prefix.join(".update-timestamp"), "1650000000\n").unwrap();
+        assert!(wine_update_due(&environment, &wine));
+        fs::write(prefix.join(".update-timestamp"), "1600000000\n").unwrap();
+        inf.set_modified(time + Duration::from_secs(60)).unwrap();
+        assert!(wine_update_due(&environment, &wine));
     }
 
     #[test]
