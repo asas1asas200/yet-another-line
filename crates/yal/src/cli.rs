@@ -86,6 +86,13 @@ pub enum Command {
     /// Show the input method the desktop runs, the one Wine is set up for, and the input style
     /// Wine asks for.
     Input,
+    /// Hand a link the application opened to the running Supervisor, which opens web links
+    /// (http, https) in your default browser and refuses any other. Wine's browser list names
+    /// yal's handler, which runs this.
+    OpenUrl {
+        /// The link.
+        url: String,
+    },
     /// Show the scale the application draws at: the one the settings name, or yal's guess at what
     /// the desktop wants, and where the guess came from.
     Scale,
@@ -274,6 +281,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             ));
             Ok(())
         }
+        Command::OpenUrl { url } => control::open_url(&Paths::from_env()?, DEFAULT, &url, out),
         Command::Scale => {
             let paths = Paths::from_env()?;
             let config = Config::load(&paths)?;
