@@ -70,6 +70,12 @@ const runtime = computed<Shown>(() => {
   const status = props.yal.status
   const wine = status['runtime.version']
   if (status['runtime.state'] === 'ready' && wine) {
+    if (status['runtime.source'] === 'system') {
+      return { text: t('status.summary.systemWine', { version: wine }), known: true }
+    }
+    if (status['runtime.source'] === 'path') {
+      return { text: t('status.summary.pathWine', { version: wine }), known: true }
+    }
     return { text: t('status.summary.wine', { version: wine }), known: true }
   }
   if (status['runtime.state'] === 'missing') {
@@ -79,6 +85,30 @@ const runtime = computed<Shown>(() => {
     return { text: t('status.summary.notWorking'), known: true }
   }
   return unknown()
+})
+
+/**
+ * What more there is to say of the selected Runtime: that the application runs on another until
+ * it restarts, that the Compatibility list cannot know one the user chose (the system's Wine or
+ * one at a path), or the update it recommends.
+ */
+const runtimeNotes = computed<string[]>(() => {
+  const status = props.yal.status
+  const notes: string[] = []
+  // After an update or a Rollback made while the application runs, it runs on the Runtime it
+  // started with, which the Environment's stamp names, until it restarts.
+  if (status.state === 'running' && status.stamp === 'foreign') {
+    notes.push(t('status.summary.runtimeNextStart'))
+  }
+  if (['system', 'path'].includes(status['runtime.source'] ?? '')) {
+    notes.push(t('status.summary.runtimeUnlisted'))
+  }
+  if (status['runtime.update']) {
+    notes.push(
+      t('status.summary.runtimeUpdate', { version: status['runtime.update.version'] ?? '' }),
+    )
+  }
+  return notes
 })
 </script>
 
@@ -129,6 +159,14 @@ const runtime = computed<Shown>(() => {
         <th scope="row" style="width: 40%">{{ t('status.summary.runtime') }}</th>
         <td data-testid="runtime-version" :data-known="runtime.known ? 'yes' : 'no'">
           {{ runtime.text }}
+          <div
+            v-for="note in runtimeNotes"
+            :key="note"
+            class="text-body-small"
+            data-testid="runtime-note"
+          >
+            {{ note }}
+          </div>
         </td>
       </tr>
     </tbody>

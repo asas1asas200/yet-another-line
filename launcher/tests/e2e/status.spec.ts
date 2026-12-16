@@ -235,3 +235,67 @@ for (const lang of LANGUAGES) {
     })
   })
 }
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+
+  test.describe(`the Runtime in the summary, in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test("says the system's Wine or a Wine at a path, which the list does not know, and the update it recommends", async ({
+      page,
+    }) => {
+      const on = (fields: Record<string, string>) =>
+        statusLine({
+          state: 'stopped',
+          installed: 'yes',
+          'runtime.state': 'ready',
+          'runtime.version': '11.21',
+          ...fields,
+        })
+      await open(page, { status: [on({})] })
+      const runtime = page.getByTestId('runtime-version')
+      await expect(runtime).toHaveText(t('status.summary.wine', { version: '11.21' }))
+      await expect(page.getByTestId('runtime-note')).toHaveCount(0)
+      await pushStatus(
+        page,
+        on({ 'runtime.id': 'system', 'runtime.source': 'system', 'runtime.version': '9.0' }),
+      )
+      await expect(runtime).toContainText(t('status.summary.systemWine', { version: '9.0' }))
+      await expect(page.getByTestId('runtime-note')).toHaveText(t('status.summary.runtimeUnlisted'))
+      await pushStatus(
+        page,
+        on({ 'runtime.id': '/opt/wine', 'runtime.source': 'path', 'runtime.version': '10.0' }),
+      )
+      await expect(runtime).toContainText(t('status.summary.pathWine', { version: '10.0' }))
+      await expect(page.getByTestId('runtime-note')).toHaveText(t('status.summary.runtimeUnlisted'))
+      await pushStatus(
+        page,
+        on({
+          'runtime.update': 'kron4ek-11.22-wow64',
+          'runtime.update.version': '11.22',
+          'runtime.update.size': '85000000',
+        }),
+      )
+      await expect(runtime).toContainText(t('status.summary.wine', { version: '11.21' }))
+      await expect(page.getByTestId('runtime-note')).toHaveText(
+        t('status.summary.runtimeUpdate', { version: '11.22' }),
+      )
+      // Updated while the application runs: it runs on the Runtime it started with until then.
+      await pushStatus(
+        page,
+        statusLine({
+          state: 'running',
+          session: 'running',
+          installed: 'yes',
+          stamp: 'foreign',
+          'runtime.state': 'ready',
+          'runtime.version': '11.22',
+        }),
+      )
+      await expect(page.getByTestId('runtime-note')).toHaveText(
+        t('status.summary.runtimeNextStart'),
+      )
+    })
+  })
+}

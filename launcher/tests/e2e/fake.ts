@@ -81,6 +81,10 @@ const DEFAULTS: Record<string, string> = {
   'runtime.source': 'managed',
   'runtime.state': 'missing',
   'runtime.version': '',
+  'runtime.update': '',
+  'runtime.update.version': '',
+  'runtime.update.size': '',
+  'runtime.previous': '',
 }
 
 /** A status record as `yal status` writes one: every key, these values over the defaults. */

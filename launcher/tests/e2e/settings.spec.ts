@@ -40,6 +40,9 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
 
+const runtimeSelected = (value: string): string =>
+  `@@config key=runtime.selected value=${value} default=recommended set=${value === 'recommended' ? 'no' : 'yes'} restart=no`
+
 const displayScale = (value: string, extra = 'restart=no'): string =>
   `@@config key=display.scale value=${value} default=auto set=${value === 'auto' ? 'no' : 'yes'} ${extra}`
 
@@ -152,6 +155,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get shadows.hide': { lines: [shadowsHide('true')] },
       fonts: { lines: fonts() },
       'config get display.scale': { lines: [displayScale('auto')] },
+      'config get runtime.selected': { lines: [runtimeSelected('recommended')] },
       scale: { lines: [scaleLine(150, 'xft-dpi')] },
       paths: PATHS,
       ...responses,
@@ -1396,6 +1400,366 @@ for (const lang of LANGUAGES) {
       await openFiles(page)
       await expect(page.getByTestId('files-failure')).toBeVisible()
       await expect(page.getByTestId('folder-downloads')).toHaveCount(0)
+    })
+  })
+}
+
+/** `yal runtime list`: one Runtime. */
+const runtimeLine = (fields: Record<string, string>): string => {
+  const all: Record<string, string> = {
+    id: 'kron4ek-11.21-wow64',
+    source: 'managed',
+    installed: 'yes',
+    selected: 'no',
+    recommended: 'no',
+    version: '11.21',
+    path: '/data/runtimes/kron4ek-11.21-wow64/bin/wine',
+    kept: '',
+    size: '',
+    ...fields,
+  }
+  const pairs = Object.entries(all).map(([key, value]) => `${key}=${value === '' ? '""' : value}`)
+  return `@@runtime ${pairs.join(' ')}`
+}
+
+/** A Session running on the Managed runtime 11.21, with these status values over those. */
+const runningOn = (fields: Record<string, string> = {}): string =>
+  statusLine({
+    state: 'running',
+    session: 'running',
+    supervisor: 'running',
+    installed: 'yes',
+    'runtime.state': 'ready',
+    'runtime.version': '11.21',
+    ...fields,
+  })
+
+async function openRuntime(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-runtime').click()
+  await expect(page.getByTestId('panel-runtime')).toBeVisible()
+}
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+
+  test.describe(`Runtime, in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    test('Runtime offers the update the list recommends, with its size, and downloads only when asked', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'runtime list': [
+            {
+              lines: [
+                runtimeLine({ kept: 'current', selected: 'yes', size: '512000000' }),
+                runtimeLine({
+                  id: 'kron4ek-11.22-wow64',
+                  installed: 'no',
+                  recommended: 'yes',
+                  version: '',
+                  path: '',
+                }),
+              ],
+            },
+            {
+              lines: [
+                runtimeLine({ kept: 'previous', size: '512000000' }),
+                runtimeLine({
+                  id: 'kron4ek-11.22-wow64',
+                  recommended: 'yes',
+                  selected: 'yes',
+                  version: '11.22',
+                  kept: 'current',
+                  size: '530000000',
+                }),
+              ],
+            },
+          ],
+          'runtime update': {
+            script: [
+              { out: '@@progress step=download done=42500000 total=85000000' },
+              { hold: 'update' },
+              { out: '@@progress step=unpack done=0 total=0' },
+              {
+                out: runtimeLine({ id: 'kron4ek-11.22-wow64', selected: 'yes', version: '11.22' }),
+              },
+            ],
+          },
+        }),
+        status: [
+          runningOn({
+            'runtime.update': 'kron4ek-11.22-wow64',
+            'runtime.update.version': '11.22',
+            'runtime.update.size': '85000000',
+          }),
+        ],
+      })
+      await openRuntime(page)
+      await expect(page.getByTestId('runtime-in-use')).toHaveText(
+        t('status.summary.wine', { version: '11.21' }),
+      )
+      await expect(page.getByTestId('runtime-unlisted')).toHaveCount(0)
+      await expect(page.getByTestId('runtime-offer')).toContainText(
+        t('settings.runtime.offer', { version: '11.22' }),
+      )
+      await expect(page.getByTestId('runtime-update')).toHaveText(
+        t('settings.runtime.update', { size: formatBytes(85000000, lang.locale) }),
+      )
+      await expect(page.getByTestId('runtime-kept-kron4ek-11.21-wow64')).toContainText(
+        t('settings.runtime.current'),
+      )
+      await expect(page.getByTestId('runtime-kept-kron4ek-11.21-wow64')).toContainText(
+        formatBytes(512000000, lang.locale),
+      )
+      // Nothing is downloaded until the update is pressed.
+      expect(await count(page, 'runtime update')).toBe(0)
+      await page.getByTestId('runtime-update').click()
+      await reached(page, 'update')
+      await expect(page.getByTestId('progress')).toHaveAttribute('data-done', '42500000')
+      await expect(page.getByTestId('runtime-update')).toBeDisabled()
+      await release(page, 'update')
+      await expect(page.getByTestId('progress')).toHaveCount(0)
+      expect(await count(page, 'runtime update')).toBe(1)
+      await expect(page.getByTestId('runtime-kept-kron4ek-11.22-wow64')).toContainText(
+        t('settings.runtime.current'),
+      )
+      await expect(page.getByTestId('runtime-kept-kron4ek-11.21-wow64')).toContainText(
+        t('settings.runtime.previous'),
+      )
+      // Made while the application runs: it takes effect at a restart.
+      await expect(page.getByTestId('runtime-restart')).toHaveText(t('settings.restart'))
+    })
+
+    test('Runtime goes back to the Runtime kept from before the last update', async ({ page }) => {
+      await open(page, {
+        ...scenario({
+          'runtime list': {
+            lines: [
+              runtimeLine({ kept: 'current', selected: 'yes', size: '512000000' }),
+              runtimeLine({
+                id: 'kron4ek-11.20-wow64',
+                version: '11.20',
+                kept: 'previous',
+                size: '500000000',
+              }),
+            ],
+          },
+          'runtime rollback': {
+            lines: [runtimeLine({ id: 'kron4ek-11.20-wow64', version: '11.20', selected: 'yes' })],
+          },
+        }),
+        status: [runningOn({ 'runtime.previous': 'kron4ek-11.20-wow64' })],
+      })
+      await openRuntime(page)
+      await expect(page.getByTestId('runtime-offer')).toHaveCount(0)
+      await expect(page.getByTestId('runtime-previous')).toContainText(
+        t('settings.runtime.rollbackHint'),
+      )
+      const back = page.getByTestId('runtime-rollback')
+      await expect(back).toHaveText(
+        t('settings.runtime.rollback', {
+          runtime: t('status.summary.wine', { version: '11.20' }),
+        }),
+      )
+      await back.click()
+      expect(await count(page, 'runtime rollback')).toBe(1)
+      await expect(page.getByTestId('runtime-restart')).toHaveText(t('settings.restart'))
+    })
+
+    test("Runtime takes the system's Wine or a Wine at a path, and says why it refuses one", async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'runtime list': {
+            lines: [
+              runtimeLine({ kept: 'current', selected: 'yes', size: '512000000' }),
+              runtimeLine({
+                id: 'system',
+                source: 'system',
+                version: '9.0',
+                path: '/usr/bin/wine',
+              }),
+            ],
+          },
+          'runtime use system': { lines: [] },
+          'runtime use /opt/no-wine': {
+            exitCode: 1,
+            lines: [
+              '@@error code=runtime/not-found message="There is no such Runtime." reason="there is no Wine at /opt/no-wine"',
+            ],
+          },
+        }),
+      })
+      await openRuntime(page)
+      const area = page.getByTestId('runtime-path-use-area')
+      const reason = async (): Promise<string | null> => {
+        await page.mouse.move(0, 0)
+        await area.hover()
+        const id = await area.getAttribute('aria-describedby')
+        return id === null ? null : page.locator(`[id="${id}"]`).textContent()
+      }
+      await expect(page.getByTestId('runtime-path-use')).toBeDisabled()
+      await expect.poll(reason).toBe(t('settings.runtime.pathNeeded'))
+      await page.getByTestId('runtime-path').locator('input').fill('/opt/no-wine')
+      await page.getByTestId('runtime-path-use').click()
+      expect(await count(page, 'runtime use /opt/no-wine')).toBe(1)
+      await expect(page.getByTestId('runtime-failure')).toContainText(
+        t('error.codes.runtime/not-found.message'),
+      )
+      await expect(page.getByTestId('runtime-use-system')).toHaveText(
+        t('settings.runtime.useSystem', { version: '9.0' }),
+      )
+      await page.getByTestId('runtime-use-system').click()
+      expect(await count(page, 'runtime use system')).toBe(1)
+    })
+
+    test("Runtime on the system's Wine says the list does not know it, and goes back to the recommended one", async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'runtime list': {
+            lines: [
+              runtimeLine({ kept: 'current', size: '512000000' }),
+              runtimeLine({
+                id: 'system',
+                source: 'system',
+                selected: 'yes',
+                version: '9.0',
+                path: '/usr/bin/wine',
+              }),
+            ],
+          },
+          'runtime use recommended': { lines: [] },
+          'config get runtime.selected': { lines: [runtimeSelected('system')] },
+        }),
+        status: [
+          runningOn({
+            'runtime.id': 'system',
+            'runtime.source': 'system',
+            'runtime.version': '9.0',
+          }),
+        ],
+      })
+      await openRuntime(page)
+      await expect(page.getByTestId('runtime-in-use')).toHaveText(
+        t('status.summary.systemWine', { version: '9.0' }),
+      )
+      await expect(page.getByTestId('runtime-unlisted')).toHaveText(t('settings.runtime.unlisted'))
+      await page.getByTestId('runtime-use-recommended').click()
+      expect(await count(page, 'runtime use recommended')).toBe(1)
+    })
+
+    test('a system without Wine of its own: the button stays, disabled, and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'runtime list': { lines: [runtimeLine({ kept: 'current', selected: 'yes' })] },
+        }),
+      )
+      await openRuntime(page)
+      const area = page.getByTestId('runtime-use-system-area')
+      await expect(page.getByTestId('runtime-use-system')).toBeDisabled()
+      await expect(page.getByTestId('runtime-use-system')).toHaveText(
+        t('settings.runtime.useSystemNone'),
+      )
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.runtime.noSystem'))
+    })
+  })
+}
+
+for (const lang of LANGUAGES) {
+  const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
+
+  test.describe(`Runtime, what is true now, in ${lang.name}`, () => {
+    test.use({ locale: lang.locale })
+
+    /** The tooltip a disabled control's area shows. */
+    async function reasonOf(page: Page, area: string): Promise<string | null> {
+      const at = page.getByTestId(area)
+      await page.mouse.move(0, 0)
+      await at.hover()
+      const id = await at.getAttribute('aria-describedby')
+      return id === null ? null : page.locator(`[id="${id}"]`).textContent()
+    }
+
+    test('with nothing to go back to and the recommended Runtime selected, the buttons say why they are disabled', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'runtime list': { lines: [runtimeLine({ kept: 'current', selected: 'yes' })] },
+        }),
+      )
+      await openRuntime(page)
+      await expect(page.getByTestId('runtime-rollback')).toBeDisabled()
+      await expect(page.getByTestId('runtime-rollback')).toHaveText(
+        t('settings.runtime.rollbackGeneric'),
+      )
+      await expect
+        .poll(() => reasonOf(page, 'runtime-rollback-area'))
+        .toBe(t('settings.runtime.noPrevious'))
+      await expect(page.getByTestId('runtime-use-recommended')).toBeDisabled()
+      await expect
+        .poll(() => reasonOf(page, 'runtime-use-recommended-area'))
+        .toBe(t('settings.runtime.followingRecommended'))
+      await expect(page.getByTestId('runtime-kept-kron4ek-11.21-wow64')).toContainText(
+        t('settings.runtime.selectedTag'),
+      )
+    })
+
+    test('after an update made while the application runs, it says the application runs on the Runtime it started with, and an update kept already downloads nothing', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'runtime list': {
+            lines: [
+              runtimeLine({ kept: 'previous', size: '512000000' }),
+              runtimeLine({
+                id: 'kron4ek-11.22-wow64',
+                version: '11.22',
+                kept: 'current',
+                selected: 'yes',
+              }),
+            ],
+          },
+        }),
+        status: [
+          runningOn({
+            stamp: 'foreign',
+            'runtime.id': 'kron4ek-11.22-wow64',
+            'runtime.version': '11.22',
+            'runtime.previous': 'kron4ek-11.21-wow64',
+            'runtime.update': 'kron4ek-11.23-wow64',
+            'runtime.update.version': '11.23',
+            'runtime.update.size': '0',
+          }),
+        ],
+      })
+      await openRuntime(page)
+      await expect(page.getByTestId('runtime-in-use')).toHaveText(
+        t('status.summary.wine', { version: '11.22' }),
+      )
+      await expect(page.getByTestId('runtime-next-start')).toHaveText(
+        t('settings.runtime.nextStart'),
+      )
+      await expect(page.getByTestId('runtime-update')).toHaveText(t('settings.runtime.updateKept'))
+      await expect(page.getByTestId('runtime-rollback')).toHaveText(
+        t('settings.runtime.rollback', {
+          runtime: t('status.summary.wine', { version: '11.21' }),
+        }),
+      )
     })
   })
 }
