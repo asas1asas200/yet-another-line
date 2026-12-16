@@ -147,6 +147,9 @@ pub struct SessionLog {
     name: String,
     file: Option<File>,
     written: u64,
+    /// What every line goes through: the log holds no home path, user's name or host's name, as
+    /// the Diagnostic report quotes it (`redact`).
+    redactor: crate::redact::Redactor,
 }
 
 impl SessionLog {
@@ -159,6 +162,7 @@ impl SessionLog {
             name: name.to_owned(),
             file: None,
             written: 0,
+            redactor: crate::redact::Redactor::current(),
         };
         log.reopen(new_session);
         log
@@ -193,7 +197,11 @@ impl SessionLog {
     /// Writes one record, with the time. A log that would grow past its limit is moved along
     /// first, so that the newest records are the ones kept, and the new one says it goes on.
     pub fn write(&mut self, record: &Record) {
-        let line = format!("{}\n", record.clone().field("time", utc_now()).to_line());
+        let line = self
+            .redactor
+            .apply_record(&record.clone().field("time", utc_now()))
+            .to_line();
+        let line = format!("{line}\n");
         if self.file.is_some() && self.written + line.len() as u64 > LOG_LIMIT {
             self.reopen(true);
             let note = event(&self.name, "log-continued").field("time", utc_now());
@@ -1941,6 +1949,32 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_log_holds_no_name_and_every_line_stays_a_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = SessionLog::open(dir.path(), "default", true);
+        // A user named as a key is, whose name must not take the keys apart.
+        log.redactor = crate::redact::Redactor::with(
+            &["/home/qzalice".into()],
+            &["time".into()],
+            &["qzbox".into()],
+        );
+        log.write(
+            &Record::new("session")
+                .field("event", "test")
+                .field("reason", "/home/qzalice/x on qzbox for time"),
+        );
+        let text = fs::read_to_string(dir.path().join("session.log")).unwrap();
+        let line = text.lines().last().unwrap();
+        let record = Record::parse(line).unwrap_or_else(|| panic!("not a record: {line}"));
+        assert_eq!(
+            record.get("reason"),
+            Some("<home>/x on <host> for <user>"),
+            "{line}"
+        );
+        assert!(record.get("time").is_some(), "{line}");
+    }
 
     #[test]
     fn a_popup_watch_that_does_not_run_is_tried_again_every_few_seconds() {
