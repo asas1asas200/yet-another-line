@@ -482,9 +482,11 @@ fn type_natively_as(
 /// first, which types nothing, and a pause.
 fn typing(text: &str, delay: u32) -> Vec<String> {
     let delay = delay.to_string();
-    ["-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return"]
-        .map(str::to_owned)
-        .to_vec()
+    [
+        "-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 /// On sway: types a line into a native Wayland terminal of the test's own, which it opens on the
