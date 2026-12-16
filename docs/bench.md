@@ -44,6 +44,9 @@ let notifications = bench.recorded(bench::Fake::Notifications);
 bench.stop()?;
 ```
 
+Each Bench a process starts has an id and a directory of its own, so tests may start Benches on
+several threads at once.
+
 From a shell, with the `yal-bench` program. The command runs in your working directory, with the
 Bench's environment; the exit status is the command's, and 125 when `yal-bench` itself failed (a
 usage error, a Bench that did not start, or processes left after teardown):
