@@ -469,6 +469,7 @@ fn start_notifications(
             popped: Box::new(move || {
                 let _ = popped.send(Request::Popup);
             }),
+            no_focus: false,
         })
     };
     match start_watch() {
