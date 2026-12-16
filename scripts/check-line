@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs the tests with real LINE (crates/yal/tests/line.rs): a new Environment provisions and starts
+# LINE through yal until its login window shows, in an X11 and a sway Bench, one after the other.
+# They need LINE's installer among the test assets, fetched here once, and osslsigncode and
+# openssl, which the check container has:
+#
+#   scripts/check-in-container scripts/check-line
+#
+# Not part of scripts/check: LINE is downloaded once and then runs from the test assets, but each
+# run takes minutes and LINE itself reaches LINE's servers.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+scripts/fetch-test-assets --line
+cargo test --locked -p yal --test line -- --ignored --test-threads=1

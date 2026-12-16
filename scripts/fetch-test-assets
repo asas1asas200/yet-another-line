@@ -4,9 +4,24 @@
 # is checked against its SHA-256; a file already in place with the right checksum is kept. The
 # files go where the tests look: YAL_TEST_ASSETS, else test-assets in Cargo's target directory.
 #
-#   scripts/fetch-test-assets
+#   scripts/fetch-test-assets           the Runtime archives
+#   scripts/fetch-test-assets --line    and LINE's installer, for scripts/check-line
+#
+# LINE's installer comes from the address in LINE's App profile. Nothing pins its checksum: LINE
+# replaces the file at that address with each release. So a copy in place is kept, and the tests
+# run the LINE version it installs; remove it to fetch the newest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+line=
+case "${1:-}" in
+    "") ;;
+    --line) line=yes ;;
+    *)
+        echo "usage: scripts/fetch-test-assets [--line]" >&2
+        exit 2
+        ;;
+esac
 
 ASSETS="${YAL_TEST_ASSETS:-${CARGO_TARGET_DIR:-$PWD/target}/test-assets}"
 mkdir -p "$ASSETS"
@@ -36,5 +51,15 @@ records=$(cargo run --quiet --locked -p yal -- runtime manifest)
 while IFS= read -r record; do
     fetch "$(field url "$record")" "$(field sha256 "$record")"
 done <<<"$records"
+
+if [ -n "$line" ]; then
+    url=$(sed -n 's/^url = "\(https:[^"]*\)"$/\1/p' crates/yal/src/profile/line.toml | head -n1)
+    file="$ASSETS/${url##*/}"
+    if [ ! -f "$file" ]; then
+        echo "Downloading $url"
+        curl -fL --retry 4 --retry-delay 5 -o "$file.part" "$url"
+        mv "$file.part" "$file"
+    fi
+fi
 
 echo "Test assets are in $ASSETS"
