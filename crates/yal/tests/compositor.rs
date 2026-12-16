@@ -422,7 +422,10 @@ fn type_natively(f: &Fixture) -> String {
 
 /// On sway: types [`TYPED`] into a native Wayland terminal of the test's own, which it opens on the
 /// workspace that has the focus, once `before` and while `meanwhile` have the Stand-in do
-/// something; gives the line the terminal read.
+/// something; gives the line the terminal read. A line typed first, before anything happens, and
+/// not kept, has the virtual keyboard's first keys arrive before the line that counts: once, the
+/// first key of a first line was lost, where a window that took the keys would have kept them for
+/// as long as it showed.
 fn type_natively_as(
     f: &Fixture,
     before: impl FnOnce(&Fixture),
@@ -438,7 +441,7 @@ fn type_natively_as(
             "sh",
             "-c",
             &format!(
-                "IFS= read -r line; printf %s \"$line\" > '{}'",
+                "IFS= read -r warm; IFS= read -r line; printf %s \"$line\" > '{}'",
                 got.display()
             ),
         ])
@@ -449,6 +452,13 @@ fn type_natively_as(
     });
     // The Stand-in's window, which the terminal made smaller, has its Shadow windows follow it.
     std::thread::sleep(Duration::from_secs(1));
+    let warm = bench
+        .command("wtype")
+        .args(["-d", "40", "warm", "-k", "Return"])
+        .output()
+        .expect("wtype runs");
+    assert!(warm.status.success(), "{warm:?}");
+    std::thread::sleep(Duration::from_millis(500));
     before(f);
     let mut typer = bench.command("wtype");
     typer.args(["-d", "80", TYPED, "-k", "Return"]);
