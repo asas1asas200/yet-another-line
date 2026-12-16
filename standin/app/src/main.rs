@@ -8,6 +8,7 @@
 
 mod control;
 mod draw;
+mod folders;
 mod fonts;
 
 use std::cell::RefCell;
@@ -150,6 +151,8 @@ struct State {
     menu_done_waiter: Option<Sender<String>>,
     dialog_shown_waiter: Option<Sender<String>>,
     dialog_action: Option<DialogAction>,
+    /// The paths of the files dropped onto the main window, since a test last asked.
+    dropped: Vec<String>,
 }
 
 /// What a test asked the open file dialog to do, answered once it is done.
@@ -196,6 +199,7 @@ impl State {
             menu_done_waiter: None,
             dialog_shown_waiter: None,
             dialog_action: None,
+            dropped: Vec::new(),
         }
     }
 }
@@ -265,6 +269,8 @@ fn main() {
             std::process::exit(2);
         }
         with(|s| s.main = main);
+        // Files dropped onto it from the Host's file manager, as Wine hands them on (ticket 25).
+        windows_sys::Win32::UI::Shell::DragAcceptFiles(main, 1);
         if control::start(main).is_err() {
             std::process::exit(3);
         }
@@ -465,6 +471,11 @@ unsafe extern "system" fn main_proc(
                 let result = DefWindowProcW(window, message, wparam, lparam);
                 update_shadows(window);
                 result
+            }
+            windows_sys::Win32::UI::WindowsAndMessaging::WM_DROPFILES => {
+                let paths = folders::dropped_paths(wparam as windows_sys::Win32::UI::Shell::HDROP);
+                with(|s| s.dropped.extend(paths));
+                0
             }
             WM_DESTROY => {
                 remove_tray();
@@ -1623,6 +1634,24 @@ fn run(
             done(Answer::new())
         }
         "fonts" => done(Answer::new().raw("families", &fonts::families_json())),
+        "folders" => done(Answer::new().raw("folders", &folders::folders_json())),
+        "save-download" => done(Answer::new().text("path", &folders::save_download(word)?)),
+        "open" => done(Answer::new().flag("opens", folders::opens(argument))),
+        "dropped" => {
+            let paths = with(|s| std::mem::take(&mut s.dropped));
+            let list: Vec<String> = paths.iter().map(|p| control::quote(p)).collect();
+            done(Answer::new().raw("paths", &format!("[{}]", list.join(","))))
+        }
+        "file-dialog-places" => {
+            let Some(dialog) = file_dialog() else {
+                return Err("the file dialog is not open".into());
+            };
+            let list: Vec<String> = folders::places(dialog)
+                .iter()
+                .map(|p| control::quote(p))
+                .collect();
+            done(Answer::new().raw("places", &format!("[{}]", list.join(","))))
+        }
         "outline-failures" => done(Answer::new().raw("families", &fonts::outline_failures_json())),
         "glyphs" => done(Answer::new().raw("languages", &fonts::glyphs_json())),
         "edit-rect" => {

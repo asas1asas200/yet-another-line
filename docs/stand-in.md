@@ -136,6 +136,11 @@ thread.
 | `file-dialog` | opens the file dialog, as the button does; answers once it shows | |
 | `file-dialog-choose PATH` | types PATH (a Windows path) into the open dialog and confirms; answers once the dialog has closed with the choice, or fails when the dialog refuses the path, after closing its message box | `chosen` |
 | `file-dialog-cancel` | cancels the open dialog, closing its message box first if it shows one; answers once the dialog has closed | |
+| `file-dialog-places` | | `places`: the places the open dialog's "Look in" box lists, by their names |
+| `folders` | | `folders`: `drives`, the drive letters Windows lists (`["C:"]`), and `known`, the Windows paths of Desktop, Documents, Downloads, Pictures and Videos |
+| `save-download NAME` | writes a file named NAME into the Downloads folder, as an application saves a file it received | `path`, its Windows path |
+| `open PATH` | | `opens`: whether the file at the Windows path PATH opens for reading |
+| `dropped` | | `paths`: the files dropped onto the main window from the Host since the last time, as Windows handed them over; the main window takes drops |
 | `title TEXT` | sets the main window's title | |
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
 | `rects` | | `main`, `second`, `strip` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` and `strip` are `null` without one) |
