@@ -103,6 +103,13 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<FontsCommand>,
     },
+    /// Show the Shared folders: Windows' personal folders and the folders shared as drives, the
+    /// Host folder each is, whether it is there, and what the Prefix has for it.
+    Folders {
+        /// Share a further folder.
+        #[command(subcommand)]
+        action: Option<FoldersCommand>,
+    },
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -130,6 +137,11 @@ pub enum ConfigCommand {
         /// The new value.
         value: String,
     },
+    /// Remove one setting from the file, so that its default holds again.
+    Unset {
+        /// The setting's key.
+        key: String,
+    },
 }
 
 /// `yal compatibility`.
@@ -151,6 +163,17 @@ pub enum FontsCommand {
     Download {
         /// The font's identifier, as `yal fonts` lists it.
         id: String,
+    },
+}
+
+/// `yal folders`.
+#[derive(Debug, Subcommand)]
+pub enum FoldersCommand {
+    /// Share a Host folder with the application as a drive, under the first letter from D to Y
+    /// that no setting and no drive of the Prefix takes; a folder shared already keeps its letter.
+    Share {
+        /// The folder's absolute path.
+        path: String,
     },
 }
 
@@ -305,6 +328,19 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                 }
             }
         }
+        Command::Folders {
+            action: Some(FoldersCommand::Share { path }),
+        } => crate::folders::share(&Paths::from_env()?, &path, out),
+        Command::Folders { action: None } => {
+            let paths = Paths::from_env()?;
+            let config = Config::load(&paths)?;
+            let environment = crate::environment::Environment::new(&paths, DEFAULT);
+            let folders = crate::folders::folders(&config, &crate::folders::host_dirs());
+            for record in crate::folders::records(&environment.prefix(), &folders) {
+                out.record(&record);
+            }
+            Ok(())
+        }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
         Command::RestartSupervisor => {
             control::restart_supervisor(&Paths::from_env()?, DEFAULT, out)
@@ -338,6 +374,9 @@ fn config_command(paths: &Paths, action: ConfigCommand, out: &mut Out) -> Result
         }
         ConfigCommand::Set { key, value } => {
             out.record(&config_record(&Config::edit(paths, &key, &value)?));
+        }
+        ConfigCommand::Unset { key } => {
+            out.record(&config_record(&Config::unset(paths, &key)?));
         }
     }
     Ok(())

@@ -501,6 +501,98 @@ pub fn opener(cx: &Context) -> Vec<Finding> {
     vec![Finding::passed(format!("{opener} is there"))]
 }
 
+/// Each Shared folder on the Host, named by its place in the Prefix, never by its path: Doctor's
+/// report goes into Diagnostic reports, and a path under the home directory names the user.
+pub fn shared_folders(cx: &Context) -> Vec<Finding> {
+    let config = match Config::load(cx.paths) {
+        Ok(config) => config,
+        Err(_) => return vec![Finding::unknown("the settings cannot be read")],
+    };
+    let folders = crate::folders::folders(&config, &crate::folders::host_dirs());
+    let prefix = crate::environment::Environment::new(cx.paths, cx.environment).prefix();
+    let ours = crate::folders::recorded(
+        &crate::environment::Environment::new(cx.paths, cx.environment).dir,
+    );
+    // Each finding names a folder by its place in the Prefix, never by its path on the Host, which
+    // can hold the user's name: Doctor's report goes into Diagnostic reports.
+    let name = |f: &crate::folders::Folder| {
+        if f.letter.is_some() {
+            format!("Drive {}", f.windows)
+        } else {
+            f.windows.clone()
+        }
+    };
+    let mut findings = Vec::new();
+    if crate::folders::profile_is_link(&prefix) {
+        findings.push(Finding::failed(
+            "the Prefix's user folder is a link to somewhere else, so its personal folders are \
+             left as they are",
+        ));
+    }
+    for f in folders.iter().filter(|f| f.shared) {
+        let Some(host) = &f.host else {
+            continue;
+        };
+        let what = if !f.exists() {
+            if f.letter.is_some() {
+                "its folder is not on the Host, so the drive is left out"
+            } else {
+                "its folder is not on the Host, so the application has a folder of its own"
+            }
+        } else if let Some(why) = crate::folders::refusal(host, &prefix) {
+            match (why, f.letter.is_some()) {
+                ("root", true) => {
+                    "its folder is the Host's root, which yal keeps out of the Prefix, so the drive is left out"
+                }
+                ("root", false) => {
+                    "its folder is the Host's root, which yal keeps out of the Prefix, so the application has a folder of its own"
+                }
+                (_, true) => "its folder is inside the Prefix, so the drive is left out",
+                (_, false) => {
+                    "its folder is inside the Prefix, so the application has a folder of its own"
+                }
+            }
+        } else if let Some(letter) = f.letter
+            && crate::folders::held_by_another(&prefix, letter, host, &ours)
+        {
+            "the Prefix has a drive of its own by that letter, so the folder is not shared under it"
+        } else {
+            continue;
+        };
+        findings.push(Finding::failed(format!("{}: {what}", name(f))));
+    }
+    let unlocated: Vec<&str> = folders
+        .iter()
+        .filter(|f| f.shared && f.host.is_none())
+        .map(|f| f.windows.as_str())
+        .collect();
+    if !unlocated.is_empty() {
+        findings.push(Finding::failed(format!(
+            "{}: the Host's user-directory settings name no folder, so the application has \
+             folders of its own",
+            unlocated.join(", ")
+        )));
+    }
+    if findings.is_empty() {
+        let shared = folders.iter().filter(|f| f.shared).count();
+        findings.push(Finding::passed(format!(
+            "{shared} Shared folders, each on the Host"
+        )));
+    }
+    // Where the application's own files went when a folder of the Prefix's own became a link.
+    for personal in &crate::folders::PERSONAL {
+        let kept = crate::folders::kept_folders(&prefix, personal.windows);
+        if !kept.is_empty() {
+            findings.push(Finding::passed(format!(
+                "{} holds what the application had in a {} folder of its own",
+                kept.join(", "),
+                personal.windows
+            )));
+        }
+    }
+    findings
+}
+
 /// The scale the application draws at: the one the settings name, else yal's guess, from the
 /// display Doctor asked within its time limit.
 pub fn scale(cx: &Context) -> Vec<Finding> {

@@ -140,6 +140,14 @@ The Host's opener, `xdg-open` on the launch environment's `PATH`, which yal hand
 - **When it fails:** Links the application opens cannot reach your browser the way yal hands them on.
 - **What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
 
+## `host/shared-folders`
+
+Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.
+
+- **Severity:** warning
+- **When it fails:** A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
+- **What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `yal folders share`; or stop sharing it there or with `yal config set folders.downloads false` (`yal config unset folders.drive.d` for a drive). The application sees the change from its next start.
+
 ## `host/scale`
 
 The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).

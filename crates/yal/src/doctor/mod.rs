@@ -353,6 +353,13 @@ pub const CHECKS: &[Check] = &[
         run: host::opener,
     },
     Check {
+        code: codes::HOST_SHARED_FOLDERS,
+        severity: Severity::Warning,
+        about: "Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.",
+        packages: &[],
+        run: host::shared_folders,
+    },
+    Check {
         code: codes::HOST_SCALE,
         severity: Severity::Info,
         about: "The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).",

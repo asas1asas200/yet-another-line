@@ -72,6 +72,7 @@
     "fonts": "Fonts",
     "scale": "Scale",
     "handoff": "Links",
+    "folders": "Shared folders",
     "application": "Application",
     "line-runnable": "Signing"
   },
@@ -285,6 +286,10 @@
         "message": "The font could not be downloaded.",
         "remedy": "Check the network connection and any proxy settings, then try again. The download resumes where it stopped."
       },
+      "folders/no-free-letter": {
+        "message": "No drive letter is free for another shared folder: every letter from D to Y is taken.",
+        "remedy": "Stop sharing a folder you no longer need, then share this one."
+      },
       "host/architecture": {
         "message": "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "remedy": "Use yal on a computer with a 64-bit x86 processor."
@@ -340,6 +345,10 @@
       "host/opener": {
         "message": "Links the application opens cannot reach your browser the way yal hands them on.",
         "remedy": "Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote."
+      },
+      "host/shared-folders": {
+        "message": "A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on this computer, it is the computer's root folder or inside the application's own folders, or the application has a drive of its own by its letter.",
+        "remedy": "Create the folder again or name your user directories in your desktop's settings; or, in the Files settings, share another folder, add the same one again so it gets another letter, or stop sharing it. The application sees the change from its next start."
       },
       "host/scale": {
         "message": "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",
@@ -499,6 +508,33 @@
       "offerDetails": "{size} · {licence}",
       "download": "Download",
       "downloading": "Another font is downloading."
+    },
+    "files": {
+      "statement": "Shared folders keep things tidy, not secure: a Windows program can still reach the rest of your files.",
+      "personal": {
+        "desktop": "Desktop",
+        "documents": "Documents",
+        "downloads": "Downloads",
+        "pictures": "Pictures",
+        "videos": "Videos"
+      },
+      "notShared": "Not shared: the application keeps a folder of its own.",
+      "notLocated": "Your user-directory settings name no folder for it, so the application keeps one of its own.",
+      "missing": "{path} is not there, so the application keeps a folder of its own.",
+      "refusedRoot": "This is the computer's root folder, which yal keeps out of the application, so the application keeps a folder of its own.",
+      "refusedPrefix": "{path} is inside the application's own folders, so the application keeps a folder of its own.",
+      "kept": "What the application had in a folder of its own is now in “{names}”, in its user folder.",
+      "driveMissing": "{path} is not there, so the application has no drive for it.",
+      "driveRefusedRoot": "This is the computer's root folder, which yal keeps out of the application, so there is no drive for it.",
+      "driveRefusedPrefix": "{path} is inside the application's own folders, so there is no drive for it.",
+      "driveTaken": "{path}: the application has a drive of its own by this letter, so the folder is not shared under it. Stop sharing it and add it again to give it another letter.",
+      "addNeedsPath": "Type the full path of a folder first, such as /home/me/Projects.",
+      "drives": "Other folders",
+      "noDrives": "None shared.",
+      "path": "Folder to share",
+      "pathHint": "A full path, such as /home/me/Projects. The application sees it as a drive.",
+      "add": "Add",
+      "remove": "Stop sharing"
     }
   }
 }

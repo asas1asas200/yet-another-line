@@ -290,6 +290,14 @@ The font could not be downloaded.
 
 **What to do:** Check the network connection and any proxy settings, then try again; the download resumes where it stopped.
 
+## folders
+
+### `folders/no-free-letter`
+
+No drive letter is free for another shared folder: every letter from D to Y is taken.
+
+**What to do:** Stop sharing a folder you no longer need in the Files settings or with `yal config unset folders.drive.<letter>`, then share this one.
+
 ## host
 
 ### `host/architecture`
@@ -375,6 +383,12 @@ ibus runs without its XIM server, which the application needs to use it.
 Links the application opens cannot reach your browser the way yal hands them on.
 
 **What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
+
+### `host/shared-folders`
+
+A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
+
+**What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `yal folders share`; or stop sharing it there or with `yal config set folders.downloads false` (`yal config unset folders.drive.d` for a drive). The application sees the change from its next start.
 
 ### `host/scale`
 

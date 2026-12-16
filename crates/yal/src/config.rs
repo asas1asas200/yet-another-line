@@ -34,6 +34,9 @@ pub enum Kind {
     },
     /// Any single line of text.
     Text,
+    /// The absolute path of a Host folder, on one line, other than the Host's root, which a Shared
+    /// folder must not be (ticket 25).
+    Folder,
     /// A Runtime: `recommended`, `system`, a Managed runtime's identifier or an absolute path.
     Runtime,
 }
@@ -138,6 +141,48 @@ pub const SETTINGS: &[Setting] = &[
                   desktop wants, `yal scale`), or 100 to 300.",
     },
     Setting {
+        key: "folders.desktop",
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the application's Desktop folder is the Host's own (docs/folders.md).",
+    },
+    Setting {
+        key: "folders.documents",
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the application's Documents folder is the Host's own.",
+    },
+    Setting {
+        key: "folders.downloads",
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the application's Downloads folder is the Host's own.",
+    },
+    Setting {
+        key: "folders.pictures",
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the application's Pictures folder is the Host's own.",
+    },
+    Setting {
+        key: "folders.videos",
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether the application's Videos folder is the Host's own.",
+    },
+    Setting {
+        key: crate::folders::DRIVE_SETTING,
+        kind: Kind::Folder,
+        default: "",
+        restart: true,
+        summary: "A Host folder the application sees as the drive the key names, d to y.",
+    },
+    Setting {
         key: crate::supervisor::START_TIMEOUT_SETTING,
         kind: Kind::Integer { min: 5, max: 3600 },
         default: "120",
@@ -168,10 +213,20 @@ fn matches(pattern: &str, key: &str) -> bool {
     loop {
         match (p.next(), k.next()) {
             (None, None) => return true,
-            (Some("*"), Some(name)) if is_name(name) => {}
+            (Some("*"), Some(name)) if stands_for(pattern, name) => {}
             (Some(a), Some(b)) if a == b && a != "*" => {}
             _ => return false,
         }
+    }
+}
+
+/// Whether `name` can stand for the `*` of the setting `pattern`: a drive letter from d to y for a
+/// folder shared as a drive, a name otherwise.
+fn stands_for(pattern: &str, name: &str) -> bool {
+    if pattern == crate::folders::DRIVE_SETTING {
+        crate::folders::drive_letter(name).is_some()
+    } else {
+        is_name(name)
     }
 }
 
@@ -209,6 +264,28 @@ impl Setting {
                     Ok(raw.to_owned())
                 }
             }
+            Kind::Folder => {
+                let path = Path::new(raw);
+                let root = path.components().all(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::RootDir
+                            | std::path::Component::CurDir
+                            | std::path::Component::ParentDir
+                    )
+                });
+                if raw.chars().any(char::is_control) || !path.is_absolute() {
+                    Err(format!("{} takes an absolute path", self.key))
+                } else if root {
+                    Err(format!(
+                        "{} takes a folder other than the Host's root, which yal keeps out of the \
+                         Prefix",
+                        self.key
+                    ))
+                } else {
+                    Ok(raw.to_owned())
+                }
+            }
             Kind::Runtime => {
                 if raw.chars().any(char::is_control) {
                     return Err(format!("{} takes one line of text", self.key));
@@ -222,7 +299,7 @@ impl Setting {
         match self.kind {
             Kind::Bool => value(canonical == "true"),
             Kind::Integer { .. } => value(canonical.parse::<i64>().unwrap_or_default()),
-            Kind::Choice(_) | Kind::Text | Kind::Runtime => value(canonical),
+            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime => value(canonical),
         }
     }
 
@@ -230,7 +307,9 @@ impl Setting {
         let text = match self.kind {
             Kind::Bool => item.as_bool()?.to_string(),
             Kind::Integer { .. } => item.as_integer()?.to_string(),
-            Kind::Choice(_) | Kind::Text | Kind::Runtime => item.as_str()?.to_owned(),
+            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime => {
+                item.as_str()?.to_owned()
+            }
         };
         self.validate(&text).ok()
     }
@@ -303,6 +382,34 @@ impl Config {
         let entry = config.set(key, raw)?;
         config.save()?;
         Ok(entry)
+    }
+
+    /// Removes one setting from the file, so that its default holds again, under the same lock as
+    /// [`Config::edit`]. A key the file does not set is no error.
+    pub fn unset(paths: &Paths, key: &str) -> Result<Entry, Failure> {
+        lookup(key).ok_or_else(|| Failure::new(codes::CONFIG_UNKNOWN_KEY, key.to_owned()))?;
+        let dir = paths.config.clone();
+        let _lock = lock_dir(&dir)?;
+        let mut config = Self::load(paths)?;
+        if config.schema() > SCHEMA {
+            return Err(Failure::new(
+                codes::CONFIG_NEWER_SCHEMA,
+                format!(
+                    "the file has schema {}, this yal knows {SCHEMA}",
+                    config.schema()
+                ),
+            ));
+        }
+        let (tables, leaf) = split_key(key);
+        let mut table: Option<&mut dyn TableLike> = Some(config.doc.as_table_mut());
+        for name in tables {
+            table = table.and_then(|t| t.get_mut(name)?.as_table_like_mut());
+        }
+        let removed = table.and_then(|t| t.remove(leaf)).is_some();
+        if removed {
+            config.save()?;
+        }
+        config.get(key)
     }
 
     /// The file's location.
@@ -527,6 +634,78 @@ mod tests {
         assert_eq!(
             c.set("general.language", "fr").unwrap_err().code,
             codes::CONFIG_INVALID_VALUE
+        );
+    }
+
+    #[test]
+    fn a_folder_shared_as_a_drive_takes_a_letter_from_d_to_y_and_a_folder_other_than_the_root() {
+        let mut c = config("schema = 1\n");
+        for letter in ["d", "e", "y"] {
+            let key = format!("folders.drive.{letter}");
+            assert!(lookup(&key).is_some(), "{key}");
+            c.set(&key, "/home/someone/Projects").unwrap();
+        }
+        for name in ["c", "z", "a", "b", "dd", "default", "1", "D"] {
+            let key = format!("folders.drive.{name}");
+            assert!(lookup(&key).is_none(), "{key}");
+            assert_eq!(
+                c.set(&key, "/home/someone/Projects").unwrap_err().code,
+                codes::CONFIG_UNKNOWN_KEY,
+                "{key}"
+            );
+        }
+        for root in ["/", "//", "/.", "/..", "/./.."] {
+            assert_eq!(
+                c.set("folders.drive.d", root).unwrap_err().code,
+                codes::CONFIG_INVALID_VALUE,
+                "{root}"
+            );
+        }
+        for bad in ["relative/path", "/two\nlines", ""] {
+            assert_eq!(
+                c.set("folders.drive.d", bad).unwrap_err().code,
+                codes::CONFIG_INVALID_VALUE,
+                "{bad:?}"
+            );
+        }
+        // `config get` lists the drives the file names, and no `default` among them.
+        let listed: Vec<String> = c.entries().into_iter().map(|e| e.key).collect();
+        assert!(listed.contains(&"folders.drive.e".to_owned()), "{listed:?}");
+        assert!(
+            !listed.iter().any(|k| k == "folders.drive.default"),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn unset_removes_a_value_and_leaves_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        Config::edit(&paths, "folders.drive.e", "/data/projects").unwrap();
+        Config::edit(&paths, "folders.downloads", "false").unwrap();
+        let entry = Config::unset(&paths, "folders.drive.e").unwrap();
+        assert!(!entry.is_set);
+        let c = Config::load(&paths).unwrap();
+        assert!(!c.get("folders.drive.e").unwrap().is_set);
+        assert_eq!(c.value("folders.downloads"), "false");
+        // A key that is not set, one in a table the file lacks: nothing changes, nothing fails.
+        let before = fs::read_to_string(paths.config_file()).unwrap();
+        Config::unset(&paths, "folders.drive.f").unwrap();
+        Config::unset(&paths, "general.language").unwrap();
+        assert_eq!(fs::read_to_string(paths.config_file()).unwrap(), before);
+        // An unknown key, and a file of a newer schema, are refused.
+        assert_eq!(
+            Config::unset(&paths, "folders.drive.c").unwrap_err().code,
+            codes::CONFIG_UNKNOWN_KEY
+        );
+        fs::write(
+            paths.config_file(),
+            "schema = 99\n[folders]\ndownloads = false\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Config::unset(&paths, "folders.downloads").unwrap_err().code,
+            codes::CONFIG_NEWER_SCHEMA
         );
     }
 

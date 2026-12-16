@@ -956,6 +956,84 @@ impl Step for HandoffStep {
     }
 }
 
+/// The Prefix's Shared folders are as the settings say (ticket 25, `docs/folders.md`): no drive
+/// exposes the Host's root and Wine's shell lists no `/` among its places; Windows' personal folders
+/// are links to the Host's user directories while shared, folders of the Prefix's own otherwise;
+/// each folder shared as a drive has its drive.
+#[derive(Debug)]
+pub struct FoldersStep;
+
+/// The Shared folders as the settings name them and the Host has them; settings that cannot be
+/// read are taken to say the defaults.
+fn shared_folders(cx: &Context<'_>) -> Vec<crate::folders::Folder> {
+    let host = crate::folders::host_dirs();
+    match Config::load(cx.paths) {
+        Ok(config) => crate::folders::folders(&config, &host),
+        Err(_) => crate::folders::PERSONAL
+            .iter()
+            .map(|p| crate::folders::Folder {
+                kind: p.id,
+                letter: None,
+                windows: p.windows.to_owned(),
+                shared: true,
+                host: host.get(p.id).cloned().flatten(),
+            })
+            .collect(),
+    }
+}
+
+impl Step for FoldersStep {
+    fn id(&self) -> &'static str {
+        "folders"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let prefix = cx.environment.prefix();
+        // Before the Prefix is made there is nothing to look at, and all to do once it is.
+        if !prefix.join("system.reg").is_file() {
+            return Check::Needed("the Prefix does not exist yet".into());
+        }
+        let changes = crate::folders::changes(&cx.environment.dir, &prefix, &shared_folders(cx));
+        if let Some(change) = changes.first() {
+            return Check::Needed(match changes.len() {
+                1 => change.to_string(),
+                n => format!("{change}, and {} more", n - 1),
+            });
+        }
+        let hive = cx.environment.system_hive();
+        if crate::folders::UNIX_ROOT_KEYS
+            .iter()
+            .any(|key| hive.has_key(key))
+        {
+            return Check::Needed("Wine's shell lists the Host's root among its places".into());
+        }
+        Check::Satisfied
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let prefix = cx.environment.prefix();
+        let folders = shared_folders(cx);
+        let changes = crate::folders::changes(&cx.environment.dir, &prefix, &folders);
+        crate::folders::apply(&cx.environment.dir, &prefix, &folders, &changes).map_err(|e| {
+            Failure::new(
+                codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+                format!("the Shared folders could not be set up: {e}"),
+            )
+        })?;
+        let hive = cx.environment.system_hive();
+        // `[-KEY]` removes the key with everything under it; both copies go in one import.
+        let keys: Vec<RegSection<'_>> = crate::folders::UNIX_ROOT_KEYS
+            .iter()
+            .filter(|key| hive.has_key(key))
+            .map(|key| (format!(r"-HKEY_LOCAL_MACHINE\{key}"), Vec::new()))
+            .collect();
+        if !keys.is_empty() {
+            import_values(cx, &keys)?;
+        }
+        Ok(())
+    }
+}
+
 /// The application is installed as its App profile says.
 #[derive(Debug)]
 pub struct ApplicationStep;
@@ -991,6 +1069,15 @@ impl Step for ApplicationStep {
         let mut progress = Progress::new(progress::Step::Install, 0);
         progress.set(0, out);
         let prefix = cx.environment.prefix();
+        // The installer runs with the Prefix's personal folders its own, so that what it writes
+        // there, a desktop shortcut first of all, stays out of the Host's folders (ticket 25).
+        let unwritable = |e: std::io::Error| {
+            Failure::new(
+                codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+                format!("the Shared folders could not be set aside for the installer: {e}"),
+            )
+        };
+        let detached = crate::folders::detach(&prefix).map_err(unwritable)?;
         let mut command = cx.wine_command(&prefix, "")?;
         command.arg(&fetched.path).args(&installer.arguments);
         let result = run(
@@ -1010,11 +1097,13 @@ impl Step for ApplicationStep {
             }
         })
         .and_then(|()| wait_until_written(&prefix, codes::PROVISION_INSTALL_FAILED));
+        let reattached = crate::folders::reattach(&prefix, &detached).map_err(unwritable);
         if let Err(failure) = result {
             // The kept download may be what failed; the next run fetches it again.
             installer::forget(&fetched);
             return Err(failure);
         }
+        reattached?;
         progress.finish(out);
         write_installed(
             &cx.environment,
@@ -1163,6 +1252,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(InputStep),
         Box::new(ScaleStep),
         Box::new(HandoffStep),
+        Box::new(FoldersStep),
         Box::new(ApplicationStep),
     ];
     if profile.id == "line" {

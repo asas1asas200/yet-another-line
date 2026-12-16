@@ -15,6 +15,7 @@ pub mod config;
 pub mod control;
 pub mod doctor;
 pub mod environment;
+pub mod folders;
 pub mod fonts;
 pub mod handoff;
 pub mod http;
