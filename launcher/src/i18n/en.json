@@ -71,6 +71,7 @@
     "input": "Input style",
     "fonts": "Fonts",
     "scale": "Scale",
+    "handoff": "Links",
     "application": "Application",
     "line-runnable": "Signing"
   },
@@ -268,6 +269,14 @@
         "message": "The download page could not be opened.",
         "remedy": "Open the page named in the details in your web browser yourself."
       },
+      "handoff/refused": {
+        "message": "The link was not opened: only web links (http and https) are handed to your browser.",
+        "remedy": "Open it yourself if you trust it; yal hands nothing else to this computer."
+      },
+      "handoff/failed": {
+        "message": "The link could not be handed to your browser.",
+        "remedy": "Install xdg-utils, which provides xdg-open, and choose a default web browser in your desktop's settings."
+      },
       "fonts/no-such-offer": {
         "message": "yal offers no font under that name.",
         "remedy": "Choose one of the fonts the Display settings offer."
@@ -327,6 +336,10 @@
       "host/ibus-xim": {
         "message": "ibus runs without its XIM server, which the application needs to use it.",
         "remedy": "Start ibus with its XIM server, ibus-daemon --xim --daemonize --replace, unless the desktop starts ibus and its XIM server itself; then start the application again."
+      },
+      "host/opener": {
+        "message": "Links the application opens cannot reach your browser the way yal hands them on.",
+        "remedy": "Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote."
       },
       "host/scale": {
         "message": "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",

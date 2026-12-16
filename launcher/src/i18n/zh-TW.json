@@ -71,6 +71,7 @@
     "input": "輸入樣式",
     "fonts": "字型",
     "scale": "縮放比例",
+    "handoff": "連結",
     "application": "應用程式",
     "line-runnable": "簽署"
   },
@@ -268,6 +269,14 @@
         "message": "無法開啟下載頁面。",
         "remedy": "請自行在網頁瀏覽器中開啟詳細資訊所列的頁面。"
       },
+      "handoff/refused": {
+        "message": "沒有開啟這個連結：只有網頁連結（http 和 https）會交給瀏覽器。",
+        "remedy": "若您信任這個連結，請自行開啟；yal 不會把其他東西交給這台電腦。"
+      },
+      "handoff/failed": {
+        "message": "無法把連結交給瀏覽器。",
+        "remedy": "請安裝提供 xdg-open 的 xdg-utils，並在桌面的設定中選擇預設網頁瀏覽器。"
+      },
       "fonts/no-such-offer": {
         "message": "yal 提供的字型中沒有這個名稱。",
         "remedy": "請從「顯示」設定列出的字型中選擇。"
@@ -327,6 +336,10 @@
       "host/ibus-xim": {
         "message": "ibus 執行時沒有開啟它的 XIM 伺服器，而應用程式需要它才能使用 ibus。",
         "remedy": "請以 XIM 伺服器啟動 ibus：ibus-daemon --xim --daemonize --replace；若桌面會自行啟動 ibus 及其 XIM 伺服器則不必。然後重新啟動應用程式。"
+      },
+      "host/opener": {
+        "message": "應用程式開啟的連結，無法以 yal 轉交的方式送到瀏覽器。",
+        "remedy": "請安裝提供 xdg-open 的 xdg-utils；若已安裝，請把 yal 的資料目錄放在不含逗號或引號的路徑。"
       },
       "host/scale": {
         "message": "yal 無法判斷桌面的縮放比例，所以應用程式會以 100% 顯示。",

@@ -71,6 +71,7 @@
     "input": "入力スタイル",
     "fonts": "フォント",
     "scale": "表示倍率",
+    "handoff": "リンク",
     "application": "アプリケーション",
     "line-runnable": "署名"
   },
@@ -268,6 +269,14 @@
         "message": "ダウンロードページを開けませんでした。",
         "remedy": "詳細に示されたページを、Web ブラウザーで直接開いてください。"
       },
+      "handoff/refused": {
+        "message": "リンクは開かれませんでした。ブラウザーに渡すのは Web のリンク（http と https）だけです。",
+        "remedy": "信頼できるリンクなら、ご自分で開いてください。yal はそれ以外をこのコンピューターに渡しません。"
+      },
+      "handoff/failed": {
+        "message": "リンクをブラウザーに渡せませんでした。",
+        "remedy": "xdg-open を含む xdg-utils をインストールし、デスクトップの設定で既定の Web ブラウザーを選んでください。"
+      },
       "fonts/no-such-offer": {
         "message": "yal が提供するフォントに、その名前のものはありません。",
         "remedy": "「表示」の設定に示されたフォントから選んでください。"
@@ -327,6 +336,10 @@
       "host/ibus-xim": {
         "message": "ibus が XIM サーバーなしで動いています。アプリケーションが ibus を使うにはそれが必要です。",
         "remedy": "ibus を XIM サーバー付きで起動してください（ibus-daemon --xim --daemonize --replace）。デスクトップが ibus とその XIM サーバーを自分で起動する場合は不要です。そのあとアプリケーションを起動し直してください。"
+      },
+      "host/opener": {
+        "message": "アプリケーションが開くリンクを、yal の渡し方ではブラウザーに届けられません。",
+        "remedy": "xdg-open を含む xdg-utils をインストールしてください。インストール済みの場合は、yal のデータディレクトリーをコンマや引用符を含まないパスに置いてください。"
       },
       "host/scale": {
         "message": "デスクトップの表示倍率を yal が判断できなかったため、アプリケーションは 100% で表示されます。",
