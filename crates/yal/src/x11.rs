@@ -83,6 +83,10 @@ pub struct Monitor {
     pub width: u32,
     /// See `width`.
     pub height: u32,
+    /// Its width in millimetres, as the output reports it: 0 when it reports none.
+    pub width_mm: u32,
+    /// Its height in millimetres, as the output reports it: 0 when it reports none.
+    pub height_mm: u32,
 }
 
 impl std::fmt::Debug for Display {
@@ -150,15 +154,17 @@ impl Display {
         if atom == u32::from(AtomEnum::NONE) {
             return None;
         }
+        // The whole property, however long: the X display's resources run to many kilobytes,
+        // `xrdb` sorts them, and `Xft.dpi` comes late.
         let reply = self
             .conn
-            .get_property(false, self.root, atom, AtomEnum::ANY, 0, 1024)
+            .get_property(false, self.root, atom, AtomEnum::ANY, 0, u32::MAX / 4)
             .ok()?
             .reply()
             .ok()?;
-        String::from_utf8(reply.value)
-            .ok()
-            .filter(|text| !text.is_empty())
+        // A STRING property is Latin-1: a byte that is not UTF-8 does not lose the rest.
+        let text = String::from_utf8_lossy(&reply.value).into_owned();
+        (!text.is_empty()).then_some(text)
     }
 
     /// The XIM servers the display names in the root window's `XIM_SERVERS`, by name (`fcitx` for
@@ -218,8 +224,60 @@ impl Display {
                 y: i32::from(m.y),
                 width: u32::from(m.width),
                 height: u32::from(m.height),
+                width_mm: m.width_in_millimeters,
+                height_mm: m.height_in_millimeters,
             })
             .collect())
+    }
+
+    /// Each connected output that shows part of the screen: where, its size in pixels, and its
+    /// size in millimetres as the output itself reports it, 0 when it reports none. A RandR
+    /// monitor's size is no measure: an X server makes it up from the screen's declared size when
+    /// the output reports none, as XWayland does for an output of sway's that has no physical size.
+    pub fn outputs(&self) -> Result<Vec<Monitor>, String> {
+        use x11rb::protocol::randr::{self, ConnectionExt as _};
+        let resources = self
+            .conn
+            .randr_get_screen_resources_current(self.root)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        let mut outputs = Vec::new();
+        for output in &resources.outputs {
+            let info = self
+                .conn
+                .randr_get_output_info(*output, resources.config_timestamp)
+                .map_err(failed)?
+                .reply()
+                .map_err(failed)?;
+            if info.connection != randr::Connection::CONNECTED || info.crtc == x11rb::NONE {
+                continue;
+            }
+            let crtc = self
+                .conn
+                .randr_get_crtc_info(info.crtc, resources.config_timestamp)
+                .map_err(failed)?
+                .reply()
+                .map_err(failed)?;
+            // The output's millimetres are those of the panel; turned a quarter, its pixels are not.
+            let turned = u16::from(crtc.rotation)
+                & (u16::from(randr::Rotation::ROTATE90) | u16::from(randr::Rotation::ROTATE270))
+                != 0;
+            let (width_mm, height_mm) = if turned {
+                (info.mm_height, info.mm_width)
+            } else {
+                (info.mm_width, info.mm_height)
+            };
+            outputs.push(Monitor {
+                x: i32::from(crtc.x),
+                y: i32::from(crtc.y),
+                width: u32::from(crtc.width),
+                height: u32::from(crtc.height),
+                width_mm,
+                height_mm,
+            });
+        }
+        Ok(outputs)
     }
 
     /// Who holds the screen's system tray selection (`_NET_SYSTEM_TRAY_S<n>`): nobody, a Tray
@@ -310,6 +368,18 @@ impl Display {
             .map_err(failed)?
             .check()
             .map_err(failed)
+    }
+
+    /// The screen's size in pixels and in millimetres, as the X server declares them: width in
+    /// pixels, width in millimetres, height in pixels, height in millimetres.
+    pub fn screen_with_mm(&self) -> (u32, u32, u32, u32) {
+        let screen = &self.conn.setup().roots[self.screen];
+        (
+            u32::from(screen.width_in_pixels),
+            u32::from(screen.width_in_millimeters),
+            u32::from(screen.height_in_pixels),
+            u32::from(screen.height_in_millimeters),
+        )
     }
 
     /// The size of the screen.
