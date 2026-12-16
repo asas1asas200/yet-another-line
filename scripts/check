@@ -107,6 +107,14 @@ yal_test_files() {
         program[$name]="$PWD/$path"
     done < <(printf '%s\n' "$built" |
         sed -n 's/^ *Executable tests\/\([a-z0-9_]*\)\.rs (\(.*\))$/\1 \2/p')
+    # A name in the static list that no test file has would leave its file to the development
+    # build unseen: a renamed file must be renamed there too.
+    for name in "${STATIC_TESTS[@]}"; do
+        if [ -z "${program[$name]:-}" ]; then
+            printf 'STATIC_TESTS names %s, which is no test file of yal\n' "$name" >&2
+            return 1
+        fi
+    done
     local -a order
     mapfile -t order < <(for name in "${!program[@]}"; do
         printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
