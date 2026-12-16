@@ -316,10 +316,12 @@ fn reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte() {
     fs::write(data(&f).join("marker.bin"), [0u8, 1, 2, 254, 255]).expect("a marker");
     fs::write(data(&f).join("chats/one.db"), "a chat").expect("a file");
     let before = digests(&data(&f));
+    // The program as a Reinstall must not find it again: a file the installer does not make, and
+    // the launcher changed. A file's inode tells nothing: a new file can get the old one's number.
     let launcher = program(&f).join("stand-in-launcher.exe");
-    let inode =
-        |path: &Path| std::os::unix::fs::MetadataExt::ino(&fs::metadata(path).expect("there"));
-    let old = inode(&launcher);
+    let installed = fs::read(&launcher).expect("the launcher");
+    fs::write(program(&f).join("planted.txt"), "not the installer's").expect("a planted file");
+    fs::write(&launcher, b"changed").expect("the launcher changed");
     let asked = installer_asked(&f);
 
     let run = f.succeed(&["reset", "reinstall"]);
@@ -332,8 +334,15 @@ fn reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte() {
     );
     assert_eq!(get(records.last().expect("done"), "state"), "done");
     assert_eq!(digests(&data(&f)), before, "the data folder changed");
-    assert!(launcher.is_file(), "the program is not there again");
-    assert_ne!(inode(&launcher), old, "the program was not replaced");
+    assert_eq!(
+        fs::read(&launcher).expect("the launcher, there again"),
+        installed,
+        "the program was not installed again"
+    );
+    assert!(
+        !program(&f).join("planted.txt").exists(),
+        "the program folder was not removed"
+    );
     assert_eq!(
         installer_asked(&f),
         asked + 1,
