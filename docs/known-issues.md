@@ -49,3 +49,13 @@ of layers over outlines too.
 What to do: install a monochrome emoji font, such as Symbola (`fonts-symbola` on Debian and Ubuntu)
 or Noto Emoji, to see emoji at all; without one, emoji the application's other fonts lack show as
 boxes. The Display tab says which font shows them. (Ticket 23; `docs/fonts.md`.)
+
+## Mail links and files the application opens
+
+A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an
+XML file, does not open: yal hands the Host only web links (`http` and `https`), so that nothing the
+application names, a file or a program, reaches the Host's programs (`docs/handoff.md`). The session
+log notes each refusal by its kind, `mailto` or `file`.
+
+What to do: open the file from its folder with the Host's own programs; for a mail address, copy it
+into your mail program. (Ticket 26.)

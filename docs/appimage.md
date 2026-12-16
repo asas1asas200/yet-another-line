@@ -175,9 +175,10 @@ in the check container, with FUSE so that the image is mounted as on a desktop
 
 - A Session started as the window starts one, with the window's environment and working
   directory, from a process of an image, gets the environment the AppImage was started with in
-  every program: the Supervisor's is that environment exactly, and Wine's programs and the Host's
-  opener, which the Stand-in starts through Wine, have none of the runtime's or the GTK plugin's
-  variables, and no value that names the image. The Supervisor runs from the copy in the data
+  every program: the Supervisor's is that environment exactly, Wine's programs have none of the
+  runtime's or the GTK plugin's variables and no value that names the image, and the Host's opener,
+  to which the Supervisor hands a link the Stand-in opens (`docs/handoff.md`), gets that environment
+  exactly. The Supervisor runs from the copy in the data
   directory, and no program of the Session runs, works in, maps or holds a descriptor of anything
   in an image: each image is unmounted once the process that mounted it ends, and the Session goes
   on after the window is closed and after the AppImage file is deleted.

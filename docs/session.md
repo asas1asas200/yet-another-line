@@ -360,6 +360,7 @@ connection, a record of kind `request` with an `action`, and reads records back:
 | `start` | Starts the application unless it runs, then the `status` record and `session event=started` once a main window is seen (`event=shown` when it ran already), or an error. |
 | `show` | The `status` record and `session event=shown` once a main window is seen, or an error. |
 | `stop` | A `stop` record with `state=trying` as each level begins, and one with `state=done` once the Supervisor has let go of the Environment, or an error. |
+| `open-url` | With `url`, a link the application opened (`docs/handoff.md`): a `handoff` record once the Host's opener has it, or `handoff/refused` for a link that is not a web link, or `handoff/failed`. The session log notes it as `event=handoff`, by its kind only. |
 
 A request it does not understand is answered with `session/bad-request`. `yal status --watch`
 follows a subscription while a Supervisor runs, and reads the status itself while none does.
@@ -382,9 +383,8 @@ streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 Wine's programs get the variables that pick the Prefix and quiet Wine, yal's font configuration
 (`FONTCONFIG_FILE`, once Provisioning has written it; `docs/fonts.md`), and the application's
 Wine processes, as the Supervisor starts the application, the input method's `XMODIFIERS`
-(`docs/input.md`). Host programs yal starts get none of them; one the application opens on the
-Host, such as the web browser for a link, inherits the application's environment until ticket 26
-gives it a clean one.
+(`docs/input.md`). Host programs yal starts get none of them, and so does the web browser a link
+of the application's opens: yal hands the link to the Host itself (`docs/handoff.md`).
 
 ## The session log
 

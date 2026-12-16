@@ -10,9 +10,8 @@ each Windows font they ask for.
 
 Every Wine process of a Prefix gets `FONTCONFIG_FILE`, naming yal's font configuration,
 `<environment>/fonts.conf` (`docs/session.md`). The Host's own programs keep their font
-configuration; nothing on the Host changes. A program the application itself opens on the Host
-inherits the application's environment, and with it this configuration, until ticket 26 hands
-links to the Host itself.
+configuration; nothing on the Host changes, and the web browser a link of the application's opens
+gets the environment yal was launched with (`docs/handoff.md`).
 
 A colour emoji font such as Noto Color Emoji has only bitmaps. Wine gives a Qt application no
 outline metrics for such a font (`GetOutlineTextMetricsW` returns 0), and the application crashes

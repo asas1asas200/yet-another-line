@@ -34,8 +34,8 @@ yal.
   when `input.method` says `none`, so that Wine opens no input method even where the desktop's own
   `XMODIFIERS` names one. Nothing when yal found none, so that the desktop's own `XMODIFIERS`, if
   any, stays. The Host's programs yal starts, the Supervisor among them, keep the environment yal
-  was launched with; a program the application itself opens on the Host, such as the web browser
-  for a link, inherits the application's (ticket 26 gives it a clean one).
+  was launched with, and so does the web browser a link of the application's opens
+  (`docs/handoff.md`).
 - **`InputStyle`** under `HKCU\Software\Wine\X11 Driver`, which the `input` Provisioning step sets
   before every start (`docs/provisioning.md`): over-the-spot unless `input.style` names `root`.
   Both fcitx5 and ibus offer these two exactly as Wine asks for them, so the style asked for is
