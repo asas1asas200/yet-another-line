@@ -10,7 +10,8 @@ import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
 
 /**
  * General: the window's language, whether the Tray bridge presents the application's tray icon,
- * and where yal keeps its files with the space each takes.
+ * whether yal asks a tiling compositor to bring the application's window into view and keep its
+ * popups from the keyboard, and where yal keeps its files with the space each takes.
  */
 // `status` is the dialog's for every tab; General does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -18,6 +19,7 @@ const { t, te, locale } = useI18n()
 
 const language = createSetting(props.adapter, 'general.language')
 const trayBridge = createSetting(props.adapter, 'tray.bridge')
+const compositorRules = createSetting(props.adapter, 'compositor.rules')
 const places = createPlaces(props.adapter)
 
 const LANGUAGES = ['system', ...LOCALES] as const
@@ -54,6 +56,22 @@ const trayMessages = computed(() => {
 const trayErrors = computed(() =>
   trayBridge.state.failure ? [failureText(trayBridge.state.failure, t, te)] : [],
 )
+/** Why the compositor switch cannot be used now, or '' when it can. */
+const compositorBusy = computed(() => {
+  if (compositorRules.state.loading) return t('settings.loading')
+  if (compositorRules.state.saving) return t('settings.saving')
+  return compositorRules.state.value === undefined ? t('settings.unknown') : ''
+})
+const compositorMessages = computed(() => {
+  if (compositorRules.state.loading) return [t('settings.loading')]
+  return [
+    t('settings.general.compositorRulesHint'),
+    ...(compositorRules.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const compositorErrors = computed(() =>
+  compositorRules.state.failure ? [failureText(compositorRules.state.failure, t, te)] : [],
+)
 const placesFailure = computed(() =>
   places.state.failure ? failureText(places.state.failure, t, te) : '',
 )
@@ -73,9 +91,14 @@ async function switchTray(on: boolean | null): Promise<void> {
   await trayBridge.change(on ? 'true' : 'false')
 }
 
+async function switchCompositor(on: boolean | null): Promise<void> {
+  await compositorRules.change(on ? 'true' : 'false')
+}
+
 onMounted(() => {
   void language.load()
   void trayBridge.load()
+  void compositorRules.load()
   void places.load()
 })
 </script>
@@ -115,6 +138,25 @@ onMounted(() => {
             color="primary"
             data-testid="setting-tray-bridge"
             @update:model-value="switchTray"
+          />
+        </div>
+      </template>
+    </v-tooltip>
+
+    <v-tooltip :text="compositorBusy" :disabled="!compositorBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" class="mt-2" data-testid="setting-compositor-rules-area">
+          <v-switch
+            :label="t('settings.general.compositorRules')"
+            :model-value="compositorRules.state.value === 'true'"
+            :indeterminate="compositorRules.state.value === undefined"
+            :loading="compositorRules.state.loading || compositorRules.state.saving"
+            :disabled="!!compositorBusy"
+            :messages="compositorMessages"
+            :error-messages="compositorErrors"
+            color="primary"
+            data-testid="setting-compositor-rules"
+            @update:model-value="switchCompositor"
           />
         </div>
       </template>

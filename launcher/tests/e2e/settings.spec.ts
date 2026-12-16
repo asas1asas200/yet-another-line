@@ -42,6 +42,9 @@ const language = (value: string, extra = 'restart=no'): string =>
 const trayBridge = (value: string, extra = 'restart=no'): string =>
   `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
+const compositorRules = (value: string, extra = 'restart=no'): string =>
+  `@@config key=compositor.rules value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
+
 const notificationsMode = (value: string, extra = 'restart=no'): string =>
   `@@config key=notifications.mode value=${value} default=popups set=${value === 'popups' ? 'no' : 'yes'} ${extra}`
 
@@ -79,6 +82,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get general.language': { lines: [language('system')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
       'config get notifications.mode': { lines: [notificationsMode('popups')] },
+      'config get compositor.rules': { lines: [compositorRules('true')] },
       paths: PATHS,
       ...responses,
     },
@@ -99,6 +103,10 @@ const messagesOf = (page: Page) => page.getByTestId('setting-language').locator(
 const trayMessagesOf = (page: Page) =>
   page.getByTestId('setting-tray-bridge').locator('.v-messages')
 const traySwitch = (page: Page) => page.getByTestId('setting-tray-bridge').locator('input')
+const compositorSwitch = (page: Page) =>
+  page.getByTestId('setting-compositor-rules').locator('input')
+const compositorMessagesOf = (page: Page) =>
+  page.getByTestId('setting-compositor-rules').locator('.v-messages')
 const modeMessagesOf = (page: Page) =>
   page.getByTestId('setting-notifications').locator('.v-messages')
 
@@ -338,6 +346,71 @@ for (const lang of LANGUAGES) {
       await traySwitch(page).click()
       await expect(trayMessagesOf(page)).toContainText(t('settings.restart'))
       await expect(traySwitch(page)).not.toBeChecked()
+    })
+
+    test('General switches the Compositor rules through yal config set', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'config set compositor.rules false': { lines: [compositorRules('false')] },
+          'config set compositor.rules true': { lines: [compositorRules('true')] },
+        }),
+      )
+      await openSettings(page)
+      await expect(page.getByTestId('setting-compositor-rules')).toContainText(
+        t('settings.general.compositorRules'),
+      )
+      await expect(compositorMessagesOf(page)).toHaveText(t('settings.general.compositorRulesHint'))
+      await expect(compositorSwitch(page)).toBeChecked()
+      await compositorSwitch(page).click()
+      await expect(compositorSwitch(page)).not.toBeChecked()
+      expect(await count(page, 'config set compositor.rules false')).toBe(1)
+      await compositorSwitch(page).click()
+      await expect(compositorSwitch(page)).toBeChecked()
+      expect(await count(page, 'config set compositor.rules true')).toBe(1)
+    })
+
+    test('Compositor rules switched while the application runs say they take effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set compositor.rules false': {
+            lines: [compositorRules('false', 'restart=yes')],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await compositorSwitch(page).click()
+      await expect(compositorMessagesOf(page)).toContainText(t('settings.restart'))
+      await expect(compositorSwitch(page)).not.toBeChecked()
+    })
+
+    test('while the Compositor rules setting is read the switch is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get compositor.rules': {
+            script: [{ hold: 'rules' }, { out: compositorRules('false') }],
+          },
+        }),
+      )
+      await openSettings(page)
+      const area = page.getByTestId('setting-compositor-rules-area')
+      await reached(page, 'rules')
+      await expect(compositorSwitch(page)).toBeDisabled()
+      await expect(compositorMessagesOf(page)).toHaveText(t('settings.loading'))
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'rules')
+      await expect(compositorSwitch(page)).toBeEnabled()
+      await expect(compositorSwitch(page)).not.toBeChecked()
     })
 
     test('Notifications chooses how new messages announce themselves through yal config set', async ({

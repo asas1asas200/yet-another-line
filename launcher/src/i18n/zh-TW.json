@@ -324,6 +324,8 @@
       },
       "trayBridge": "系統匣橋接",
       "trayBridgeHint": "在沒有傳統系統匣的面板上顯示應用程式的系統匣圖示。",
+      "compositorRules": "合成器規則",
+      "compositorRulesHint": "在 sway 與 i3 上，應用程式的視窗開在看不到的工作區時，會把它帶到眼前；在 sway 上，也不讓應用程式的彈出視窗搶走鍵盤。",
       "places": {
         "title": "yal 存放檔案的位置",
         "config": "設定",
