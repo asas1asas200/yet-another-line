@@ -656,8 +656,9 @@ impl Step for ApplicationStep {
 
 /// LINE's maintainer-supplied step (ticket 14, ADR 0008): it makes LINE runnable under Wine, which
 /// the installed files alone do not, by signing the Runtime's Windows libraries with yal's
-/// certificate, trusting that certificate in the Prefix's Root store, and creating LINE's data
-/// folder. It runs only for LINE's profile, from outside LINE (ADR 0002).
+/// certificate, putting the signed libraries in place of the Prefix's copies of them (made with
+/// the Prefix, before signing), trusting that certificate in the Prefix's Root store, and creating
+/// LINE's data folder. It runs only for LINE's profile, from outside LINE (ADR 0002).
 #[derive(Debug)]
 pub struct LineStep;
 
@@ -730,6 +731,11 @@ impl Step for LineStep {
         if !line_signing::runtime_signed(wine, &cert_pem) {
             return Check::Needed("the Runtime's libraries are not signed for LINE".into());
         }
+        if !line_signing::prefix_current(wine, &cx.environment.prefix()) {
+            return Check::Needed(
+                "the Prefix's copies of the libraries are not the signed ones".into(),
+            );
+        }
         if !data.is_dir() {
             return Check::Needed("LINE's data folder is missing".into());
         }
@@ -744,6 +750,16 @@ impl Step for LineStep {
         let wine = cx.wine()?.to_path_buf();
         if !line_signing::runtime_signed(&wine, &cert.pem) {
             line_signing::sign_runtime(&wine, &cert)?;
+        }
+        let prefix = cx.environment.prefix();
+        if !line_signing::prefix_current(&wine, &prefix) {
+            line_signing::refresh_prefix(&wine, &prefix)?;
+            if !line_signing::prefix_current(&wine, &prefix) {
+                return Err(Failure::new(
+                    codes::PROVISION_LINE_FAILED,
+                    "the Prefix's copy of a library LINE checks is missing or not Wine's own",
+                ));
+            }
         }
         if !Self::trusted(cx) {
             Self::trust(cx, &cert)?;

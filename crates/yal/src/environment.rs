@@ -167,7 +167,7 @@ fn windows_parts(rest: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The entry of `dir` whose name matches `name` without regard to case; the exact name first.
-fn find_ignore_case(dir: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_ignore_case(dir: &Path, name: &str) -> Option<PathBuf> {
     let exact = dir.join(name);
     if exact.exists() {
         return Some(exact);

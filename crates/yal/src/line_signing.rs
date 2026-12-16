@@ -2,7 +2,9 @@
 //! signatures of the Windows system libraries it loads, and Wine's carry none, so it refuses to
 //! start. This signs the Runtime's libraries with a code-signing certificate yal keeps, so that
 //! LINE finds a signature that chains to a root the Prefix trusts (the Provisioning step imports
-//! the certificate there). Only Wine's own files are signed; LINE's are never touched (ADR 0002).
+//! the certificate there). LINE checks the copies Wine puts into the Prefix (`system32`), made when
+//! the Prefix was, so the signed libraries are put in their place too. Only Wine's own files are
+//! signed or replaced; LINE's are never touched (ADR 0002).
 //!
 //! The certificate's name is set to Microsoft's by the maintainer's decision (ADR 0008); LINE
 //! checks only that a trusted signature is present, not who signed, so the name is not what makes
@@ -10,11 +12,14 @@
 //! failure names the tool and the kind of error only, never a path, so that logs hold no user
 //! path.
 
+use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::codes;
+use crate::environment::find_ignore_case;
 use crate::out::Failure;
 
 /// The certificate's subject. The name is not what LINE checks (ADR 0008).
@@ -25,6 +30,11 @@ const SIGN_NAME: &str = "Microsoft Windows";
 const SENTINEL: &str = "crypt32.dll";
 /// The certificate lasts far longer than any Runtime, so re-signing reuses it.
 const DAYS: &str = "7300";
+/// What Wine writes after the DOS header of each library of its own. It tells them from a native
+/// library installed into the Prefix, which refreshing the Prefix leaves alone.
+const BUILTIN_MARK: &[u8] = b"Wine builtin DLL";
+/// How far into a file Wine's mark is looked for.
+const MARK_WITHIN: u64 = 128;
 
 /// yal's code-signing certificate, under the data directory so that it is stable across Runtime
 /// changes: a Prefix that trusts it keeps working when a new Runtime is signed with it.
@@ -177,10 +187,7 @@ pub fn sign_runtime(wine: &Path, cert: &Cert) -> Result<usize, Failure> {
         let path = entry
             .map_err(|e| fail(format!("a Runtime library: {}", e.kind())))?
             .path();
-        if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
-        {
+        if is_library(&path) {
             sign_one(&path, cert)?;
             signed += 1;
         }
@@ -189,9 +196,7 @@ pub fn sign_runtime(wine: &Path, cert: &Cert) -> Result<usize, Failure> {
 }
 
 fn sign_one(dll: &Path, cert: &Cert) -> Result<(), Failure> {
-    let mut draft = dll.as_os_str().to_owned();
-    draft.push(".signing");
-    let draft = PathBuf::from(draft);
+    let draft = draft_of(dll);
     let mut c = Command::new("osslsigncode");
     c.arg("sign")
         .arg("-certs")
@@ -218,6 +223,101 @@ fn sign_one(dll: &Path, cert: &Cert) -> Result<(), Failure> {
     result
 }
 
+/// The Prefix's folder of 64-bit system libraries, where Wine puts copies of the Runtime's.
+pub fn prefix_system32(prefix: &Path) -> PathBuf {
+    prefix.join("drive_c/windows/system32")
+}
+
+/// Whether the Prefix holds the Runtime's own file of a library LINE checks. Wine copies the
+/// Runtime's libraries into the Prefix when it makes or updates it, and LINE checks those copies:
+/// a copy made before the Runtime was signed carries no signature.
+pub fn prefix_current(wine: &Path, prefix: &Path) -> bool {
+    let Some(theirs) = windows_dlls(wine).map(|dir| dir.join(SENTINEL)) else {
+        return false;
+    };
+    find_ignore_case(&prefix_system32(prefix), SENTINEL)
+        .is_some_and(|ours| same_contents(&theirs, &ours))
+}
+
+/// Puts the Runtime's libraries in place of the Prefix's copies of them that differ, as Wine does
+/// when it updates a Prefix, and gives how many. Only Wine's own libraries are replaced: a file
+/// without Wine's mark, such as a native library installed into the Prefix, is left alone. Each is
+/// copied to a draft beside the copy and renamed over it, so the copy keeps its name.
+pub fn refresh_prefix(wine: &Path, prefix: &Path) -> Result<usize, Failure> {
+    let dir =
+        windows_dlls(wine).ok_or_else(|| fail("the Runtime's library directory was not found"))?;
+    let copies: HashMap<String, PathBuf> = fs::read_dir(prefix_system32(prefix))
+        .map_err(|e| fail(format!("the Prefix's libraries: {}", e.kind())))?
+        .filter_map(Result::ok)
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().to_ascii_lowercase(),
+                e.path(),
+            )
+        })
+        .collect();
+    let mut refreshed = 0;
+    for entry in
+        fs::read_dir(&dir).map_err(|e| fail(format!("the Runtime's libraries: {}", e.kind())))?
+    {
+        let theirs = entry
+            .map_err(|e| fail(format!("a Runtime library: {}", e.kind())))?
+            .path();
+        let name = theirs
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase());
+        let Some(ours) = name.and_then(|n| copies.get(&n)) else {
+            continue;
+        };
+        if is_library(&theirs) && is_wine_builtin(ours) && !same_contents(&theirs, ours) {
+            replace_with(ours, &theirs)?;
+            refreshed += 1;
+        }
+    }
+    Ok(refreshed)
+}
+
+fn is_library(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+}
+
+/// Whether the file carries Wine's mark near its start, as Wine's own libraries do.
+fn is_wine_builtin(path: &Path) -> bool {
+    let mut head = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MARK_WITHIN).read_to_end(&mut head))
+        .is_ok_and(|_| head.windows(BUILTIN_MARK.len()).any(|w| w == BUILTIN_MARK))
+}
+
+/// Whether two files hold the same bytes; false when either cannot be read.
+fn same_contents(a: &Path, b: &Path) -> bool {
+    let same_length = match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.len() == b.len(),
+        _ => false,
+    };
+    same_length && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Copies `source` over `target`, through a draft beside `target` renamed into place.
+fn replace_with(target: &Path, source: &Path) -> Result<(), Failure> {
+    let draft = draft_of(target);
+    let result = fs::copy(source, &draft)
+        .and_then(|_| fs::rename(&draft, target))
+        .map_err(|e| fail(format!("refreshing a library of the Prefix: {}", e.kind())));
+    if result.is_err() {
+        let _ = fs::remove_file(&draft);
+    }
+    result
+}
+
+/// The draft a file is written to before it is renamed over the file.
+fn draft_of(path: &Path) -> PathBuf {
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(".signing");
+    PathBuf::from(draft)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +330,93 @@ mod tests {
             Path::new("/runtimes/kron4ek/lib/wine/x86_64-windows")
         );
         assert_eq!(windows_dlls(Path::new("wine")), None);
+    }
+
+    /// A library as Wine writes its own: Wine's mark after the DOS header, then `tag`.
+    fn builtin(tag: &str) -> Vec<u8> {
+        let mut bytes = b"MZ".to_vec();
+        bytes.resize(64, 0);
+        bytes.extend_from_slice(BUILTIN_MARK);
+        bytes.extend_from_slice(tag.as_bytes());
+        bytes
+    }
+
+    /// A Runtime and a Prefix holding the given libraries, as (name, contents); gives the
+    /// Runtime's `wine` and the Prefix.
+    fn runtime_and_prefix(
+        dir: &Path,
+        runtime: &[(&str, &[u8])],
+        prefix: &[(&str, &[u8])],
+    ) -> (PathBuf, PathBuf) {
+        let wine = dir.join("runtime/bin/wine");
+        let dlls = windows_dlls(&wine).unwrap();
+        fs::create_dir_all(&dlls).unwrap();
+        for (name, bytes) in runtime {
+            fs::write(dlls.join(name), bytes).unwrap();
+        }
+        let prefix_dir = dir.join("prefix");
+        let system32 = prefix_system32(&prefix_dir);
+        fs::create_dir_all(&system32).unwrap();
+        for (name, bytes) in prefix {
+            fs::write(system32.join(name), bytes).unwrap();
+        }
+        (wine, prefix_dir)
+    }
+
+    #[test]
+    fn the_prefix_gets_the_signed_libraries_in_place_of_copies_made_before_signing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (signed, unsigned) = (builtin("signed"), builtin("unsigned"));
+        let (other, absent) = (builtin("other"), builtin("absent"));
+        let (wine, prefix) = runtime_and_prefix(
+            dir.path(),
+            &[
+                ("crypt32.dll", &signed),
+                ("other.dll", &other),
+                ("absent.dll", &absent),
+                ("readme.txt", b"not a library"),
+            ],
+            &[("CRYPT32.dll", &unsigned), ("other.dll", &other)],
+        );
+        assert!(!prefix_current(&wine, &prefix));
+
+        assert_eq!(refresh_prefix(&wine, &prefix).unwrap(), 1);
+
+        let system32 = prefix_system32(&prefix);
+        assert_eq!(fs::read(system32.join("CRYPT32.dll")).unwrap(), signed);
+        assert_eq!(fs::read(system32.join("other.dll")).unwrap(), other);
+        assert!(prefix_current(&wine, &prefix));
+        let mut names: Vec<_> = fs::read_dir(&system32)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["CRYPT32.dll", "other.dll"]);
+        assert_eq!(refresh_prefix(&wine, &prefix).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_library_that_is_not_wines_own_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let native = b"MZ a native library someone installed".to_vec();
+        let (wine, prefix) = runtime_and_prefix(
+            dir.path(),
+            &[("crypt32.dll", &builtin("signed"))],
+            &[("crypt32.dll", &native)],
+        );
+        assert_eq!(refresh_prefix(&wine, &prefix).unwrap(), 0);
+        let copy = prefix_system32(&prefix).join("crypt32.dll");
+        assert_eq!(fs::read(copy).unwrap(), native);
+        assert!(!prefix_current(&wine, &prefix));
+    }
+
+    #[test]
+    fn a_prefix_without_the_library_is_not_current() {
+        let dir = tempfile::tempdir().unwrap();
+        let (wine, prefix) =
+            runtime_and_prefix(dir.path(), &[("crypt32.dll", &builtin("signed"))], &[]);
+        assert!(!prefix_current(&wine, &prefix));
+        assert!(!prefix_current(Path::new("wine"), &prefix));
     }
 
     #[test]
