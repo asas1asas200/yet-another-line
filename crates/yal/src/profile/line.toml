@@ -50,14 +50,18 @@ registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LINE'
 registry_value = "DisplayVersion"
 
 # unconfirmed window rules, in the shape the Stand-in's profile uses for a Qt application that
-# draws its own frame. LINE's windows are Content; placeholders until tickets 15 and 36 observe
-# the login window, a chat window, Popups and Shadow windows with a test account and correct them.
+# draws its own frame. LINE's windows are Content; tickets 15 and 36 observe the login window, a
+# chat window, Popups and Shadow windows with a test account, correct the rules and mark them.
+# Corrected so far, from LINE 26.7.0.4043 in a Bench (2026-12-16): each window has eight Shadow
+# windows 11 pixels thick, four edges and four 11-by-11 corners, so the Shadow rule asks for no
+# length; Wine's 1-by-1 helper windows stay out by their thickness. Still open: the Shadow windows
+# of the dialog the login window shows were not recognised.
 [[windows]]
 class = "shadow"
 override_redirect = true
 transient = true
 max_thickness = 16
-min_length = 32
+min_thickness = 2
 
 [[windows]]
 class = "popup"

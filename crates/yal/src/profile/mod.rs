@@ -704,6 +704,38 @@ mod tests {
         }
     }
 
+    /// The windows real LINE 26.7.0.4043 showed in a Bench (2026-12-16), as X saw them.
+    #[test]
+    fn lines_windows_are_classified_as_they_were_observed() {
+        let p = Profile::built_in("line").unwrap();
+        let facts = |override_redirect, transient, width, height| WindowFacts {
+            override_redirect,
+            transient,
+            width,
+            height,
+        };
+        let cases = [
+            // Each window's eight Shadow windows, 11 pixels thick: four edges and four corners.
+            (facts(true, true, 11, 11), WindowClass::Shadow),
+            (facts(true, true, 11, 600), WindowClass::Shadow),
+            (facts(true, true, 954, 11), WindowClass::Shadow),
+            (facts(true, true, 1280, 11), WindowClass::Shadow),
+            // The menu of the main window's "..." button: override-redirect, owned by nothing.
+            (facts(true, false, 124, 205), WindowClass::Popup),
+            // The login window, the main window and the settings window.
+            (facts(false, false, 604, 416), WindowClass::Main),
+            (facts(false, false, 954, 600), WindowClass::Main),
+            (facts(false, false, 657, 771), WindowClass::Main),
+            // Wine's helper windows are 1 by 1, owned or not.
+            (facts(true, true, 1, 1), WindowClass::Other),
+            (facts(true, false, 1, 1), WindowClass::Other),
+            (facts(false, false, 1, 1), WindowClass::Other),
+        ];
+        for (facts, class) in cases {
+            assert_eq!(p.classify(&facts), class, "{facts:?}");
+        }
+    }
+
     /// A 24-pixel icon like the Stand-in's: a teal disc, and a red dot at the top right.
     fn icon(unread: bool) -> IconImage {
         let size = 24u32;
