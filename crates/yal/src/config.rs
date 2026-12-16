@@ -112,6 +112,24 @@ pub const SETTINGS: &[Setting] = &[
                   something arrived, the application's own hidden) or both.",
     },
     Setting {
+        key: crate::input::METHOD_SETTING,
+        kind: Kind::Choice(crate::input::METHOD_CHOICES),
+        default: crate::input::AUTO,
+        restart: true,
+        summary: "The input method Wine is set up for: auto (the one the desktop runs, found \
+                  on its X display), fcitx5, ibus or none (no input method, even where the \
+                  desktop names one).",
+    },
+    Setting {
+        key: crate::input::STYLE_SETTING,
+        kind: Kind::Choice(crate::input::STYLE_CHOICES),
+        default: crate::input::AUTO,
+        restart: true,
+        summary: "Where the input method shows what is being typed: auto (over-the-spot), \
+                  over-the-spot (beside the text, the candidates following the caret) or root (in \
+                  a window of its own).",
+    },
+    Setting {
         key: crate::supervisor::START_TIMEOUT_SETTING,
         kind: Kind::Integer { min: 5, max: 3600 },
         default: "120",

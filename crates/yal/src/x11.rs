@@ -161,6 +161,46 @@ impl Display {
             .filter(|text| !text.is_empty())
     }
 
+    /// The XIM servers the display names in the root window's `XIM_SERVERS`, by name (`fcitx` for
+    /// `@server=fcitx`), each with whether a client holds its selection: whether it answers.
+    pub fn xim_servers(&self) -> Result<Vec<(String, bool)>, String> {
+        let atom = self
+            .conn
+            .intern_atom(true, b"XIM_SERVERS")
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?
+            .atom;
+        if atom == x11rb::NONE {
+            return Ok(Vec::new());
+        }
+        let reply = self
+            .conn
+            .get_property(false, self.root, atom, AtomEnum::ATOM, 0, 64)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        let servers: Vec<u32> = reply.value32().map(Iterator::collect).unwrap_or_default();
+        // Every question first, then every answer.
+        let asked: Vec<_> = servers
+            .iter()
+            .map(|server| {
+                (
+                    self.conn.get_atom_name(*server).ok(),
+                    self.conn.get_selection_owner(*server).ok(),
+                )
+            })
+            .collect();
+        Ok(asked
+            .into_iter()
+            .filter_map(|(name, owner)| {
+                let name = String::from_utf8(name?.reply().ok()?.name).ok()?;
+                let held = owner?.reply().ok()?.owner != x11rb::NONE;
+                Some((name.strip_prefix("@server=")?.to_owned(), held))
+            })
+            .collect())
+    }
+
     /// The outputs of the screen, from RandR 1.5's monitors: one for each active output.
     pub fn monitors(&self) -> Result<Vec<Monitor>, String> {
         use x11rb::protocol::randr::ConnectionExt as _;
