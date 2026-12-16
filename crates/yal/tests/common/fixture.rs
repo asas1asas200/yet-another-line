@@ -148,20 +148,16 @@ impl Fixture {
 
     /// Asks the Stand-in one command on a connection of its own; it must succeed.
     pub fn ask(&self, command: &str) -> Value {
-        let port_file = eventually("the Stand-in's control port", || {
+        // The port file is read again at each try: a Stand-in that ended left the one it wrote,
+        // which names a port nobody listens on until the next Stand-in writes its own.
+        let stream = eventually("the control interface to answer", || {
             let users = self.prefix().join("drive_c/users");
-            fs::read_dir(users)
+            let port_file = fs::read_dir(users)
                 .ok()?
                 .filter_map(Result::ok)
                 .map(|u| u.path().join("AppData/Local/YalStandIn/control.port"))
-                .find(|p| p.is_file())
-        });
-        let port: u16 = fs::read_to_string(port_file)
-            .expect("the port")
-            .trim()
-            .parse()
-            .expect("a port number");
-        let stream = eventually("the control interface to answer", || {
+                .find(|p| p.is_file())?;
+            let port: u16 = fs::read_to_string(port_file).ok()?.trim().parse().ok()?;
             TcpStream::connect(("127.0.0.1", port)).ok()
         });
         stream.set_read_timeout(Some(SOON)).expect("a timeout");

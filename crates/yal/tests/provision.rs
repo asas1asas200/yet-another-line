@@ -215,7 +215,7 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 4] = ["runtime", "prefix", "graphics", "application"];
+const STEPS: [&str; 5] = ["runtime", "prefix", "graphics", "input", "application"];
 
 /// The state of an Environment that Provisioning made ready, as `yal status` reports it.
 fn assert_ready(f: &Fixture) {
@@ -334,7 +334,7 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
     }
     // Every check comes first, then the steps are applied in their order.
     let states: Vec<&str> = seen.iter().map(|(_, state)| state.as_str()).collect();
-    assert_eq!(&states[..STEPS.len()], ["needed"; 4], "{seen:?}");
+    assert_eq!(&states[..STEPS.len()], ["needed"; STEPS.len()], "{seen:?}");
     let applied: Vec<&str> = seen
         .iter()
         .filter(|(_, state)| state == "applied")
@@ -370,6 +370,11 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
     assert!(
         user.contains("\"Graphics\"=\"x11\""),
         "the driver is not on disk"
+    );
+    // The input style yal chooses whichever input method runs.
+    assert!(
+        user.contains("\"InputStyle\"=\"overthespot\""),
+        "the input style is not on disk"
     );
     let graphics = || {
         stdout_of(f.wine(&[
@@ -552,6 +557,11 @@ fn a_run_killed_while_creating_the_prefix_is_finished_by_the_next() {
 #[test]
 fn a_run_killed_while_setting_the_graphics_driver_is_finished_by_the_next() {
     kill_at("graphics");
+}
+
+#[test]
+fn a_run_killed_while_setting_the_input_style_is_finished_by_the_next() {
+    kill_at("input");
 }
 
 #[test]

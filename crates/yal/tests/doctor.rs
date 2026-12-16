@@ -22,7 +22,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 /// Every Host check's code.
-const HOST: [&str; 11] = [
+const HOST: [&str; 14] = [
     "host/architecture",
     "host/c-library",
     "host/display",
@@ -33,6 +33,9 @@ const HOST: [&str; 11] = [
     "host/session-bus",
     "host/notifications",
     "host/tray",
+    "host/input-method",
+    "host/xim",
+    "host/ibus-xim",
     "host/disk-space",
 ];
 
@@ -166,9 +169,11 @@ impl Fixture {
 
 /// Each Host check passes in a Bench of either kind that has all it looks for, or is skipped where
 /// it does not apply: the X display's on a Wayland session, which XWayland's covers, and
-/// XWayland's elsewhere. The exit status is zero although the Environment is not made ready yet:
-/// those findings are not blockers. The optional libraries are this machine's own, so their result
-/// is not asserted here; a container test proves both of their results.
+/// XWayland's elsewhere. A Bench runs no input method unless a test starts one
+/// (`tests/input.rs`), so the input method's check says none runs, which is no blocker, and the
+/// two that need one are skipped. The exit status is zero although the Environment is not made
+/// ready yet: those findings are not blockers. The optional libraries are this machine's own, so
+/// their result is not asserted here; a container test proves both of their results.
 #[test]
 fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
     for kind in Kind::ALL {
@@ -186,6 +191,12 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
                     "{kind:?} {code}:\n{}",
                     run.stdout
                 ),
+                "host/input-method" => {
+                    assert_eq!(result, "failed", "{kind:?} {code}:\n{}", run.stdout)
+                }
+                "host/xim" | "host/ibus-xim" => {
+                    assert_eq!(result, "skipped", "{kind:?} {code}:\n{}", run.stdout)
+                }
                 _ if code == skipped => {
                     assert_eq!(result, "skipped", "{kind:?} {code}:\n{}", run.stdout)
                 }
@@ -734,6 +745,7 @@ fn the_environment_checks_follow_provisioning() {
             ("runtime", "passed"),
             ("prefix", "failed"),
             ("graphics", "failed"),
+            ("input", "failed"),
             ("application", "failed")
         ],
         "{}",
@@ -781,7 +793,12 @@ fn the_environment_checks_follow_provisioning() {
         }
     }
     assert_eq!(get(finding(&after, "environment/stamp"), "stamp"), "fresh");
-    assert_eq!(findings(&after, "environment/step").len(), 4);
+    // One finding for each Provisioning step of the Stand-in's profile.
+    let profile = yal::profile::Profile::built_in("stand-in").expect("the Stand-in's profile");
+    assert_eq!(
+        findings(&after, "environment/step").len(),
+        yal::provision::steps(&profile).len()
+    );
     // The list this yal carries knows the Stand-in's version on the pinned Runtime.
     let judged = finding(&after, "environment/compatibility");
     let pin = Manifest::parse(BUILT_IN).expect("the built-in manifest");

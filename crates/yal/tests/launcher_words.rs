@@ -10,6 +10,7 @@ use std::path::Path;
 use serde_json::Value;
 use yal::compatibility::fetch::Outcome;
 use yal::compatibility::{Advisory, Status};
+use yal::input;
 use yal::places;
 use yal::progress;
 use yal::provision;
@@ -125,4 +126,13 @@ fn every_outcome_of_a_fetch_that_does_not_fail_has_a_translation() {
         .collect();
     assert_eq!(names, ["updated", "not-newer", "unusable"]);
     assert_translated(&["settings", "general", "compatibilityOutcome"], &names);
+}
+
+#[test]
+fn every_input_method_and_style_yal_names_has_a_translation() {
+    assert_translated(
+        &["settings", "input", "methods"],
+        &input::METHOD_CHOICES[1..],
+    );
+    assert_translated(&["settings", "input", "styles"], &input::STYLE_CHOICES[1..]);
 }
