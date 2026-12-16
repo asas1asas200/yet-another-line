@@ -223,6 +223,14 @@
         "message": "A Provisioning step ran, but the Environment is still not as it should be.",
         "remedy": "Report it with the reason: the step or the App profile needs a fix."
       },
+      "reset/application-runs": {
+        "message": "The application runs, so it cannot be reset now.",
+        "remedy": "Stop it first, or use the button that stops it and then resets. If it still runs after that, try again in a moment, and report it if it keeps running."
+      },
+      "reset/failed": {
+        "message": "Something yal keeps could not be removed, so the reset stopped part-way.",
+        "remedy": "Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left."
+      },
       "session/no-display": {
         "message": "There is no X display to show the application on.",
         "remedy": "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available."

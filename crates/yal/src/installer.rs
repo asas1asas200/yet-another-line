@@ -122,6 +122,12 @@ pub fn forget(fetched: &Fetched) {
     let _ = fs::remove_file(&fetched.path);
 }
 
+/// Forgets the installer of `installer` kept in `dir`, so that the next Provisioning downloads it
+/// again, as the server serves it now (Reinstall).
+pub fn forget_kept(installer: &Installer, dir: &Path) {
+    let _ = fs::remove_file(dir.join(file_name(&installer.url)));
+}
+
 /// The mirror installers are fetched through: the one `YAL_DOWNLOAD_MIRROR` names when it is on
 /// this machine (tests, a local copy), else none. Nothing checks what a mirror serves for an
 /// installer, so any other would be trusted with a program yal runs.

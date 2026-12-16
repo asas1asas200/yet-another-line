@@ -89,6 +89,10 @@ pub struct Context<'a> {
     /// yal's guess at the desktop's scale, made once for the whole run, so that every look of the
     /// scale step gives the same answer.
     pub scale_guess: std::cell::OnceCell<crate::scale::Guess>,
+    /// Whether this is a Repair (ticket 30): each step is applied whatever its check says, and does
+    /// in full what it would do for an Environment it had never made ready, as far as it can tell
+    /// what that is, beyond what its check looks at.
+    pub repair: bool,
 }
 
 impl Context<'_> {
@@ -299,7 +303,7 @@ impl Step for RuntimeStep {
 
     fn check(&self, cx: &Context<'_>) -> Check {
         match &cx.runtime.wine {
-            None => Check::Needed(format!("{} is not there", cx.runtime.id)),
+            None => Check::Needed(format!("{} is not there", cx.runtime.report_name())),
             Some(wine) => match runtime::wine_version(wine) {
                 Ok(_) => Check::Satisfied,
                 Err(why) => Check::Needed(why),
@@ -307,28 +311,59 @@ impl Step for RuntimeStep {
         }
     }
 
+    /// Installs the selected Managed runtime when it is not there or does not answer. Repair
+    /// installs it again as well when it is not the tree yal installed, or yal kept no record of
+    /// that tree, as an older yal did not ([`runtime::seal`]); a Runtime no list names cannot be
+    /// installed again, and one that answers is left as it is unless its record shows it changed.
+    /// The System runtime and a Wine at a path are not yal's to install: they are applied when they
+    /// are there and answer.
     fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        let answers = self.check(cx) == Check::Satisfied;
         // The recommended Runtime was resolved with the context: the Current one yal keeps, or the
         // one to install when there is none (`runtime::recommended_id`).
         let id = match &cx.choice {
             Choice::Recommended | Choice::Managed(_) => cx.runtime.id.clone(),
+            Choice::System | Choice::Path(_) if answers => return Ok(()),
             Choice::System | Choice::Path(_) => {
                 return Err(Failure::new(
                     codes::RUNTIME_NOT_FOUND,
                     format!(
                         "{} is not there, and yal installs only Managed runtimes",
-                        cx.runtime.id
+                        cx.runtime.report_name()
                     ),
                 ));
             }
         };
-        let entry = runtime::entry_for(cx.paths, &id).ok_or_else(|| {
-            Failure::new(
-                codes::RUNTIME_NOT_FOUND,
-                format!("{id} is not installed, and no list of Runtimes names it"),
-            )
-        })?;
-        runtime::install(cx.paths, &entry, out)?;
+        let again = if !answers {
+            None
+        } else if !cx.repair {
+            return Ok(());
+        } else {
+            match runtime::seal::verify(&cx.paths.runtimes().join(&id)) {
+                runtime::seal::Verdict::Same => return Ok(()),
+                runtime::seal::Verdict::Unrecorded => Some(None),
+                runtime::seal::Verdict::Differs(why) => Some(Some(why)),
+            }
+        };
+        let Some(entry) = runtime::entry_for(cx.paths, &id) else {
+            return match again {
+                // Nothing to compare it with, and nothing to install again: it answers.
+                Some(None) => Ok(()),
+                Some(Some(why)) => Err(Failure::new(
+                    codes::RUNTIME_NOT_FOUND,
+                    format!("{why}, and no list of Runtimes names {id} to install it again"),
+                )),
+                None => Err(Failure::new(
+                    codes::RUNTIME_NOT_FOUND,
+                    format!("{id} is not installed, and no list of Runtimes names it"),
+                )),
+            };
+        };
+        if again.is_some() {
+            runtime::reinstall(cx.paths, &entry, out)?;
+        } else {
+            runtime::install(cx.paths, &entry, out)?;
+        }
         cx.runtime = runtime::resolve(cx.paths, &id, &cx.choice);
         // Best effort, as at the end of Provisioning.
         let _ = runtime::keep_current(cx.paths, &cx.choice, &cx.runtime);
@@ -408,18 +443,21 @@ impl Step for PrefixStep {
         remove_partial_prefixes(&cx.environment);
         let prefix = cx.environment.prefix();
         if prefix.join("system.reg").is_file() {
-            // A Prefix that exists keeps what is in it; only the setting is added.
+            // A Prefix that exists keeps what is in it; only the setting is added. Repair has Wine
+            // bring the Prefix up to the Runtime again, which puts back what Wine makes there, its
+            // own programs and libraries first, and sets every value again.
             if cx.environment.system_hive().arch.as_deref() != Some("win64") {
                 return Err(Failure::new(
                     codes::PROVISION_PREFIX_FAILED,
-                    format!("{} is not a 64-bit Prefix", prefix.display()),
+                    "the Prefix is not a 64-bit Prefix",
                 ));
             }
-            if wine_update_due(&cx.environment, cx.wine()?) {
+            if cx.repair || wine_update_due(&cx.environment, cx.wine()?) {
                 update_prefix(cx, &prefix)?;
             }
             let hive = cx.environment.user_hive();
-            return cx.set_user_values(&switched_off(Some(&hive)));
+            let values = switched_off(if cx.repair { None } else { Some(&hive) });
+            return cx.set_user_values(&values);
         }
         if prefix.exists() {
             // Something that is not a Prefix holds its place. It may hold someone's files, so it
@@ -1174,9 +1212,20 @@ impl Step for ApplicationStep {
         Check::Satisfied
     }
 
+    /// Runs the installer, the one kept since the install or one downloaded now. Repair runs it
+    /// whatever the check says; the kept one only while the application is still the version it
+    /// installed, as the install record says: an application that has updated itself since, as
+    /// LINE does, gets the installer the server serves now, so that Repair does not take its
+    /// program files back to an older version under data a newer one may have changed.
     fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
         let installer = &cx.profile.installer;
         let downloads = cx.paths.downloads().join(&cx.profile.id);
+        if cx.repair {
+            let recorded = installed_text(&cx.environment, "version");
+            if recorded.is_none() || recorded != cx.environment.installed_version(&cx.profile) {
+                installer::forget_kept(installer, &downloads);
+            }
+        }
         let fetched = installer::fetch(installer, &downloads, out)?;
         let mut progress = Progress::new(progress::Step::Install, 0);
         progress.set(0, out);
@@ -1222,6 +1271,7 @@ impl Step for ApplicationStep {
             &cx.profile.id,
             &installer.url,
             &fetched.sha256,
+            cx.environment.installed_version(&cx.profile).as_deref(),
         )
     }
 }
@@ -1317,11 +1367,15 @@ impl Step for LineStep {
         Check::Satisfied
     }
 
+    /// Repair trusts the certificate again as well, which the Prefix's stamp alone records; a
+    /// Runtime it signs is recorded as signed ([`runtime::reseal`]), so that Repair takes it for
+    /// the tree yal made.
     fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
         let cert = line_signing::ensure_cert(&cx.paths.data)?;
         let wine = cx.wine()?.to_path_buf();
         if !line_signing::runtime_signed(&wine, &cert.pem) {
             line_signing::sign_runtime(&wine, &cert)?;
+            runtime::reseal(cx.paths, &cx.runtime)?;
         }
         let prefix = cx.environment.prefix();
         if !line_signing::prefix_current(&wine, &prefix) {
@@ -1333,7 +1387,7 @@ impl Step for LineStep {
                 ));
             }
         }
-        if !Self::trusted(cx) {
+        if cx.repair || !Self::trusted(cx) {
             Self::trust(cx, &cert)?;
             crate::environment::write_atomically(&Self::stamp(cx), &cert.thumbprint)?;
         }
@@ -1396,16 +1450,22 @@ fn installed_text(environment: &Environment, key: &str) -> Option<String> {
     doc.get(key)?.as_str().map(str::to_owned)
 }
 
+/// Records an install as complete: the profile, the installer that ran, by its address and
+/// SHA-256, and the version of the application it installed, when that can be read.
 fn write_installed(
     environment: &Environment,
     profile: &str,
     url: &str,
     sha256: &str,
+    version: Option<&str>,
 ) -> Result<(), Failure> {
     let mut doc = DocumentMut::new();
     doc.insert("profile", value(profile));
     doc.insert("installer", value(url));
     doc.insert("sha256", value(sha256));
+    if let Some(version) = version {
+        doc.insert("version", value(version));
+    }
     crate::environment::write_atomically(&environment.dir.join(INSTALLED_FILE), &doc.to_string())
 }
 
@@ -1477,13 +1537,116 @@ enum WhenRunning {
 /// `yal provision`: makes the Environment ready, then writes its stamp. It does not change an
 /// Environment while its application runs.
 pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
-    provision_when(paths, name, out, WhenRunning::Refuse)
+    provision_when(paths, name, out, WhenRunning::Refuse, Applies::Needed, None)
+}
+
+/// Repair (ticket 30): Provisioning with every step applied, whatever its check says, and checked
+/// after it as always. Everything else is kept.
+pub fn repair(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    provision_when(paths, name, out, WhenRunning::Refuse, Applies::Every, None)
+}
+
+/// Reinstall (ticket 30): downloads the installer anew, as the server serves it now, so that one
+/// that cannot be downloaded stops it before anything is removed; then removes the record of the
+/// install and the application's program folders (`files.program`, [`program_places`]), and
+/// provisions, which installs the application again with that installer. Its data folders
+/// (`files.data`) are left as they are, byte for byte. The record goes first, so that one cut short
+/// leaves an application that the next Provisioning installs again.
+pub fn reinstall(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    let remove_program = |cx: &Context<'_>, out: &mut Out| -> Result<(), Failure> {
+        let (environment, profile) = (&cx.environment, &cx.profile);
+        let downloads = cx.paths.downloads().join(&profile.id);
+        installer::forget_kept(&profile.installer, &downloads);
+        installer::fetch(&profile.installer, &downloads, out)?;
+        let places = program_places(environment, profile)?;
+        let _ = fs::remove_file(environment.dir.join(INSTALLED_FILE));
+        for (program, place) in places {
+            // A link is removed, never what it leads to; so are the links inside a folder.
+            let link = fs::symlink_metadata(&place).is_ok_and(|m| m.file_type().is_symlink());
+            let removed = if link {
+                fs::remove_file(&place)
+            } else {
+                fs::remove_dir_all(&place)
+            };
+            removed.map_err(|e| {
+                Failure::new(
+                    codes::RESET_FAILED,
+                    format!("{program} in the Prefix: {}", e.kind()),
+                )
+            })?;
+        }
+        Ok(())
+    };
+    provision_when(
+        paths,
+        name,
+        out,
+        WhenRunning::Refuse,
+        Applies::Needed,
+        Some(&remove_program),
+    )
 }
 
 /// Provisioning for `yal start`: as `yal provision`, except that an Environment whose application
 /// runs, because another start got there first, is left to it.
 pub fn provision_for_start(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
-    provision_when(paths, name, out, WhenRunning::Skip)
+    provision_when(paths, name, out, WhenRunning::Skip, Applies::Needed, None)
+}
+
+/// What Provisioning applies: the steps that are not satisfied, or every one (Repair).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Applies {
+    Needed,
+    Every,
+}
+
+/// What a reset does to the Environment before Provisioning checks it, holding its lock with
+/// nothing running in it, once the settings were read and the Runtime resolved.
+type Prepare<'a> = &'a dyn Fn(&Context<'_>, &mut Out) -> Result<(), Failure>;
+
+/// The program folders Reinstall removes, by the profile's name and as they are on the Host: each
+/// that is there must lie inside the Prefix's drive `C:`, followed through any link, and hold none
+/// of the data folders, or nothing is removed (`reset/failed`). A folder that is not there is not
+/// named.
+fn program_places(
+    environment: &Environment,
+    profile: &Profile,
+) -> Result<Vec<(String, PathBuf)>, Failure> {
+    let refused = |program: &str, why: &str| {
+        Failure::new(
+            codes::RESET_FAILED,
+            format!("{program} {why}, so nothing was removed"),
+        )
+    };
+    let drive = fs::canonicalize(environment.prefix().join("drive_c")).map_err(|e| {
+        Failure::new(
+            codes::RESET_FAILED,
+            format!("the Prefix's drive C: {}", e.kind()),
+        )
+    })?;
+    let data: Vec<PathBuf> = profile
+        .files
+        .data
+        .iter()
+        .filter_map(|data| environment.host_path(data))
+        .filter_map(|place| fs::canonicalize(place).ok())
+        .collect();
+    let mut places = Vec::new();
+    for program in &profile.files.program {
+        let Some(place) = environment.host_path(program) else {
+            continue;
+        };
+        let real = fs::canonicalize(&place)
+            .map_err(|e| refused(program, &format!("cannot be followed: {}", e.kind())))?;
+        if real == drive || !real.starts_with(&drive) {
+            return Err(refused(program, "lies outside the Prefix's drive C:"));
+        }
+        if data.iter().any(|data| data.starts_with(&real)) {
+            return Err(refused(program, "holds a data folder"));
+        }
+        places.push((program.clone(), place));
+    }
+    Ok(places)
 }
 
 /// The Environment as Provisioning would find it now, read without changing anything: what Doctor
@@ -1504,6 +1667,7 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
         environment,
         choice,
         scale_guess: std::cell::OnceCell::new(),
+        repair: false,
     })
 }
 
@@ -1512,6 +1676,8 @@ fn provision_when(
     name: &str,
     out: &mut Out,
     when_running: WhenRunning,
+    applies: Applies,
+    prepare: Option<Prepare<'_>>,
 ) -> Result<(), Failure> {
     let config = Config::load(paths)?;
     let environment = Environment::new(paths, name);
@@ -1579,9 +1745,13 @@ fn provision_when(
         environment,
         choice,
         scale_guess: std::cell::OnceCell::new(),
+        repair: applies == Applies::Every,
     };
+    if let Some(prepare) = prepare {
+        prepare(&cx, out)?;
+    }
     let the_steps = steps(&cx.profile);
-    let applied = run_steps(&the_steps, &mut cx, out)?;
+    let applied = run_steps(&the_steps, &mut cx, out, applies == Applies::Every)?;
     // A Runtime found in place, as by a yal from before the Runtimes were kept, becomes the Current
     // one; the Runtime's step keeps the one it installs itself. A record that cannot be written
     // fails no start: the next one finds the same Runtime in place.
@@ -1600,14 +1770,15 @@ fn provision_when(
     Ok(())
 }
 
-/// The engine: every check first, reported in order; then each step that is not satisfied is
-/// applied in order and checked again, and the first that fails stops Provisioning. Once a step
-/// was applied, each later step that was satisfied is checked again before it is passed over.
-/// Returns whether anything was applied.
+/// The engine: every check first, reported in order; then each step that is not satisfied, or
+/// every step when `every` (Repair), is applied in order and checked again, and the first that
+/// fails stops Provisioning. Once a step was applied, each later step that was satisfied is checked
+/// again before it is passed over. Returns whether anything was applied.
 fn run_steps(
     steps: &[Box<dyn Step>],
     cx: &mut Context<'_>,
     out: &mut Out,
+    every: bool,
 ) -> Result<bool, Failure> {
     let checks: Vec<Check> = steps.iter().map(|step| step.check(cx)).collect();
     for (step, check) in steps.iter().zip(&checks) {
@@ -1620,7 +1791,7 @@ fn run_steps(
     }
     let mut applied = false;
     for (step, check) in steps.iter().zip(&checks) {
-        if *check == Check::Satisfied {
+        if *check == Check::Satisfied && !every {
             // A step applied before it in this run may have undone what it had made, as Wine,
             // updating the Prefix for another Runtime, brings back what a later step removed: it
             // is checked again, and reported again when it is no longer satisfied.
@@ -1725,6 +1896,138 @@ fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
 mod tests {
     use super::*;
 
+    /// A `wine` that answers `--version` as the Runtime's does.
+    fn answering_wine(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        let wine = dir.join("bin/wine");
+        fs::write(&wine, "#!/bin/sh\necho wine-11.21\n").unwrap();
+        fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+        wine
+    }
+
+    fn repairing<'a>(paths: &'a Paths, choice: Choice, runtime: Runtime) -> Context<'a> {
+        Context {
+            paths,
+            environment: Environment::new(paths, "default"),
+            profile: Profile::built_in("stand-in").unwrap(),
+            choice,
+            runtime,
+            scale_guess: std::cell::OnceCell::new(),
+            repair: true,
+        }
+    }
+
+    #[test]
+    fn repair_applies_a_runtime_yal_does_not_install_when_it_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let wine = answering_wine(&dir.path().join("own-wine"));
+        for (choice, source) in [
+            (Choice::System, runtime::Source::System),
+            (Choice::Path(wine.clone()), runtime::Source::Path),
+        ] {
+            let id = match &choice {
+                Choice::Path(path) => path.display().to_string(),
+                _ => "system".into(),
+            };
+            let runtime = Runtime {
+                id,
+                source,
+                wine: Some(wine.clone()),
+            };
+            let mut cx = repairing(&paths, choice.clone(), runtime.clone());
+            RuntimeStep.apply(&mut cx, &mut out).unwrap();
+            // One that is not there is still not yal's to install, and the reason names no path.
+            let mut cx = repairing(
+                &paths,
+                choice,
+                Runtime {
+                    wine: None,
+                    ..runtime
+                },
+            );
+            let err = RuntimeStep.apply(&mut cx, &mut out).unwrap_err();
+            assert_eq!(err.code, codes::RUNTIME_NOT_FOUND);
+            assert!(!err.reason.contains('/'), "a path in {}", err.reason);
+        }
+    }
+
+    #[test]
+    fn repair_leaves_a_managed_runtime_no_list_names_unless_its_record_shows_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let home = paths.runtimes().join("custom-1");
+        let wine = answering_wine(&home);
+        let runtime = Runtime {
+            id: "custom-1".into(),
+            source: runtime::Source::Managed,
+            wine: Some(wine),
+        };
+        let choice = Choice::Managed("custom-1".into());
+        // Installed by an older yal, without a record: nothing to compare it with, and it answers.
+        let mut cx = repairing(&paths, choice.clone(), runtime.clone());
+        RuntimeStep.apply(&mut cx, &mut out).unwrap();
+        // Recorded, and the same.
+        runtime::seal::seal(&home).unwrap();
+        RuntimeStep.apply(&mut cx, &mut out).unwrap();
+        // Changed, and no list to install it again from: Repair cannot restore it, and says so.
+        fs::write(home.join("bin/extra.dll"), "MZ").unwrap();
+        let err = RuntimeStep.apply(&mut cx, &mut out).unwrap_err();
+        assert_eq!(err.code, codes::RUNTIME_NOT_FOUND);
+        assert!(
+            err.reason.contains("bin/extra.dll was added") && err.reason.contains("no list"),
+            "{}",
+            err.reason
+        );
+        // Outside a Repair, a Runtime that answers is applied as it is.
+        cx.repair = false;
+        RuntimeStep.apply(&mut cx, &mut out).unwrap();
+    }
+
+    #[test]
+    fn reinstall_removes_only_program_folders_inside_drive_c_that_hold_no_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let environment = Environment::new(&paths, "default");
+        let profile = Profile::built_in("stand-in").unwrap();
+        let local = environment
+            .prefix()
+            .join("drive_c/users")
+            .join(crate::environment::WINDOWS_USER)
+            .join("AppData/Local/YalStandIn");
+        fs::create_dir_all(local.join("bin")).unwrap();
+        fs::create_dir_all(local.join("data")).unwrap();
+        let places = program_places(&environment, &profile).unwrap();
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].1, local.join("bin"));
+
+        // A program folder that leads out of the Prefix, as through a Shared folder's link.
+        let host = dir.path().join("host-folder");
+        fs::create_dir_all(&host).unwrap();
+        fs::remove_dir(local.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&host, local.join("bin")).unwrap();
+        let err = program_places(&environment, &profile).unwrap_err();
+        assert_eq!(err.code, codes::RESET_FAILED);
+        assert!(err.reason.contains("outside the Prefix"), "{}", err.reason);
+        assert!(!err.reason.contains('/'), "a path in {}", err.reason);
+
+        // A data folder that is, through a link, inside a program folder.
+        fs::remove_file(local.join("bin")).unwrap();
+        fs::create_dir_all(local.join("bin/kept")).unwrap();
+        fs::remove_dir(local.join("data")).unwrap();
+        std::os::unix::fs::symlink(local.join("bin/kept"), local.join("data")).unwrap();
+        let err = program_places(&environment, &profile).unwrap_err();
+        assert!(err.reason.contains("holds a data folder"), "{}", err.reason);
+
+        // No program folder there: nothing to remove, and nothing refused.
+        fs::remove_file(local.join("data")).unwrap();
+        fs::remove_dir_all(local.join("bin")).unwrap();
+        assert!(program_places(&environment, &profile).unwrap().is_empty());
+    }
+
     #[test]
     fn the_installers_checksum_is_read_back_from_the_install_record() {
         let dir = tempfile::tempdir().unwrap();
@@ -1734,9 +2037,19 @@ mod tests {
         };
         assert_eq!(installed_sha256(&env), None);
         let sum = "ab".repeat(32);
-        write_installed(&env, "line", "https://example.invalid/i.exe", &sum).unwrap();
+        write_installed(&env, "line", "https://example.invalid/i.exe", &sum, None).unwrap();
         assert_eq!(installed_sha256(&env).as_deref(), Some(sum.as_str()));
         assert_eq!(installed_profile(&env).as_deref(), Some("line"));
+        assert_eq!(installed_text(&env, "version"), None);
+        write_installed(
+            &env,
+            "line",
+            "https://example.invalid/i.exe",
+            &sum,
+            Some("9.1.0"),
+        )
+        .unwrap();
+        assert_eq!(installed_text(&env, "version").as_deref(), Some("9.1.0"));
     }
     use std::cell::Cell;
     use std::io::Write;
@@ -1853,6 +2166,14 @@ mod tests {
     fn engine(
         steps: &[(&'static str, Check, Apply)],
     ) -> (Result<bool, Failure>, Vec<String>, Vec<String>) {
+        engine_with(steps, false)
+    }
+
+    /// [`engine`], applying every step when `every`, as Repair does.
+    fn engine_with(
+        steps: &[(&'static str, Check, Apply)],
+        every: bool,
+    ) -> (Result<bool, Failure>, Vec<String>, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::under(dir.path());
         let mut cx = Context {
@@ -1866,6 +2187,7 @@ mod tests {
                 wine: None,
             },
             scale_guess: std::cell::OnceCell::new(),
+            repair: false,
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let undone = Arc::new(Mutex::new(Vec::new()));
@@ -1886,7 +2208,7 @@ mod tests {
             .collect();
         let buf = Shared::default();
         let mut out = Out::to(Box::new(buf.clone()));
-        let result = run_steps(&fakes, &mut cx, &mut out);
+        let result = run_steps(&fakes, &mut cx, &mut out, every);
         let records = String::from_utf8(buf.0.lock().unwrap().clone())
             .unwrap()
             .lines()
@@ -2062,6 +2384,35 @@ mod tests {
                 "folders needed",
                 "folders applying",
                 "folders applied"
+            ]
+        );
+    }
+
+    #[test]
+    fn repair_applies_every_step_whatever_its_check_says() {
+        let (result, log, records) = engine_with(
+            &[
+                ("a", Check::Satisfied, Apply::Works),
+                ("b", Check::Needed("missing".into()), Apply::Works),
+            ],
+            true,
+        );
+        assert!(result.unwrap());
+        assert_eq!(
+            log,
+            [
+                "check a", "check b", "apply a", "check a", "apply b", "check b"
+            ]
+        );
+        assert_eq!(
+            records,
+            [
+                "a satisfied",
+                "b needed",
+                "a applying",
+                "a applied",
+                "b applying",
+                "b applied"
             ]
         );
     }

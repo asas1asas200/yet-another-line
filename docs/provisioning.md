@@ -8,7 +8,11 @@ idempotent and safe to interrupt and run again. The engine runs every check firs
 only the steps that need it, in order, and stops at the first that fails, naming it. Once a step
 was applied, each later step that was satisfied is checked again before it is passed over: a step
 can undo what a later one made, as Wine, updating the Prefix for another Runtime, brings back the
-drive and the place the Shared folders step removes (ticket 29).
+drive and the place the Shared folders step removes (ticket 29). Repair (`yal reset repair`,
+`docs/reset.md`) applies every step, whatever its check says, and checks each after it as always;
+each step then does in full what it would do for an Environment it had never made ready, beyond
+what its check looks at: the Runtime is compared with the record of its files, the Prefix is
+brought up to the Runtime again, and the installer runs over the application.
 
 The engine and the steps are `crates/yal/src/provision.rs`; the Environment, its stamp and its
 places are `crates/yal/src/environment.rs`.

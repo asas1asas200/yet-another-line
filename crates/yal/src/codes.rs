@@ -149,6 +149,12 @@ registry! {
     PROVISION_STEP_UNSATISFIED: "provision/step-unsatisfied" =>
         "A Provisioning step ran, but the Environment is still not as it should be.",
         "Report it with the reason: the step or the App profile needs a fix.";
+    RESET_APPLICATION_RUNS: "reset/application-runs" =>
+        "The application runs, so it cannot be reset now.",
+        "Stop it first with `yal stop`, or let the reset stop it: `yal reset LEVEL --stop`, or the button in the Maintenance settings that offers to. If it does not stop, `yal status` shows what runs.";
+    RESET_FAILED: "reset/failed" =>
+        "Something yal keeps could not be removed, so the reset stopped part-way.",
+        "Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left.";
     SESSION_NO_DISPLAY: "session/no-display" =>
         "There is no X display to show the application on.",
         "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available.";
