@@ -1,0 +1,473 @@
+//! Fonts (ticket 23), with the Stand-in on the Managed runtime in an X11 Bench of the check
+//! container, whose fonts are known: Noto Sans CJK, DejaVu, the colour emoji font Noto Color Emoji,
+//! the monochrome emoji font Symbola, and no font for Thai.
+//!
+//! - Before Provisioning, `yal fonts` and Doctor say Thai has no font, and which font shows the
+//!   other languages and emoji.
+//! - A Session's Provisioning writes yal's font configuration, which names one directory, of links
+//!   to the fonts Wine is shown, and the replacements; the Stand-in's process gets the
+//!   configuration, sees no colour font and no family without outline metrics, and draws Chinese,
+//!   Japanese, Korean and emoji with no missing-glyph shape, Thai with nothing else.
+//! - The Host's own programs still see the colour emoji font.
+//! - The user's own fontconfig settings accept the colour font: Wine is still not shown it.
+//! - A Thai font put among the Host's fonts, Provisioning again: Thai gets its replacement and
+//!   draws; taken away again, the replacement goes.
+//! - `yal fonts download` fetches the pinned Thai font from the Bench's server into the
+//!   Environment, checked against its checksum, and nothing lands among the Host's fonts; the next
+//!   Session draws Thai with it.
+//! - Without yal's configuration, Wine sees the colour emoji font, and Windows gives no outline
+//!   metrics for it: what crashes a Qt application.
+//!
+//! Needs the built Stand-in, the pinned Runtime's archive and Noto Sans Thai among the test assets
+//! (`scripts/fetch-test-assets`), and the check container's fonts.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use bench::{Fake, Kind};
+use common::fixture::{Fixture, get};
+use common::stand_in::{assets, finish};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use yal::paths::Paths;
+use yal::runtime::Choice;
+use yal::runtime::manifest::{BUILT_IN, Manifest};
+
+/// The Thai text the Stand-in draws, a character at a time.
+const THAI_CHARACTERS: u64 = 7;
+
+/// The families the Host's own programs see for `pattern`.
+fn host_families(f: &Fixture, pattern: &str) -> Vec<String> {
+    let out = f
+        .bench
+        .command("fc-list")
+        .args([pattern, "family"])
+        .output()
+        .expect("fc-list runs");
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .flat_map(|line| line.split(','))
+        .map(|family| family.trim().to_owned())
+        .filter(|family| !family.is_empty())
+        .collect()
+}
+
+/// `yal fonts`: for each language, whether it is covered and by what.
+fn fonts(f: &Fixture) -> BTreeMap<String, (String, String)> {
+    let run = f.succeed(&["fonts"]);
+    run.of_kind("font")
+        .into_iter()
+        .map(|r| {
+            (
+                get(r, "language").to_owned(),
+                (get(r, "covered").to_owned(), get(r, "family").to_owned()),
+            )
+        })
+        .collect()
+}
+
+/// Doctor's `host/fonts` findings, by the text each starts with: the language's name.
+fn doctor_fonts(f: &Fixture) -> Vec<(String, String)> {
+    let run = f.yal(&["doctor"]);
+    run.of_kind("check")
+        .into_iter()
+        .filter(|r| get(r, "code") == "host/fonts")
+        .map(|r| (get(r, "result").to_owned(), get(r, "finding").to_owned()))
+        .collect()
+}
+
+/// The files the links to the fonts Wine is shown lead to.
+fn linked(f: &Fixture) -> Vec<PathBuf> {
+    let links = yal::fonts::wine_fonts(&environment(f));
+    let mut targets = Vec::new();
+    for folder in fs::read_dir(&links).expect("the directory of links") {
+        for link in fs::read_dir(folder.expect("a folder").path()).expect("a folder of links") {
+            targets.push(fs::read_link(link.expect("a link").path()).expect("a link's target"));
+        }
+    }
+    targets
+}
+
+/// The Environment's directory.
+fn environment(f: &Fixture) -> PathBuf {
+    f.prefix().parent().expect("an Environment").to_owned()
+}
+
+/// The values of the Prefix's font replacements.
+fn replacements(f: &Fixture) -> BTreeMap<String, String> {
+    let user = fs::read_to_string(f.prefix().join("user.reg")).expect("user.reg");
+    let mut values = BTreeMap::new();
+    let mut inside = false;
+    for line in user.lines() {
+        if line.starts_with('[') {
+            inside = line.starts_with(r"[Software\\Wine\\Fonts\\Replacements]");
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if let Some((name, data)) = line.split_once("\"=\"") {
+            values.insert(
+                name.trim_start_matches('"').to_owned(),
+                data.trim_end_matches('"').to_owned(),
+            );
+        }
+    }
+    values
+}
+
+/// The pid of a member of the Session whose image is the Stand-in's main program.
+fn stand_in_pid(f: &Fixture) -> u32 {
+    common::stand_in::eventually("the Stand-in's process", || {
+        f.members().into_iter().find(|pid| {
+            yal::procs::image(*pid).is_some_and(|image| image.eq_ignore_ascii_case("stand-in.exe"))
+        })
+    })
+}
+
+/// How many characters of each language the running Stand-in drew as missing.
+fn missing(f: &Fixture) -> BTreeMap<String, u64> {
+    let answer = f.ask("glyphs");
+    answer["languages"]
+        .as_object()
+        .expect("languages")
+        .iter()
+        .map(|(language, drawn)| {
+            (
+                language.clone(),
+                drawn["missing"].as_u64().expect("a count"),
+            )
+        })
+        .collect()
+}
+
+fn names(list: &Value) -> Vec<String> {
+    list.as_array()
+        .expect("a list")
+        .iter()
+        .map(|n| n.as_str().expect("a name").to_owned())
+        .collect()
+}
+
+/// Runs a Session, gives `check` the running Stand-in, then stops it.
+fn in_a_session(f: &Fixture, check: impl FnOnce()) {
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    check();
+    f.succeed(&["stop"]);
+}
+
+/// What the Stand-in sees of the fonts outside a Session, run by the Managed runtime in the Prefix
+/// with the Bench's own environment only: without yal's font configuration.
+fn stand_in_without_yal(f: &Fixture) -> Value {
+    let paths = Paths::under(&f.root);
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    let runtime = yal::runtime::resolve(&paths, &manifest.recommended().id, &Choice::Recommended);
+    let wine = runtime.wine.expect("the Managed runtime's wine");
+    let environment = yal::environment::Environment::new(&paths, "default");
+    let entry = environment
+        .entry(&f.profile)
+        .expect("the Stand-in's program");
+    let mut command = f.bench.command(&wine);
+    command
+        .env("WINEPREFIX", f.prefix())
+        .env("WINEDEBUG", "-all")
+        .env("WINEDLLOVERRIDES", "winemenubuilder.exe=d")
+        // The Prefix's one Windows user, as every Wine process of it has.
+        .env("USER", yal::environment::WINDOWS_USER)
+        .env("LOGNAME", yal::environment::WINDOWS_USER)
+        // Not a member of a Session.
+        .env(yal::procs::PROVISIONING_MARK, "1")
+        .env_remove("FONTCONFIG_FILE")
+        .arg(&entry)
+        .args(["--fonts", r"C:\yal-fonts.json"])
+        .stdin(Stdio::null());
+    let run = finish(command, Duration::from_secs(120));
+    assert!(run.status.success(), "{}", run.stdout);
+    // Its wine server ends before anything else uses the Prefix.
+    common::stand_in::eventually("the Prefix's programs to end", || {
+        yal::procs::of_prefix(&f.prefix()).is_empty().then_some(())
+    });
+    let file = f.prefix().join("drive_c/yal-fonts.json");
+    let report = fs::read_to_string(&file).expect("the Stand-in's report");
+    fs::remove_file(&file).expect("removed");
+    serde_json::from_str(&report).expect("JSON")
+}
+
+fn sha256_of(path: &Path) -> String {
+    let bytes = fs::read(path).expect("the file");
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn fonts_in_an_x11_bench() {
+    let f = Fixture::new(Kind::X11);
+    // What this test relies on, as the check container has it.
+    let colour = host_families(&f, ":color=true");
+    assert!(
+        colour.iter().any(|family| family == "Noto Color Emoji"),
+        "this test needs the colour emoji font Noto Color Emoji (fonts-noto-color-emoji): {colour:?}"
+    );
+    assert!(
+        host_families(&f, ":family=Symbola").contains(&"Symbola".to_owned()),
+        "this test needs Symbola (fonts-symbola)"
+    );
+    assert!(
+        host_families(&f, ":lang=th").is_empty(),
+        "this test needs a Host without a font for Thai, as the check container is"
+    );
+
+    // Before Provisioning.
+    let before = fonts(&f);
+    assert_eq!(before["zh-tw"], ("yes".into(), "Noto Sans CJK TC".into()));
+    assert_eq!(before["ja"], ("yes".into(), "Noto Sans CJK JP".into()));
+    assert_eq!(before["th"], ("no".into(), String::new()));
+    assert_eq!(before["emoji"], ("yes".into(), "Symbola".into()));
+    let doctor = doctor_fonts(&f);
+    // One for each language, and one for the fonts kept from Wine.
+    assert_eq!(doctor.len(), yal::fonts::LANGUAGES.len() + 1, "{doctor:?}");
+    for (result, text) in &doctor {
+        let expected = if text.contains("Thai") {
+            "failed"
+        } else {
+            "passed"
+        };
+        assert_eq!(result, expected, "{text}");
+    }
+
+    // A Session: yal's configuration and the replacements.
+    in_a_session(&f, || {
+        let scope = environment(&f).join("fonts.conf");
+        let text = fs::read_to_string(&scope).expect("yal's font configuration");
+        assert!(text.contains("<rejectfont>"), "{text}");
+        assert!(text.contains("<reset-dirs/>"), "{text}");
+        let targets = linked(&f);
+        let named = |part: &str| {
+            targets
+                .iter()
+                .any(|t| t.to_string_lossy().to_lowercase().contains(part))
+        };
+        assert!(named("symbola"), "{targets:?}");
+        assert!(named("notosanscjk"), "{targets:?}");
+        assert!(!named("coloremoji"), "{targets:?}");
+        let wine = fs::read(format!("/proc/{}/environ", stand_in_pid(&f))).expect("environ");
+        let expected = format!("FONTCONFIG_FILE={}", scope.display());
+        assert!(
+            wine.split(|b| *b == 0).any(|e| e == expected.as_bytes()),
+            "the Stand-in has no FONTCONFIG_FILE naming yal's configuration"
+        );
+        let values = replacements(&f);
+        assert_eq!(values["Microsoft JhengHei UI"], "Noto Sans CJK TC");
+        assert_eq!(values["Microsoft YaHei UI"], "Noto Sans CJK SC");
+        assert_eq!(values["Meiryo"], "Noto Sans CJK JP");
+        assert_eq!(values["Malgun Gothic"], "Noto Sans CJK KR");
+        assert_eq!(values["Segoe UI Emoji"], "Symbola");
+        assert!(!values.contains_key("Leelawadee UI"), "{values:?}");
+        let families = names(&f.ask("fonts")["families"]);
+        assert!(
+            !families.iter().any(|n| n == "Noto Color Emoji"),
+            "{families:?}"
+        );
+        assert!(families.iter().any(|n| n == "Symbola"), "{families:?}");
+        assert_eq!(
+            names(&f.ask("outline-failures")["families"]),
+            Vec::<String>::new()
+        );
+        let missing = missing(&f);
+        for language in ["zh-tw", "zh-cn", "ja", "ko", "emoji"] {
+            assert_eq!(missing[language], 0, "{language}: {missing:?}");
+        }
+        assert_eq!(missing["th"], THAI_CHARACTERS, "{missing:?}");
+        // Windows found a font of the name asked: the Windows font's own name, or the one that
+        // stands in for it, never some other default.
+        let glyphs = f.ask("glyphs");
+        for (language, asked, standing_in) in [
+            ("zh-tw", "Microsoft JhengHei UI", "Noto Sans CJK TC"),
+            ("ja", "Yu Gothic UI", "Noto Sans CJK JP"),
+            ("ko", "Malgun Gothic", "Noto Sans CJK KR"),
+            ("emoji", "Segoe UI Emoji", "Symbola"),
+        ] {
+            let face = glyphs["languages"][language]["face"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(
+                face == asked || face == standing_in,
+                "{language}: Windows gave {face:?} for {asked:?}"
+            );
+        }
+    });
+    // The Host's own programs still see the colour font; yal's configuration hides it.
+    assert!(host_families(&f, ":color=true").contains(&"Noto Color Emoji".to_owned()));
+    let scoped = f
+        .bench
+        .command("fc-list")
+        .env("FONTCONFIG_FILE", environment(&f).join("fonts.conf"))
+        .args([":color=true", "family"])
+        .output()
+        .expect("fc-list runs");
+    assert!(
+        scoped.status.success(),
+        "fc-list with yal's configuration: {scoped:?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&scoped.stdout).trim(), "");
+
+    // The user's own settings accept the colour font, which wins over a rule that rejects it: yal
+    // still keeps it from Wine, and says so.
+    let user_config = f.bench.home().join(".config/fontconfig/fonts.conf");
+    fs::create_dir_all(user_config.parent().expect("a folder")).expect("the user's folder");
+    fs::write(
+        &user_config,
+        r#"<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <selectfont>
+    <acceptfont>
+      <pattern><patelt name="family"><string>Noto Color Emoji</string></patelt></pattern>
+    </acceptfont>
+  </selectfont>
+</fontconfig>
+"#,
+    )
+    .expect("the user's settings");
+    f.succeed(&["provision"]);
+    assert!(
+        !linked(&f)
+            .iter()
+            .any(|t| t.to_string_lossy().to_lowercase().contains("coloremoji"))
+    );
+    assert_eq!(replacements(&f)["Segoe UI Emoji"], "Symbola");
+    assert_eq!(fonts(&f)["emoji"], ("yes".into(), "Symbola".into()));
+    let kept = doctor_fonts(&f)
+        .into_iter()
+        .find(|(_, text)| text.contains("colour"))
+        .expect("the finding of the fonts kept from Wine");
+    assert_eq!(kept.0, "passed", "{}", kept.1);
+    in_a_session(&f, || {
+        let families = names(&f.ask("fonts")["families"]);
+        assert!(
+            !families.iter().any(|n| n == "Noto Color Emoji"),
+            "{families:?}"
+        );
+    });
+    fs::remove_file(&user_config).expect("removed");
+
+    // The Host's fonts change: a Thai font in the user's own font folder.
+    let thai = assets().join("NotoSansThai-Regular.ttf");
+    assert!(
+        thai.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        thai.display()
+    );
+    let user_fonts = f.bench.home().join(".local/share/fonts");
+    fs::create_dir_all(&user_fonts).expect("the user's font folder");
+    fs::copy(&thai, user_fonts.join("NotoSansThai-Regular.ttf")).expect("copied");
+    f.succeed(&["provision"]);
+    assert_eq!(replacements(&f)["Leelawadee UI"], "Noto Sans Thai");
+    assert_eq!(fonts(&f)["th"], ("yes".into(), "Noto Sans Thai".into()));
+    assert!(
+        doctor_fonts(&f)
+            .iter()
+            .all(|(result, _)| result == "passed")
+    );
+    in_a_session(&f, || {
+        let missing = missing(&f);
+        assert!(missing.values().all(|n| *n == 0), "{missing:?}");
+    });
+    // And taken away again: the replacement goes.
+    fs::remove_file(user_fonts.join("NotoSansThai-Regular.ttf")).expect("removed");
+    f.succeed(&["provision"]);
+    assert!(!replacements(&f).contains_key("Leelawadee UI"));
+    assert_eq!(fonts(&f)["th"], ("no".into(), String::new()));
+
+    // The download, from the Bench's server into the Environment.
+    let offer = yal::fonts::offer("noto-sans-thai").expect("the Thai offer");
+    let served = f.bench.www().join(offer.url.trim_start_matches("https://"));
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    // A file that is not the pinned one is refused, and nothing lands in the Environment.
+    fs::write(&served, b"not the font yal pins").expect("served");
+    let refused = f.yal(&["fonts", "download", "noto-sans-thai"]);
+    assert_eq!(
+        refused.error_codes(),
+        ["fonts/download-failed"],
+        "{}",
+        refused.stdout
+    );
+    assert!(!environment(&f).join("fonts/noto-sans-thai.ttf").exists());
+    // Nothing of it is kept to be resumed: the next download starts from the beginning.
+    let kept: Vec<String> = fs::read_dir(f.root.join("cache/downloads/fonts"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(kept.is_empty(), "{kept:?}");
+    fs::copy(&thai, &served).expect("served");
+    let run = f.succeed(&["fonts", "download", "noto-sans-thai"]);
+    let downloaded = run.first("font-downloaded");
+    assert_eq!(get(downloaded, "id"), "noto-sans-thai");
+    let placed = environment(&f).join("fonts/noto-sans-thai.ttf");
+    assert_eq!(sha256_of(&placed), offer.sha256);
+    for folder in [user_fonts.clone(), f.bench.home().join(".fonts")] {
+        assert!(
+            fs::read_dir(&folder).map_or(true, |mut entries| entries.next().is_none()),
+            "something landed among the Host's fonts in {}",
+            folder.display()
+        );
+    }
+    let path = format!("/{}", offer.url.trim_start_matches("https://"));
+    let requests = f
+        .bench
+        .recorded(Fake::Http)
+        .into_iter()
+        .filter(|r| r["path"] == path.as_str())
+        .count();
+    // The refused file and the pinned one.
+    assert_eq!(requests, 2, "the font was asked for {requests} times");
+    // A second download asks for nothing: the font is there.
+    let again = f.succeed(&["fonts", "download", "noto-sans-thai"]);
+    assert_eq!(get(again.first("font-downloaded"), "id"), "noto-sans-thai");
+    let after = f
+        .bench
+        .recorded(Fake::Http)
+        .into_iter()
+        .filter(|r| r["path"] == path.as_str())
+        .count();
+    assert_eq!(after, 2, "a second download asked again");
+    let offers = run.of_kind("font-offer");
+    let thai_offer = offers
+        .iter()
+        .find(|r| get(r, "id") == "noto-sans-thai")
+        .expect("the Thai offer");
+    assert_eq!(get(thai_offer, "downloaded"), "yes");
+    assert_eq!(fonts(&f)["th"], ("yes".into(), "Noto Sans Thai".into()));
+    in_a_session(&f, || {
+        assert_eq!(replacements(&f)["Leelawadee UI"], "Noto Sans Thai");
+        let missing = missing(&f);
+        assert!(missing.values().all(|n| *n == 0), "{missing:?}");
+    });
+
+    // Without yal's configuration: the colour font, and no outline metrics for it.
+    let without = stand_in_without_yal(&f);
+    let families = names(&without["families"]);
+    assert!(
+        families.iter().any(|n| n == "Noto Color Emoji"),
+        "{families:?}"
+    );
+    let failures = names(&without["outline_failures"]);
+    assert!(
+        failures.iter().any(|n| n == "Noto Color Emoji"),
+        "{failures:?}"
+    );
+    f.bench.stop().expect("the Bench stops");
+}

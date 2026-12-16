@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Downloads, once, the large files the tests serve from a Bench's local HTTP server, so that the
-# tests themselves need no network: every Runtime archive the built-in manifest names. Each file
-# is checked against its SHA-256; a file already in place with the right checksum is kept. The
-# files go where the tests look: YAL_TEST_ASSETS, else test-assets in Cargo's target directory.
+# tests themselves need no network: every Runtime archive the built-in manifest names, and every
+# font yal offers to download (docs/fonts.md). Each file is checked against its SHA-256; a file
+# already in place with the right checksum is kept. The files go where the tests look:
+# YAL_TEST_ASSETS, else test-assets in Cargo's target directory.
 #
 #   scripts/fetch-test-assets           the Runtime archives
 #   scripts/fetch-test-assets --line    and LINE's installer, for scripts/check-line
@@ -26,7 +27,8 @@ esac
 ASSETS="${YAL_TEST_ASSETS:-${CARGO_TARGET_DIR:-$PWD/target}/test-assets}"
 mkdir -p "$ASSETS"
 
-# One record per Runtime: `@@manifest id=... url=... sha256=...`. Neither field needs quotes.
+# One record per Runtime, `@@manifest id=... url=... sha256=...`, and per font yal offers,
+# `@@font-offer ... url=... sha256=...`. Neither field needs quotes.
 field() {
     sed -n "s/.* $1=\([^ ]*\).*/\1/p" <<<"$2"
 }
@@ -48,6 +50,10 @@ fetch() {
 }
 
 records=$(cargo run --quiet --locked -p yal -- runtime manifest)
+# `yal fonts` with a root of its own, so that it touches none of the caller's yal files.
+root=$(mktemp -d)
+records+=$'\n'$(YAL_ROOT="$root" cargo run --quiet --locked -p yal -- fonts | grep '^@@font-offer ')
+rm -rf "$root"
 while IFS= read -r record; do
     fetch "$(field url "$record")" "$(field sha256 "$record")"
 done <<<"$records"

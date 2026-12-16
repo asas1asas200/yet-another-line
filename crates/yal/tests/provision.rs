@@ -215,7 +215,14 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 5] = ["runtime", "prefix", "graphics", "input", "application"];
+const STEPS: [&str; 6] = [
+    "runtime",
+    "prefix",
+    "graphics",
+    "fonts",
+    "input",
+    "application",
+];
 
 /// The state of an Environment that Provisioning made ready, as `yal status` reports it.
 fn assert_ready(f: &Fixture) {
@@ -562,6 +569,11 @@ fn a_run_killed_while_setting_the_graphics_driver_is_finished_by_the_next() {
 #[test]
 fn a_run_killed_while_setting_the_input_style_is_finished_by_the_next() {
     kill_at("input");
+}
+
+#[test]
+fn a_run_killed_while_naming_the_fonts_is_finished_by_the_next() {
+    kill_at("fonts");
 }
 
 #[test]

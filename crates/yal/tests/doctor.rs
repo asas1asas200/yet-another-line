@@ -22,7 +22,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 /// Every Host check's code.
-const HOST: [&str; 14] = [
+const HOST: [&str; 15] = [
     "host/architecture",
     "host/c-library",
     "host/display",
@@ -36,6 +36,7 @@ const HOST: [&str; 14] = [
     "host/input-method",
     "host/xim",
     "host/ibus-xim",
+    "host/fonts",
     "host/disk-space",
 ];
 
@@ -184,6 +185,27 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
             Kind::Sway => "host/display",
         };
         for code in HOST {
+            if code == "host/fonts" {
+                // One finding for each language and one for the fonts kept from Wine; which
+                // fonts there are is this machine's own, as tests/fonts.rs, which sets them,
+                // proves both results.
+                let languages = findings(&run, code);
+                assert_eq!(
+                    languages.len(),
+                    yal::fonts::LANGUAGES.len() + 1,
+                    "{}",
+                    run.stdout
+                );
+                for record in languages {
+                    let result = get(record, "result");
+                    assert!(
+                        matches!(result, "passed" | "failed"),
+                        "{kind:?} {code}:\n{}",
+                        run.stdout
+                    );
+                }
+                continue;
+            }
             let result = get(finding(&run, code), "result");
             match code {
                 "host/optional-libraries" => assert!(
@@ -739,18 +761,17 @@ fn the_environment_checks_follow_provisioning() {
         .iter()
         .map(|r| (get(r, "step"), get(r, "result")))
         .collect();
-    assert_eq!(
-        steps,
-        [
-            ("runtime", "passed"),
-            ("prefix", "failed"),
-            ("graphics", "failed"),
-            ("input", "failed"),
-            ("application", "failed")
-        ],
-        "{}",
-        before.stdout
-    );
+    // Before Provisioning every step of the Stand-in's profile is needed but the Runtime's, in
+    // the order Provisioning applies them.
+    let profile = yal::profile::Profile::built_in("stand-in").expect("the Stand-in's profile");
+    let expected: Vec<(&str, &str)> = yal::provision::steps(&profile)
+        .iter()
+        .map(|step| {
+            let id = step.id();
+            (id, if id == "runtime" { "passed" } else { "failed" })
+        })
+        .collect();
+    assert_eq!(steps, expected, "{}", before.stdout);
     assert_result(
         &before,
         "environment/application",
