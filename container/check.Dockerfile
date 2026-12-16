@@ -87,6 +87,12 @@ RUN apt-get update \
         fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin \
     && rm -rf /var/lib/apt/lists/*
 
+# Fonts for the tests of what Wine's processes see (crates/yal/tests/fonts.rs): a colour emoji font,
+# which they must not see, and a monochrome one, which stands in for Windows' emoji fonts.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-symbola \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 
 ENTRYPOINT ["/usr/local/bin/as-caller"]
