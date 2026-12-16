@@ -9,6 +9,7 @@ pub mod bus;
 pub mod childenv;
 pub mod cli;
 pub mod codes;
+pub mod compatibility;
 pub mod compositor;
 pub mod config;
 pub mod control;

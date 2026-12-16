@@ -1,0 +1,131 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "yal's Compatibility list, schema 1",
+  "description": "Which versions of the applications yal runs work with which Runtimes, the Runtime yal recommends, and the newest yal. docs/compatibility.md explains each field. yal also refuses a list whose Runtimes repeat an identifier, whose recommended Runtime or version statuses name a Runtime it does not list, that names a version of one application twice, or whose publication time is no date; and it reads a list with fields this schema does not name, which a later list of the same schema may add.",
+  "type": "object",
+  "required": ["schema", "published", "recommended", "runtimes", "applications"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "description": "The format's version. A list of another schema is not read by a yal that knows only this one.",
+      "const": 1
+    },
+    "published": {
+      "description": "When the list was published, in UTC. Of two lists, the one published later is the newer.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "recommended": {
+      "description": "The identifier of the Runtime yal recommends, one of runtimes.",
+      "$ref": "#/definitions/runtimeId"
+    },
+    "runtimes": {
+      "description": "The Runtimes the list knows: Managed runtimes yal can install.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/runtime" }
+    },
+    "applications": {
+      "description": "By App profile identifier, the versions of that application the list knows.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/profileId" },
+      "additionalProperties": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/version" }
+      }
+    },
+    "yal": {
+      "description": "The newest yal and where to download it.",
+      "type": "object",
+      "required": ["version", "download"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "description": "Its version, MAJOR.MINOR.PATCH.",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$"
+        },
+        "download": {
+          "description": "The page a user downloads it from.",
+          "$ref": "#/definitions/https"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "runtimeId": {
+      "description": "A Runtime's identifier: lowercase letters, digits, dots and dashes; it becomes a directory's name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+    },
+    "profileId": {
+      "description": "An App profile's identifier: lowercase letters, digits and dashes.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "https": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^\\s\\u0000-\\u001f\\u007f\"<>\\\\^`{|}]+$"
+    },
+    "runtime": {
+      "type": "object",
+      "required": ["id", "wine", "url", "sha256", "size", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/runtimeId" },
+        "wine": {
+          "description": "The Wine version the build carries.",
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$"
+        },
+        "url": {
+          "description": "Where its archive is downloaded from.",
+          "$ref": "#/definitions/https"
+        },
+        "sha256": {
+          "description": "The archive's SHA-256, in lowercase hexadecimal.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "description": "The archive's size in bytes.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "unpacked": {
+          "description": "The total size of the files it unpacks to, in bytes.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "root": {
+          "description": "The one directory at the top of the archive.",
+          "type": "string",
+          "pattern": "^(?!\\.\\.?$)[0-9A-Za-z._+-]{1,128}$"
+        }
+      }
+    },
+    "version": {
+      "type": "object",
+      "required": ["version", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "description": "The application's version as its App profile reads it, exactly.",
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+        },
+        "status": {
+          "description": "By Runtime identifier: works, broken or untested. A Runtime not named here is untested with this version.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/runtimeId" },
+          "additionalProperties": { "enum": ["works", "broken", "untested"] }
+        },
+        "advisory": {
+          "description": "What a user of this version does while it is broken: update yal, switch to the recommended Runtime, or wait for a fix.",
+          "enum": ["update-yal", "switch-runtime", "wait"]
+        }
+      }
+    }
+  }
+}
