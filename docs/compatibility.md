@@ -120,3 +120,29 @@ resolves, so that only a mirror on the same machine answers it, as a Bench's loc
 the tests. Without one, its fetch fails at once and asks no resolver for the name
 (`docs/runtime.md`). The tests of a build without an address run on the static release build
 (`crates/yal/tests/compatibility.rs`, run by `scripts/check`).
+
+## The application's version
+
+The installed application's version is read as its App profile says (`docs/app-profile.md`), at
+every Session's start and end. A Supervisor reads it from the Prefix's registry files as it starts,
+as the last Session left them; once a start's first main window shows, or at once for a Session it
+adopts, it reads it again through the wine server, with Wine's own `reg query` (from outside the
+application's processes, ADR 0002, and marked as yal's own, so that it is no member of the
+Session): an application that updates itself as it starts, as LINE does, changes the value in the
+wine server first, and the files show the change only when the server writes them out. The start
+is answered once that read is done, so that the start's status, and the status after it, tell the
+version the Session runs. As the Session ends, when the wine server has written the registry out,
+the Supervisor reads the files again.
+
+Each change is a session log event, `event=version`, with `read` (`start` or `end`), the new
+`version`, the `previous` one, and what the list in use says of the new one (`compatibility`,
+`advisory`). The status the Supervisor publishes carries the version it read last; without a
+Supervisor, `yal status` reads the registry files.
+
+`yal status` reports what the list in use says of the installed version with the selected Runtime
+(`application.compatibility`: `works`, `broken`, `untested`, `unknown` when the version cannot be
+read, empty when nothing is installed), the advisory while it is broken (`application.advisory`),
+the newest yal the list names (`yal.newest`), and whether it is newer than the `yal` that reports
+the status (`yal.newer`): the Supervisor may be of another version. Doctor reports the same
+(`environment/compatibility`) and the list in use with its age (`environment/compatibility-list`,
+`docs/doctor.md`).

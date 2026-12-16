@@ -1,7 +1,8 @@
 //! The Compatibility list (ticket 28) at the command seam, in Benches whose local HTTP server
 //! stands in for the project's: what `yal compatibility fetch` and the Supervisor's daily fetch
 //! send, which lists they take and which they ignore, the setting that turns fetching off, the
-//! download page of a newer yal.
+//! download page of a newer yal, and, with the Stand-in on the pinned Runtime in both Bench kinds,
+//! the application's version as it is read at each Session's start and end and judged by the list.
 //!
 //! The development build fetches from an address under `.invalid` (`crates/yal/build.rs`), which
 //! only a mirror on this machine answers: the Bench's server, through `YAL_DOWNLOAD_MIRROR`. A
@@ -11,14 +12,14 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
-use common::fixture::{LONG, get};
-use common::stand_in::{eventually, finish};
+use common::fixture::{Fixture, LONG, get};
+use common::stand_in::{SOON, eventually, finish};
 use common::{Run, yal_binary};
 use serde_json::{Value, json};
 use yal::compatibility::{List, Time};
@@ -402,6 +403,8 @@ fn the_download_page_of_a_newer_yal_opens_in_the_browser_and_nothing_is_download
         "{}",
         run.stdout
     );
+    let status = s.yal(&["status"]);
+    assert_eq!(get(status.first("status"), "yal.newer"), "");
 
     let page = "https://yal.example/releases";
     s.serve(&list(
@@ -419,6 +422,10 @@ fn the_download_page_of_a_newer_yal_opens_in_the_browser_and_nothing_is_download
         ),
         ("99.0.0", "yes", page)
     );
+    let status = s.yal(&["status"]);
+    let status = status.first("status");
+    assert_eq!(get(status, "yal.newest"), "99.0.0");
+    assert_eq!(get(status, "yal.newer"), "yes");
 
     let run = s.yal(&["compatibility", "open-download-page"]);
     assert_eq!(run.status, 0, "{}", run.stdout);
@@ -440,6 +447,8 @@ fn the_download_page_of_a_newer_yal_opens_in_the_browser_and_nothing_is_download
     ));
     s.fetch();
     assert_eq!(get(&s.shown(), "newer"), "no");
+    let status = s.yal(&["status"]);
+    assert_eq!(get(status.first("status"), "yal.newer"), "no");
     s.bench.stop().expect("the Bench stops");
 }
 
@@ -497,4 +506,177 @@ fn a_release_build_given_no_address_never_fetches() {
     assert!(s.requests().is_empty(), "{:#?}", s.requests());
     assert!(!s.attempt_file().exists());
     s.bench.stop().expect("the Bench stops");
+}
+
+/// Writes the application's version into the registry of `f`'s Prefix through Wine, as an update
+/// that the application installs while it runs, or while it does not, would; marked as yal's own
+/// programs are, so that it is no member of the Session. Waits for the program, and for the wine
+/// server it started when no Session ran, so that the registry files have it.
+fn set_version(f: &Fixture, wine: &Path, version: &str) {
+    let key = format!("HKCU\\{}", f.profile.version.registry_key);
+    let mut command = f.bench.command(wine);
+    command
+        .args(["reg", "add", &key, "/v", &f.profile.version.registry_value])
+        .args(["/t", "REG_SZ", "/d", version, "/f"])
+        .env("WINEPREFIX", f.prefix())
+        .env("WINEDEBUG", "-all")
+        .env(yal::procs::PROVISIONING_MARK, "1");
+    let finished = finish(command, SOON);
+    assert!(finished.status.success(), "reg add: {}", finished.stdout);
+}
+
+/// The `session` records with `event=version` of the session logs, the earlier ones first.
+fn version_events(f: &Fixture) -> Vec<Record> {
+    let dir = f.root.join("state/logs/default");
+    let mut text = String::new();
+    for name in (1..10)
+        .rev()
+        .map(|i| format!("session.{i}.log"))
+        .chain(["session.log".to_owned()])
+    {
+        text.push_str(&fs::read_to_string(dir.join(name)).unwrap_or_default());
+    }
+    text.lines()
+        .filter_map(Record::parse)
+        .filter(|r| r.is("session") && r.get("event") == Some("version"))
+        .collect()
+}
+
+fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
+    let f = Fixture::new(kind);
+    let serve = |text: &str| {
+        let served = f.bench.www().join(LIST_PATH.trim_start_matches('/'));
+        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+        fs::write(served, text).expect("the list is served");
+    };
+    let list_requests = || {
+        f.bench
+            .recorded(Fake::Http)
+            .into_iter()
+            .filter(|r| r["path"] == LIST_PATH)
+            .count()
+    };
+    // The project says the Stand-in 1.0.0 works on the pinned Runtime, 2.0.0 does not and to wait
+    // for a fix, and nothing of 3.0.0.
+    serve(&list(
+        &after_built_in(3600),
+        json!([
+            { "version": "1.0.0", "status": { PINNED: "works" } },
+            { "version": "2.0.0", "status": { PINNED: "broken" }, "advisory": "wait" },
+        ]),
+        Some(("99.0.0", "https://yal.example/releases")),
+    ));
+    let provision = f.yal(&["provision"]);
+    assert_eq!(provision.status, 0, "{}", provision.stdout);
+    let wine = PathBuf::from(
+        f.yal(&["runtime", "list"])
+            .of_kind("runtime")
+            .into_iter()
+            .find(|r| get(r, "selected") == "yes")
+            .map(|r| get(r, "path").to_owned())
+            .expect("the selected Runtime"),
+    );
+
+    // The first Supervisor fetches the list as it starts.
+    f.succeed(&["start"]);
+    eventually("the Supervisor's fetch to end", || {
+        f.log()
+            .contains("event=compatibility outcome=updated")
+            .then_some(())
+    });
+    let status = f.status_until("yal.newest", "99.0.0");
+    assert_eq!(get(&status, "application.version"), "1.0.0");
+    assert_eq!(get(&status, "application.compatibility"), "works");
+    assert_eq!(get(&status, "application.advisory"), "");
+    assert_eq!(get(&status, "yal.newer"), "yes");
+
+    // The Stand-in updates itself: the new version takes effect as it starts again.
+    f.ask("update 2.0.0");
+    f.succeed(&["stop"]);
+    f.succeed(&["start"]);
+    // The status right after the start tells the version the Session runs.
+    let status = f.status();
+    assert_eq!(
+        (
+            get(&status, "application.version"),
+            get(&status, "application.compatibility"),
+            get(&status, "application.advisory")
+        ),
+        ("2.0.0", "broken", "wait"),
+        "{}",
+        status.to_line()
+    );
+    let events = version_events(&f);
+    let last = events.last().expect("the change was noted");
+    assert_eq!(
+        (
+            get(last, "read"),
+            get(last, "version"),
+            get(last, "previous"),
+            get(last, "compatibility"),
+            get(last, "advisory")
+        ),
+        ("start", "2.0.0", "1.0.0", "broken", "wait"),
+        "{}",
+        f.log()
+    );
+    // Only the first Supervisor of the day fetched.
+    assert_eq!(list_requests(), 1);
+
+    // An update installed while it runs is read as the Session ends, when the wine server has
+    // written the registry out.
+    set_version(&f, &wine, "3.0.0");
+    f.succeed(&["stop"]);
+    let last = version_events(&f).pop().expect("a change");
+    assert_eq!(
+        (
+            get(&last, "read"),
+            get(&last, "version"),
+            get(&last, "previous"),
+            get(&last, "compatibility")
+        ),
+        ("end", "3.0.0", "2.0.0", "untested"),
+        "{}",
+        f.log()
+    );
+    let status = f.status();
+    assert_eq!(get(&status, "application.version"), "3.0.0");
+    assert_eq!(get(&status, "application.compatibility"), "untested");
+    assert_eq!(get(&status, "application.advisory"), "");
+
+    // A version known not to work, written while no Session runs, is read from the registry
+    // files.
+    set_version(&f, &wine, "2.0.0");
+    eventually("the wine server to write the registry out", || {
+        yal::procs::of_prefix(&f.prefix()).is_empty().then_some(())
+    });
+    let status = f.status();
+    assert_eq!(get(&status, "application.compatibility"), "broken");
+    assert_eq!(get(&status, "application.advisory"), "wait");
+
+    // A day later, the next Supervisor fetches again: the same list is not newer.
+    let attempt_file = f.root.join("cache/compatibility/fetch.toml");
+    let attempt = fs::read_to_string(&attempt_file).expect("the attempt is noted");
+    let began = get_toml(&attempt, "began");
+    let day_before = Time(Time::parse(&began).expect("a time").0 - 86_400).to_string();
+    fs::write(&attempt_file, attempt.replace(&began, &day_before)).expect("rewritten");
+    f.succeed(&["start"]);
+    eventually("the Supervisor's fetch to end", || {
+        f.log()
+            .contains("event=compatibility outcome=not-newer")
+            .then_some(())
+    });
+    assert_eq!(list_requests(), 2);
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
+    the_version_is_read_as_each_session_starts_and_ends(Kind::X11);
+}
+
+#[test]
+fn the_version_is_read_as_each_session_starts_and_ends_in_a_sway_bench() {
+    the_version_is_read_as_each_session_starts_and_ends(Kind::Sway);
 }

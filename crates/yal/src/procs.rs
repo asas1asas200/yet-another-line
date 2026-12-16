@@ -11,7 +11,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// The variable Provisioning puts in the environment of every Wine process it starts, so that what
-/// it runs, and what an interrupted run of it left, is never taken for a Session.
+/// it runs, and what an interrupted run of it left, is never taken for a Session. The Supervisor's
+/// read of the application's version through the wine server carries it too: a program of yal's
+/// own beside the Session, not of it.
 pub const PROVISIONING_MARK: &str = "YAL_PROVISIONING";
 
 /// One process seen in the process table.

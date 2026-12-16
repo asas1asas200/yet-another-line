@@ -121,14 +121,25 @@ pub mod unread {
     }
 }
 
+/// What the Compatibility list says of the installed application's version, as the
+/// `application.compatibility` key reports it: the list's statuses, `unknown` when the version
+/// cannot be read, or nothing while the application is not installed.
+pub mod compatibility {
+    /// The version cannot be read, or the configuration that names the App profile.
+    pub const UNKNOWN: &str = "unknown";
+    /// Every value but none: the list's statuses, and unknown.
+    pub const ALL: [&str; 4] = ["works", "broken", "untested", UNKNOWN];
+}
+
 /// What a status stream remembers between looks, so it neither runs Wine nor reads the registry
-/// each time it looks: the Runtime's version by its loader's identity, and the user hive by its
-/// file's; and the connections to the X display and the session bus through which it asks after
-/// the tray.
+/// each time it looks: the Runtime's version by its loader's identity, the user hive by its
+/// file's, and the Compatibility list in use by the fetched copy's; and the connections to the X
+/// display and the session bus through which it asks after the tray.
 #[derive(Debug, Default)]
 pub struct Probe {
     runtime: runtime::Probe,
     hive: Option<(Identity, Hive)>,
+    list: Option<(Option<Identity>, crate::compatibility::InUse)>,
     display: Option<Display>,
     bus: Option<zbus::blocking::Connection>,
     /// The `notifications` key's value, and when it was told: it is asked again only after
@@ -141,16 +152,31 @@ const NOTIFICATIONS_AGAIN: Duration = Duration::from_secs(2);
 
 type Identity = (u64, u64, i64, i64, u64);
 
+/// What tells a file apart from what was there before: its device, inode, change of content and
+/// length. `None` when there is no file.
+fn identity(path: &Path) -> Option<Identity> {
+    let meta = fs::metadata(path).ok()?;
+    Some((
+        meta.dev(),
+        meta.ino(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.len(),
+    ))
+}
+
 impl Probe {
+    /// The Compatibility list in use, read again only when the fetched copy has changed.
+    fn list(&mut self, paths: &Paths) -> &crate::compatibility::InUse {
+        let now = identity(&crate::compatibility::kept_path(paths));
+        if self.list.as_ref().is_none_or(|(known, _)| *known != now) {
+            self.list = Some((now, crate::compatibility::in_use(paths)));
+        }
+        &self.list.as_ref().expect("read just now").1
+    }
+
     fn user_hive(&mut self, path: &Path) -> Option<&Hive> {
-        let meta = fs::metadata(path).ok()?;
-        let identity = (
-            meta.dev(),
-            meta.ino(),
-            meta.mtime(),
-            meta.mtime_nsec(),
-            meta.len(),
-        );
+        let identity = identity(path)?;
         if self.hive.as_ref().map(|(known, _)| *known) != Some(identity) {
             let hive = Hive::read(path).ok()?;
             self.hive = Some((identity, hive));
@@ -229,7 +255,7 @@ fn within<T: Send + 'static>(connect: fn() -> Result<T, String>) -> Option<T> {
 
 /// What is known of the Session when a status record is built: the Supervisor knows it; a command
 /// without one looks for itself ([`look`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionView {
     /// How many processes the Session has.
     pub members: usize,
@@ -249,6 +275,10 @@ pub struct SessionView {
     /// Whether a notification service serves the session bus ([`notifications`]), when the
     /// Supervisor tells it from a thread of its own; a command without a Supervisor asks itself.
     pub notifications: Option<&'static str>,
+    /// The installed application's version as the Supervisor read it as the Session started or
+    /// ended, `Some(None)` when it could not; `None` when no Supervisor tells it, and the version
+    /// is read from the registry the wine server last wrote.
+    pub version: Option<Option<String>>,
 }
 
 /// The Session as a command without a Supervisor sees it: from the process table and, while it
@@ -273,6 +303,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         tray: None,
         unread: None,
         notifications: None,
+        version: None,
     }
 }
 
@@ -310,9 +341,16 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
         (false, Some(false)) => state::NOT_INSTALLED,
         (false, None) => state::UNKNOWN,
     };
-    let version = match (&profile, installed) {
-        (Some(profile), Some(true)) => probe.version(&environment, profile),
-        _ => None,
+    // The Supervisor tells the version it read as the Session started or ended; without one,
+    // it is read from the registry as the wine server last wrote it.
+    let version = if installed != Some(true) {
+        None
+    } else if let Some(told) = &view.version {
+        told.clone()
+    } else {
+        profile
+            .as_ref()
+            .and_then(|profile| probe.version(&environment, profile))
     };
     let runtime = probe.runtime.fields(paths);
     let field = |name: &str| {
@@ -367,13 +405,35 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
             "notifications",
             view.notifications.unwrap_or_else(|| probe.notifications()),
         );
+    // The installed version as the Compatibility list in use judges it with the selected
+    // Runtime; nothing while nothing is installed.
+    let list = probe.list(paths);
+    let (judged, advisory) = match (&profile, installed, &version) {
+        (_, Some(false), _) => ("", ""),
+        (Some(profile), Some(true), Some(version)) => {
+            let verdict = list.list.verdict(
+                &profile.id,
+                version,
+                field("runtime.id").unwrap_or_default(),
+            );
+            (
+                verdict.status.name(),
+                verdict.advisory.map_or("", |a| a.name()),
+            )
+        }
+        _ => (compatibility::UNKNOWN, ""),
+    };
+    let newest = list.list.yal.as_ref().map(|y| y.version.clone());
     record = record
         .field("stamp", stamp)
         .field(
             "application.profile",
             profile.as_ref().map_or("", |p| p.id.as_str()),
         )
-        .field("application.version", version.unwrap_or_default());
+        .field("application.version", version.unwrap_or_default())
+        .field("application.compatibility", judged)
+        .field("application.advisory", advisory)
+        .field("yal.newest", newest.unwrap_or_default());
     for (key, value) in runtime {
         record = record.field(key, value);
     }

@@ -403,11 +403,20 @@ fn subscription(paths: &Paths, name: &str, wait: Duration) -> Result<Option<Reco
 /// A status record as this yal reports it, with whether the Supervisor that runs is of this
 /// yal's version (`supervisor.current`): `yes`, `no`, `unknown` when the record was read here
 /// without its answer, or empty when none runs. A Supervisor too old to name its version is of
-/// another one. Other records pass unchanged.
+/// another one. And whether the newest yal the Compatibility list names is newer than this one
+/// (`yal.newer`): `yes`, `no`, or empty when the list names none; this yal tells, since the
+/// Supervisor may be of another version. Other records pass unchanged.
 fn reported(mut record: Record, from_supervisor: bool) -> Record {
     if !record.is(kind::STATUS) {
         return record;
     }
+    let newest = record.get("yal.newest").unwrap_or_default().to_owned();
+    let newer = match newest.as_str() {
+        "" => "",
+        newest if crate::compatibility::newer_than_this(newest) => "yes",
+        _ => "no",
+    };
+    record.set("yal.newer", newer);
     let runs = record.get("supervisor") == Some("running");
     let version = record
         .get("supervisor.version")
@@ -695,5 +704,31 @@ mod tests {
         // Other records pass as they are.
         let other = Record::new("session").field("event", "started");
         assert_eq!(reported(other.clone(), true), other);
+    }
+
+    #[test]
+    fn the_status_says_whether_the_newest_yal_is_newer_than_this_one() {
+        let newer = |newest: Option<&str>, from_supervisor: bool| {
+            let mut record = status("running", Some("0.0.1+000000000000"));
+            if let Some(newest) = newest {
+                record.push("yal.newest", newest);
+            }
+            reported(record, from_supervisor)
+                .get("yal.newer")
+                .unwrap_or("absent")
+                .to_owned()
+        };
+        // This yal tells, whichever version the Supervisor that read the list is of.
+        for from_supervisor in [true, false] {
+            assert_eq!(newer(Some("999.0.0"), from_supervisor), "yes");
+            assert_eq!(
+                newer(Some(env!("CARGO_PKG_VERSION")), from_supervisor),
+                "no"
+            );
+            assert_eq!(newer(Some("0.0.0"), from_supervisor), "no");
+            // A list that names no yal, or a record of a Supervisor too old to say.
+            assert_eq!(newer(Some(""), from_supervisor), "");
+            assert_eq!(newer(None, from_supervisor), "");
+        }
     }
 }

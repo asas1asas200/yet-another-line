@@ -284,7 +284,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     let config = Config::load(paths)?;
     let environment = Environment::new(paths, name);
     let profile = environment.profile(&config);
-    let wine = runtime::selected(paths, &config)?.wine;
+    let selected = runtime::selected(paths, &config)?;
+    let (wine, runtime_id) = (selected.wine, selected.id);
     let timeout = start_timeout(&config);
     runtime_dir(paths)?;
     fs::create_dir_all(&environment.dir).map_err(|e| {
@@ -364,6 +365,14 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // Whether the daily fetch of the Compatibility list runs, as the setting is now; the fetch
     // reads the setting again each time it looks.
     log.write(&event(name, "compatibility").field("fetch", compatibility::fetching(paths)));
+    // The version as the registry files hold it now, as the last Session left it; an adopted
+    // Session's is read through its wine server at once.
+    let version = Version {
+        known: environment.installed_version(&profile),
+        reading: None,
+        read: false,
+        due: adopted,
+    };
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -372,6 +381,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         environment,
         profile,
         wine,
+        runtime_id,
         timeout,
         display,
         log,
@@ -398,6 +408,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         rules,
         bringing: None,
         compositor_quiet: None,
+        version,
         daily: compatibility::fetch::Daily::new(),
     };
     supervisor.run(&incoming);
@@ -653,6 +664,28 @@ fn write_record(stream: &mut UnixStream, record: &Record) -> std::io::Result<()>
 struct Starting {
     since: Instant,
     waiters: Vec<Sender<Record>>,
+    /// Whether its main window was seen: it is answered once the application's version has been
+    /// read through the wine server, and its time limit no longer counts.
+    seen: bool,
+}
+
+/// The installed application's version as the Supervisor knows it, read at every Session start and
+/// end (spec, Compatibility list and LINE's version): from the registry files as the Supervisor
+/// starts, as the last Session left them; through the wine server once a start's first main window
+/// shows, by when an application that updates itself as it starts, as LINE does, has done so, or
+/// at once for an adopted Session; and from the files again as the Session ends, when the wine
+/// server has written them out. Each change is noted in the session log with what the
+/// Compatibility list in use says of the new version.
+struct Version {
+    /// The version last read; `None` when it could not be read or nothing is installed.
+    known: Option<String>,
+    /// A read through the wine server under way.
+    reading: Option<Receiver<Result<Option<String>, String>>>,
+    /// Whether the Session's start was read.
+    read: bool,
+    /// Whether the start is to be read now, without waiting for a main window: for an adopted
+    /// Session.
+    due: bool,
 }
 
 /// What the thread that runs a stop reports.
@@ -691,6 +724,8 @@ struct Supervisor {
     environment: Environment,
     profile: Profile,
     wine: Option<PathBuf>,
+    /// The selected Runtime's identifier, by which the Compatibility list judges a version.
+    runtime_id: String,
     timeout: Duration,
     display: Option<Display>,
     log: SessionLog,
@@ -734,6 +769,8 @@ struct Supervisor {
     bringing: Option<Look>,
     /// Until when the Supervisor asks the compositor nothing, after a question it did not answer.
     compositor_quiet: Option<Instant>,
+    /// The application's version as read at the Session's start and end.
+    version: Version,
     /// The daily fetch of the Compatibility list.
     daily: compatibility::fetch::Daily,
 }
@@ -964,6 +1001,7 @@ impl Supervisor {
             tray: Some(tray),
             unread: Some(unread),
             notifications: Some(self.notifications.service.now()),
+            version: Some(self.version.known.clone()),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
         (record, members, windows)
@@ -1065,6 +1103,7 @@ impl Supervisor {
         self.children
             .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
         self.follow_notifications();
+        self.follow_version();
         if let Some(attempt) = self.daily.tick(&self.paths) {
             self.log.write(
                 &event(&self.name, "compatibility")
@@ -1090,18 +1129,32 @@ impl Supervisor {
         // and the status agree.
         let held =
             waiting && unmapped && held.is_ok_and(|held| held.iter().any(|window| !window.shown));
-        if windows.is_some_and(|w| w.main > 0) || held {
-            if !self.seen_main {
-                self.seen_main = true;
-                self.log.write(&event(&self.name, "window"));
+        let shown = windows.is_some_and(|w| w.main > 0) || held;
+        if let Some(starting) = &mut self.starting {
+            starting.seen |= shown;
+        }
+        // The Session's start is read once its first main window has shown, and the start is
+        // answered once it has been, whether the window still shows then or not, so that its
+        // status and the next one tell the version the Session runs.
+        let seen = self.starting.as_ref().is_some_and(|s| s.seen);
+        if (self.version.due || seen) && !self.version.read && self.version.reading.is_none() {
+            self.read_version();
+        }
+        if shown && !self.seen_main {
+            self.seen_main = true;
+            self.log.write(&event(&self.name, "window"));
+        }
+        if seen
+            && self.version.reading.is_none()
+            && let Some(starting) = self.starting.take()
+        {
+            self.log.write(&event(&self.name, "started"));
+            for waiter in starting.waiters {
+                let _ = waiter.send(record.clone());
+                let _ = waiter.send(event(&self.name, "started"));
             }
-            if let Some(starting) = self.starting.take() {
-                self.log.write(&event(&self.name, "started"));
-                for waiter in starting.waiters {
-                    let _ = waiter.send(record.clone());
-                    let _ = waiter.send(event(&self.name, "started"));
-                }
-            }
+        }
+        if shown {
             for (_, waiter) in self.showing.drain(..) {
                 let _ = waiter.send(record.clone());
                 let _ = waiter.send(event(&self.name, "shown"));
@@ -1136,7 +1189,7 @@ impl Supervisor {
                 );
                 return Flow::End;
             }
-            if starting.since.elapsed() >= self.timeout {
+            if !starting.seen && starting.since.elapsed() >= self.timeout {
                 let reason = format!(
                     "no main window within {} seconds ({START_TIMEOUT_SETTING})",
                     self.timeout.as_secs()
@@ -1575,7 +1628,9 @@ impl Supervisor {
                 self.starting = Some(Starting {
                     since: Instant::now(),
                     waiters: vec![waiter],
+                    seen: false,
                 });
+                self.version.read = false;
                 Flow::Continue
             }
             Err(failure) => {
@@ -1719,6 +1774,70 @@ impl Supervisor {
         }
     }
 
+    /// Reads the application's version through the wine server, on a thread of its own: Wine
+    /// takes a moment to answer, and the loop goes on meanwhile.
+    fn read_version(&mut self) {
+        self.version.due = false;
+        let Some(wine) = self.wine.clone() else {
+            self.version.read = true;
+            return;
+        };
+        let (answer, reading) = mpsc::channel();
+        let prefix = self.environment.prefix();
+        let probe = self.profile.version.clone();
+        std::thread::spawn(move || {
+            let _ = answer.send(session::read_version(&wine, &prefix, &probe));
+        });
+        self.version.reading = Some(reading);
+    }
+
+    /// Takes the answer of a read through the wine server, once it has come.
+    fn follow_version(&mut self) {
+        let Some(reading) = &self.version.reading else {
+            return;
+        };
+        let answer = match reading.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the read ended without an answer".into()),
+        };
+        self.version.reading = None;
+        self.version.read = true;
+        match answer {
+            Ok(version) => self.note_version(version, "start"),
+            Err(why) => self.log.write(
+                &event(&self.name, "version")
+                    .field("read", "start")
+                    .field("failed", why),
+            ),
+        }
+    }
+
+    /// Takes the version read at the Session's start or end (`read`): a change is noted in the
+    /// session log, with what the Compatibility list in use says of the new version, and the next
+    /// status tells it.
+    fn note_version(&mut self, version: Option<String>, read: &str) {
+        if version == self.version.known {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.version.known, version);
+        let mut record = event(&self.name, "version")
+            .field("read", read)
+            .field("version", self.version.known.as_deref().unwrap_or_default())
+            .field("previous", previous.as_deref().unwrap_or_default());
+        if let Some(version) = &self.version.known {
+            let verdict = compatibility::in_use(&self.paths).list.verdict(
+                &self.profile.id,
+                version,
+                &self.runtime_id,
+            );
+            record = record
+                .field("compatibility", verdict.status.name())
+                .field("advisory", verdict.advisory.map_or("", |a| a.name()));
+        }
+        self.log.write(&record);
+    }
+
     /// Lets go of the Environment, then sends the last status to every subscriber and the answers
     /// that wait for the end, and closes the log.
     fn end(&mut self) {
@@ -1729,6 +1848,9 @@ impl Supervisor {
         }
         let _ = fs::remove_file(&self.socket);
         self.locks = None;
+        // The Session has ended, and its wine server has written the registry out.
+        let version = self.environment.installed_version(&self.profile);
+        self.note_version(version, "end");
         let (last, _, _) = self.status();
         self.publish(&last);
         self.log.write(&event(&self.name, "supervisor-end"));

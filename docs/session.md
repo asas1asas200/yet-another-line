@@ -110,7 +110,21 @@ dropped. As it ends, the Supervisor removes its socket and releases its locks be
 closes the connections it has: a client whose request came too late gets no answer at all, and sends
 the request once more, to a new Supervisor.
 
-### The Compatibility list
+### The application's version and the Compatibility list
+
+The Supervisor reads the installed application's version at every Session's start and end
+(`docs/compatibility.md`): from the Prefix's registry files as it starts; through the wine server,
+with Wine's own `reg query`, once a start's first main window shows, or at once for a Session it
+adopts, since an application that updates itself as it starts, as LINE does, changes the value in
+the wine server long before the files show it; and from the files again as the Session ends, when
+the wine server has written them out. A start is answered once that read is done, so that its
+status and the next tell the version the Session runs; the start's time limit stops counting when
+its first main window shows. The read runs on a thread of its own, at most ten seconds, marked as
+yal's own like Provisioning's programs, so that it is never a member of the Session. Each change of
+the version is noted in the session log with what the Compatibility list in use says of the new
+one (`event=version read=start|end version=... previous=... compatibility=... advisory=...`), and
+the status the Supervisor publishes carries the version it read last; a read that failed is noted
+too (`event=version read=start failed=...`), without a path.
 
 As it starts, the Supervisor notes whether it fetches the Compatibility list (`event=compatibility
 fetch=on|off|unavailable`), and it fetches it at most once a day, as it starts and, while the
@@ -371,8 +385,8 @@ streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
 adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
-`window`, `started`, `show`, `compatibility`, `stop`, `ended`, `supervisor-end`), its status
-records as they change,
+`window`, `started`, `show`, `version`, `compatibility`, `stop`, `ended`, `supervisor-end`), its
+status records as they change,
 without `unread`, so that the log does not keep when messages arrived, `stop` records and errors: Structural signals only, never a window's title or a program's output
 (ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
 on in a new one that begins with `event=log-continued`, so the newest records are the ones kept.

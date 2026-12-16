@@ -171,6 +171,97 @@ pub fn launch(wine: &Path, environment: &Environment, profile: &Profile) -> Resu
     })
 }
 
+/// How long a read of the application's version through the wine server may take.
+const VERSION_TIME: Duration = Duration::from_secs(10);
+
+/// The installed application's version as the wine server of a running Session holds it, which
+/// the Prefix's registry files show only once the server writes them out: an application that
+/// updates itself as it starts, as LINE does, changes it in the server first. Wine's own
+/// `reg query` asks for it, from outside the application's processes (ADR 0002), marked as yal's
+/// own so that it is never taken for a member of the Session; its answer goes to an anonymous
+/// file, and it runs in a process group of its own that is ended whole when it does not answer in
+/// time. `None` when the value is not there. A failure says what failed in words of its own,
+/// without a path: it goes into the session log.
+pub fn read_version(
+    wine: &Path,
+    prefix: &Path,
+    probe: &crate::profile::VersionProbe,
+) -> Result<Option<String>, String> {
+    use std::io::{Read, Seek};
+    use std::os::unix::process::CommandExt;
+
+    let answer: std::fs::File =
+        rustix::fs::memfd_create("yal-version", rustix::fs::MemfdFlags::CLOEXEC)
+            .map_err(|e| format!("no file for the answer: {}", e.kind()))?
+            .into();
+    let mut command = childenv::wine_command(wine, prefix, "");
+    command
+        .args(["reg", "query"])
+        .arg(format!("HKCU\\{}", probe.registry_key))
+        .args(["/v", &probe.registry_value])
+        .env(procs::PROVISIONING_MARK, "1")
+        .stdout(
+            answer
+                .try_clone()
+                .map_err(|e| format!("no file for the answer: {}", e.kind()))?,
+        )
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Wine could not be started: {}", e.kind()))?;
+    let deadline = Instant::now() + VERSION_TIME;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) | Err(_) => {
+                if let Some(group) = Pid::from_raw(child.id() as i32) {
+                    let _ = rustix::process::kill_process_group(group, Signal::KILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "reg query did not answer within {} seconds",
+                    VERSION_TIME.as_secs()
+                ));
+            }
+        }
+    };
+    let mut answer = answer;
+    let mut text = String::new();
+    answer
+        .rewind()
+        .map_err(|e| format!("the answer could not be read: {}", e.kind()))?;
+    let _ = answer.take(64 * 1024).read_to_string(&mut text);
+    match status.code() {
+        Some(0) => Ok(value_in_answer(&text, &probe.registry_value)),
+        // `reg query` fails with 1 when the key or the value is not there.
+        Some(1) => Ok(None),
+        _ => Err(format!("reg query failed ({status})")),
+    }
+}
+
+/// The data of the text value `name` in what `reg query` printed: a line of the value's name,
+/// its type and its data, apart by spaces. Empty data is no value.
+fn value_in_answer(answer: &str, name: &str) -> Option<String> {
+    answer.lines().find_map(|line| {
+        let line = line.trim();
+        let rest = line.get(name.len()..)?;
+        if !line[..name.len()].eq_ignore_ascii_case(name) || !rest.starts_with([' ', '\t']) {
+            return None;
+        }
+        let rest = rest.trim_start();
+        let data = rest
+            .strip_prefix("REG_SZ")
+            .or_else(|| rest.strip_prefix("REG_EXPAND_SZ"))?;
+        if !data.is_empty() && !data.starts_with([' ', '\t']) {
+            return None;
+        }
+        Some(data.trim().to_owned()).filter(|v| !v.is_empty())
+    })
+}
+
 /// Asks the running application to show its window, the way its profile says.
 pub fn ask_to_show(
     wine: &Path,
@@ -342,5 +433,39 @@ pub fn stop(
         }
         signal_members(prefix, &left, Signal::KILL);
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::value_in_answer;
+
+    #[test]
+    fn the_version_is_read_from_what_reg_query_prints() {
+        // As Wine's `reg query` prints a value, lines ended by a carriage return.
+        let answer = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\YalStandIn\r\n    DisplayVersion    REG_SZ    1.2.3\r\n\r\n";
+        assert_eq!(
+            value_in_answer(answer, "DisplayVersion").as_deref(),
+            Some("1.2.3")
+        );
+        // The name as Windows matches it, without regard to case; data with spaces whole.
+        assert_eq!(
+            value_in_answer(
+                "    displayversion\tREG_EXPAND_SZ\t9.4 beta 2\r\n",
+                "DisplayVersion"
+            )
+            .as_deref(),
+            Some("9.4 beta 2")
+        );
+        // Another value whose name begins the same, another type, empty data, nothing at all.
+        for other in [
+            "    DisplayVersionOld    REG_SZ    1.0.0\r\n",
+            "    DisplayVersion    REG_DWORD    0x1\r\n",
+            "    DisplayVersion    REG_SZ\r\n",
+            "    DisplayVersion    REG_SZX    1.0.0\r\n",
+            "",
+        ] {
+            assert_eq!(value_in_answer(other, "DisplayVersion"), None, "{other:?}");
+        }
     }
 }
