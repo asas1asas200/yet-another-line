@@ -69,6 +69,7 @@
     "prefix": "Prefix",
     "graphics": "Graphics",
     "input": "Input style",
+    "fonts": "Fonts",
     "application": "Application",
     "line-runnable": "Signing"
   },
@@ -266,6 +267,14 @@
         "message": "The download page could not be opened.",
         "remedy": "Open the page named in the details in your web browser yourself."
       },
+      "fonts/no-such-offer": {
+        "message": "yal offers no font under that name.",
+        "remedy": "Choose one of the fonts the Display settings offer."
+      },
+      "fonts/download-failed": {
+        "message": "The font could not be downloaded.",
+        "remedy": "Check the network connection and any proxy settings, then try again. The download resumes where it stopped."
+      },
       "host/architecture": {
         "message": "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "remedy": "Use yal on a computer with a 64-bit x86 processor."
@@ -317,6 +326,10 @@
       "host/ibus-xim": {
         "message": "ibus runs without its XIM server, which the application needs to use it.",
         "remedy": "Start ibus with its XIM server, ibus-daemon --xim --daemonize --replace, unless the desktop starts ibus and its XIM server itself; then start the application again."
+      },
+      "host/fonts": {
+        "message": "No font covers a language the application shows, so its text in that language appears as boxes.",
+        "remedy": "Install a font for the language from your distribution's packages, or download one for the application in the Display settings. The application uses it from its next start."
       },
       "host/disk-space": {
         "message": "There is not enough free disk space to install what the application needs.",
@@ -443,6 +456,24 @@
         "over-the-spot": "Beside the text",
         "root": "In a window of its own"
       }
+    },
+    "display": {
+      "fontsHint": "The font that shows each language in the application, as yal sets it up each time the application starts.",
+      "languages": {
+        "zh-tw": "Chinese (Traditional)",
+        "zh-cn": "Chinese (Simplified)",
+        "ja": "Japanese",
+        "ko": "Korean",
+        "th": "Thai",
+        "emoji": "Emoji"
+      },
+      "noFont": "No font: its text shows as boxes",
+      "emojiFont": "{family}, in one colour",
+      "noEmojiFont": "No emoji font in one colour",
+      "offer": "No font covers {languages}. yal can download {name} for the application: it is kept with the application's files and installed nowhere else on this computer.",
+      "offerDetails": "{size} · {licence}",
+      "download": "Download",
+      "downloading": "Another font is downloading."
     }
   }
 }

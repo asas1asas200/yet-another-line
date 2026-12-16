@@ -47,6 +47,20 @@ export function noteApplicationState(state: string | undefined): void {
   }
 }
 
+/**
+ * Notes that a change that reaches the application only once it restarts was made under `key`,
+ * outside `yal config`, such as a font downloaded into the Environment: kept, as for a setting,
+ * only while the application runs.
+ */
+export function noteChangeAwaitingRestart(key: string): void {
+  if (applicationRuns) awaitingRestart.add(key)
+}
+
+/** Whether a change under `key` waits for the application to restart. */
+export function awaitsRestart(key: string): boolean {
+  return awaitingRestart.has(key)
+}
+
 export interface Setting {
   readonly state: SettingState
   /** Reads the value again. */

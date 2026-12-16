@@ -1,0 +1,182 @@
+import { reactive } from 'vue'
+import type { Adapter } from '../adapter/types'
+import { get, type YalRecord } from '../adapter/records'
+import { runCommand } from './yal'
+import type { Failure, ProgressView } from './flow'
+import { noteChangeAwaitingRestart } from './setting'
+
+/**
+ * The fonts as `yal fonts` reports them (`docs/fonts.md`): for each language the application
+ * shows, and for emoji, whether a font covers it and which one stands in for Windows' fonts, and
+ * the open-licence fonts yal offers to download into the Environment.
+ */
+export interface LanguageFont {
+  /** The language's tag (`zh-tw`, `zh-cn`, `ja`, `ko`, `th`), or `emoji`. */
+  language: string
+  /** `yes`, `no`, or `unknown` when fontconfig gave nothing. */
+  covered: string
+  /** The family that stands in, when one covers it. */
+  family: string | undefined
+  /** The offer that covers it, for a language. */
+  offer: string | undefined
+}
+
+export interface FontOffer {
+  id: string
+  name: string
+  /** Its size in bytes; undefined when the record carried no number. */
+  size: number | undefined
+  licence: string
+  /** Whether it is in the Environment already. */
+  downloaded: boolean
+}
+
+export interface FontsState {
+  /** The languages, in yal's order; empty until yal has reported them. */
+  languages: LanguageFont[]
+  /** Emoji; undefined until yal has reported it. */
+  emoji: LanguageFont | undefined
+  offers: FontOffer[]
+  /** True while `yal fonts` runs. */
+  loading: boolean
+  /** Why `yal fonts` failed; null when it did not. */
+  failure: Omit<Failure, 'activity'> | null
+  /** The offer being downloaded now, if any. */
+  downloading: string | null
+  /** The download's progress, once it has reported any. */
+  progress: ProgressView | null
+  /** The offer whose download failed last, with why. */
+  downloadFailure: { offer: string; failure: Omit<Failure, 'activity'> } | null
+}
+
+/** The key under which a downloaded offer waits for the application to restart. */
+export function restartKey(offer: string): string {
+  return `fonts.${offer}`
+}
+
+function languageOf(record: YalRecord): LanguageFont {
+  return {
+    language: get(record, 'language') ?? '',
+    covered: get(record, 'covered') ?? 'unknown',
+    family: get(record, 'family'),
+    offer: get(record, 'offer'),
+  }
+}
+
+function offerOf(record: YalRecord): FontOffer {
+  const size = Number(get(record, 'size') ?? '')
+  return {
+    id: get(record, 'id') ?? '',
+    name: get(record, 'name') ?? '',
+    size: Number.isFinite(size) && size > 0 ? size : undefined,
+    licence: get(record, 'licence') ?? '',
+    downloaded: get(record, 'downloaded') === 'yes',
+  }
+}
+
+export function createFonts(adapter: Adapter): {
+  state: FontsState
+  load(): Promise<void>
+  download(offer: string): Promise<boolean>
+} {
+  const state = reactive<FontsState>({
+    languages: [],
+    emoji: undefined,
+    offers: [],
+    loading: false,
+    failure: null,
+    downloading: null,
+    progress: null,
+    downloadFailure: null,
+  })
+
+  /** Takes in the `font` and `font-offer` records of one report, replacing the last. */
+  function collector(): { take(record: YalRecord): void; done(): void } {
+    const languages: LanguageFont[] = []
+    const offers: FontOffer[] = []
+    let emoji: LanguageFont | undefined
+    return {
+      take(record) {
+        if (record.kind === 'font') {
+          const font = languageOf(record)
+          if (font.language === 'emoji') emoji = font
+          else languages.push(font)
+        } else if (record.kind === 'font-offer') {
+          offers.push(offerOf(record))
+        }
+      },
+      done() {
+        state.languages = languages
+        state.emoji = emoji
+        state.offers = offers
+      },
+    }
+  }
+
+  function forget(): void {
+    state.languages = []
+    state.emoji = undefined
+    state.offers = []
+  }
+
+  return {
+    state,
+    async load() {
+      state.loading = true
+      state.failure = null
+      const report = collector()
+      try {
+        const { exitCode, error } = await runCommand(adapter, ['fonts'], report.take)
+        if (error || exitCode !== 0) {
+          state.failure = { error, exitCode }
+          forget()
+        } else {
+          report.done()
+        }
+      } catch {
+        state.failure = { error: null, exitCode: null }
+        forget()
+      }
+      state.loading = false
+    },
+    async download(offer) {
+      state.downloading = offer
+      state.progress = null
+      state.downloadFailure = null
+      const report = collector()
+      let downloaded = false
+      try {
+        const { exitCode, error } = await runCommand(
+          adapter,
+          ['fonts', 'download', offer],
+          (record) => {
+            if (record.kind === 'progress') {
+              const done = Number(get(record, 'done'))
+              const total = Number(get(record, 'total'))
+              state.progress = {
+                step: get(record, 'step') ?? 'download',
+                done: Number.isFinite(done) ? done : undefined,
+                total: Number.isFinite(total) && total > 0 ? total : undefined,
+              }
+            } else if (record.kind === 'font-downloaded') {
+              downloaded = true
+            } else {
+              report.take(record)
+            }
+          },
+        )
+        if (error || exitCode !== 0 || !downloaded) {
+          state.downloadFailure = { offer, failure: { error, exitCode } }
+        } else {
+          report.done()
+          noteChangeAwaitingRestart(restartKey(offer))
+        }
+      } catch {
+        state.downloadFailure = { offer, failure: { error: null, exitCode: null } }
+      }
+      state.downloading = null
+      state.progress = null
+      return state.downloadFailure === null
+    },
+  }
+}

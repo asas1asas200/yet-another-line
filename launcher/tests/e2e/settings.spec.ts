@@ -40,6 +40,39 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
 
+/** `yal fonts`: what shows a language, and for one none covers, the font yal offers. */
+const fontLine = (language: string, covered: string, family = '', offer = ''): string =>
+  `@@font language=${language} covered=${covered}${family ? ` family="${family}"` : ''}${offer ? ` offer=${offer}` : ''}`
+
+const offerLine = (
+  id: string,
+  name: string,
+  languages: string,
+  size: number,
+  downloaded = 'no',
+): string =>
+  `@@font-offer id=${id} name="${name}" languages=${languages} size=${size} licence="SIL Open Font License 1.1" licence.url=https://openfontlicense.org/ url=https://fonts.example/${id} sha256=${'0'.repeat(64)} downloaded=${downloaded}`
+
+/** The fonts of a computer with Chinese, Japanese and Korean fonts, an emoji font in one colour,
+ * and none for Thai. */
+const fonts = (
+  thai: string[] = [fontLine('th', 'no', '', 'noto-sans-thai')],
+  thaiDownloaded = 'no',
+): string[] => [
+  fontLine('zh-tw', 'yes', 'Noto Sans CJK TC', 'noto-sans-cjk'),
+  fontLine('zh-cn', 'yes', 'Noto Sans CJK SC', 'noto-sans-cjk'),
+  fontLine('ja', 'yes', 'Noto Sans CJK JP', 'noto-sans-cjk'),
+  fontLine('ko', 'yes', 'Noto Sans CJK KR', 'noto-sans-cjk'),
+  ...thai,
+  fontLine('emoji', 'yes', 'Symbola'),
+  offerLine('noto-sans-cjk', 'Noto Sans CJK', 'zh-tw,zh-cn,ja,ko', 19484784),
+  offerLine('noto-sans-thai', 'Noto Sans Thai', 'th', 37780, thaiDownloaded),
+]
+
+/** The fonts once Noto Sans Thai is in the Environment. */
+const fontsWithThai = (): string[] =>
+  fonts([fontLine('th', 'yes', 'Noto Sans Thai', 'noto-sans-thai')], 'yes')
+
 const compatibilityFetch = (value: string): string =>
   `@@config key=compatibility.fetch value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} restart=no`
 
@@ -110,6 +143,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get notifications.mode': { lines: [notificationsMode('popups')] },
       'config get compositor.rules': { lines: [compositorRules('true')] },
       'config get shadows.hide': { lines: [shadowsHide('true')] },
+      fonts: { lines: fonts() },
       paths: PATHS,
       ...responses,
     },
@@ -149,6 +183,12 @@ async function openInput(page: Page): Promise<void> {
   await openSettings(page)
   await page.getByTestId('tab-input').click()
   await expect(page.getByTestId('panel-input')).toBeVisible()
+}
+
+async function openDisplay(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-display').click()
+  await expect(page.getByTestId('panel-display')).toBeVisible()
 }
 
 async function chooseIn(page: Page, testId: string, title: string): Promise<void> {
@@ -705,6 +745,157 @@ for (const lang of LANGUAGES) {
       await expect(
         page.getByTestId('setting-input-method').locator('input[role="combobox"]'),
       ).toBeEnabled()
+    })
+
+    test('Display shows the font of each language, and offers one for a language none covers', async ({
+      page,
+    }) => {
+      await open(page, scenario())
+      await openDisplay(page)
+      const row = (language: string) => page.getByTestId(`font-${language}`)
+      await expect(row('zh-tw')).toContainText(t('settings.display.languages.zh-tw'))
+      await expect(row('zh-tw')).toContainText('Noto Sans CJK TC')
+      await expect(row('ja')).toContainText('Noto Sans CJK JP')
+      await expect(row('th')).toContainText(t('settings.display.languages.th'))
+      await expect(row('th')).toContainText(t('settings.display.noFont'))
+      await expect(row('emoji')).toContainText(
+        t('settings.display.emojiFont', { family: 'Symbola' }),
+      )
+      const offer = page.getByTestId('offer-noto-sans-thai')
+      await expect(offer).toContainText(
+        t('settings.display.offer', {
+          languages: t('settings.display.languages.th'),
+          name: 'Noto Sans Thai',
+        }),
+      )
+      await expect(offer.getByTestId('offer-details')).toHaveText(
+        t('settings.display.offerDetails', {
+          size: formatBytes(37780, lang.locale),
+          licence: 'SIL Open Font License 1.1',
+        }),
+      )
+      // The languages that have a font are offered nothing.
+      await expect(page.getByTestId('offer-noto-sans-cjk')).toHaveCount(0)
+      await expect(page.getByTestId('fonts-restart')).toHaveCount(0)
+    })
+
+    test('a font downloaded while the application runs shows its progress, then the font, and says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'fonts download noto-sans-thai': {
+            script: [
+              { out: '@@progress step=download done=18890 total=37780' },
+              { hold: 'download' },
+              { out: '@@progress step=download done=37780 total=37780' },
+              { out: '@@font-downloaded id=noto-sans-thai restart=yes' },
+              ...fontsWithThai().map((line) => ({ out: line })),
+            ],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openDisplay(page)
+      await page.getByTestId('offer-download').click()
+      await reached(page, 'download')
+      const progress = page.getByTestId('progress')
+      await expect(progress).toHaveAttribute('data-done', '18890')
+      await expect(progress).toHaveAttribute('data-total', '37780')
+      await release(page, 'download')
+      await expect(page.getByTestId('font-th')).toContainText('Noto Sans Thai')
+      await expect(page.getByTestId('offer-noto-sans-thai')).toHaveCount(0)
+      await expect(page.getByTestId('fonts-restart')).toHaveText(t('settings.restart'))
+      expect(await count(page, 'fonts download noto-sans-thai')).toBe(1)
+    })
+
+    test('a font downloaded while the application does not run says nothing of a restart', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'fonts download noto-sans-thai': {
+            lines: ['@@font-downloaded id=noto-sans-thai restart=yes', ...fontsWithThai()],
+          },
+        }),
+      )
+      await openDisplay(page)
+      await page.getByTestId('offer-download').click()
+      await expect(page.getByTestId('font-th')).toContainText('Noto Sans Thai')
+      await expect(page.getByTestId('fonts-restart')).toHaveCount(0)
+    })
+
+    test('a download that fails says why, and the font stays offered', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'fonts download noto-sans-thai': {
+            exitCode: 1,
+            lines: [
+              '@@error code=fonts/download-failed message="The font could not be downloaded." reason="the server answered 404"',
+            ],
+          },
+        }),
+      )
+      await openDisplay(page)
+      await page.getByTestId('offer-download').click()
+      await expect(page.getByTestId('offer-failure')).toContainText(
+        t('error.codes.fonts/download-failed.message'),
+      )
+      await expect(page.getByTestId('font-th')).toContainText(t('settings.display.noFont'))
+      await expect(page.getByTestId('offer-download')).toBeEnabled()
+    })
+
+    test('while yal looks at the fonts, Display says so and shows none yet', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          fonts: { script: [{ hold: 'fonts' }, ...fonts().map((line) => ({ out: line }))] },
+        }),
+      )
+      await openDisplay(page)
+      await reached(page, 'fonts')
+      await expect(page.getByTestId('fonts-loading')).toHaveText(t('settings.loading'))
+      await expect(page.getByTestId('font-zh-tw')).toHaveCount(0)
+      await release(page, 'fonts')
+      await expect(page.getByTestId('font-zh-tw')).toContainText('Noto Sans CJK TC')
+    })
+
+    test('a language whose font yal could not tell shows as unknown', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          fonts: {
+            lines: [
+              fontLine('zh-tw', 'unknown', '', 'noto-sans-cjk'),
+              fontLine('emoji', 'unknown'),
+              offerLine('noto-sans-cjk', 'Noto Sans CJK', 'zh-tw,zh-cn,ja,ko', 19484784),
+            ],
+          },
+        }),
+      )
+      await openDisplay(page)
+      await expect(page.getByTestId('font-zh-tw')).toContainText(t('settings.unknown'))
+      await expect(page.getByTestId('font-emoji')).toContainText(t('settings.unknown'))
+      await expect(page.getByTestId('offer-noto-sans-cjk')).toHaveCount(0)
+    })
+
+    test('fonts yal could not report say why', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          fonts: {
+            exitCode: 1,
+            lines: ['@@error code=internal/unexpected message="Something went wrong." reason="x"'],
+          },
+        }),
+      )
+      await openDisplay(page)
+      await expect(page.getByTestId('fonts-failure')).toContainText(
+        t('error.codes.internal/unexpected.message'),
+      )
+      await expect(page.getByTestId('font-zh-tw')).toHaveCount(0)
     })
 
     test('Notifications chooses how new messages announce themselves through yal config set', async ({
