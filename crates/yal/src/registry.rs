@@ -75,6 +75,15 @@ impl Hive {
             .get(&name.to_lowercase())
     }
 
+    /// Every value of a key, by lowercased name; none for a key the hive lacks.
+    pub fn values(&self, key: &str) -> impl Iterator<Item = (&str, &Value)> {
+        self.keys
+            .get(&key.trim_matches('\\').to_lowercase())
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| (name.as_str(), value))
+    }
+
     /// A text value.
     pub fn text(&self, key: &str, name: &str) -> Option<&str> {
         match self.value(key, name)? {
