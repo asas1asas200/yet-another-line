@@ -30,6 +30,8 @@ table may be written as `[name]` or inline.
 | `installer.timeout_seconds` | How long the install may take before it is counted as failed. |
 | `space.installer_bytes` | The disk space the installer takes at most while it is downloaded and run, in bytes. Doctor's disk check counts it in the download directory before Provisioning. |
 | `space.installed_bytes` | The disk space the installed application takes at most, in bytes, counted in the data directory. |
+| `files.program` | The application's program folders, by Windows paths (`%LOCALAPPDATA%\LINE\bin`): what Reinstall removes before it installs again (`docs/reset.md`). At least one; each lies below the folder its path starts from, never a whole folder of the user or drive `C:`. |
+| `files.data` | The application's data folders, by Windows paths (`%LOCALAPPDATA%\LINE\Data`): what Reinstall keeps byte for byte, so that the user stays logged in. None may lie in a program folder or hold one; a profile where one does is refused. Every path of `[files]` starts with `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%` or `C:` and has no `.`, `..` or `/` part, and paths are compared as the folders they name: `%LOCALAPPDATA%` is `C:\users\user\AppData\Local`, in any case. |
 | `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
 | `entry.arguments` | Its arguments. |
 | `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). |

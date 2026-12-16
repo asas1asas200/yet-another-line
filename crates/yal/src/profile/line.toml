@@ -33,6 +33,14 @@ installed_bytes = 400_000_000
 path = '%LOCALAPPDATA%\LINE\bin\LineLauncher.exe'
 arguments = []
 
+# What Reinstall replaces, and what it keeps byte for byte (docs/reset.md). confirmed 2026-12-16:
+# LINE's installer puts its programs in bin, as the entry point above. unconfirmed: that LINE keeps
+# its user's data, the login among it, in Data and not in bin; ticket 36 sees it with the test
+# account, through a Reinstall that leaves the account logged in.
+[files]
+program = ['%LOCALAPPDATA%\LINE\bin']
+data = ['%LOCALAPPDATA%\LINE\Data']
+
 # confirmed: LINE.exe and LineLauncher.exe run as the application. LineUpdater.exe and
 # LineConnector.exe ship beside them and may run; they are left out until ticket 15 confirms which
 # belong to a running Session.

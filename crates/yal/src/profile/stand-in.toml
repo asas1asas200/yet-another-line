@@ -26,6 +26,12 @@ installed_bytes = 10_000_000
 path = '%LOCALAPPDATA%\YalStandIn\bin\stand-in-launcher.exe'
 arguments = []
 
+# What Reinstall replaces, and what it keeps byte for byte (docs/reset.md): the installer puts the
+# Stand-in's programs in bin, and its data folder stands where an application keeps its user's.
+[files]
+program = ['%LOCALAPPDATA%\YalStandIn\bin']
+data = ['%LOCALAPPDATA%\YalStandIn\data']
+
 [processes]
 images = ["stand-in.exe", "stand-in-launcher.exe"]
 

@@ -51,7 +51,99 @@ pub struct Profile {
     pub tray: Vec<TrayState>,
     /// The disk space installing the application takes, which Doctor counts before Provisioning.
     pub space: Space,
+    /// The application's folders in the Prefix, by their Windows paths: what Reinstall replaces and
+    /// what it keeps.
+    pub files: Files,
 }
+
+/// The application's folders in the Prefix, by their Windows paths (ticket 30): each starts with
+/// `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%` or `C:`, and has no `.` or `..` part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Files {
+    /// Its programs: what Reinstall removes before it installs again. Each lies below the folder
+    /// its path starts from, and holds no data folder.
+    pub program: Vec<String>,
+    /// Its user's data: what Reinstall keeps byte for byte. None lies inside a program folder.
+    pub data: Vec<String>,
+}
+
+/// A folder of the Prefix by its Windows path, the user's folders written as the `C:` paths Wine
+/// gives them, in lower case, with its parts: two names of one folder give the same. `None` for a
+/// path that starts from no folder of the Prefix, or has a `.`, `..` or `/` in a part.
+fn normalized(path: &str) -> Option<(String, usize)> {
+    let lower = path.to_lowercase();
+    let user = format!(
+        r"c:\users\{}",
+        crate::environment::WINDOWS_USER.to_lowercase()
+    );
+    let (base, rest) = if let Some(rest) = lower.strip_prefix("%localappdata%") {
+        (format!(r"{user}\appdata\local"), rest)
+    } else if let Some(rest) = lower.strip_prefix("%appdata%") {
+        (format!(r"{user}\appdata\roaming"), rest)
+    } else if let Some(rest) = lower.strip_prefix("%userprofile%") {
+        (user, rest)
+    } else {
+        ("c:".to_owned(), lower.strip_prefix("c:")?)
+    };
+    if !rest.is_empty() && !rest.starts_with('\\') {
+        return None;
+    }
+    let parts: Vec<&str> = rest.split('\\').filter(|part| !part.is_empty()).collect();
+    if parts
+        .iter()
+        .any(|part| *part == "." || *part == ".." || part.contains(['/', ':']))
+    {
+        return None;
+    }
+    let mut whole = base;
+    for part in &parts {
+        whole.push('\\');
+        whole.push_str(part);
+    }
+    Some((whole, parts.len()))
+}
+
+/// Whether the normalized path `inner` is `outer` or lies inside it.
+fn within(inner: &str, outer: &str) -> bool {
+    inner == outer || inner.starts_with(&format!("{outer}\\"))
+}
+
+/// Checks the `[files]` section: every path is a folder of the Prefix, a program folder lies below
+/// the folder its path starts from, and no data folder lies in a program folder or holds one.
+fn check_files(files: &Files) -> Result<(), String> {
+    let mut programs = Vec::new();
+    for program in &files.program {
+        match normalized(program) {
+            Some((_, 0)) => {
+                return Err(format!(
+                    "files.program names {program:?}, a whole folder of the user or drive C:, \
+                     which Reinstall would remove"
+                ));
+            }
+            Some((path, _)) => programs.push(path),
+            None => return Err(format!("files.program names {program:?}, {NOT_A_FOLDER}")),
+        }
+    }
+    for data in &files.data {
+        let Some((path, _)) = normalized(data) else {
+            return Err(format!("files.data names {data:?}, {NOT_A_FOLDER}"));
+        };
+        if programs.iter().any(|program| within(&path, program)) {
+            return Err(format!(
+                "files.data names {data:?}, which lies in a program folder, which Reinstall removes"
+            ));
+        }
+        if programs.iter().any(|program| within(program, &path)) {
+            return Err(format!(
+                "files.data names {data:?}, which holds a program folder, which Reinstall removes"
+            ));
+        }
+    }
+    Ok(())
+}
+
+const NOT_A_FOLDER: &str = "which is no folder of the Prefix: it starts with %LOCALAPPDATA%, \
+                            %APPDATA%, %USERPROFILE% or C:, and has no `.`, `..` or `/` part";
 
 /// The disk space installing the application takes, at most, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +451,7 @@ impl Profile {
                 "windows",
                 "tray",
                 "space",
+                "files",
             ],
         )?;
         let id = text_of(root, "id")?;
@@ -409,6 +502,16 @@ impl Profile {
             installer: bytes("installer_bytes")?,
             installed: bytes("installed_bytes")?,
         };
+        let files = table(root, "files")?;
+        only(files, "[files]", &["program", "data"])?;
+        let files = Files {
+            program: texts(files, "program")?,
+            data: texts(files, "data")?,
+        };
+        if files.program.is_empty() {
+            return Err("files.program names no folder".into());
+        }
+        check_files(&files)?;
         let processes = table(root, "processes")?;
         only(processes, "[processes]", &["images"])?;
         let processes = texts(processes, "images")?;
@@ -436,6 +539,7 @@ impl Profile {
             windows: window_rules(root)?,
             tray: tray_states(root)?,
             space,
+            files,
             id,
         })
     }
@@ -957,6 +1061,71 @@ mod tests {
             (
                 good.replace("installer_bytes = 5_000_000\n", ""),
                 "space.installer_bytes",
+            ),
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = []",
+                ),
+                "files.program",
+            ),
+            (
+                good.replace(
+                    "data = ['%LOCALAPPDATA%\\YalStandIn\\data']",
+                    "data = ['%LOCALAPPDATA%\\yalstandin\\BIN\\Data']",
+                ),
+                "lies in a program folder",
+            ),
+            // The same folder by another name, and a data folder that holds a program folder.
+            (
+                good.replace(
+                    "data = ['%LOCALAPPDATA%\\YalStandIn\\data']",
+                    "data = ['C:\\users\\USER\\AppData\\Local\\YalStandIn\\bin\\data']",
+                ),
+                "lies in a program folder",
+            ),
+            (
+                good.replace(
+                    "data = ['%LOCALAPPDATA%\\YalStandIn\\data']",
+                    "data = ['%USERPROFILE%\\AppData']",
+                ),
+                "holds a program folder",
+            ),
+            // A whole folder of the user, a way out of the Prefix, and a folder of no known base.
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = ['%USERPROFILE%']",
+                ),
+                "a whole folder",
+            ),
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = ['C:\\']",
+                ),
+                "a whole folder",
+            ),
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin\\..\\..\\..\\..']",
+                ),
+                "no folder of the Prefix",
+            ),
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = ['%PROGRAMFILES%\\YalStandIn']",
+                ),
+                "no folder of the Prefix",
+            ),
+            (
+                good.replace(
+                    "program = ['%LOCALAPPDATA%\\YalStandIn\\bin']",
+                    "program = ['%LOCALAPPDATA%\\YalStandIn/bin']",
+                ),
+                "no folder of the Prefix",
             ),
             (
                 good.replace("max_thickness = 16", "max_thickness = -1"),
