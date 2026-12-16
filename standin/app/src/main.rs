@@ -57,7 +57,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
     WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
     WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -1106,11 +1106,12 @@ unsafe extern "system" fn popup_proc(
 
 // Shadow windows.
 
-/// Creates the four Shadow windows of `target`, hidden: borderless, layered, transparent to the
-/// pointer on Windows, owned by their window so they follow it, and disabled. `WS_EX_NOACTIVATE`
-/// alone does not keep Wine from activating one when another window closes (its choice of the
-/// next window to activate passes over disabled windows only), and an activated window becomes a
-/// managed one.
+/// Creates the four Shadow windows of `target`, hidden: borderless, layered, owned by their window
+/// so they follow it, and disabled. They take the pointer, as LINE's may to resize their window by
+/// its edge: Wine 11 gives a `WS_EX_TRANSPARENT` window an empty input shape, which a Shadow
+/// window of LINE's cannot be counted on to have. `WS_EX_NOACTIVATE` alone does not keep Wine from
+/// activating one when another window closes (its choice of the next window to activate passes
+/// over disabled windows only), and an activated window becomes a managed one.
 fn ensure_shadows(target: HWND) {
     if with(|s| s.shadows.contains_key(&(target as usize))) {
         return;
@@ -1122,7 +1123,7 @@ fn ensure_shadows(target: HWND) {
         // SAFETY: the class name outlives the call.
         *slot = unsafe {
             CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class.as_ptr(),
                 null(),
                 WS_POPUP | WS_DISABLED,

@@ -63,8 +63,10 @@ well under a second, and a test that looks for the installer's process every so 
   shows the main window and closes it. Under Wine's X11 driver they are override-redirect windows
   that keep the place they asked for.
 - **Shadow windows**: four borderless layered windows along the edges of the main window, of the
-  second window and of each Popup, 12 pixels wide, owned by their window, transparent to the pointer
-  on Windows, never activated and disabled, drawn as a gradient that is darkest next to the window.
+  second window and of each Popup, 12 pixels wide, owned by their window, taking the pointer as
+  LINE's may to resize their window by its edge (Wine 11 lets the pointer through a window with
+  `WS_EX_TRANSPARENT`, which LINE's cannot be counted on to have), never activated and disabled,
+  drawn as a gradient that is darkest next to the window.
   They follow their window's rectangle as Windows sees it and hide with it. Under Wine's X11 driver
   they are override-redirect and transient for their window; Wine leaves one unmapped while it lies
   wholly off the screen. They are disabled because Wine, choosing which window to activate when
