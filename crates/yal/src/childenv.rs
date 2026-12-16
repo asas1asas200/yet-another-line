@@ -207,22 +207,28 @@ pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
 const NOT_PASSED_TO_WINE: &[&str] = &["WINEARCH", "WINELOADER", "WINESERVER", "WINEDLLPATH"];
 
 /// The variables every Wine process of a Prefix gets: the Prefix, quiet debug output, Wine's menu
-/// builder off, so Wine writes no menu entries or file associations on the Host, and one Windows
-/// user ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it.
-/// `overrides` are further DLL overrides (`name,name=` form), put before the menu builder's.
+/// builder off, so Wine writes no menu entries or file associations on the Host, one Windows user
+/// ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it, and yal's
+/// font configuration once Provisioning has written it, so that no colour or bitmap-only font
+/// reaches Wine (docs/fonts.md). `overrides` are further DLL overrides (`name,name=` form), put
+/// before the menu builder's.
 pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsString)> {
     let overrides = if overrides.is_empty() {
         "winemenubuilder.exe=d".to_owned()
     } else {
         format!("{overrides};winemenubuilder.exe=d")
     };
-    vec![
+    let mut variables = vec![
         ("WINEPREFIX", prefix.as_os_str().to_owned()),
         ("WINEDEBUG", "-all".into()),
         ("WINEDLLOVERRIDES", overrides.into()),
         ("USER", WINDOWS_USER.into()),
         ("LOGNAME", WINDOWS_USER.into()),
-    ]
+    ];
+    if let Some(scope) = crate::fonts::scope_for(prefix) {
+        variables.push(("FONTCONFIG_FILE", scope.into_os_string()));
+    }
+    variables
 }
 
 /// A command for a Wine program (`wine`, `wineserver`) in `prefix`: the launch environment
@@ -411,6 +417,23 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn wine_gets_yals_font_configuration_once_provisioning_wrote_it() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let prefix = dir.path().join("prefix");
+        let has_scope =
+            |vars: &[(&'static str, OsString)]| vars.iter().any(|(n, _)| *n == "FONTCONFIG_FILE");
+        assert!(!has_scope(&wine_variables(&prefix, "")));
+        std::fs::write(dir.path().join("fonts.conf"), "<fontconfig/>").expect("the file");
+        let vars = wine_variables(&prefix, "");
+        assert!(vars.contains(&("FONTCONFIG_FILE", dir.path().join("fonts.conf").into())));
+        // A Prefix still being made, beside the Prefix, gets it too.
+        assert!(has_scope(&wine_variables(
+            &dir.path().join("prefix.partial-1"),
+            ""
+        )));
     }
 
     #[test]
