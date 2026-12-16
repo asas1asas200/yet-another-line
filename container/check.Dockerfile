@@ -80,5 +80,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends fuse3 \
     && rm -rf /var/lib/apt/lists/*
 
+# Input methods, for the tests that type through them (crates/yal/tests/input.rs): fcitx5 and
+# ibus, each with its pinyin engine.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
+
 ENTRYPOINT ["/usr/local/bin/as-caller"]
