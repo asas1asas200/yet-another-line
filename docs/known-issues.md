@@ -23,6 +23,8 @@ where their shadow should be. That shadow is a translucent margin inside the men
 only a compositor blends it with what lies beneath; yal cannot hide it without hiding the menu. (The
 shadow frames around LINE's other windows are windows of their own, which yal hides.)
 
-What to do: run a compositor, such as picom on i3. Desktops that composite by themselves, such as
-GNOME, KDE Plasma and sway, are expected to show the shadow as Windows does; that is not verified
-yet. (Ticket 36; seen with LINE 26.7.0.4043 in an i3 Bench.)
+What to do: run a compositor, such as picom on i3. Shown with LINE 26.7.0.4043: in an i3 Bench the
+menu's frame was black; with picom running (its `xrender` backend, no configuration), the same menu
+showed a soft grey shadow, without LINE being started again; in a sway Bench, sway composites by
+itself and the menu showed the shadow too. GNOME and KDE Plasma composite by themselves as well and
+are expected to show it the same way; they are not verified yet (ticket 34). (Ticket 36.)
