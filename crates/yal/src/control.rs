@@ -100,6 +100,9 @@ pub fn install_copy(paths: &Paths) -> Result<PathBuf, Failure> {
 /// neither does the end of the terminal or of the Launcher window: it outlives them.
 pub fn spawn_supervisor(paths: &Paths, name: &str) -> Result<Child, Failure> {
     let copy = install_copy(paths)?;
+    // The Supervisor opens the window from the tray by the AppImage noted, which a Wipe from the
+    // window removed with yal's data folder.
+    crate::appimage::note_running_image(paths);
     let mut command = childenv::command(&copy, std::iter::empty::<(&str, &str)>());
     command
         .args(["supervise", "--environment", name])

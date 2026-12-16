@@ -122,6 +122,30 @@ fn note(paths: &Paths, image: &Path) -> std::io::Result<()> {
     written
 }
 
+/// Notes the AppImage this yal runs from, when it runs from a mounted image, as the commands the
+/// Launcher window runs do: the image's runtime names the file (`APPIMAGE`) and where it mounted the
+/// image (`APPDIR`), and this program lies inside it. A Wipe from the window removes the note with
+/// yal's data folder; the next Supervisor's start, from the same window, makes it again, so that
+/// the tray can open the window. Nothing is said when it cannot be noted: the next start from the
+/// AppImage notes it.
+pub fn note_running_image(paths: &Paths) {
+    let (Some(dir), Some(image), Ok(exe)) = (
+        std::env::var_os("APPDIR"),
+        std::env::var_os("APPIMAGE"),
+        std::env::current_exe(),
+    ) else {
+        return;
+    };
+    if runs_from(&exe, Path::new(&dir)) {
+        let _ = note(paths, Path::new(&image));
+    }
+}
+
+/// Whether the program at `exe` lies inside the image mounted at `dir`.
+fn runs_from(exe: &Path, dir: &Path) -> bool {
+    dir.is_absolute() && exe.starts_with(dir) && exe != dir
+}
+
 /// The AppImage file yal was last started from, while a file is there.
 pub fn recorded(paths: &Paths) -> Option<PathBuf> {
     let path = PathBuf::from(OsString::from_vec(fs::read(record_path(paths)).ok()?));
@@ -161,4 +185,31 @@ fn exec(command: &mut Command) -> ExitCode {
         Path::new(command.get_program()).display()
     );
     ExitCode::from(127)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_inside_the_mounted_image_notes_it_and_one_outside_does_not() {
+        let mount = Path::new("/tmp/.mount_yalAbC");
+        assert!(runs_from(&mount.join("usr/bin/yal"), mount));
+        assert!(!runs_from(
+            Path::new("/home/someone/.local/share/yal/bin/yal"),
+            mount
+        ));
+        assert!(!runs_from(mount, mount));
+        assert!(!runs_from(Path::new("usr/bin/yal"), Path::new("usr")));
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let image = dir.path().join("Downloads/yal.AppImage");
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        fs::write(&image, "").unwrap();
+        // A Wipe removed the data folder: the note is made again, folder and all.
+        note(&paths, &image).unwrap();
+        assert_eq!(recorded(&paths).as_deref(), Some(image.as_path()));
+        assert!(note(&paths, Path::new("relative.AppImage")).is_err());
+    }
 }

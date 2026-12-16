@@ -134,6 +134,9 @@ help, it does three things before it runs anything:
   AppImage's process run from the copy and find the AppImage by it. The Supervisor runs it to open
   the Launcher window from the tray's menu (`docs/session.md`). An image unpacked and started
   directly has no file to note, and a question about yal (`--version`, `--help`) notes nothing.
+  The image's `yal` notes it too when it starts a Supervisor, as the commands of the window do, so
+  that a Wipe from the window, which removes the note with yal's data folder, does not leave the
+  tray without the window.
 - It passes the environment the AppImage was started with on in `YAL_LAUNCH_ENVIRONMENT`
   (`docs/session.md`), without the four variables of the runtime or any other whose value names
   the mounted image, which nothing could have set before the mount. Every program `yal` starts,
