@@ -89,6 +89,9 @@ well under a second, and a test that looks for the installer's process every so 
   does.
 - Started with `YAL_STANDIN_START_HIDDEN=1` in its environment, it shows only its tray icon, as an
   application started on login does; its main window comes when it is shown.
+- Started with `YAL_STANDIN_TRAY=double-click`, only a double click on its tray icon shows the main
+  window, as LINE's does; a single click is counted and does nothing else. A double click counts
+  in `tray_double_clicks` whatever the mode.
 
 ## The control interface
 
@@ -141,7 +144,7 @@ thread.
 `state` answers with `version`, `main` (`shown` or `hidden`), `second` (`none`, `shown` or
 `hidden`), `popups`, `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`,
 `unread` or `other`), `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that
-reached the icon through the tray), `menu` (whether
+reached the icon through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether
 the tray menu is open), `menu_last` (the last item chosen), `file_dialog` (whether it is open),
 `chosen` (the last file chosen), `text`, `title` and `links`.
 

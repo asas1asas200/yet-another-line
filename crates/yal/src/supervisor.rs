@@ -1577,12 +1577,27 @@ impl Supervisor {
             return;
         };
         self.log.write(&event(&self.name, "show"));
-        match session::ask_to_show(&wine, &self.environment, &self.profile) {
-            Ok(child) => {
+        let members: Vec<u32> = procs::members(&self.environment.prefix())
+            .iter()
+            .map(|p| p.pid)
+            .collect();
+        let asked = session::ask_to_show(
+            &wine,
+            &self.environment,
+            &self.profile,
+            self.display.as_ref(),
+            &members,
+        );
+        match asked {
+            Ok(session::Asked::Program(child)) => {
                 let asking = child.id();
                 self.children.push(child);
                 self.showing.push((Instant::now() + SHOW_TIME, waiter));
                 self.begin_look(Instant::now() + SHOW_TIME, Some(asking));
+            }
+            Ok(session::Asked::Clicked) => {
+                self.showing.push((Instant::now() + SHOW_TIME, waiter));
+                self.begin_look(Instant::now() + SHOW_TIME, None);
             }
             Err(failure) => {
                 let _ = waiter.send(failure.code.record(Some(&failure.reason)));

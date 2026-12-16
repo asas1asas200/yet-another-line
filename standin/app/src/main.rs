@@ -54,10 +54,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_ENDSESSION, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
-    WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT,
+    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER,
+    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP,
+    WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -129,6 +130,10 @@ struct State {
     look: draw::Look,
     tray_added: bool,
     tray_clicks: u32,
+    tray_double_clicks: u32,
+    /// Whether only a double click on its tray icon shows it, as LINE's does
+    /// (`YAL_STANDIN_TRAY=double-click`); a single click then does nothing.
+    tray_double_click_only: bool,
     links: u32,
     /// Whether it refuses the end of a Windows session, as a program with unsaved work does.
     refuse_end_session: bool,
@@ -174,6 +179,9 @@ impl State {
             look: draw::Look::Idle,
             tray_added: false,
             tray_clicks: 0,
+            tray_double_clicks: 0,
+            tray_double_click_only: std::env::var("YAL_STANDIN_TRAY").as_deref()
+                == Ok("double-click"),
             links: 0,
             refuse_end_session: false,
             menu_open: false,
@@ -418,11 +426,20 @@ unsafe extern "system" fn main_proc(
                 0
             }
             WM_TRAY => {
+                let double_click_only = with(|s| s.tray_double_click_only);
                 match low_word(lparam as usize) as u32 {
                     WM_LBUTTONUP => {
                         // Counted here only: a click that reached the icon through the tray.
                         with(|s| s.tray_clicks += 1);
-                        show_main();
+                        if !double_click_only {
+                            show_main();
+                        }
+                    }
+                    WM_LBUTTONDBLCLK => {
+                        with(|s| s.tray_double_clicks += 1);
+                        if double_click_only {
+                            show_main();
+                        }
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => open_menu(window),
                     _ => {}
@@ -1616,11 +1633,19 @@ fn state() -> Answer {
             s.tray_added,
         )
     });
-    let (version, links, tray_clicks, menu_open, menu_last, file_dialog_open, chosen) = with(|s| {
+    let (
+        version,
+        links,
+        (tray_clicks, tray_double_clicks),
+        menu_open,
+        menu_last,
+        file_dialog_open,
+        chosen,
+    ) = with(|s| {
         (
             s.version.clone(),
             s.links,
-            s.tray_clicks,
+            (s.tray_clicks, s.tray_double_clicks),
             s.menu_open,
             s.menu_last.clone(),
             s.file_dialog_open,
@@ -1646,6 +1671,7 @@ fn state() -> Answer {
         .text("tray", look.name())
         .flag("tray_icon", tray_added)
         .number("tray_clicks", tray_clicks)
+        .number("tray_double_clicks", tray_double_clicks)
         .flag("menu", menu_open)
         .text("menu_last", &menu_last)
         .flag("file_dialog", file_dialog_open)

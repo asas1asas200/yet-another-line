@@ -1,18 +1,25 @@
 //! The X display as yal sees it: the client windows of the display with their Structural signals
 //! (ADR 0006): process id, override-redirect, transient, mapped, place and size; and who holds the
 //! XEmbed tray selection. A window's title and pixels are never read here. Asked to, it asks a
-//! window to close, as the close button of its frame does.
+//! window to close, as the close button of its frame does, and double-clicks a tray icon, as a
+//! person does.
 //!
 //! Requests are sent in batches and their replies read afterwards, so a look at a display with a
 //! hundred windows costs a few round trips, not hundreds: the Supervisor looks often.
 
+use std::time::{Duration, Instant};
 use x11rb::connection::Connection;
 use x11rb::cookie::Cookie;
 use x11rb::errors::ReplyError;
+
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState, Window as XId,
+    AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ButtonPressEvent, ClientMessageEvent,
+    ConnectionExt as _, CreateWindowAux, EventMask, KeyButMask, MapState, PropMode, Window as XId,
+    WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 /// How many levels below the root windows are looked for: a window manager's frame holds the
 /// client window, and some frames are nested.
@@ -91,7 +98,16 @@ fn failed(e: impl std::fmt::Display) -> String {
 impl Display {
     /// Connects to the display `DISPLAY` names.
     pub fn open() -> Result<Self, String> {
-        let (conn, screen) = x11rb::connect(None).map_err(failed)?;
+        Self::connect(None)
+    }
+
+    /// Connects to the display of that name, such as `:1`.
+    pub fn open_on(name: &str) -> Result<Self, String> {
+        Self::connect(Some(name))
+    }
+
+    fn connect(name: Option<&str>) -> Result<Self, String> {
+        let (conn, screen) = x11rb::connect(name).map_err(failed)?;
         let root = conn
             .setup()
             .roots
@@ -268,6 +284,102 @@ impl Display {
     /// (`_XEMBED_INFO`), which are not windows of their own. A window that goes away while it is
     /// looked at is left out.
     pub fn windows(&self) -> Result<Vec<Window>, String> {
+        self.scan(false)
+    }
+
+    /// The icons that processes in `pids` docked in a tray (`_XEMBED_INFO`), wherever they are
+    /// embedded: in a tray of the desktop's, or in a Tray bridge's strip.
+    pub fn tray_icons(&self, pids: &[u32]) -> Result<Vec<Window>, String> {
+        Ok(self
+            .scan(true)?
+            .into_iter()
+            .filter(|icon| pids.contains(&icon.pid))
+            .collect())
+    }
+
+    /// Double-clicks `icon` with the left button at its middle, as a person does on an icon in a
+    /// tray: two presses and releases, stamped with the server's time, which the program takes
+    /// for one double click. The events name no root window, as the Tray bridge's clicks do, so
+    /// Wine places them where Windows believes the icon is.
+    pub fn double_click(&self, icon: &Window) -> Result<(), String> {
+        let time = self.server_time()?;
+        let (x, y) = (
+            i16::try_from(icon.width / 2).unwrap_or(0),
+            i16::try_from(icon.height / 2).unwrap_or(0),
+        );
+        let pressed = KeyButMask::from(0u16);
+        for (later, response_type, state) in [
+            (0, BUTTON_PRESS_EVENT, pressed),
+            (0, BUTTON_RELEASE_EVENT, KeyButMask::BUTTON1),
+            (1, BUTTON_PRESS_EVENT, pressed),
+            (1, BUTTON_RELEASE_EVENT, KeyButMask::BUTTON1),
+        ] {
+            let event = ButtonPressEvent {
+                response_type,
+                detail: 1,
+                sequence: 0,
+                time: time.wrapping_add(later),
+                root: x11rb::NONE,
+                event: icon.id,
+                child: x11rb::NONE,
+                root_x: 0,
+                root_y: 0,
+                event_x: x,
+                event_y: y,
+                state,
+                same_screen: true,
+            };
+            self.conn
+                .send_event(false, icon.id, EventMask::NO_EVENT, event)
+                .map_err(failed)?;
+        }
+        self.conn.flush().map_err(failed)
+    }
+
+    /// The server's time now, as it stamps a change to a property of a window of yal's own.
+    fn server_time(&self) -> Result<u32, String> {
+        let conn = &self.conn;
+        let atom = conn
+            .intern_atom(false, b"_YAL_TIME")
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?
+            .atom;
+        let window = conn.generate_id().map_err(failed)?;
+        conn.create_window(
+            0,
+            window,
+            self.root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_ONLY,
+            0,
+            &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+        )
+        .map_err(failed)?;
+        conn.change_property32(PropMode::APPEND, window, atom, AtomEnum::CARDINAL, &[])
+            .map_err(failed)?;
+        conn.flush().map_err(failed)?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let time = loop {
+            match conn.poll_for_event().map_err(failed)? {
+                Some(Event::PropertyNotify(e)) if e.window == window => break Some(e.time),
+                Some(_) => {}
+                None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                None => break None,
+            }
+        };
+        let _ = conn.destroy_window(window);
+        let _ = conn.flush();
+        time.ok_or_else(|| failed("the server did not tell its time"))
+    }
+
+    /// The client windows of the display, as [`Self::windows`] tells them: the icons docked in a
+    /// tray only, or every other.
+    fn scan(&self, docked_only: bool) -> Result<Vec<Window>, String> {
         let conn = &self.conn;
         // The tree, level by level.
         let mut all: Vec<XId> = Vec::new();
@@ -330,7 +442,7 @@ impl Display {
             else {
                 continue;
             };
-            if docked[i] {
+            if docked[i] != docked_only {
                 continue;
             }
             found.push(Window {

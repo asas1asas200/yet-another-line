@@ -89,6 +89,9 @@ pub struct Entry {
 pub enum Show {
     /// Run the entry point again; the application shows its existing window.
     StartAgain,
+    /// Double-click the application's tray icon, as a person does: for an application that a
+    /// second start does not show.
+    TrayDoubleClick,
 }
 
 /// Where the installed version is read: a value under `HKEY_CURRENT_USER`.
@@ -387,6 +390,7 @@ impl Profile {
         only(show, "[show]", &["method"])?;
         let show = match text_of(show, "method")?.as_str() {
             "start-again" => Show::StartAgain,
+            "tray-double-click" => Show::TrayDoubleClick,
             other => return Err(format!("show.method {other:?} is not known")),
         };
         let version = table(root, "version")?;
@@ -702,6 +706,20 @@ mod tests {
         for (facts, class) in cases {
             assert_eq!(p.classify(&facts), class, "{facts:?}");
         }
+    }
+
+    #[test]
+    fn line_is_shown_by_a_double_click_on_its_tray_icon() {
+        // A second start of LineLauncher does not show LINE's window; a double click on its tray
+        // icon does, as on Windows (LINE 26.7.0.4043, 2026-12-16).
+        assert_eq!(
+            Profile::built_in("line").unwrap().show,
+            Show::TrayDoubleClick
+        );
+        assert_eq!(
+            Profile::built_in("stand-in").unwrap().show,
+            Show::StartAgain
+        );
     }
 
     /// The windows real LINE 26.7.0.4043 showed in a Bench (2026-12-16), as X saw them.

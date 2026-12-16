@@ -262,14 +262,36 @@ fn value_in_answer(answer: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Asks the running application to show its window, the way its profile says.
+/// How the running application was asked to show its window.
+#[derive(Debug)]
+pub enum Asked {
+    /// By a program yal started, as a second start of the application.
+    Program(Child),
+    /// By a double click on its tray icon.
+    Clicked,
+}
+
+/// Asks the running application to show its window, the way its profile says. A double click
+/// goes to the tray icon of one of `members`, the Prefix's processes, on `display`.
 pub fn ask_to_show(
     wine: &Path,
     environment: &Environment,
     profile: &Profile,
-) -> Result<Child, Failure> {
+    display: Option<&Display>,
+    members: &[u32],
+) -> Result<Asked, Failure> {
     match profile.show {
-        Show::StartAgain => launch(wine, environment, profile),
+        Show::StartAgain => launch(wine, environment, profile).map(Asked::Program),
+        Show::TrayDoubleClick => {
+            let failed = |reason: String| Failure::new(codes::SESSION_SHOW_FAILED, reason);
+            let display = display.ok_or_else(|| failed("there is no X display".into()))?;
+            let icons = display.tray_icons(members).map_err(failed)?;
+            let icon = icons
+                .first()
+                .ok_or_else(|| failed("the application's tray icon is in no tray".into()))?;
+            display.double_click(icon).map_err(failed)?;
+            Ok(Asked::Clicked)
+        }
     }
 }
 
