@@ -477,9 +477,6 @@ fn type_natively_as(
     std::fs::read_to_string(&got).unwrap_or_default()
 }
 
-/// On sway: types a line into a native Wayland terminal of the test's own, which it opens on the
-/// workspace that has the focus, has `between` happen, and types [`TYPED`]; gives what the
-/// terminal read, line by line.
 /// wtype's arguments for typing `text` and Return, `delay` milliseconds between keys. Each run of
 /// wtype is a new virtual keyboard, and sway now and then loses the first key one sends: a Shift
 /// first, which types nothing, and a pause.
@@ -490,6 +487,9 @@ fn typing(text: &str, delay: u32) -> Vec<String> {
         .to_vec()
 }
 
+/// On sway: types a line into a native Wayland terminal of the test's own, which it opens on the
+/// workspace that has the focus, has `between` happen, and types [`TYPED`]; gives what the
+/// terminal read, line by line.
 fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
     let bench = &f.bench;
     let got = bench.dir().join("typed-around.txt");
