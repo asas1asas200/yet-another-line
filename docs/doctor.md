@@ -147,3 +147,19 @@ The application of the Environment's App profile: installed, and its version.
 - **Severity:** warning
 - **When it fails:** The application is not installed, or its version cannot be read.
 - **What to do:** Install it with `yal provision` or the Install button of the Launcher window.
+
+## `environment/compatibility`
+
+The installed application's version as the Compatibility list in use judges it with the selected Runtime (`docs/compatibility.md`): it fails for a version known not to work, with the list's advice; a version the list calls untested, or does not name, cannot be told.
+
+- **Severity:** warning
+- **When it fails:** The installed application's version is known not to work with the selected Runtime.
+- **What to do:** Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.
+
+## `environment/compatibility-list`
+
+The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether yal fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.
+
+- **Severity:** info
+- **When it fails:** The Compatibility list could not be brought up to date.
+- **What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.

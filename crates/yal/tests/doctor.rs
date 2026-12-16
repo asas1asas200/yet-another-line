@@ -37,11 +37,13 @@ const HOST: [&str; 11] = [
 ];
 
 /// Every Environment check's code.
-const ENVIRONMENT: [&str; 4] = [
+const ENVIRONMENT: [&str; 6] = [
     "environment/runtime",
     "environment/stamp",
     "environment/step",
     "environment/application",
+    "environment/compatibility",
+    "environment/compatibility-list",
 ];
 
 /// The address the Stand-in's profile downloads its installer from.
@@ -747,6 +749,20 @@ fn the_environment_checks_follow_provisioning() {
         get(finding(&before, "environment/application"), "profile"),
         "stand-in"
     );
+    // Nothing is installed for the Compatibility list to judge; the list is the one yal carries,
+    // and Doctor fetches nothing.
+    assert_result(
+        &before,
+        "environment/compatibility",
+        "skipped",
+        "is not installed",
+    );
+    assert_result(
+        &before,
+        "environment/compatibility-list",
+        "passed",
+        "the one this yal carries",
+    );
 
     let provision = f.run(f.command(&["provision"]));
     assert_eq!(provision.status, 0, "{}", provision.stdout);
@@ -766,6 +782,23 @@ fn the_environment_checks_follow_provisioning() {
     }
     assert_eq!(get(finding(&after, "environment/stamp"), "stamp"), "fresh");
     assert_eq!(findings(&after, "environment/step").len(), 4);
+    // The list this yal carries knows the Stand-in's version on the pinned Runtime.
+    let judged = finding(&after, "environment/compatibility");
+    let pin = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    assert_eq!(
+        (
+            get(judged, "status"),
+            get(judged, "runtime"),
+            get(judged, "version")
+        ),
+        ("works", pin.recommended.as_str(), "1.0.0"),
+        "{}",
+        after.stdout
+    );
+    assert_eq!(
+        get(finding(&after, "environment/compatibility-list"), "source"),
+        "built-in"
+    );
     let application = finding(&after, "environment/application");
     assert!(!get(application, "version").is_empty(), "{application:?}");
     assert!(

@@ -329,6 +329,20 @@ pub const CHECKS: &[Check] = &[
         packages: &[],
         run: environment::application,
     },
+    Check {
+        code: codes::ENVIRONMENT_COMPATIBILITY,
+        severity: Severity::Warning,
+        about: "The installed application's version as the Compatibility list in use judges it with the selected Runtime (`docs/compatibility.md`): it fails for a version known not to work, with the list's advice; a version the list calls untested, or does not name, cannot be told.",
+        packages: &[],
+        run: environment::compatibility,
+    },
+    Check {
+        code: codes::ENVIRONMENT_COMPATIBILITY_LIST,
+        severity: Severity::Info,
+        about: "The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether yal fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.",
+        packages: &[],
+        run: environment::compatibility_list,
+    },
 ];
 
 /// The `check` record of a finding.

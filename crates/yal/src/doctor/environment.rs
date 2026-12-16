@@ -1,6 +1,8 @@
-//! The Environment checks: the selected Runtime, the Prefix stamp, each Provisioning step's check
-//! and the application, all read without changing anything.
+//! The Environment checks: the selected Runtime, the Prefix stamp, each Provisioning step's check,
+//! the application, and the application's version against the Compatibility list in use, all read
+//! without changing anything.
 
+use crate::compatibility::{self, Status, Time, fetch};
 use crate::environment::{Selection, Stamp, stamp_state};
 use crate::provision::{self, Check, Step as _};
 use crate::runtime::manifest::{Entry, Manifest};
@@ -101,6 +103,121 @@ pub fn application(cx: &Context) -> Vec<Finding> {
         Check::Unknown(why) => Finding::unknown(why),
     };
     vec![finding.about("profile", profile.id.clone())]
+}
+
+/// The installed application's version as the Compatibility list in use judges it with the
+/// selected Runtime: works, broken (with the list's advice), or untested, which Doctor cannot
+/// tell either way.
+pub fn compatibility(cx: &Context) -> Vec<Finding> {
+    let survey = match cx.survey() {
+        Ok(survey) => survey,
+        Err(failure) => return vec![Finding::unknown(failure.reason.clone())],
+    };
+    let (environment, profile) = (&survey.environment, &survey.profile);
+    if application_check(survey) != Check::Satisfied {
+        return vec![
+            Finding::skipped(format!("{} is not installed", profile.name))
+                .about("profile", profile.id.clone()),
+        ];
+    }
+    let Some(version) = environment.installed_version(profile) else {
+        return vec![
+            Finding::unknown(format!("{}'s version cannot be read", profile.name))
+                .about("profile", profile.id.clone()),
+        ];
+    };
+    let runtime = &survey.runtime.id;
+    let verdict = compatibility::in_use(cx.paths)
+        .list
+        .verdict(&profile.id, &version, runtime);
+    let name = &profile.name;
+    let finding = match verdict.status {
+        Status::Works => Finding::passed(format!("{name} {version} works with {runtime}")),
+        Status::Broken => Finding::failed(match verdict.advisory {
+            Some(advisory) => format!(
+                "{name} {version} does not work with {runtime}; the Compatibility list advises: {}",
+                advisory.advice()
+            ),
+            None => format!(
+                "{name} {version} does not work with {runtime}, and the Compatibility list gives no advice"
+            ),
+        }),
+        Status::Untested if verdict.named => Finding::unknown(format!(
+            "{name} {version} has not been tested with {runtime}"
+        )),
+        Status::Untested => Finding::unknown(format!(
+            "the Compatibility list does not name {name} {version}"
+        )),
+    };
+    vec![
+        finding
+            .about("profile", profile.id.clone())
+            .about("version", version)
+            .about("runtime", runtime.clone())
+            .about("status", verdict.status.name())
+            .about("advisory", verdict.advisory.map_or("", |a| a.name())),
+    ]
+}
+
+/// The Compatibility list in use, its age and whether it can be brought up to date: it fails when
+/// the last fetch, with fetching on, received no list or one that cannot be used.
+pub fn compatibility_list(cx: &Context) -> Vec<Finding> {
+    let now = Time::now();
+    let in_use = compatibility::in_use(cx.paths);
+    let published = in_use.list.published;
+    let age = published.days_until(now);
+    let fetching = compatibility::fetching(cx.paths);
+    let attempt = fetch::last_attempt(cx.paths);
+    let source = match in_use.source {
+        compatibility::Source::BuiltIn => "the one this yal carries",
+        compatibility::Source::Fetched => "fetched from the project",
+    };
+    let list = format!(
+        "the list in use, {source}, was published at {published}, {age} {} ago",
+        if age == 1 { "day" } else { "days" }
+    );
+    let how = match (fetching, &attempt) {
+        ("unavailable", _) => "this build of yal fetches no list".to_owned(),
+        ("off", _) => "fetching is switched off".to_owned(),
+        ("unknown", _) => "whether fetching is on cannot be told".to_owned(),
+        (_, None) => "it has not been fetched yet".to_owned(),
+        (_, Some(attempt)) => match attempt.outcome {
+            Some(fetch::Outcome::Updated) => format!("it was fetched at {}", attempt.began),
+            Some(fetch::Outcome::NotNewer) => {
+                format!("the last fetch, at {}, found nothing newer", attempt.began)
+            }
+            Some(outcome) => format!(
+                "the last fetch, at {}, {}: {}",
+                attempt.began,
+                if outcome == fetch::Outcome::Failed {
+                    "failed"
+                } else {
+                    "received a list that cannot be used"
+                },
+                attempt.reason
+            ),
+            None => format!("a fetch began at {} and has not ended", attempt.began),
+        },
+    };
+    let failed = fetching == "on"
+        && attempt.as_ref().is_some_and(|a| {
+            matches!(
+                a.outcome,
+                Some(fetch::Outcome::Failed | fetch::Outcome::Unusable)
+            )
+        });
+    let text = format!("{list}; {how}");
+    let finding = if failed {
+        Finding::failed(text)
+    } else {
+        Finding::passed(text)
+    };
+    vec![
+        finding
+            .about("source", in_use.source.name())
+            .about("published", published.to_string())
+            .about("age", age.to_string()),
+    ]
 }
 
 /// What a new Prefix takes: about 630 MB for the pinned Runtime's 64-bit Prefix.

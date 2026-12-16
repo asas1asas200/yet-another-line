@@ -350,6 +350,18 @@ The application is not installed, or its version cannot be read.
 
 **What to do:** Install it with `yal provision` or the Install button of the Launcher window.
 
+### `environment/compatibility`
+
+The installed application's version is known not to work with the selected Runtime.
+
+**What to do:** Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.
+
+### `environment/compatibility-list`
+
+The Compatibility list could not be brought up to date.
+
+**What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.
+
 ## internal
 
 ### `internal/unexpected`

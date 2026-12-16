@@ -230,6 +230,12 @@ registry! {
     ENVIRONMENT_APPLICATION: "environment/application" =>
         "The application is not installed, or its version cannot be read.",
         "Install it with `yal provision` or the Install button of the Launcher window.";
+    ENVIRONMENT_COMPATIBILITY: "environment/compatibility" =>
+        "The installed application's version is known not to work with the selected Runtime.",
+        "Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.";
+    ENVIRONMENT_COMPATIBILITY_LIST: "environment/compatibility-list" =>
+        "The Compatibility list could not be brought up to date.",
+        "Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

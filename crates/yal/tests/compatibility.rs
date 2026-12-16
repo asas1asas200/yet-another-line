@@ -644,15 +644,62 @@ fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
     assert_eq!(get(&status, "application.compatibility"), "untested");
     assert_eq!(get(&status, "application.advisory"), "");
 
-    // A version known not to work, written while no Session runs, is read from the registry
-    // files.
+    // Doctor tells the version's status and the list's age.
+    let doctor = f.yal(&["doctor"]);
+    let finding = |code: &str| -> Record {
+        doctor
+            .of_kind("check")
+            .into_iter()
+            .find(|r| get(r, "code") == code)
+            .unwrap_or_else(|| panic!("no {code} in:\n{}", doctor.stdout))
+            .clone()
+    };
+    let version = finding("environment/compatibility");
+    assert_eq!(get(&version, "result"), "unknown", "{}", version.to_line());
+    assert_eq!(get(&version, "status"), "untested");
+    assert_eq!(get(&version, "version"), "3.0.0");
+    assert_eq!(get(&version, "runtime"), PINNED);
+    let list_check = finding("environment/compatibility-list");
+    assert_eq!(
+        get(&list_check, "result"),
+        "passed",
+        "{}",
+        list_check.to_line()
+    );
+    assert_eq!(get(&list_check, "source"), "fetched");
+    assert_eq!(get(&list_check, "published"), after_built_in(3600));
+    let age = List::built_in()
+        .published
+        .days_until(Time::now())
+        .to_string();
+    assert_eq!(get(&list_check, "age"), age);
+
+    // A version known not to work fails Doctor's check with the list's advice.
     set_version(&f, &wine, "2.0.0");
     eventually("the wine server to write the registry out", || {
         yal::procs::of_prefix(&f.prefix()).is_empty().then_some(())
     });
+    let doctor = f.yal(&["doctor"]);
+    let version = doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/compatibility")
+        .expect("the check")
+        .clone();
+    assert_eq!(
+        (
+            get(&version, "result"),
+            get(&version, "status"),
+            get(&version, "advisory")
+        ),
+        ("failed", "broken", "wait"),
+        "{}",
+        version.to_line()
+    );
+    assert!(get(&version, "finding").contains("wait for a fix"));
+    assert_ne!(get(&version, "remedy"), "");
     let status = f.status();
     assert_eq!(get(&status, "application.compatibility"), "broken");
-    assert_eq!(get(&status, "application.advisory"), "wait");
 
     // A day later, the next Supervisor fetches again: the same list is not newer.
     let attempt_file = f.root.join("cache/compatibility/fetch.toml");
