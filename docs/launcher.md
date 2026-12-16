@@ -102,8 +102,10 @@ files, and changes no other tab's file and no shared component; the browser test
 tabs the same way. A tab without content says its settings are not available yet. A unit test
 fails for a content file whose name matches no tab.
 
-Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`, nothing
-else (`launcher/src/composables/setting.ts`). The control shows the value yal reported; while it
+Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`
+(`launcher/src/composables/setting.ts`); the Files tab also reads `yal folders`, shares a folder
+with `yal folders share`, which picks its drive letter, and stops sharing one with `yal config
+unset`. The control shows the value yal reported; while it
 is read or written the control is disabled, says so, and its tooltip says why. A change yal
 refuses keeps the old value and shows the error code's translated message beside the control. A
 change whose record says `restart=yes`, made while the application runs, shows beside the control
@@ -163,6 +165,20 @@ language no font covers it offers the font yal can download for the application,
 licence, and a button that runs `yal fonts download`, its progress shown as it comes; a download
 that fails says why below the offer. A font downloaded while the application runs says it takes
 effect when the application restarts. While `yal fonts` runs, the tab says it is loading.
+
+Files holds the Shared folders, as `yal folders` reports them (`docs/folders.md`), under one
+sentence that says they keep things tidy and are not a security boundary. Each of Desktop,
+Documents, Downloads, Pictures and Videos has a switch, `folders.<name>`, with the Host folder it is
+while shared, or a sentence that says the application keeps a folder of its own: not shared, not
+named by the user-directory settings, not there, the computer's root folder, or inside the
+application's own folders; and, when the application's own files in it were set aside, where they
+are now. Below them, the folders shared as drives, each with its letter, its path or why the
+application has no drive for it, and a button that stops sharing it (`yal config unset`), and a
+field for the full path of another folder with a button that shares it (`yal folders share`, which
+picks the letter); the button is disabled, and says why, until the field holds a full path other
+than the root. A change made while the application runs says it takes effect when the application
+restarts. A list `yal folders` could not give, or a change yal refused, says why, and a list that
+failed shows no folder.
 
 ## Words
 

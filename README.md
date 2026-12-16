@@ -121,7 +121,7 @@ The record format every command reports in is described in `docs/records.md`, th
 is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, the Compatibility list in
 `docs/compatibility.md`, Provisioning in `docs/provisioning.md`, Sessions and the Supervisor in
 `docs/session.md`, input methods in `docs/input.md`, fonts in `docs/fonts.md`, the display scale in
-`docs/scale.md`, links in `docs/handoff.md`, App profiles in `docs/app-profile.md`, the Stand-in in
+`docs/scale.md`, links in `docs/handoff.md`, Shared folders in `docs/folders.md`, App profiles in `docs/app-profile.md`, the Stand-in in
 `docs/stand-in.md`, Benches in `docs/bench.md`, the AppImage in `docs/appimage.md`, and
 Fresh-install runs in `docs/fresh-install.md`. What does not work as on Windows, and what to do
 about it, is in `docs/known-issues.md`.

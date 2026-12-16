@@ -59,11 +59,11 @@ not even a file's time.
 | `input` | Wine asks the input method in the input style the settings choose, whichever input method runs (`docs/input.md`): over-the-spot unless `input.style` names root. | Sets `HKCU\Software\Wine\X11 Driver` `InputStyle` to `overthespot` or `root`. |
 | `scale` | The Prefix's DPI is the scale `display.scale` names, or yal's guess at what the desktop wants, made once for the run (`docs/scale.md`). | Sets `HKCU\Control Panel\Desktop` `LogPixels` to 96 times the percentage over 100. |
 | `handoff` | Wine hands the links the application opens to yal's handler, `<data>/bin/yal-open-url`, as it is to be written now, and Wine's browser list names it alone (`docs/handoff.md`). | Writes the handler, then sets `Browsers` and `Mailers` under `HKCU\Software\Wine\WineBrowser` to its path. |
+| `folders` | The Prefix's Shared folders are as the settings say (`docs/folders.md`): no drive leads to the Host's root and Wine's shell lists no `/` among its places; Desktop, Documents, Downloads, Pictures and Videos of the Prefix's Windows user are links to the Host's user directories while shared and those are there, folders of the Prefix's own otherwise; each folder shared as a drive has its drive; and no drive yal made earlier is left that no setting names. | Removes the drives that lead to `/`; makes each personal folder a link or a folder of its own, renaming a folder of its own that holds files rather than emptying it, never touching what a link leads to; makes and removes the drives, recording the letters it made in `<environment>/shared-drives`; and removes Wine's `/` place with one `reg import`. |
 | `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
 | `line-runnable` | LINE's profile only (ticket 14, ADR 0008): the Runtime's libraries are signed with yal's certificate, the Prefix's copy of a library LINE checks (`system32\crypt32.dll`) is the Runtime's signed file, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with `osslsigncode`; puts them in place of the Prefix's copies that differ, which Wine made when it made the Prefix, before the signing, leaving alone any file without Wine's builtin mark, such as a native library installed into the Prefix; imports the certificate into the Prefix's Root store with the Runtime's `certutil`; and creates LINE's data folder. Needs `osslsigncode` and `openssl`. |
 
-Later tickets add their steps (Shared folders, desktop entry) to the
-same list, in the order the spec gives.
+Later tickets add their steps (desktop entry) to the same list, in the order the spec gives.
 
 ## The Prefix and the Host
 
@@ -83,9 +83,11 @@ Making a Prefix, Wine links its personal folders (Desktop, Documents, Downloads,
 Videos, Templates) to the Host's folders of the same purpose, which it finds through the home
 directory, and then writes into them (`Pictures/Screenshots`). So `wineboot` makes the Prefix with
 an empty home of its own, and the Prefix's personal folders are folders inside it; any link to a
-place outside the Prefix that is left all the same is turned into a folder. An installer's
-desktop shortcut therefore stays in the Prefix. Which folders are shared with the Host is the
-Shared folders step's to decide (ticket 25).
+place outside the Prefix that is left all the same is turned into a folder. Which folders are
+shared with the Host is the `folders` step's to decide: it links those the settings share
+(`docs/folders.md`). An installer's desktop shortcut stays in the Prefix all the same: the
+`application` step runs the installer with the personal folders made folders of the Prefix's own
+for the time it runs, removes the shortcuts it left there, and links them again.
 
 Every Wine process yal starts in a Prefix runs as one Windows user, `user` (`USER` and `LOGNAME`
 are set to it), whoever runs yal. Wine names the user's profile, `C:\users\NAME`, where the
@@ -175,4 +177,4 @@ maintainer-supplied step is in place (ticket 14, ADR 0008). `yal status` reports
 | `provision/install-failed` | The installer failed, did not finish within the profile's time limit, or its programs did not end within two minutes after it. |
 | `provision/prefix-busy` | The application runs, or Wine programs an interrupted run left in the Prefix did not end within twenty seconds. |
 | `provision/step-unsatisfied` | A step was applied, and its check still finds it needed. |
-| `provision/environment-unwritable` | The Environment's directory, its stamp or its lock could not be written. |
+| `provision/environment-unwritable` | The Environment's directory, its stamp or its lock could not be written, or the Shared folders' links, their record, or the folders set aside for the installer. |

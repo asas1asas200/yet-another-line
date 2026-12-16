@@ -59,3 +59,20 @@ log notes each refusal by its kind, `mailto` or `file`.
 
 What to do: open the file from its folder with the Host's own programs; for a mail address, copy it
 into your mail program. (Ticket 26.)
+
+## Files outside the Shared folders still reach the application
+
+The Shared folders keep the application's dialogs tidy; they do not keep it from the rest of the
+Host's files. A Windows program can open any Host path through Wine's own names, `\\?\unix\`
+followed by the path, and a file dragged onto the application arrives as such a path and opens,
+from outside the Shared folders as from inside them, as Wine names a dropped file through drives
+only and the personal folders are links inside drive C:: all of it was seen with the Stand-in
+(`docs/folders.md`). The Files settings say so in one sentence. (Ticket 25.)
+
+## A shortcut the application writes while it runs lands on the Host's desktop
+
+The installer runs with folders of the Prefix's own, so the desktop shortcut it writes stays out
+of the Host's desktop (`docs/folders.md`). While the application runs, its Desktop folder leads to
+the Host's desktop when it is shared: a shortcut the application writes then, as an updater may,
+lands there, as a Windows shortcut no Linux desktop opens. yal removes nothing from a Host folder.
+What to do: delete it; or stop sharing Desktop in the Files settings. (Ticket 25.)
