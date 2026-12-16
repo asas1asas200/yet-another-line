@@ -81,8 +81,10 @@ min_thickness = 32
 # Tray rules, from LINE 26.7.0.4043's icon as a Bench showed it (2026-12-16): LINE's classic green
 # square (#00c300) with a white bubble, and a red dot at the bottom right while something is
 # unread. While LINE starts, and while it is logged out, the square is grey (#bcbcbc), which no
-# rule matches: the state is unknown then, and so is whether something is unread. Still to be
-# confirmed through the Tray bridge, which reads the icon itself (ticket 36).
+# rule matches: the state is unknown then, and so is whether something is unread. confirmed
+# 2026-12-16 through the Tray bridge, which reads the icon itself (ticket 36): unread was yes about
+# a second after a message and no half a second after the chat was opened. The grey square is not
+# checked through it yet.
 [[tray]]
 state = "unread"
 unread = "yes"
