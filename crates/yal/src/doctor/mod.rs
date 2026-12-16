@@ -183,6 +183,22 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// yal's guess at the desktop's scale, from the display Doctor opened within its time limit,
+    /// made once: the Environment's scale step, which Doctor checks too, takes the same one.
+    pub fn scale_guess(&self) -> crate::scale::Guess {
+        let guess = || crate::scale::guess(&crate::scale::facts(self.display_for_checks()));
+        match self.survey() {
+            Ok(survey) => *survey.scale_guess.get_or_init(guess),
+            Err(_) => guess(),
+        }
+    }
+
+    /// The X display Doctor opened within its time limit, for the checks that ask it more; `None`
+    /// when it did not answer.
+    pub fn display_for_checks(&self) -> Option<&crate::x11::Display> {
+        self.display().as_ref().ok().map(|d| &d.display)
+    }
+
     /// The input method yal sets Wine up for and the desktop it found it on, looked at once for
     /// every check, its XIM servers asked of the display only when that answered in time.
     pub fn input(&self) -> &(crate::input::Chosen, crate::input::Desktop) {
@@ -328,6 +344,13 @@ pub const CHECKS: &[Check] = &[
         about: "While ibus is the input method yal sets Wine up for: ibus-daemon was started with its XIM server (`--xim`).",
         packages: &[],
         run: host::ibus_xim,
+    },
+    Check {
+        code: codes::HOST_SCALE,
+        severity: Severity::Info,
+        about: "The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).",
+        packages: &[],
+        run: host::scale,
     },
     Check {
         code: codes::HOST_FONTS,

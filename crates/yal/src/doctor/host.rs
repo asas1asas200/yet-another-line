@@ -486,6 +486,39 @@ pub fn ibus_xim(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// The scale the application draws at: the one the settings name, else yal's guess, from the
+/// display Doctor asked within its time limit.
+pub fn scale(cx: &Context) -> Vec<Finding> {
+    use crate::scale::Source;
+    let guess = cx.scale_guess();
+    let setting = crate::scale::SETTING;
+    let environment = crate::environment::Environment::new(cx.paths, cx.environment);
+    let holds = crate::scale::prefix_dpi(&environment)
+        .map(|dpi| format!("; the Prefix holds {dpi} DPI until the application starts again"))
+        .unwrap_or_default();
+    let finding = match Config::load(cx.paths)
+        .ok()
+        .and_then(|c| crate::scale::chosen(&c))
+    {
+        Some(percent) => Finding::passed(format!("{percent}%, as {setting} says")),
+        None => match guess.source {
+            Source::None => {
+                Finding::unknown("the scale could not be detected; the application draws at 100%")
+            }
+            Source::Unavailable => Finding::unknown("no X display to ask for the scale"),
+            source => Finding::passed(format!(
+                "{}% at the next start, guessed from {}",
+                guess.percent,
+                source.name()
+            )),
+        },
+    };
+    vec![Finding {
+        text: format!("{}{holds}", finding.text),
+        ..finding
+    }]
+}
+
 /// Whether a font covers each language the application shows, as Wine's processes see the fonts:
 /// through the Environment's font configuration (`docs/fonts.md`).
 pub fn fonts(cx: &Context) -> Vec<Finding> {

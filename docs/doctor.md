@@ -132,6 +132,14 @@ While ibus is the input method yal sets Wine up for: ibus-daemon was started wit
 - **When it fails:** ibus runs without its XIM server, which the application needs to use it.
 - **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
 
+## `host/scale`
+
+The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).
+
+- **Severity:** info
+- **When it fails:** yal could not tell how large the desktop shows things, so the application draws at 100 percent.
+- **What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.
+
 ## `host/fonts`
 
 A font for each language the application shows, Chinese, Japanese, Korean and Thai, among the fonts Wine's processes see: the Host's, but no colour or bitmap-only one, and those downloaded into the Environment (`docs/fonts.md`).
