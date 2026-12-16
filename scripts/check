@@ -70,7 +70,7 @@ part "test assets" scripts/fetch-test-assets
 # of the check; the others against the development build, which some need, as it fetches the
 # Compatibility list from a Bench's server. A test file is in one list or the other, never in
 # neither, as the second is what the first leaves.
-STATIC_TESTS=(cli runtime runtime_pinned provision doctor session tray notifications appimage)
+STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session tray notifications appimage)
 # Each test file starts Benches, each an X server or sway, a window manager and Wine. cargo runs one
 # test file at a time, so a file of a few long tests left the machine idle, while as many tests at
 # once as the machine has cores made their 30-second waits fail under load, and a failure costs the
@@ -85,6 +85,7 @@ declare -A WEIGHT=(
     [notifications]=191 [session]=184 [provision]=178 [scale]=172 [compositor]=131 [input]=123
     [tray]=108 [fonts]=101 [shadows]=95 [compatibility]=88 [handoff]=57 [doctor]=54
     [tray_double_click]=44 [tray_bridge]=34 [runtime_pinned]=30 [runtime]=11 [stand_in]=6 [cli]=3
+    [runtime_update]=240 [folders]=80
 )
 development_tests() {
     cargo test --workspace --locked --exclude yal &&

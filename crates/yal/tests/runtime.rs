@@ -1,5 +1,6 @@
 //! `yal runtime`: download with progress and resume, verification, safe unpacking, selection and
-//! status, against the Bench's local HTTP server. Nothing here uses the network.
+//! status, and the update the Compatibility list offers with the Rollback after it (ticket 29),
+//! against the Bench's local HTTP server. Nothing here uses the network.
 
 mod common;
 
@@ -208,6 +209,42 @@ impl Fixture {
 
     fn status(&self) -> yal::records::Record {
         self.yal(&["status"]).first("status").clone()
+    }
+
+    /// Keeps a list as one fetched from the project, published `later_by` seconds after the built-in
+    /// one, that recommends `recommended` and names each of `runtimes` (identifier, checksum and
+    /// size) at the Bench's server.
+    fn keep_list(&self, recommended: &str, runtimes: &[(&str, &str, u64)], later_by: u64) {
+        let built_in = yal::compatibility::List::built_in();
+        let published = yal::compatibility::Time(built_in.published.0 + later_by).to_string();
+        let entries: Vec<serde_json::Value> = runtimes
+            .iter()
+            .map(|(id, sha256, size)| {
+                serde_json::json!({
+                    "id": id, "wine": "9.99-test", "url": format!("https://{HOST}/rt/{id}.tar.xz"),
+                    "sha256": sha256, "size": size, "root": id,
+                })
+            })
+            .collect();
+        let list = serde_json::json!({
+            "schema": 1,
+            "published": published,
+            "recommended": recommended,
+            "runtimes": entries,
+            "applications": {},
+        });
+        let path = yal::compatibility::kept_path(&yal::paths::Paths::under(&self.root));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, list.to_string()).unwrap();
+    }
+
+    /// How many times the server was asked for Runtime `id`'s archive.
+    fn asked_for(&self, id: &str) -> usize {
+        let wanted = Self::url_path(id);
+        self.requests()
+            .iter()
+            .filter(|r| r["path"].as_str() == Some(wanted.as_str()))
+            .count()
     }
 
     fn listed(&self) -> Vec<yal::records::Record> {
@@ -556,7 +593,7 @@ fn an_interrupted_unpack_never_leaves_a_runtime_that_can_be_selected() {
             .into_iter()
             .filter(|p| !p.contains('/'))
             .collect::<Vec<_>>(),
-        [".lock", "test-1"]
+        [".kept.toml", ".lock", "test-1"]
     );
     assert_eq!(get(&f.status(), "runtime.state"), "ready");
     f.bench.stop().unwrap();
@@ -740,7 +777,7 @@ fn update_installs_again_a_runtime_that_no_longer_answers() {
             .into_iter()
             .filter(|p| !p.contains('/'))
             .collect::<Vec<_>>(),
-        [".lock", "test-1"]
+        [".kept.toml", ".lock", "test-1"]
     );
 
     // A complete Runtime is kept, and leftovers still go.
@@ -1006,5 +1043,212 @@ fn status_watch_follows_installs_switches_and_recoveries() {
     assert_eq!(count(), before);
     let _ = watch.kill();
     let _ = watch.wait();
+    f.bench.stop().unwrap();
+}
+
+/// What `yal runtime list` says yal keeps Runtime `id` as, and its size.
+fn kept_as(listed: &[yal::records::Record], id: &str) -> (String, u64) {
+    let record = listed
+        .iter()
+        .find(|r| get(r, "id") == id)
+        .unwrap_or_else(|| panic!("{id} is not listed: {listed:?}"));
+    (
+        get(record, "kept").to_owned(),
+        get(record, "size").parse().unwrap_or(0),
+    )
+}
+
+#[test]
+fn an_update_the_list_recommends_waits_for_the_user_and_a_rollback_goes_back() {
+    let f = Fixture::new();
+    let (sha_a, size_a) = f.publish("test-a", &good_items("test-a", noise(100_000)), None);
+    let (sha_b, size_b) = f.publish("test-b", &good_items("test-b", noise(120_000)), None);
+    let both = [
+        ("test-a", sha_a.as_str(), size_a),
+        ("test-b", sha_b.as_str(), size_b),
+    ];
+    f.keep_list("test-a", &both, 60);
+    let first = f.yal(&["runtime", "update"]);
+    assert_eq!(first.status, 0, "{}", first.stdout);
+
+    // A later list recommends test-b: it is offered, with its size, and nothing is downloaded.
+    f.keep_list("test-b", &both, 120);
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "test-a");
+    assert_eq!(get(&status, "runtime.update"), "test-b");
+    assert_eq!(get(&status, "runtime.update.version"), "9.99-test");
+    assert_eq!(get(&status, "runtime.update.size"), size_b.to_string());
+    assert_eq!(get(&status, "runtime.previous"), "");
+    assert_eq!(f.asked_for("test-b"), 0);
+    let listed = f.listed();
+    let (kept, size) = kept_as(&listed, "test-a");
+    assert_eq!(kept, "current");
+    assert!(size > 100_000, "{size}");
+
+    // The update: test-b from the next start, test-a kept as the Previous runtime.
+    let update = f.yal(&["runtime", "update"]);
+    assert_eq!(update.status, 0, "{}", update.stdout);
+    assert_eq!(f.asked_for("test-b"), 1);
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "test-b");
+    assert_eq!(get(&status, "runtime.update"), "");
+    assert_eq!(get(&status, "runtime.previous"), "test-a");
+    let listed = f.listed();
+    assert_eq!(kept_as(&listed, "test-b").0, "current");
+    assert_eq!(kept_as(&listed, "test-a").0, "previous");
+
+    // The Rollback: test-a again, test-b kept, and offered again without another download.
+    let back = f.yal(&["runtime", "rollback"]);
+    assert_eq!(back.status, 0, "{}", back.stdout);
+    assert_eq!(get(back.first("runtime"), "id"), "test-a");
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "test-a");
+    assert_eq!(get(&status, "runtime.previous"), "test-b");
+    assert_eq!(get(&status, "runtime.update"), "test-b");
+    let again = f.yal(&["runtime", "update"]);
+    assert_eq!(again.status, 0, "{}", again.stdout);
+    assert!(progress(&again, "download").is_empty(), "{}", again.stdout);
+    assert_eq!(f.asked_for("test-b"), 1);
+    assert_eq!(get(&f.status(), "runtime.id"), "test-b");
+
+    // A third Runtime: the one from before the Previous goes, unless a Session runs on it.
+    let (sha_c, size_c) = f.publish("test-c", &good_items("test-c", noise(90_000)), None);
+    let all = [
+        ("test-a", sha_a.as_str(), size_a),
+        ("test-b", sha_b.as_str(), size_b),
+        ("test-c", sha_c.as_str(), size_c),
+    ];
+    f.keep_list("test-c", &all, 180);
+    let paths = yal::paths::Paths::under(&f.root);
+    let environment = yal::environment::Environment::new(&paths, "default");
+    fs::create_dir_all(&environment.dir).unwrap();
+    yal::environment::Stamp {
+        yal: "0.1.0".into(),
+        runtime: "test-a".into(),
+        wine: "9.99-test".into(),
+        profile: "stand-in".into(),
+        outcome: yal::environment::Outcome::Fresh,
+    }
+    .write(&environment)
+    .unwrap();
+    let supervisor = fs::File::create(environment.dir.join(".supervisor.lock")).unwrap();
+    supervisor.lock().unwrap();
+    let third = f.yal(&["runtime", "update"]);
+    assert_eq!(third.status, 0, "{}", third.stdout);
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "test-c");
+    assert_eq!(get(&status, "runtime.previous"), "test-b");
+    assert!(
+        f.runtimes().join("test-a").is_dir(),
+        "a running Session's Runtime was removed"
+    );
+    // Once that Session has ended, the next update removes it.
+    supervisor.unlock().unwrap();
+    let fourth = f.yal(&["runtime", "update"]);
+    assert_eq!(fourth.status, 0, "{}", fourth.stdout);
+    assert!(!f.runtimes().join("test-a").exists());
+    assert!(f.runtimes().join("test-b").is_dir() && f.runtimes().join("test-c").is_dir());
+    // The setting stayed the recommended Runtime throughout.
+    let setting = f.yal(&["config", "get", "runtime.selected"]);
+    assert_eq!(get(setting.first("config"), "value"), "recommended");
+    f.bench.stop().unwrap();
+}
+
+#[test]
+fn a_rollback_with_nothing_kept_from_before_is_refused() {
+    let f = Fixture::new();
+    let run = f.yal(&["runtime", "rollback"]);
+    assert_eq!(run.error_codes(), ["runtime/no-previous"], "{}", run.stdout);
+    f.bench.stop().unwrap();
+}
+
+/// Doctor's `environment/runtime-known` finding: its result and its text.
+fn runtime_known(f: &Fixture) -> (String, String) {
+    let doctor = f.yal(&["doctor"]);
+    let finding = doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/runtime-known")
+        .unwrap_or_else(|| panic!("no environment/runtime-known:\n{}", doctor.stdout));
+    (
+        get(finding, "result").to_owned(),
+        get(finding, "finding").to_owned(),
+    )
+}
+
+#[test]
+fn doctor_says_when_the_list_does_not_know_the_selected_runtime() {
+    let f = Fixture::new();
+    // A Managed runtime the list in use does not name: one the test's own manifest names.
+    f.publish("test-1", &good_items("test-1", noise(50_000)), None);
+    let update = f.yal(&["runtime", "update"]);
+    assert_eq!(update.status, 0, "{}", update.stdout);
+    let (result, text) = runtime_known(&f);
+    assert_eq!(result, "failed", "{text}");
+    assert!(text.contains("test-1"), "{text}");
+    // A Wine at a path the user gave: the finding names no path, which can hold the user's name.
+    let wine = wine_dir(
+        &f.bench.dir().join("wine-of-someone-recognisable"),
+        Some("9.0"),
+    );
+    let selected = f.yal(&["runtime", "use", &wine.to_string_lossy()]);
+    assert_eq!(selected.status, 0, "{}", selected.stdout);
+    let (result, text) = runtime_known(&f);
+    assert_eq!(result, "failed", "{text}");
+    assert!(!text.contains("someone") && !text.contains('/'), "{text}");
+    // The System runtime: the Bench's own bin directory comes first on its search path.
+    wine_dir(f.bench.dir(), Some("7.0-system"));
+    let selected = f.yal(&["runtime", "use", "system"]);
+    assert_eq!(selected.status, 0, "{}", selected.stdout);
+    let (result, text) = runtime_known(&f);
+    assert_eq!(result, "failed", "{text}");
+    assert!(text.contains("System runtime"), "{text}");
+    f.bench.stop().unwrap();
+}
+
+#[test]
+fn an_update_with_nothing_recorded_keeps_the_runtime_it_finds_and_a_gone_previous_is_refused() {
+    let f = Fixture::new();
+    let (sha_a, size_a) = f.publish("test-a", &good_items("test-a", noise(60_000)), None);
+    let (sha_b, size_b) = f.publish("test-b", &good_items("test-b", noise(70_000)), None);
+    let both = [
+        ("test-a", sha_a.as_str(), size_a),
+        ("test-b", sha_b.as_str(), size_b),
+    ];
+    f.keep_list("test-a", &both, 60);
+    let first = f.yal(&["runtime", "update"]);
+    assert_eq!(first.status, 0, "{}", first.stdout);
+    // As a yal from before the Runtimes were kept leaves it: installed, nothing recorded. The
+    // update finds it installed and keeps it, and removes nothing.
+    fs::remove_file(f.runtimes().join(".kept.toml")).unwrap();
+    let again = f.yal(&["runtime", "update"]);
+    assert_eq!(again.status, 0, "{}", again.stdout);
+    assert_eq!(
+        get(again.first("runtime"), "installed"),
+        "yes",
+        "{}",
+        again.stdout
+    );
+    assert!(f.runtimes().join("test-a/bin/wine").is_file());
+    assert_eq!(kept_as(&f.listed(), "test-a").0, "current");
+
+    // A Runtime selected by identifier: the update moves the selection back to the recommended
+    // one and keeps the selected one as the Previous runtime.
+    let used = f.yal(&["runtime", "use", "test-a"]);
+    assert_eq!(used.status, 0, "{}", used.stdout);
+    f.keep_list("test-b", &both, 120);
+    let update = f.yal(&["runtime", "update"]);
+    assert_eq!(update.status, 0, "{}", update.stdout);
+    let setting = f.yal(&["config", "get", "runtime.selected"]);
+    assert_eq!(get(setting.first("config"), "value"), "recommended");
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "test-b");
+    assert_eq!(get(&status, "runtime.previous"), "test-a");
+
+    // The Previous runtime gone: the Rollback is refused, and nothing changes.
+    fs::remove_dir_all(f.runtimes().join("test-a")).unwrap();
+    let back = f.yal(&["runtime", "rollback"]);
+    assert_eq!(back.error_codes(), ["runtime/not-found"], "{}", back.stdout);
+    assert_eq!(get(&f.status(), "runtime.id"), "test-b");
     f.bench.stop().unwrap();
 }
