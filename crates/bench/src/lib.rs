@@ -791,6 +791,13 @@ impl Bench {
         &self.display
     }
 
+    /// The text on the Bench's clipboard, as a program pasting it would get it; `None` when there
+    /// is none within `wait`.
+    pub fn clipboard_text(&self, wait: std::time::Duration) -> Result<Option<String>> {
+        self.display_lives()?;
+        x11::clipboard_text(&self.display, wait).map_err(|e| self.explain(e))
+    }
+
     /// The client windows on the Bench's display, with their Structural signals only.
     pub fn x11_windows(&self) -> Result<Vec<x11::XWindow>> {
         self.display_lives()?;

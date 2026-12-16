@@ -71,6 +71,55 @@ fn card32(conn: &RustConnection, window: Window, property: u32, kind: u32) -> Re
     Ok(reply.value32().and_then(|mut v| v.next()))
 }
 
+/// The text the display's clipboard (`CLIPBOARD`) holds now, as a program pasting it gets it: its
+/// owner is asked for it as UTF-8 and answers through a window of this connection's. `None` when
+/// no program owns the clipboard, or the owner gives no text within `wait`.
+pub fn clipboard_text(display: &str, wait: std::time::Duration) -> Result<Option<String>> {
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{CreateWindowAux, WindowClass};
+    let conn = connect(display)?;
+    let screen = &conn.setup().roots[0];
+    let window = conn.generate_id()?;
+    conn.create_window(
+        0,
+        window,
+        screen.root,
+        0,
+        0,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        0,
+        &CreateWindowAux::new(),
+    )?;
+    let clipboard = atom(&conn, "CLIPBOARD")?;
+    let utf8 = atom(&conn, "UTF8_STRING")?;
+    let property = atom(&conn, "YAL_BENCH_CLIPBOARD")?;
+    if conn.get_selection_owner(clipboard)?.reply()?.owner == x11rb::NONE {
+        return Ok(None);
+    }
+    conn.convert_selection(window, clipboard, utf8, property, x11rb::CURRENT_TIME)?;
+    conn.flush()?;
+    let deadline = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < deadline {
+        match conn.poll_for_event()? {
+            Some(Event::SelectionNotify(notify)) if notify.requestor == window => {
+                if notify.property == x11rb::NONE {
+                    return Ok(None);
+                }
+                let reply = conn
+                    .get_property(true, window, property, AtomEnum::ANY, 0, u32::MAX / 4)?
+                    .reply()?;
+                return Ok(Some(String::from_utf8_lossy(&reply.value).into_owned()));
+            }
+            Some(_) => {}
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    Ok(None)
+}
+
 /// The size of the display's first screen.
 pub fn screen_size(display: &str) -> Result<(u32, u32)> {
     let conn = connect(display)?;
