@@ -178,19 +178,20 @@ and the application goes on counting it open and closes it as it would. The Popu
 while Native notifications can go in their place: while a notification service serves the session
 bus, which a thread of the Supervisor's asks every two seconds, and no notification failed since
 it came. When one fails, the Popups hidden and still open show again, and the next ones are not
-hidden; a Popup watch whose display failed starts again within five seconds. The Popup watch runs
-in every mode while the Shadow windows are hidden (the default), and on sway while the Compositor
-rules are on, which keep the application's override-redirect windows from the keyboard's focus
-there.
+hidden; a Popup watch that ended, as when its display failed, or that could not start, is started
+again every five seconds until it runs. The Popup watch runs in every mode while the Shadow windows
+are hidden (the default), and on sway while the Compositor rules are on, which keep the
+application's override-redirect windows from the keyboard's focus there.
 
 The session log notes the mode and the service as the Supervisor starts (`event=notifications
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
-watch that failed or ended (`event=popups watch=failed` or `watch=ended`), and each click on a
-notification (`event=notification action=show`); not the notifications sent, nor one that failed,
-and its status records leave out the counts of Popups and Shadow windows, so that it does not keep
-when messages arrived. `yal status` says whether a notification service serves the session bus
-(`notifications`), and Doctor warns when none does while the setting asks for Native
-notifications, and skips the check otherwise (`host/notifications`).
+watch that could not start, once until it starts again (`event=popups watch=failed`, then
+`watch=started`), or that ended (`watch=ended`), and each click on a notification
+(`event=notification action=show`); not the notifications sent, nor one that failed, and its status
+records leave out the counts of Popups and Shadow windows, so that it does not keep when messages
+arrived. `yal status` says whether a notification service serves the session bus (`notifications`),
+and Doctor warns when none does while the setting asks for Native notifications, and skips the
+check otherwise (`host/notifications`).
 
 ### Compositor rules
 
@@ -281,7 +282,7 @@ the Shadow windows of another Prefix's programs. A Shadow window that Wine made 
 one that is not disabled when it activates it (D21), would be left alone too, as the rule asks for
 one that bypasses the window manager; with the Stand-in's Shadow windows enabled, closing its
 second window made none of them managed. The session log notes the setting as the Supervisor starts
-(`event=shadows hide=on|off`), and a Popup watch that failed or ended as above; `windows.shadow`
+(`event=shadows hide=on|off`), and a Popup watch that could not start as above; `windows.shadow`
 counts the Shadow windows that show, none while they are hidden. Switched off, the setting reaches a
 Supervisor started again, and the Shadow windows the one before it hid show again as the
 application shows their windows anew.

@@ -454,7 +454,7 @@ fn start_notifications(
         failed: false,
         watch: None,
         start_watch: None,
-        watch_started: Instant::now(),
+        retry: Retry::new(Instant::now()),
         hide: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     let mode_name = match mode {
@@ -511,12 +511,19 @@ fn start_notifications(
         })
     };
     match start_watch() {
-        Ok(watch) => notifications.watch = Some(watch),
-        Err(reason) => log.write(
-            &event(name, "popups")
-                .field("watch", "failed")
-                .field("reason", reason),
-        ),
+        Ok(watch) => {
+            notifications.watch = Some(watch);
+            notifications.retry.tried(true, Instant::now());
+        }
+        Err(reason) => {
+            if let Some(note) = notifications.retry.tried(false, Instant::now()) {
+                log.write(
+                    &event(name, "popups")
+                        .field("watch", note)
+                        .field("reason", reason),
+                );
+            }
+        }
     }
     notifications.start_watch = Some(Box::new(start_watch));
     notifications
@@ -826,11 +833,11 @@ struct Notifications {
     /// Whether a notification could not be sent since the service last came.
     failed: bool,
     /// The Popup watch, in native and both modes, while the Shadow windows are hidden, and on sway
-    /// with the Compositor rules on; and how to start it again.
+    /// with the Compositor rules on; and how to start it again, there when it is wanted.
     watch: Option<popups::Watch>,
     start_watch: Option<Box<dyn Fn() -> Result<popups::Watch, String>>>,
-    /// When the watch was last started.
-    watch_started: Instant,
+    /// When the watch is started again.
+    retry: Retry,
     /// Whether the watch hides the Popups: in native mode, while Native notifications can go in
     /// their place.
     hide: Arc<std::sync::atomic::AtomicBool>,
@@ -845,8 +852,46 @@ impl std::fmt::Debug for Notifications {
     }
 }
 
-/// How long a Popup watch that ended waits before it is started again.
+/// How long a Popup watch that ended, or could not start, waits before it is started again.
 const WATCH_AGAIN: Duration = Duration::from_secs(5);
+
+/// When a Popup watch that ended, or could not start, is started again, and what the session log
+/// notes of the tries: a failure once until a start succeeds, and that start (D121).
+#[derive(Debug)]
+struct Retry {
+    /// When the watch was last started, or tried.
+    tried: Instant,
+    /// Whether the last try failed.
+    failed: bool,
+}
+
+impl Retry {
+    fn new(now: Instant) -> Self {
+        Self {
+            tried: now,
+            failed: false,
+        }
+    }
+
+    /// Whether to try now: the watch does not run (it never started, could not, or ended) and
+    /// [`WATCH_AGAIN`] has passed since the last try.
+    fn due(&self, running: bool, now: Instant) -> bool {
+        !running && now.saturating_duration_since(self.tried) >= WATCH_AGAIN
+    }
+
+    /// Notes a try at `now` that `succeeded`, and gives what the session log notes of it: `failed`
+    /// for the first failure after a start, `started` for the first start after a failure.
+    fn tried(&mut self, succeeded: bool, now: Instant) -> Option<&'static str> {
+        self.tried = now;
+        let note = match (succeeded, self.failed) {
+            (false, false) => Some("failed"),
+            (true, true) => Some("started"),
+            _ => None,
+        };
+        self.failed = !succeeded;
+        note
+    }
+}
 
 /// How long a burst of arrivals lasts past its latest: one Native notification goes for each.
 const BURST: Duration = Duration::from_secs(10);
@@ -1307,7 +1352,8 @@ impl Supervisor {
     /// Follows what serves notifications: notes a change of the service in the session log,
     /// has the Popup watch hide the Popups only while Native notifications can go in their place
     /// (native mode, a connection to the service, the service there and no notification failed
-    /// since it came), and starts a watch whose display failed again.
+    /// since it came), and starts a watch that ended, as when its display failed, or that could
+    /// not start, again.
     fn follow_notifications(&mut self) {
         let service = self.notifications.service.now();
         if service != self.notifications.noted_service {
@@ -1325,18 +1371,32 @@ impl Supervisor {
         self.notifications
             .hide
             .store(hide, std::sync::atomic::Ordering::SeqCst);
-        if self
+        let running = self
             .notifications
             .watch
             .as_ref()
-            .is_some_and(popups::Watch::ended)
-            && self.notifications.watch_started.elapsed() >= WATCH_AGAIN
-            && let Some(start_watch) = &self.notifications.start_watch
+            .is_some_and(|watch| !watch.ended());
+        let now = Instant::now();
+        if let Some(start_watch) = &self.notifications.start_watch
+            && self.notifications.retry.due(running, now)
         {
-            self.log
-                .write(&event(&self.name, "popups").field("watch", "ended"));
-            self.notifications.watch_started = Instant::now();
-            self.notifications.watch = start_watch().ok();
+            if self.notifications.watch.is_some() {
+                self.log
+                    .write(&event(&self.name, "popups").field("watch", "ended"));
+            }
+            let (watch, reason) = match start_watch() {
+                Ok(watch) => (Some(watch), None),
+                Err(reason) => (None, Some(reason)),
+            };
+            let note = self.notifications.retry.tried(watch.is_some(), now);
+            self.notifications.watch = watch;
+            if let Some(note) = note {
+                let mut record = event(&self.name, "popups").field("watch", note);
+                if let Some(reason) = reason {
+                    record = record.field("reason", reason);
+                }
+                self.log.write(&record);
+            }
         }
     }
 
@@ -1668,6 +1728,38 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_popup_watch_that_does_not_run_is_tried_again_every_few_seconds() {
+        let start = Instant::now();
+        let mut retry = Retry::new(start);
+        assert!(
+            !retry.due(true, start + WATCH_AGAIN * 3),
+            "a watch that runs"
+        );
+        assert!(!retry.due(false, start + WATCH_AGAIN / 2), "too soon");
+        assert!(retry.due(false, start + WATCH_AGAIN));
+        retry.tried(false, start + WATCH_AGAIN);
+        assert!(!retry.due(false, start + WATCH_AGAIN + WATCH_AGAIN / 2));
+        assert!(retry.due(false, start + WATCH_AGAIN * 2));
+    }
+
+    #[test]
+    fn the_session_log_notes_a_failure_once_and_the_start_after_it() {
+        let start = Instant::now();
+        let mut retry = Retry::new(start);
+        assert_eq!(retry.tried(true, start), None, "a first start");
+        assert_eq!(retry.tried(false, start), Some("failed"));
+        assert_eq!(retry.tried(false, start), None, "a failure again");
+        assert_eq!(retry.tried(false, start), None, "and again");
+        assert_eq!(retry.tried(true, start), Some("started"));
+        assert_eq!(retry.tried(true, start), None, "a start again");
+        assert_eq!(
+            retry.tried(false, start),
+            Some("failed"),
+            "a new run of failures"
+        );
+    }
 
     #[test]
     fn a_show_request_settles_after_the_programs_it_started_end() {
