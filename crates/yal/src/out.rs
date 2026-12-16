@@ -43,6 +43,9 @@ impl std::fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
+/// Where a log takes the records a command writes: Provisioning's log (`Out::log_to`).
+pub type Log = Box<dyn FnMut(&Record) + Send>;
+
 /// The output of one command: records and text on standard output, one line at a time.
 ///
 /// A command exits non-zero exactly when it emitted an error code; `Out` keeps that rule by
@@ -52,6 +55,8 @@ pub struct Out {
     errored: bool,
     broken: bool,
     watches_stdout: bool,
+    /// Where each record but progress goes as well, while a log follows them: Provisioning's.
+    log: Option<Log>,
 }
 
 impl std::fmt::Debug for Out {
@@ -77,12 +82,35 @@ impl Out {
             errored: false,
             broken: false,
             watches_stdout: false,
+            log: None,
         }
     }
 
     /// Writes one record.
     pub fn record(&mut self, record: &Record) {
+        self.to_log(record);
         self.line(&record.to_line());
+    }
+
+    /// Hands each record but progress to `log` as well, until [`Out::unlog`]: Provisioning keeps
+    /// its log so.
+    pub fn log_to(&mut self, log: Log) {
+        self.log = Some(log);
+    }
+
+    /// Stops handing records to the log [`Out::log_to`] gave.
+    pub fn unlog(&mut self) {
+        self.log = None;
+    }
+
+    /// Hands a record to the log alone, such as the error a command is about to end with, which
+    /// is written after the log has stopped following.
+    pub fn to_log(&mut self, record: &Record) {
+        if let Some(log) = &mut self.log
+            && !record.is(crate::records::kind::PROGRESS)
+        {
+            log(record);
+        }
     }
 
     /// Writes text for a person, line by line. A text line that would read as a record, such as
@@ -173,6 +201,26 @@ mod tests {
     use super::*;
     use crate::codes;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_log_follows_every_record_but_progress_until_it_stops() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        let mut out = Out::to(Box::new(std::io::sink()));
+        out.log_to(Box::new(move |record| {
+            kept.lock().unwrap().push(record.kind().to_owned());
+        }));
+        out.record(&Record::new("step"));
+        out.record(&Record::new(crate::records::kind::PROGRESS));
+        out.error(codes::RESET_FAILED, "why");
+        out.relay(&Record::new("answer"));
+        // To the log alone, as the error a command ends with.
+        out.to_log(&Record::new("ending"));
+        out.unlog();
+        out.record(&Record::new("after"));
+        out.to_log(&Record::new("nothing"));
+        assert_eq!(*seen.lock().unwrap(), ["step", "error", "answer", "ending"]);
+    }
 
     #[derive(Clone, Default)]
     struct Shared(Arc<Mutex<Vec<u8>>>);
