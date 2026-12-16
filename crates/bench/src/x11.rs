@@ -195,3 +195,159 @@ pub fn pixels(display: &str, window: u32) -> Result<Pixels> {
         rgb,
     })
 }
+
+/// What happened to files dropped onto a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dropped {
+    /// Whether the window said, while the files were over it, that it would take them.
+    pub accepted: bool,
+    /// Whether it said, after the drop, that it took them.
+    pub finished: bool,
+}
+
+/// Drags the files of `uris` (`file://` addresses) from a source of the test's own onto the
+/// window `target` at `(x, y)` on the screen and drops them there, as a file manager does through
+/// the XDND protocol (version 5): the window asks for the files' addresses as `text/uri-list`.
+pub fn drop_files(
+    display: &str,
+    target: Window,
+    (x, y): (i32, i32),
+    uris: &[String],
+) -> Result<Dropped> {
+    use std::time::{Duration, Instant};
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{
+        ClientMessageEvent, CreateWindowAux, EventMask, PropMode, SELECTION_NOTIFY_EVENT,
+        SelectionNotifyEvent, WindowClass,
+    };
+    use x11rb::wrapper::ConnectionExt as _;
+
+    let conn = connect(display)?;
+    let root = conn.setup().roots[0].root;
+    let names = [
+        "XdndAware",
+        "XdndEnter",
+        "XdndPosition",
+        "XdndStatus",
+        "XdndLeave",
+        "XdndDrop",
+        "XdndFinished",
+        "XdndSelection",
+        "XdndActionCopy",
+        "text/uri-list",
+    ];
+    let mut atoms = std::collections::HashMap::new();
+    for name in names {
+        atoms.insert(name, atom(&conn, name)?);
+    }
+    // The protocol's version is the lower of the target's and this source's, 5.
+    let Some(aware) = card32(&conn, target, atoms["XdndAware"], AtomEnum::ATOM.into())? else {
+        return err("the window takes no drops: it has no XdndAware");
+    };
+    let version = aware.min(5);
+    let source = conn.generate_id()?;
+    conn.create_window(
+        0,
+        source,
+        root,
+        -10,
+        -10,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        0,
+        &CreateWindowAux::new(),
+    )?;
+    conn.set_selection_owner(source, atoms["XdndSelection"], x11rb::CURRENT_TIME)?;
+    let send = |kind: &str, data: [u32; 5]| -> Result<()> {
+        let event = ClientMessageEvent::new(32, target, atoms[kind], data);
+        conn.send_event(false, target, EventMask::NO_EVENT, event)?;
+        conn.flush()?;
+        Ok(())
+    };
+    let position = ((x.max(0) as u32) << 16) | (y.max(0) as u32 & 0xFFFF);
+    send(
+        "XdndEnter",
+        [source, version << 24, atoms["text/uri-list"], 0, 0],
+    )?;
+    send(
+        "XdndPosition",
+        [
+            source,
+            0,
+            position,
+            x11rb::CURRENT_TIME,
+            atoms["XdndActionCopy"],
+        ],
+    )?;
+    let list: String = uris.iter().map(|u| format!("{u}\r\n")).collect();
+    let mut dropped = Dropped {
+        accepted: false,
+        finished: false,
+    };
+    let mut asked_to_drop = false;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && !dropped.finished {
+        let Some(event) = conn.poll_for_event()? else {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        };
+        match event {
+            Event::ClientMessage(message) if message.type_ == atoms["XdndStatus"] => {
+                let data = message.data.as_data32();
+                dropped.accepted = data[1] & 1 == 1;
+                if !asked_to_drop {
+                    asked_to_drop = true;
+                    if dropped.accepted {
+                        send("XdndDrop", [source, 0, x11rb::CURRENT_TIME, 0, 0])?;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            Event::ClientMessage(message) if message.type_ == atoms["XdndFinished"] => {
+                dropped.finished = message.data.as_data32()[1] & 1 == 1;
+                break;
+            }
+            Event::SelectionRequest(request) if request.selection == atoms["XdndSelection"] => {
+                let property = if request.target == atoms["text/uri-list"] {
+                    let property = if request.property == x11rb::NONE {
+                        request.target
+                    } else {
+                        request.property
+                    };
+                    conn.change_property8(
+                        PropMode::REPLACE,
+                        request.requestor,
+                        property,
+                        atoms["text/uri-list"],
+                        list.as_bytes(),
+                    )?;
+                    property
+                } else {
+                    x11rb::NONE
+                };
+                let notify = SelectionNotifyEvent {
+                    response_type: SELECTION_NOTIFY_EVENT,
+                    sequence: 0,
+                    time: request.time,
+                    requestor: request.requestor,
+                    selection: request.selection,
+                    target: request.target,
+                    property,
+                };
+                conn.send_event(false, request.requestor, EventMask::NO_EVENT, notify)?;
+                conn.flush()?;
+            }
+            _ => {}
+        }
+    }
+    // A drop refused, or one that did not finish in time, is left: the target forgets it.
+    if !dropped.accepted || !asked_to_drop {
+        let _ = send("XdndLeave", [source, 0, 0, 0, 0]);
+    }
+    let _ = conn.destroy_window(source);
+    let _ = conn.flush();
+    Ok(dropped)
+}

@@ -109,6 +109,9 @@ signals only (ADR 0006): class, process ID, override-redirect, whether viewable,
 on the screen, `WM_TRANSIENT_FOR` and window type. Never a title. `bench.screen_size()` gives the
 screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixels of a tray icon
 and of yal's own windows only, never of LINE's other windows.
+`bench::x11::drop_files(display, window, (x, y), uris)` drags `file://` addresses from a source of
+the test's own onto a window and drops them there, as a file manager does through the XDND
+protocol, version 5; it says whether the window took them.
 
 A display that refuses connections usually means that one of the Bench's own programs ended: the
 errors of `x11_windows`, `screen_size` and `pixels` then say which, and how (`sway ended by signal
