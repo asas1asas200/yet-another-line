@@ -99,7 +99,9 @@ The fetch is one HTTPS GET of the address the build was given:
   dated more than a day ahead of this computer's clock, which would keep it the newest for good
   (`unusable`). A fetch that receives no list fails (`failed`, and the command fails with
   `compatibility/fetch-failed`); its reason names the kind of failure only, never a proxy's
-  address, which can hold credentials.
+  address, which can hold credentials. A newer list that cannot be kept in the cache, as on a full
+  disk, leaves the list in use (`unkept`, and the command fails with `download/cache-failed`); its
+  reason names the kind of error only, never the file.
 - **Turning it off.** The setting `compatibility.fetch` (`true` by default) turns every fetch off,
   the user's own included: with it `false`, no request is made at all, and `yal compatibility
   fetch` fails with `compatibility/fetch-off`. The Supervisor reads the setting each time it looks,

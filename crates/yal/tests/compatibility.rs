@@ -328,9 +328,37 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
     assert_eq!(get(&shown, "published"), after_built_in(3600));
     assert_eq!(get(&shown, "outcome"), "unusable");
 
+    // A newer list that cannot be kept, a directory standing where the kept copy goes, fails with
+    // the cache's code and a reason that names the kind of error, never the file.
+    let kept_text = fs::read_to_string(&kept).expect("the kept copy");
+    fs::remove_file(&kept).expect("the kept copy goes");
+    fs::create_dir(&kept).expect("a directory in its place");
+    s.serve(&list(
+        &after_built_in(7200),
+        json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]),
+        None,
+    ));
+    let run = s.yal(&["compatibility", "fetch"]);
+    assert_eq!(
+        run.error_codes(),
+        ["download/cache-failed"],
+        "{}",
+        run.stdout
+    );
+    let reason = get(run.first("error"), "reason");
+    assert!(
+        reason.starts_with("the list could not be kept in the cache") && !reason.contains('/'),
+        "{reason}"
+    );
+    assert_eq!(get(run.first("compatibility"), "outcome"), "unkept");
+    let noted = fs::read_to_string(s.attempt_file()).expect("the attempt is noted");
+    assert!(!noted.contains(&*s.root.to_string_lossy()), "{noted}");
+    fs::remove_dir(&kept).expect("the directory goes");
+    fs::write(&kept, kept_text).expect("the kept copy again");
+
     // One request for each attempt, each to the list's address: nothing followed elsewhere.
     let requests = s.requests();
-    assert_eq!(requests.len(), 9, "{requests:#?}");
+    assert_eq!(requests.len(), 10, "{requests:#?}");
     assert_eq!(s.list_requests().len(), requests.len());
     s.bench.stop().expect("the Bench stops");
 }

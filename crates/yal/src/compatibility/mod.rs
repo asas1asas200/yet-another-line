@@ -672,6 +672,9 @@ pub fn fetch_now(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
             codes::COMPATIBILITY_FETCH_FAILED,
             attempt.reason,
         )),
+        Some(fetch::Outcome::Unkept) => {
+            Err(Failure::new(codes::DOWNLOAD_CACHE_FAILED, attempt.reason))
+        }
         _ => Ok(()),
     }
 }

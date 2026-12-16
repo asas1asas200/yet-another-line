@@ -109,13 +109,13 @@ fn every_advice_of_the_compatibility_list_has_a_translation() {
     assert_translated(&["status", "advisory"], &names);
 }
 
-/// A fetch that received no list fails with its code, whose message the window shows; every other
-/// outcome is said in words.
+/// A fetch that received no list, or a newer list it could not keep, fails with its code, whose
+/// message the window shows; every other outcome is said in words.
 #[test]
-fn every_outcome_of_a_fetch_but_failed_has_a_translation() {
+fn every_outcome_of_a_fetch_that_does_not_fail_has_a_translation() {
     let names: Vec<&str> = Outcome::ALL
         .iter()
-        .filter(|o| **o != Outcome::Failed)
+        .filter(|o| !matches!(o, Outcome::Failed | Outcome::Unkept))
         .map(|o| o.name())
         .collect();
     assert_eq!(names, ["updated", "not-newer", "unusable"]);

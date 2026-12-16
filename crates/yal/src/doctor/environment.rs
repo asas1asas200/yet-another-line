@@ -189,10 +189,10 @@ pub fn compatibility_list(cx: &Context) -> Vec<Finding> {
             Some(outcome) => format!(
                 "the last fetch, at {}, {}: {}",
                 attempt.began,
-                if outcome == fetch::Outcome::Failed {
-                    "failed"
-                } else {
-                    "received a list that cannot be used"
+                match outcome {
+                    fetch::Outcome::Failed => "failed",
+                    fetch::Outcome::Unkept => "could not keep the list it received",
+                    _ => "received a list that cannot be used",
                 },
                 attempt.reason
             ),
@@ -203,7 +203,7 @@ pub fn compatibility_list(cx: &Context) -> Vec<Finding> {
         && attempt.as_ref().is_some_and(|a| {
             matches!(
                 a.outcome,
-                Some(fetch::Outcome::Failed | fetch::Outcome::Unusable)
+                Some(fetch::Outcome::Failed | fetch::Outcome::Unusable | fetch::Outcome::Unkept)
             )
         });
     let text = format!("{list}; {how}");

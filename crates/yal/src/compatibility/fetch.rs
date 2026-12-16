@@ -67,15 +67,18 @@ pub enum Outcome {
     Unusable,
     /// No list was received.
     Failed,
+    /// A newer list was received but could not be kept in the cache: the one in use stays.
+    Unkept,
 }
 
 impl Outcome {
     /// Every outcome.
-    pub const ALL: [Outcome; 4] = [
+    pub const ALL: [Outcome; 5] = [
         Outcome::Updated,
         Outcome::NotNewer,
         Outcome::Unusable,
         Outcome::Failed,
+        Outcome::Unkept,
     ];
 
     /// Its name in records.
@@ -85,6 +88,7 @@ impl Outcome {
             Outcome::NotNewer => "not-newer",
             Outcome::Unusable => "unusable",
             Outcome::Failed => "failed",
+            Outcome::Unkept => "unkept",
         }
     }
 
@@ -204,7 +208,7 @@ pub fn fetch(paths: &Paths, when: When) -> Result<Attempt, Refused> {
             Err(ignored) => ignored,
             Ok(()) => match write_whole(&super::kept_path(paths), &bytes) {
                 Ok(()) => (Outcome::Updated, String::new()),
-                Err(failure) => (Outcome::Failed, failure.reason),
+                Err(failure) => (Outcome::Unkept, failure.reason),
             },
         },
     };
@@ -326,10 +330,13 @@ fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     result.map_err(|e| cache_failed(path, &e))
 }
 
-fn cache_failed(path: &Path, e: &std::io::Error) -> Failure {
+/// The failure to write a file of the cache. Its reason names the kind of error only, never the
+/// file: it goes into the note of the attempt, the session log and Doctor's finding, which hold no
+/// path of the user's.
+fn cache_failed(_path: &Path, e: &std::io::Error) -> Failure {
     Failure::new(
         codes::DOWNLOAD_CACHE_FAILED,
-        format!("{}: {e}", path.display()),
+        format!("the list could not be kept in the cache: {}", e.kind()),
     )
 }
 

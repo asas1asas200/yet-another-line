@@ -130,8 +130,8 @@ As it starts, the Supervisor notes whether it fetches the Compatibility list (`e
 fetch=on|off|unavailable`), and it fetches it at most once a day, as it starts and, while the
 Session runs, whenever an hour has passed and a day has passed since the last attempt began, on a
 thread of its own; it reads the `compatibility.fetch` setting each time. What each attempt came to
-is noted (`event=compatibility outcome=updated|not-newer|unusable|failed reason=...`); the status
-then tells what the new list says.
+is noted (`event=compatibility outcome=updated|not-newer|unusable|failed|unkept reason=...`); the
+status then tells what the new list says.
 
 ### The Tray bridge
 
