@@ -736,6 +736,51 @@ mod tests {
         }
     }
 
+    /// A 24-pixel icon shaped as LINE's tray icon was seen (LINE 26.7.0.4043, 2026-12-16): a
+    /// square of `square`'s colour with a white bubble on it, transparent corners, and, when
+    /// unread, a red dot at the bottom right. The colours' shares are close to what was measured.
+    fn line_icon(square: (u8, u8, u8), unread: bool) -> IconImage {
+        let size = 24u32;
+        let mut pixels = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                let at = |cx: f32, cy: f32, r: f32| {
+                    (x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2) <= r * r
+                };
+                let in_square = (2..22).contains(&x) && (2..22).contains(&y);
+                pixels.push(if unread && at(19.0, 19.0, 3.0) {
+                    (0xec, 0x37, 0x16)
+                } else if in_square && at(12.0, 11.0, 8.5) {
+                    (0xff, 0xff, 0xff)
+                } else if in_square {
+                    square
+                } else {
+                    (0, 0, 0)
+                });
+            }
+        }
+        IconImage {
+            width: size,
+            height: size,
+            pixels,
+        }
+    }
+
+    #[test]
+    fn lines_tray_states_are_told_apart_as_they_were_observed() {
+        let p = Profile::built_in("line").unwrap();
+        let green = (0x00, 0xc3, 0x00);
+        let idle = p.tray_state(&line_icon(green, false)).unwrap();
+        assert_eq!((idle.state.as_str(), idle.unread), ("idle", Unread::No));
+        let unread = p.tray_state(&line_icon(green, true)).unwrap();
+        assert_eq!(
+            (unread.state.as_str(), unread.unread),
+            ("unread", Unread::Yes)
+        );
+        // Grey while LINE starts and while it is logged out: no known state.
+        assert_eq!(p.tray_state(&line_icon((0xbc, 0xbc, 0xbc), false)), None);
+    }
+
     /// A 24-pixel icon like the Stand-in's: a teal disc, and a red dot at the top right.
     fn icon(unread: bool) -> IconImage {
         let size = 24u32;

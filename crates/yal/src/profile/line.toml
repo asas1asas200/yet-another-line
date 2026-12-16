@@ -75,20 +75,23 @@ override_redirect = false
 transient = false
 min_thickness = 32
 
-# unconfirmed tray rules: LINE's tray icon states (idle and unread) are observed and corrected in
-# ticket 36. The colours and regions below are placeholders and are not used until then.
+# Tray rules, from LINE 26.7.0.4043's icon as a Bench showed it (2026-12-16): LINE's classic green
+# square (#00c300) with a white bubble, and a red dot at the bottom right while something is
+# unread. While LINE starts, and while it is logged out, the square is grey (#bcbcbc), which no
+# rule matches: the state is unknown then, and so is whether something is unread. Still to be
+# confirmed through the Tray bridge, which reads the icon itself (ticket 36).
 [[tray]]
 state = "unread"
 unread = "yes"
-colour = "#06c755"
-tolerance = 64
-region = "top-right"
-min_percent = 5
+colour = "#ec3716"
+tolerance = 48
+region = "bottom-right"
+min_percent = 10
 
 [[tray]]
 state = "idle"
 unread = "no"
-colour = "#06c755"
+colour = "#00c300"
 tolerance = 48
 region = "whole"
-min_percent = 20
+min_percent = 15
