@@ -62,7 +62,8 @@ published with a new time even when only one entry changed.
 ## Which list yal uses
 
 yal uses the newest list it has: the fetched copy, kept in yal's cache directory
-(`<cache>/compatibility/list.json`), while it was published later than the built-in one, and the
+(`<cache>/compatibility/list-1.json`, named by its schema, as a Supervisor of an older yal may run
+beside a newer one), while it was published later than the built-in one, and the
 built-in one otherwise, as after an update of yal that carries a newer list. A kept copy that no
 longer reads as the schema says is passed over.
 
@@ -83,7 +84,7 @@ The fetch is one HTTPS GET of the address the build was given:
 - **When.** When the user asks, by this command or the Launcher window's Check now; and at most
   once a day from the Supervisor, which looks as it starts and every hour after whether a day has
   passed since the last attempt began. An attempt is noted as it begins
-  (`<cache>/compatibility/fetch.toml`), so one cut short counts for the day too. Nothing else
+  (`<cache>/compatibility/fetch-1.toml`), so one cut short counts for the day too. Nothing else
   fetches: not `yal status`, not Doctor, not the Launcher window by itself.
 - **What it sends.** No cookie (yal keeps none), no query, no conditional request (whose tag a
   server could make unique to a user), and the client name `yal`, the same for every copy and

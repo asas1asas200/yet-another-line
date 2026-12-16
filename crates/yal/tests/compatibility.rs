@@ -162,7 +162,7 @@ impl Server {
     }
 
     fn attempt_file(&self) -> PathBuf {
-        self.root.join("cache/compatibility/fetch.toml")
+        self.root.join("cache/compatibility/fetch-1.toml")
     }
 }
 
@@ -244,7 +244,7 @@ fn a_fetch_the_user_asks_for_is_one_get_that_carries_nothing_that_identifies_the
 #[test]
 fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() {
     let s = Server::new();
-    let kept = s.root.join("cache/compatibility/list.json");
+    let kept = s.root.join("cache/compatibility/list-1.json");
     let ignored = |text: &str, outcome: &str, why: &str| {
         s.serve(text);
         let record = s.fetch();
@@ -730,7 +730,7 @@ fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
     assert_eq!(get(&status, "application.compatibility"), "broken");
 
     // A day later, the next Supervisor fetches again: the same list is not newer.
-    let attempt_file = f.root.join("cache/compatibility/fetch.toml");
+    let attempt_file = f.root.join("cache/compatibility/fetch-1.toml");
     let attempt = fs::read_to_string(&attempt_file).expect("the attempt is noted");
     let began = get_toml(&attempt, "began");
     let day_before = Time(Time::parse(&began).expect("a time").0 - 86_400).to_string();

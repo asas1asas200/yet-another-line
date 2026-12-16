@@ -125,7 +125,10 @@ pub enum Refused {
 
 /// Where the last attempt is noted.
 fn attempt_path(paths: &Paths) -> PathBuf {
-    paths.cache.join("compatibility").join("fetch.toml")
+    paths
+        .cache
+        .join("compatibility")
+        .join(format!("fetch-{}.toml", super::SCHEMA))
 }
 
 /// The last attempt, when one is noted and reads.

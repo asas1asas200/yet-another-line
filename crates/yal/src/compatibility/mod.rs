@@ -533,7 +533,11 @@ pub struct InUse {
 
 /// Where the fetched copy is kept.
 pub fn kept_path(paths: &Paths) -> PathBuf {
-    paths.cache.join("compatibility").join("list.json")
+    // Named by its schema, as a Supervisor of an older yal may run beside a newer one (ADR 0003).
+    paths
+        .cache
+        .join("compatibility")
+        .join(format!("list-{SCHEMA}.json"))
 }
 
 /// The fetched copy, when one is kept and still reads; a file that no longer reads is passed
