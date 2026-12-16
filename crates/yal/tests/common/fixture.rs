@@ -148,6 +148,14 @@ impl Fixture {
 
     /// Asks the Stand-in one command on a connection of its own; it must succeed.
     pub fn ask(&self, command: &str) -> Value {
+        let answer = self.try_ask(command);
+        assert_eq!(answer["ok"], true, "{command}: {answer}");
+        answer
+    }
+
+    /// Asks the Stand-in one command on a connection of its own and gives its answer, which may
+    /// say it failed.
+    pub fn try_ask(&self, command: &str) -> Value {
         // The port file is read again at each try: a Stand-in that ended left the one it wrote,
         // which names a port nobody listens on until the next Stand-in writes its own.
         let stream = eventually("the control interface to answer", || {
@@ -168,7 +176,6 @@ impl Fixture {
             .read_line(&mut line)
             .expect("an answer");
         let answer: Value = serde_json::from_str(&line).expect("JSON");
-        assert_eq!(answer["ok"], true, "{command}: {answer}");
         answer
     }
 

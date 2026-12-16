@@ -476,6 +476,25 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
         })
         .collect();
     assert_launch_environment("the Host's opener", &opener_env, &launch, &image_dir);
+    // yal hands the link to the Host itself (ticket 26): the opener gets the launch environment
+    // exactly, nothing of Wine's or yal's, but what the shell that runs it sets for itself.
+    let shell_own = ["PWD", "OLDPWD", "SHLVL", "_"].map(OsString::from);
+    let opener_own: BTreeMap<OsString, OsString> = opener_env
+        .into_iter()
+        .filter(|(name, _)| !shell_own.contains(name))
+        .collect();
+    assert_eq!(opener_own, launch, "the Host's opener's environment");
+    assert_eq!(
+        opened.args,
+        ["https://example.com/yal-stand-in"],
+        "the link the opener got"
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(
+        f.bench.opened().len(),
+        1,
+        "the opener was called more than once"
+    );
 
     // The window closes, and its image is unmounted with it.
     f.close_window(window, window_id);

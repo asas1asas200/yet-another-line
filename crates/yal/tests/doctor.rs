@@ -22,7 +22,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 /// Every Host check's code.
-const HOST: [&str; 16] = [
+const HOST: [&str; 17] = [
     "host/architecture",
     "host/c-library",
     "host/display",
@@ -36,6 +36,7 @@ const HOST: [&str; 16] = [
     "host/input-method",
     "host/xim",
     "host/ibus-xim",
+    "host/opener",
     "host/scale",
     "host/fonts",
     "host/disk-space",
