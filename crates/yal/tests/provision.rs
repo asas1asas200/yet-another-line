@@ -215,12 +215,13 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 6] = [
+const STEPS: [&str; 7] = [
     "runtime",
     "prefix",
     "graphics",
     "fonts",
     "input",
+    "scale",
     "application",
 ];
 
@@ -574,6 +575,11 @@ fn a_run_killed_while_setting_the_input_style_is_finished_by_the_next() {
 #[test]
 fn a_run_killed_while_naming_the_fonts_is_finished_by_the_next() {
     kill_at("fonts");
+}
+
+#[test]
+fn a_run_killed_while_setting_the_scale_is_finished_by_the_next() {
+    kill_at("scale");
 }
 
 #[test]

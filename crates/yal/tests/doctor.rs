@@ -22,7 +22,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 /// Every Host check's code.
-const HOST: [&str; 15] = [
+const HOST: [&str; 16] = [
     "host/architecture",
     "host/c-library",
     "host/display",
@@ -36,6 +36,7 @@ const HOST: [&str; 15] = [
     "host/input-method",
     "host/xim",
     "host/ibus-xim",
+    "host/scale",
     "host/fonts",
     "host/disk-space",
 ];
@@ -216,6 +217,12 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
                 "host/input-method" => {
                     assert_eq!(result, "failed", "{kind:?} {code}:\n{}", run.stdout)
                 }
+                // A guess from the X server's screens, or none from sway's headless output.
+                "host/scale" => assert!(
+                    matches!(result, "passed" | "unknown"),
+                    "{kind:?} {code}:\n{}",
+                    run.stdout
+                ),
                 "host/xim" | "host/ibus-xim" => {
                     assert_eq!(result, "skipped", "{kind:?} {code}:\n{}", run.stdout)
                 }
