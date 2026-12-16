@@ -24,6 +24,11 @@
       "notInstalled": "Not installed",
       "notWorking": "Not working",
       "wine": "Wine {version}",
+      "systemWine": "The system's Wine {version}",
+      "pathWine": "Wine {version}, at a path you chose",
+      "runtimeUnlisted": "Not on the Compatibility list",
+      "runtimeUpdate": "Wine {version} is recommended: update it in the Runtime settings.",
+      "runtimeNextStart": "The application runs on the Runtime it started with until it restarts.",
       "compatibility": "Compatibility"
     },
     "compatibility": {
@@ -173,6 +178,14 @@
       "runtime/not-runnable": {
         "message": "That Runtime does not run on this system.",
         "remedy": "Choose another Runtime. A Wine you chose by its path may not be a working Wine; a downloaded one may need a library this system lacks."
+      },
+      "runtime/no-previous": {
+        "message": "There is no Runtime to go back to: yal keeps the one from before an update only once an update was made.",
+        "remedy": "Choose another Runtime in the Runtime settings."
+      },
+      "runtime/unwritable": {
+        "message": "The record of the Runtimes yal keeps could not be written.",
+        "remedy": "Check that the disk is not full and the data folder is writable, then try again."
       },
       "application/download-failed": {
         "message": "The application's installer could not be downloaded.",
@@ -366,6 +379,10 @@
         "message": "The selected Runtime is not there or does not answer.",
         "remedy": "Install it with the Install button or yal provision, or select another Runtime."
       },
+      "environment/runtime-known": {
+        "message": "The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.",
+        "remedy": "Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings."
+      },
       "environment/stamp": {
         "message": "The Environment was not made ready by this build of yal with the selected Runtime.",
         "remedy": "Make it ready with the Install button or yal provision."
@@ -535,6 +552,35 @@
       "pathHint": "A full path, such as /home/me/Projects. The application sees it as a drive.",
       "add": "Add",
       "remove": "Stop sharing"
+    },
+    "runtime": {
+      "selected": "Selected",
+      "unlisted": "The Compatibility list does not know this Runtime, so whether the application works on it cannot be told.",
+      "offer": "The Compatibility list recommends Wine {version}. Nothing is downloaded until you update.",
+      "update": "Update ({size})",
+      "updating": "Updating…",
+      "rollbackHint": "The Runtime from before the last update is kept, so going back needs no download.",
+      "rollback": "Go back to {runtime}",
+      "kept": "Kept on this computer",
+      "keptNone": "None yet.",
+      "current": "Current",
+      "previous": "From before the last update",
+      "recommended": "Recommended",
+      "other": "Another Runtime",
+      "useRecommended": "Use the recommended Runtime",
+      "useSystem": "Use the system's Wine {version}",
+      "useSystemNone": "Use the system's Wine",
+      "noSystem": "This system has no Wine of its own.",
+      "path": "Wine at a path",
+      "pathHint": "The full path of a wine program, or of a folder that holds bin/wine.",
+      "pathNeeded": "Type the full path of a Wine first.",
+      "use": "Use",
+      "nextStart": "The application runs on the Runtime it started with until it restarts.",
+      "selectedTag": "Selected",
+      "updateKept": "Update (already downloaded)",
+      "noPrevious": "No Runtime is kept from before an update.",
+      "rollbackGeneric": "Go back to the Runtime from before the last update",
+      "followingRecommended": "The recommended Runtime is selected already."
     }
   }
 }

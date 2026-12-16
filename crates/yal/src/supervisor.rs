@@ -287,7 +287,17 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     let config = Config::load(paths)?;
     let environment = Environment::new(paths, name);
     let profile = environment.profile(&config);
-    let selected = runtime::selected(paths, &config)?;
+    // The Runtime Provisioning made the Environment ready with, as its stamp names it, so that an
+    // update or a Rollback made since does not reach this Session on a Prefix that was not brought
+    // up to it; the selected one when there is no stamp, or its Runtime is gone.
+    let stamped = crate::environment::Stamp::read(&environment)
+        .and_then(|stamp| runtime::Choice::parse(&stamp.runtime).ok())
+        .map(|choice| runtime::resolve(paths, "", &choice))
+        .filter(|runtime| runtime.wine.is_some());
+    let selected = match stamped {
+        Some(runtime) => runtime,
+        None => runtime::selected(paths, &config)?,
+    };
     let (wine, runtime_id) = (selected.wine, selected.id);
     let timeout = start_timeout(&config);
     runtime_dir(paths)?;

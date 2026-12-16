@@ -95,32 +95,10 @@ fn the_base_list_of_the_vectors_reads_as_written() {
 fn the_built_in_list_reads_and_names_the_runtimes_of_the_manifest_as_the_manifest_does() {
     let list = List::built_in();
     let manifest = Manifest::parse(manifest::BUILT_IN).expect("the built-in manifest");
-    // Until the list replaces the manifest (ticket 29), the two must not tell different stories.
-    assert_eq!(list.recommended, manifest.recommended);
-    assert_eq!(list.runtimes.len(), manifest.runtimes.len());
-    for runtime in &list.runtimes {
-        let pinned = manifest.get(&runtime.id).expect("the manifest names it");
-        assert_eq!(
-            (
-                &runtime.wine,
-                &runtime.url,
-                &runtime.sha256,
-                runtime.size,
-                runtime.unpacked,
-                &runtime.root
-            ),
-            (
-                &pinned.wine,
-                &pinned.url,
-                &pinned.sha256,
-                pinned.size,
-                pinned.unpacked,
-                &pinned.root
-            ),
-            "{}",
-            runtime.id
-        );
-    }
+    // yal goes by the manifest while the list in use is the built-in one, and by a fetched list's
+    // Runtimes once one is newer (ticket 29): the two copies this build carries must tell the same
+    // story, Runtime by Runtime and in the same order.
+    assert_eq!(Manifest::from_list(&list), manifest);
     // It names no yal newer than the build that carries it, which would say so to every user.
     if let Some(yal) = &list.yal {
         assert!(!newer_than_this(&yal.version), "{}", yal.version);

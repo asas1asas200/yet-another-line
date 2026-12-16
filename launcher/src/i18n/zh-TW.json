@@ -24,6 +24,11 @@
       "notInstalled": "尚未安裝",
       "notWorking": "無法運作",
       "wine": "Wine {version}",
+      "systemWine": "系統的 Wine {version}",
+      "pathWine": "您指定路徑的 Wine {version}",
+      "runtimeUnlisted": "不在相容性清單上",
+      "runtimeUpdate": "建議使用 Wine {version}：可在「執行環境」設定中更新。",
+      "runtimeNextStart": "應用程式重新啟動前，仍在啟動時的執行環境上執行。",
       "compatibility": "相容性"
     },
     "compatibility": {
@@ -173,6 +178,14 @@
       "runtime/not-runnable": {
         "message": "這個執行環境無法在此系統上執行。",
         "remedy": "請選擇其他執行環境。以路徑選擇的 Wine 可能無法正常運作；下載的 Wine 可能需要此系統缺少的程式庫。"
+      },
+      "runtime/no-previous": {
+        "message": "沒有可以回復的執行環境：yal 只有在更新過後，才會保留更新前的執行環境。",
+        "remedy": "請在「執行環境」設定中選擇其他執行環境。"
+      },
+      "runtime/unwritable": {
+        "message": "無法寫入 yal 保留的執行環境紀錄。",
+        "remedy": "請確認磁碟未滿且資料資料夾可寫入，然後再試一次。"
       },
       "application/download-failed": {
         "message": "無法下載應用程式的安裝程式。",
@@ -366,6 +379,10 @@
         "message": "所選的執行環境不存在或沒有回應。",
         "remedy": "請用「安裝」按鈕或 yal provision 安裝，或選擇其他執行環境。"
       },
+      "environment/runtime-known": {
+        "message": "所選的執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
+        "remedy": "請在「執行環境」設定中選擇 yal 建議的執行環境，有更新時一併更新。"
+      },
       "environment/stamp": {
         "message": "此環境不是由這個版本的 yal 以所選的執行環境準備好的。",
         "remedy": "請用「安裝」按鈕或 yal provision 準備環境。"
@@ -535,6 +552,35 @@
       "pathHint": "完整路徑，例如 /home/me/Projects。應用程式會把它看成一個磁碟機。",
       "add": "新增",
       "remove": "停止共用"
+    },
+    "runtime": {
+      "selected": "已選擇",
+      "unlisted": "這個執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
+      "offer": "相容性清單建議使用 Wine {version}。在您更新之前，不會下載任何東西。",
+      "update": "更新（{size}）",
+      "updating": "正在更新…",
+      "rollbackHint": "上次更新前的執行環境仍保留著，所以回復時不必下載。",
+      "rollback": "回復到 {runtime}",
+      "kept": "保留在這台電腦上",
+      "keptNone": "還沒有。",
+      "current": "目前的執行環境",
+      "previous": "上次更新前",
+      "recommended": "建議",
+      "other": "其他執行環境",
+      "useRecommended": "使用建議的執行環境",
+      "useSystem": "使用系統的 Wine {version}",
+      "useSystemNone": "使用系統的 Wine",
+      "noSystem": "這個系統沒有安裝 Wine。",
+      "path": "指定路徑的 Wine",
+      "pathHint": "wine 程式的完整路徑，或含有 bin/wine 的資料夾路徑。",
+      "pathNeeded": "請先輸入 Wine 的完整路徑。",
+      "use": "使用",
+      "nextStart": "應用程式重新啟動前，仍在啟動時的執行環境上執行。",
+      "selectedTag": "已選擇",
+      "updateKept": "更新（已下載）",
+      "noPrevious": "沒有保留更新前的執行環境。",
+      "rollbackGeneric": "回復到上次更新前的執行環境",
+      "followingRecommended": "已選擇建議的執行環境。"
     }
   }
 }

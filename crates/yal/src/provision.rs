@@ -28,7 +28,6 @@ use crate::profile::Profile;
 use crate::progress::{self, Progress};
 use crate::records::Record;
 use crate::registry::{Hive, Value};
-use crate::runtime::manifest::Manifest;
 use crate::runtime::{self, Choice, Runtime};
 
 /// The record kind each step is reported with.
@@ -309,9 +308,10 @@ impl Step for RuntimeStep {
     }
 
     fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        // The recommended Runtime was resolved with the context: the Current one yal keeps, or the
+        // one to install when there is none (`runtime::recommended_id`).
         let id = match &cx.choice {
-            Choice::Recommended => None,
-            Choice::Managed(id) => Some(id.clone()),
+            Choice::Recommended | Choice::Managed(_) => cx.runtime.id.clone(),
             Choice::System | Choice::Path(_) => {
                 return Err(Failure::new(
                     codes::RUNTIME_NOT_FOUND,
@@ -322,19 +322,16 @@ impl Step for RuntimeStep {
                 ));
             }
         };
-        let manifest = Manifest::load()?;
-        let entry = match &id {
-            None => manifest.recommended(),
-            Some(id) => manifest.get(id).ok_or_else(|| {
-                Failure::new(
-                    codes::RUNTIME_NOT_FOUND,
-                    format!("{id} is not installed, and the manifest does not name it"),
-                )
-            })?,
-        }
-        .clone();
+        let entry = runtime::entry_for(cx.paths, &id).ok_or_else(|| {
+            Failure::new(
+                codes::RUNTIME_NOT_FOUND,
+                format!("{id} is not installed, and no list of Runtimes names it"),
+            )
+        })?;
         runtime::install(cx.paths, &entry, out)?;
-        cx.runtime = runtime::resolve(cx.paths, &manifest.recommended, &cx.choice);
+        cx.runtime = runtime::resolve(cx.paths, &id, &cx.choice);
+        // Best effort, as at the end of Provisioning.
+        let _ = runtime::keep_current(cx.paths, &cx.choice, &cx.runtime);
         Ok(())
     }
 
@@ -1499,7 +1496,7 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
     let choice = Choice::parse(&config.value(runtime::SETTING))
         .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
     let recommended = match choice {
-        Choice::Recommended => Manifest::load()?.recommended,
+        Choice::Recommended => runtime::recommended_id(paths)?,
         _ => String::new(),
     };
     Ok(Context {
@@ -1551,11 +1548,11 @@ fn provision_when(
     let _ = fs::remove_dir_all(environment.prefix().join(".yal-home"));
     let choice = Choice::parse(&config.value(runtime::SETTING))
         .map_err(|why| Failure::new(codes::CONFIG_INVALID_VALUE, why))?;
-    // The recommended Runtime is the manifest's; a manifest that cannot be read fails the
+    // What the recommended Runtime stands for: a list of Runtimes that cannot be read fails the
     // Runtime's step, like anything else that keeps the Runtime from being there.
     let recommended = match choice {
-        Choice::Recommended => match Manifest::load() {
-            Ok(manifest) => manifest.recommended,
+        Choice::Recommended => match runtime::recommended_id(paths) {
+            Ok(id) => id,
             Err(failure) => {
                 out.record(&step_record(
                     RuntimeStep.id(),
@@ -1577,6 +1574,10 @@ fn provision_when(
     };
     let the_steps = steps(&cx.profile);
     let applied = run_steps(&the_steps, &mut cx, out)?;
+    // A Runtime found in place, as by a yal from before the Runtimes were kept, becomes the Current
+    // one; the Runtime's step keeps the one it installs itself. A record that cannot be written
+    // fails no start: the next one finds the same Runtime in place.
+    let _ = runtime::keep_current(paths, &cx.choice, &cx.runtime);
     let stamp = write_stamp(&cx, applied)?;
     let now = Selection {
         runtime: &cx.runtime.id,

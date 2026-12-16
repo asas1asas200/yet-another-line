@@ -110,6 +110,18 @@ That Runtime does not run on this system.
 
 **What to do:** Select another Runtime. A Wine you selected by path may not be a working Wine; a downloaded one may need a library this system lacks.
 
+### `runtime/no-previous`
+
+There is no Runtime to go back to: yal keeps the one from before an update only once an update was made.
+
+**What to do:** Select another Runtime in the Runtime settings or with `yal runtime use`.
+
+### `runtime/unwritable`
+
+The record of the Runtimes yal keeps could not be written.
+
+**What to do:** Check that the disk is not full and the data directory is writable, then try again.
+
 ## application
 
 ### `application/download-failed`
@@ -415,6 +427,12 @@ There is not enough free disk space to install what the application needs.
 The selected Runtime is not there or does not answer.
 
 **What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
+
+### `environment/runtime-known`
+
+The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.
+
+**What to do:** Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings, or with `yal runtime use recommended` and `yal runtime update`.
 
 ### `environment/stamp`
 

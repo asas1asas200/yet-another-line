@@ -115,6 +115,27 @@ impl Manifest {
         })
     }
 
+    /// The Runtimes a Compatibility list names, and the one it recommends, as a manifest: the list
+    /// checked them as [`Manifest::parse`] checks its own when it read them (D123).
+    pub fn from_list(list: &crate::compatibility::List) -> Self {
+        Self {
+            recommended: list.recommended.clone(),
+            runtimes: list
+                .runtimes
+                .iter()
+                .map(|r| Entry {
+                    id: r.id.clone(),
+                    wine: r.wine.clone(),
+                    url: r.url.clone(),
+                    sha256: r.sha256.clone(),
+                    size: r.size,
+                    unpacked: r.unpacked,
+                    root: r.root.clone(),
+                })
+                .collect(),
+        }
+    }
+
     /// The entry with this identifier.
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.runtimes.iter().find(|r| r.id == id)

@@ -116,6 +116,12 @@ registry! {
     RUNTIME_NOT_RUNNABLE: "runtime/not-runnable" =>
         "That Runtime does not run on this system.",
         "Select another Runtime. A Wine you selected by path may not be a working Wine; a downloaded one may need a library this system lacks.";
+    RUNTIME_NO_PREVIOUS: "runtime/no-previous" =>
+        "There is no Runtime to go back to: yal keeps the one from before an update only once an update was made.",
+        "Select another Runtime in the Runtime settings or with `yal runtime use`.";
+    RUNTIME_UNWRITABLE: "runtime/unwritable" =>
+        "The record of the Runtimes yal keeps could not be written.",
+        "Check that the disk is not full and the data directory is writable, then try again.";
     APPLICATION_DOWNLOAD_FAILED: "application/download-failed" =>
         "The application's installer could not be downloaded.",
         "Check the network connection and any proxy settings, then try again.";
@@ -260,6 +266,9 @@ registry! {
     ENVIRONMENT_RUNTIME: "environment/runtime" =>
         "The selected Runtime is not there or does not answer.",
         "Run `yal provision` to install it, or select another Runtime with `yal runtime use`.";
+    ENVIRONMENT_RUNTIME_KNOWN: "environment/runtime-known" =>
+        "The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.",
+        "Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings, or with `yal runtime use recommended` and `yal runtime update`.";
     ENVIRONMENT_STAMP: "environment/stamp" =>
         "The Environment was not made ready by this build of yal with the selected Runtime.",
         "Run `yal provision` to make it ready.";

@@ -189,8 +189,12 @@ pub enum RuntimeCommand {
         /// What to select.
         runtime: String,
     },
-    /// Download, verify and install the recommended Runtime unless it is installed already.
+    /// Download, verify and install the Runtime the Compatibility list recommends unless it is
+    /// installed already, and make it the Current runtime, keeping the one before: applications run
+    /// on it from their next start while the recommended Runtime is selected.
     Update,
+    /// Go back to the Runtime kept from before the last update, from the next start.
+    Rollback,
     /// Print the manifest's Runtimes, for build and test tools.
     #[command(hide = true)]
     Manifest,
@@ -357,6 +361,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                 runtime::select(&Paths::from_env()?, &choice, out)
             }
             RuntimeCommand::Update => runtime::update(&Paths::from_env()?, out),
+            RuntimeCommand::Rollback => runtime::rollback(&Paths::from_env()?, out),
             RuntimeCommand::Manifest => runtime::print_manifest(out),
         },
     }

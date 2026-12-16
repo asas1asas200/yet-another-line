@@ -24,6 +24,11 @@
       "notInstalled": "未インストール",
       "notWorking": "正常に動作しません",
       "wine": "Wine {version}",
+      "systemWine": "システムの Wine {version}",
+      "pathWine": "指定したパスの Wine {version}",
+      "runtimeUnlisted": "互換性リストにありません",
+      "runtimeUpdate": "Wine {version} が推奨されています。「ランタイム」の設定で更新できます。",
+      "runtimeNextStart": "アプリケーションは再起動するまで、起動したときのランタイムで動作します。",
       "compatibility": "互換性"
     },
     "compatibility": {
@@ -173,6 +178,14 @@
       "runtime/not-runnable": {
         "message": "そのランタイムはこのシステムでは実行できません。",
         "remedy": "別のランタイムを選んでください。パスで選んだ Wine が正しく動作しないか、ダウンロードした Wine がこのシステムにないライブラリを必要としている可能性があります。"
+      },
+      "runtime/no-previous": {
+        "message": "戻せるランタイムがありません。更新前のランタイムは、更新したときにだけ残ります。",
+        "remedy": "「ランタイム」設定で別のランタイムを選んでください。"
+      },
+      "runtime/unwritable": {
+        "message": "yal が残しているランタイムの記録を書き込めませんでした。",
+        "remedy": "ディスクに空きがあり、データフォルダーが書き込み可能か確認して、もう一度お試しください。"
       },
       "application/download-failed": {
         "message": "アプリケーションのインストーラーをダウンロードできませんでした。",
@@ -366,6 +379,10 @@
         "message": "選択したランタイムが見つからないか、応答しません。",
         "remedy": "「インストール」ボタンか yal provision でインストールするか、別のランタイムを選んでください。"
       },
+      "environment/runtime-known": {
+        "message": "選択したランタイムは互換性リストにないため、アプリケーションがそのランタイムで動作するかはわかりません。",
+        "remedy": "「ランタイム」の設定で yal が推奨するランタイムを選び、更新が提示されたら更新してください。"
+      },
       "environment/stamp": {
         "message": "この環境は、このビルドの yal と選択したランタイムで準備されたものではありません。",
         "remedy": "「インストール」ボタンか yal provision で準備してください。"
@@ -535,6 +552,35 @@
       "pathHint": "/home/me/Projects のような完全なパスです。アプリケーションにはドライブとして見えます。",
       "add": "追加",
       "remove": "共有をやめる"
+    },
+    "runtime": {
+      "selected": "選択中",
+      "unlisted": "このランタイムは互換性リストにないため、アプリケーションが動作するかはわかりません。",
+      "offer": "互換性リストは Wine {version} を推奨しています。更新するまで何もダウンロードしません。",
+      "update": "更新（{size}）",
+      "updating": "更新しています…",
+      "rollbackHint": "前回の更新前のランタイムを残しているため、戻すときはダウンロードしません。",
+      "rollback": "{runtime} に戻す",
+      "kept": "このコンピューターにあるもの",
+      "keptNone": "まだありません。",
+      "current": "現在のランタイム",
+      "previous": "前回の更新前",
+      "recommended": "推奨",
+      "other": "別のランタイム",
+      "useRecommended": "推奨のランタイムを使う",
+      "useSystem": "システムの Wine {version} を使う",
+      "useSystemNone": "システムの Wine を使う",
+      "noSystem": "このシステムには Wine がありません。",
+      "path": "パスで指定する Wine",
+      "pathHint": "wine プログラムか、bin/wine を含むフォルダーの完全なパスです。",
+      "pathNeeded": "先に Wine の完全なパスを入力してください。",
+      "use": "使う",
+      "nextStart": "アプリケーションは再起動するまで、起動したときのランタイムで動作します。",
+      "selectedTag": "選択中",
+      "updateKept": "更新（ダウンロード済み）",
+      "noPrevious": "更新前のランタイムは残っていません。",
+      "rollbackGeneric": "前回の更新前のランタイムに戻す",
+      "followingRecommended": "推奨のランタイムをすでに選んでいます。"
     }
   }
 }
