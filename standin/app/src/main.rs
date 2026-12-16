@@ -8,6 +8,7 @@
 
 mod control;
 mod draw;
+mod fonts;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -208,6 +209,14 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn main() {
+    // `--fonts FILE`: what the Stand-in sees of the fonts, written to FILE, and no window.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--fonts") {
+        let written = args
+            .next()
+            .is_some_and(|file| std::fs::write(file, fonts::report()).is_ok());
+        std::process::exit(if written { 0 } else { 1 });
+    }
     // SAFETY: every call below follows its Win32 contract; strings are terminated UTF-16 that
     // outlive the calls.
     unsafe {
@@ -1613,6 +1622,9 @@ fn run(
             set_text(main, argument);
             done(Answer::new())
         }
+        "fonts" => done(Answer::new().raw("families", &fonts::families_json())),
+        "outline-failures" => done(Answer::new().raw("families", &fonts::outline_failures_json())),
+        "glyphs" => done(Answer::new().raw("languages", &fonts::glyphs_json())),
         "edit-rect" => {
             let edit = with(|s| s.edit);
             done(Answer::new().raw("edit", &rect_json(edit)))
