@@ -67,6 +67,29 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// Gives the yal root `root` Runtimes of its own, after `bench` has installed the pinned one in
+/// the store every run shares ([`managed_runtime`]): its `data/runtimes` holds a link, by
+/// identifier, to each Managed runtime of the store. yal's record of the Runtimes it keeps, its
+/// install lock, and what an update removes are then the root's own: removing a link leaves the
+/// store as it is, and no test changes what another runs on (ticket 29).
+pub fn runtimes_from_store(bench: &Bench, root: &Path) {
+    managed_runtime(bench);
+    let store = target_dir().join("test-runtime/data/runtimes");
+    let own = root.join("data/runtimes");
+    fs::create_dir_all(&own).expect("the root's Runtimes");
+    for entry in fs::read_dir(&store)
+        .expect("the store")
+        .filter_map(Result::ok)
+    {
+        let path = entry.path();
+        let installed = path.join(yal::runtime::STAMP).is_file();
+        if entry.file_name().to_string_lossy().starts_with('.') || !installed {
+            continue;
+        }
+        std::os::unix::fs::symlink(&path, own.join(entry.file_name())).expect("a Runtime linked");
+    }
+}
+
 /// The pinned Runtime's `wine`, installed by `yal runtime update` from `bench`'s HTTP server into
 /// a root under the target directory that every run shares: yal installs it once, and its lock
 /// makes a concurrent update wait for the first.

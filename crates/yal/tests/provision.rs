@@ -103,11 +103,7 @@ impl Fixture {
     /// Shares the Managed runtimes of earlier runs, so a test that is not about installing the
     /// Runtime does not unpack it again.
     fn share_runtimes(&self) {
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(&shared).expect("the shared runtimes");
-        fs::create_dir_all(self.root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, self.root.join("data/runtimes"))
-            .expect("the shared runtimes are linked");
+        common::stand_in::runtimes_from_store(&self.bench, &self.root);
     }
 
     fn command(&self, args: &[&str]) -> Command {

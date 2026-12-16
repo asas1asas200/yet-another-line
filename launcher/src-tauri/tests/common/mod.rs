@@ -113,10 +113,25 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
         "the pinned Runtime: {}",
         String::from_utf8_lossy(&installed.stdout)
     );
+    // Runtimes of the root's own, each a link into the store every run shares, as yal's own tests
+    // have them: what yal records of the Runtimes it keeps, and what an update removes, stay the
+    // root's.
     let root = bench.dir().join("yal-root");
-    let shared = target_dir().join("test-runtime/data/runtimes");
-    fs::create_dir_all(root.join("data")).expect("the data directory");
-    std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+    let store = target_dir().join("test-runtime/data/runtimes");
+    let own = root.join("data/runtimes");
+    fs::create_dir_all(&own).expect("the root's Runtimes");
+    for entry in fs::read_dir(&store)
+        .expect("the store")
+        .filter_map(Result::ok)
+    {
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().starts_with('.')
+            || !path.join("yal-runtime.toml").is_file()
+        {
+            continue;
+        }
+        std::os::unix::fs::symlink(&path, own.join(entry.file_name())).expect("a Runtime linked");
+    }
     root
 }
 

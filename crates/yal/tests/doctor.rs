@@ -161,11 +161,7 @@ impl Fixture {
         let installer = self.bench.www().join(INSTALLER);
         fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
         fs::copy(&built, &installer).expect("the installer is served");
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(&shared).expect("the shared runtimes");
-        fs::create_dir_all(self.root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, self.root.join("data/runtimes"))
-            .expect("the shared runtimes are linked");
+        common::stand_in::runtimes_from_store(&self.bench, &self.root);
         let update = self.run(self.command(&["runtime", "update"]));
         assert_eq!(update.status, 0, "{}", update.stdout);
     }

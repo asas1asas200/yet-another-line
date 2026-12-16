@@ -15,7 +15,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 use super::Run;
-use super::stand_in::{SOON, assets, built, eventually, finish, target_dir};
+use super::stand_in::{SOON, assets, built, eventually, finish};
 
 /// The address the Stand-in's profile downloads its installer from.
 const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
@@ -58,10 +58,7 @@ impl Fixture {
         fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
         let root = bench.dir().join("yal-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(&shared).expect("the shared runtimes");
-        fs::create_dir_all(root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+        super::stand_in::runtimes_from_store(&bench, &root);
         Self {
             bench,
             root,

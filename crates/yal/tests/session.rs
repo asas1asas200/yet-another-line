@@ -256,10 +256,7 @@ impl Fixture {
         fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
         let root = bench.dir().join("yal-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
-        let shared = target_dir().join("test-runtime/data/runtimes");
-        fs::create_dir_all(&shared).expect("the shared runtimes");
-        fs::create_dir_all(root.join("data")).expect("the data directory");
-        std::os::unix::fs::symlink(&shared, root.join("data/runtimes")).expect("linked");
+        common::stand_in::runtimes_from_store(&bench, &root);
         Self { bench, root }
     }
 
