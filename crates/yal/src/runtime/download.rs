@@ -141,6 +141,11 @@ fn transfer(
         }
         Err(e) => return Err(failed(e.to_string())),
     };
+    // What the server says it sends: all of it arriving short of the download's size is the whole
+    // of another file, not a transfer cut short.
+    let length: Option<u64> = response
+        .header("Content-Length")
+        .and_then(|value| value.trim().parse().ok());
     let start = match response.status() {
         206 => {
             let range = response.header("Content-Range").unwrap_or_default();
@@ -193,6 +198,15 @@ fn transfer(
     file.sync_all().map_err(|e| cache_failed(part, &e))?;
     progress.finish(out);
     if done < total {
+        if length.is_some_and(|length| start + length == done) {
+            // Kept, it would be resumed with the rest of the right file after it.
+            drop(file);
+            let _ = fs::remove_file(part);
+            return Err(Failure::new(
+                codes::RUNTIME_CHECKSUM_MISMATCH,
+                format!("the server's file has {done} bytes, not the expected {total}"),
+            ));
+        }
         return Err(failed(format!(
             "the transfer ended after {done} of {total} bytes"
         )));
