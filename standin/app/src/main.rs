@@ -16,7 +16,10 @@ use std::ptr::{null, null_mut};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use stand_in_common::{MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, set_pending_version, wide};
+use stand_in_common::{
+    MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, second_start_delay_file, set_pending_version,
+    wide,
+};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
     POINT, RECT, WPARAM,
@@ -276,6 +279,12 @@ fn single_instance(show_message: u32) -> HANDLE {
             CloseHandle(mutex);
             let window = FindWindowW(class.as_ptr(), null());
             if !window.is_null() {
+                // As a program that is slow to start may, when a test asks (`second-start-delay`).
+                let delay = std::fs::read_to_string(second_start_delay_file())
+                    .ok()
+                    .and_then(|text| text.trim().parse::<u64>().ok())
+                    .unwrap_or(0);
+                std::thread::sleep(Duration::from_secs(delay));
                 // Posting to a window of another process is allowed.
                 let shown = PostMessageW(window, show_message, 0, 0) != 0;
                 std::process::exit(if shown { 0 } else { 1 });
@@ -1295,6 +1304,19 @@ fn run(
         "close" => {
             // SAFETY: as a click on the close button does.
             unsafe { SendMessageW(main, WM_CLOSE, 0, 0) };
+            done(Answer::new())
+        }
+        "second-start-delay" => {
+            let seconds: u64 = word
+                .trim()
+                .parse()
+                .map_err(|_| "second-start-delay takes a number of seconds".to_owned())?;
+            let file = second_start_delay_file();
+            if seconds == 0 {
+                let _ = std::fs::remove_file(&file);
+            } else {
+                std::fs::write(&file, seconds.to_string()).map_err(|e| e.to_string())?;
+            }
             done(Answer::new())
         }
         "second" => {

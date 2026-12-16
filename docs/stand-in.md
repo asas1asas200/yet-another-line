@@ -103,6 +103,7 @@ thread.
 | `end-session refuse` / `end-session accept` | refuses or accepts the end of a Windows session from now on (it accepts at first) | |
 | `state` | | everything below at once |
 | `show` | shows the main window, as starting again does | |
+| `second-start-delay SECONDS` | a Stand-in started again while this one runs waits SECONDS before it asks this one to show its window, as a program that is slow to start may; 0 for none | |
 | `hide` | hides the main window | |
 | `close` | closes the main window, as its close button does (it hides) | |
 | `second` | opens the second window, or shows it | |

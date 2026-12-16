@@ -57,6 +57,12 @@ pub fn control_port_file() -> PathBuf {
     data_dir().join("control.port")
 }
 
+/// The file that holds how many seconds a Stand-in started again waits before it asks the one
+/// that runs to show its window (`second-start-delay`).
+pub fn second_start_delay_file() -> PathBuf {
+    data_dir().join("second-start.delay")
+}
+
 /// An open key under `HKEY_CURRENT_USER`, closed when dropped.
 #[derive(Debug)]
 pub struct Key(HKEY);
