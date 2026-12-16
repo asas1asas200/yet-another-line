@@ -1468,8 +1468,9 @@ fn provision_when(
 }
 
 /// The engine: every check first, reported in order; then each step that is not satisfied is
-/// applied in order and checked again, and the first that fails stops Provisioning. Returns
-/// whether anything was applied.
+/// applied in order and checked again, and the first that fails stops Provisioning. Once a step
+/// was applied, each later step that was satisfied is checked again before it is passed over.
+/// Returns whether anything was applied.
 fn run_steps(
     steps: &[Box<dyn Step>],
     cx: &mut Context<'_>,
@@ -1487,7 +1488,18 @@ fn run_steps(
     let mut applied = false;
     for (step, check) in steps.iter().zip(&checks) {
         if *check == Check::Satisfied {
-            continue;
+            // A step applied before it in this run may have undone what it had made, as Wine,
+            // updating the Prefix for another Runtime, brings back what a later step removed: it
+            // is checked again, and reported again when it is no longer satisfied.
+            if !applied {
+                continue;
+            }
+            let (state, why) = match step.check(cx) {
+                Check::Satisfied => continue,
+                Check::Needed(why) => (state::NEEDED, why),
+                Check::Unknown(why) => (state::UNKNOWN, why),
+            };
+            out.record(&step_record(step.id(), state, &why));
         }
         let attempt = (|| {
             if step.changes_prefix() {
@@ -1638,12 +1650,14 @@ mod tests {
     }
 
     /// A step that answers `check` until it has been applied, applying as `apply` says, and
-    /// writes what it is asked into `log`.
+    /// writes what it is asked into `log`. One whose work another step undid needs applying again.
     struct Fake {
         id: &'static str,
         check: Check,
         apply: Apply,
         log: Arc<Mutex<Vec<String>>>,
+        undone: Arc<Mutex<Vec<&'static str>>>,
+        clouded: Arc<Mutex<Vec<&'static str>>>,
         done: Cell<bool>,
     }
 
@@ -1652,6 +1666,10 @@ mod tests {
         Works,
         Fails,
         ChangesNothing,
+        /// Works, and undoes what the named step had made.
+        Undoes(&'static str),
+        /// Works, and leaves the named step unable to tell whether it is satisfied.
+        Clouds(&'static str),
     }
 
     impl Step for Fake {
@@ -1660,7 +1678,11 @@ mod tests {
         }
         fn check(&self, _cx: &Context<'_>) -> Check {
             self.log.lock().unwrap().push(format!("check {}", self.id));
-            if self.done.get() {
+            if self.undone.lock().unwrap().contains(&self.id) {
+                Check::Needed("undone".into())
+            } else if self.clouded.lock().unwrap().contains(&self.id) {
+                Check::Unknown("clouded".into())
+            } else if self.done.get() {
                 Check::Satisfied
             } else {
                 self.check.clone()
@@ -1668,9 +1690,21 @@ mod tests {
         }
         fn apply(&self, _cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
             self.log.lock().unwrap().push(format!("apply {}", self.id));
+            self.undone.lock().unwrap().retain(|id| *id != self.id);
+            self.clouded.lock().unwrap().retain(|id| *id != self.id);
             match self.apply {
                 Apply::Works => {
                     self.done.set(true);
+                    Ok(())
+                }
+                Apply::Undoes(other) => {
+                    self.done.set(true);
+                    self.undone.lock().unwrap().push(other);
+                    Ok(())
+                }
+                Apply::Clouds(other) => {
+                    self.done.set(true);
+                    self.clouded.lock().unwrap().push(other);
                     Ok(())
                 }
                 Apply::Fails => Err(Failure::new(codes::PROVISION_INSTALL_FAILED, "it broke")),
@@ -1701,6 +1735,8 @@ mod tests {
             scale_guess: std::cell::OnceCell::new(),
         };
         let log = Arc::new(Mutex::new(Vec::new()));
+        let undone = Arc::new(Mutex::new(Vec::new()));
+        let clouded = Arc::new(Mutex::new(Vec::new()));
         let fakes: Vec<Box<dyn Step>> = steps
             .iter()
             .map(|(id, check, apply)| {
@@ -1709,6 +1745,8 @@ mod tests {
                     check: check.clone(),
                     apply: *apply,
                     log: log.clone(),
+                    undone: undone.clone(),
+                    clouded: clouded.clone(),
                     done: Cell::new(false),
                 }) as Box<dyn Step>
             })
@@ -1739,12 +1777,15 @@ mod tests {
             ("a", Check::Satisfied, Apply::Works),
             ("b", Check::Unknown("cannot tell".into()), Apply::Works),
             ("c", Check::Needed("missing".into()), Apply::Works),
+            ("d", Check::Satisfied, Apply::Works),
         ]);
         assert!(result.unwrap(), "something was applied");
+        // d, satisfied, is checked again after b and c were applied, and still passed over.
         assert_eq!(
             log,
             [
-                "check a", "check b", "check c", "apply b", "check b", "apply c", "check c"
+                "check a", "check b", "check c", "check d", "apply b", "check b", "apply c",
+                "check c", "check d"
             ]
         );
         assert_eq!(
@@ -1753,6 +1794,7 @@ mod tests {
                 "a satisfied",
                 "b unknown",
                 "c needed",
+                "d satisfied",
                 "b applying",
                 "b applied",
                 "c applying",
@@ -1762,6 +1804,86 @@ mod tests {
         let (result, log, _) = engine(&[("a", Check::Satisfied, Apply::Works)]);
         assert!(!result.unwrap(), "nothing was applied");
         assert_eq!(log, ["check a"]);
+    }
+
+    #[test]
+    fn a_satisfied_step_that_cannot_tell_any_more_after_an_earlier_one_is_applied_again() {
+        let (result, log, records) = engine(&[
+            (
+                "prefix",
+                Check::Needed("another Wine".into()),
+                Apply::Clouds("fonts"),
+            ),
+            ("fonts", Check::Satisfied, Apply::Works),
+        ]);
+        assert!(result.unwrap());
+        assert_eq!(
+            log,
+            [
+                "check prefix",
+                "check fonts",
+                "apply prefix",
+                "check prefix",
+                "check fonts",
+                "apply fonts",
+                "check fonts"
+            ]
+        );
+        assert_eq!(
+            records,
+            [
+                "prefix needed",
+                "fonts satisfied",
+                "prefix applying",
+                "prefix applied",
+                "fonts unknown",
+                "fonts applying",
+                "fonts applied"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_satisfied_step_whose_work_an_earlier_step_undid_is_applied_again() {
+        // As Wine, updating the Prefix for another Runtime, brings back what the Shared folders
+        // step had removed (ticket 29).
+        let (result, log, records) = engine(&[
+            (
+                "prefix",
+                Check::Needed("another Wine".into()),
+                Apply::Undoes("folders"),
+            ),
+            ("folders", Check::Satisfied, Apply::Works),
+            ("other", Check::Satisfied, Apply::Works),
+        ]);
+        assert!(result.unwrap());
+        assert_eq!(
+            log,
+            [
+                "check prefix",
+                "check folders",
+                "check other",
+                "apply prefix",
+                "check prefix",
+                "check folders",
+                "apply folders",
+                "check folders",
+                "check other"
+            ]
+        );
+        assert_eq!(
+            records,
+            [
+                "prefix needed",
+                "folders satisfied",
+                "other satisfied",
+                "prefix applying",
+                "prefix applied",
+                "folders needed",
+                "folders applying",
+                "folders applied"
+            ]
+        );
     }
 
     #[test]
