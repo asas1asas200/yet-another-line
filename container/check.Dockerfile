@@ -93,6 +93,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-symbola \
     && rm -rf /var/lib/apt/lists/*
 
+# xrdb, for the tests that declare a DPI in the X display's resources (crates/yal/tests/scale.rs).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends x11-xserver-utils \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 
 ENTRYPOINT ["/usr/local/bin/as-caller"]
