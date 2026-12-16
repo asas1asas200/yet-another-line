@@ -5,7 +5,10 @@ there, the Prefix exists and is set up, and the application of the Environment's
 installed. It is an ordered list of Provisioning steps. Each step has a `check`, which answers
 satisfied, needed or cannot tell, quickly and without changing anything, and an `apply`, which is
 idempotent and safe to interrupt and run again. The engine runs every check first, then applies
-only the steps that need it, in order, and stops at the first that fails, naming it.
+only the steps that need it, in order, and stops at the first that fails, naming it. Once a step
+was applied, each later step that was satisfied is checked again before it is passed over: a step
+can undo what a later one made, as Wine, updating the Prefix for another Runtime, brings back the
+drive and the place the Shared folders step removes (ticket 29).
 
 The engine and the steps are `crates/yal/src/provision.rs`; the Environment, its stamp and its
 places are `crates/yal/src/environment.rs`.
@@ -52,8 +55,8 @@ not even a file's time.
 
 | Step | Satisfied when | Apply |
 |---|---|---|
-| `runtime` | The selected Runtime is there and answers `wine --version`. | Installs the Managed runtime that is selected (the recommended one or one named by identifier), as `yal runtime update` does. A System runtime or a Wine at a path that is not there is not yal's to install: `runtime/not-found`. |
-| `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder and its stand-alone tray window are switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the settings it lacks. |
+| `runtime` | The selected Runtime is there and answers `wine --version`. | Installs the Managed runtime that is selected (the Current one the recommended Runtime stands for, or one named by identifier), from the Runtimes the list in use names (`docs/runtime.md`), and records it as the Current one when none is. A System runtime or a Wine at a path that is not there is not yal's to install: `runtime/not-found`. |
+| `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), was brought up to the selected Runtime's Wine (its `.update-timestamp` holds the time of that Wine's `wine.inf`, as Wine compares them; a Prefix whose updates were switched off, or a Wine without a `wine.inf` beside its `bin` folder, counts as brought up), and Wine's menu builder and its stand-alone tray window are switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it: one made ready by another Wine is brought up to this one with `wineboot --update`, with an empty home and no Mono or Gecko, as when it was made, and the Wine it was brought up to is noted (`prefix-wine.toml`), so that a Wine that keeps its `wine.inf` elsewhere than yal looks is not updated again at every start; then it gets the settings it lacks. |
 | `graphics` | Wine's graphics driver is `x11` (ADR 0004). | Sets `HKCU\Software\Wine\Drivers` `Graphics` to `x11`. |
 | `fonts` | Wine's processes see the fonts through yal's font configuration, `<environment>/fonts.conf`, as it is to be written now, and the links of `<environment>/wine-fonts/` lead to the fonts they may load as these are now; Wine keeps no registered font that is not one of those links; and the Prefix names, for each Windows font of Chinese, Japanese, Korean and Thai and for Windows' emoji fonts, the font that stands in for it, chosen from those fonts (`docs/fonts.md`). | Writes the configuration and makes the links (the Prefix step does both too, before a new Prefix boots), lets fontconfig read the fonts that changed into the Environment's cache, then sets those values under `HKCU\Software\Wine\Fonts\Replacements`, removes the ones no font stands in for any more and the fonts Wine registered that are not links there are now, in one `reg import`. |
 | `input` | Wine asks the input method in the input style the settings choose, whichever input method runs (`docs/input.md`): over-the-spot unless `input.style` names root. | Sets `HKCU\Software\Wine\X11 Driver` `InputStyle` to `overthespot` or `root`. |

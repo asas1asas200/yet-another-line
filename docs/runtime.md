@@ -4,24 +4,62 @@ A Runtime is the Wine build applications run on. yal installs its own, the Manag
 that a distribution's Wine update cannot break LINE overnight (ADR 0005). The System runtime (the
 `wine` on the search path) or a Wine at a path of your own can be selected instead.
 
-## Commands
+## Updates and Rollback
+
+The Compatibility list in use (`docs/compatibility.md`), the built-in one or a newer one fetched
+from the project, says which Managed runtime the project recommends today. The Runtime
+applications run on moves to it only when the user agrees (ticket 29): the setting's `recommended`
+stands for the **Current runtime**, the one yal installed as recommended last, and a list that
+recommends another one offers it as an update, with its size, and downloads nothing until it is
+taken. The **Previous runtime**, the one the last update or Rollback moved away from, stays
+installed, so that going back needs no download. Runtimes other than these two are removed after
+an update, but never the one it installed, the one the settings select, or one a Session that runs
+now was started on (with a Supervisor or without one); nothing is removed while a Provisioning runs,
+or when the settings cannot be read. What is not removed goes at a later update. Every change to
+the record of what is kept is made holding the install lock and reading the record again first, so
+that an update, a Rollback and a start never undo one another's.
+
+Before any Runtime was installed as recommended, the recommended one is the list's; one installed
+by a yal from before the Runtimes were kept counts as the Current one. A Current runtime that is
+gone is installed again when a list still names it, and replaced by the recommended one otherwise.
 
 ```bash
 yal runtime update
 ```
 
-Downloads the recommended Runtime with progress, verifies it and installs it, unless it is
-installed already and answers `wine --version`. A Runtime that is installed but no longer answers,
-because a file of it was removed for example, is installed again. An interrupted download
-continues where it stopped the next time. While another install runs, `update` reports a `wait`
-step and waits for it.
+Downloads the Runtime the list in use recommends with progress, verifies it and installs it,
+unless it is installed already and answers `wine --version`, and makes it the Current runtime,
+keeping the one it moves away from as the Previous one. A Session may run meanwhile: the new
+Runtime is a directory of its own, and it takes effect at the next start; a Session runs on the
+Runtime the start's Provisioning made the Environment ready with, as its stamp names it, until it
+ends. A selection of a Managed
+runtime by identifier becomes `recommended` again; the System runtime or a Wine at a path stays
+selected. A Runtime that is installed but no longer answers, because a file of it was removed for
+example, is installed again. An interrupted download continues where it stopped the next time.
+While another install runs, `update` reports a `wait` step and waits for it.
+
+```bash
+yal runtime rollback
+```
+
+Makes the Previous runtime the Current one again, and the Current one the Previous, from the next
+start; another selection becomes `recommended`. It is refused when no Runtime was kept from before
+an update (`runtime/no-previous`), and when the Previous one no longer answers
+(`runtime/not-found`, `runtime/not-runnable`). The list's recommendation is then offered as an
+update again, which, as that Runtime is still kept, downloads nothing.
+
+At the next start on another Wine, Provisioning brings the Prefix up to it, as Wine would by
+itself in the first program it ran there, but before the other steps are checked again, and with
+an empty home, so that Wine does not link the Prefix's personal folders to the Host's
+(`docs/provisioning.md`, `docs/folders.md`).
 
 ```bash
 yal runtime list
 ```
 
 Lists the installed Managed runtimes, the recommended one, the System runtime when there is one
-and the selected one, each with its source and its Wine version as it answers now. When the
+and the selected one, each with its source and its Wine version as it answers now, and a Managed
+runtime with what yal keeps it as (`current`, `previous`) and the space it takes. When the
 configuration file cannot be read, the list still appears, with `selected=unknown`.
 
 ```bash
@@ -37,13 +75,18 @@ written into the file by hand that is none of these forms is ignored, and the de
 for every setting. A change takes effect at the next start.
 
 `yal status` reports the selected Runtime in `runtime.id`, `runtime.source`, `runtime.state` and
-`runtime.version` (see `docs/records.md`). `yal status --watch` asks a Wine for its version once
+`runtime.version`, the update the list offers in `runtime.update`, `runtime.update.version` and
+`runtime.update.size`, and the Previous runtime in `runtime.previous` (see `docs/records.md`).
+Doctor's `environment/runtime-known` says when the selected Runtime is one the list does not know
+(the System runtime, a Wine at a path, or a Managed runtime it does not name): the application's
+version cannot be judged on it. `yal status --watch` asks a Wine for its version once
 while its loader stays the same file, and asks again five seconds after a failed answer.
 
 ## The manifest
 
 `crates/yal/src/runtime/manifest.toml` is built into yal. It names each Runtime yal can install
-and the one it recommends:
+and the one it recommends, while the list in use is the built-in one; a newer list fetched from the
+project names its own, with the same fields, and yal goes by it:
 
 | Field | Meaning |
 |---|---|
@@ -94,7 +137,8 @@ pin is moved in `compatibility/list.json` too.
 |---|---|
 | `<data>/runtimes/<id>/` | A Managed runtime. Its `yal-runtime.toml` records the identifier, the Wine version it answered with when installed, and the archive's checksum and address. A directory without that file is not a Runtime. |
 | `<data>/runtimes/.partial-<id>-<pid>/` | A Runtime being unpacked. It is renamed to `<id>` only when complete; when an older `<id>` is there, the two change places in one step and the old one is then removed. One left by an interrupted install is removed by the next `update`. |
-| `<data>/runtimes/.lock` | Held while an install runs; a second install waits. |
+| `<data>/runtimes/.lock` | Held while an install runs, and while an update removes the Runtimes no longer kept; a second install waits. |
+| `<data>/runtimes/.kept.toml` | The Current runtime (`current`) and the Previous one (`previous`), by identifier. A temporary `.kept.toml.<pid>` left by a write cut short is removed by the next install. |
 | `<cache>/downloads/` | Archives being downloaded (`.part`) or downloaded but not yet unpacked. An archive is removed once its Runtime is installed. |
 
 `<data>` and `<cache>` are yal's XDG data and cache directories, or `data` and `cache` under

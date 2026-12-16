@@ -16,8 +16,9 @@ the settings say:
   programs and once for 32-bit ones, as LINE's installer is
   (`HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\Namespace\{9D20AAE8-0625-44B0-9CA7-71889C2254D9}`,
   and the same under `Software\Wow6432Node`); the step removes both. Wine brings them back when it
-  updates the Prefix for another Wine version, and the step's check finds them again at the next
-  Provisioning.
+  updates the Prefix for another Wine version: the `prefix` step does that update first, at the
+  start on another Runtime, and the engine then checks this step again, which removes them before
+  the Session starts (ticket 29).
 - **Windows' personal folders**, Desktop, Documents, Downloads, Pictures and Videos of the Prefix's
   Windows user, are links to the Host's user directories of the same purpose while they are shared,
   as the Host's own user-directory settings locate them: `user-dirs.dirs` in `XDG_CONFIG_HOME`,

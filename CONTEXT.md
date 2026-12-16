@@ -60,6 +60,18 @@ A Runtime that yal downloaded, verified and keeps for itself.
 **System runtime**:
 The Wine installed on the Host by its distribution, used only when the user asks for it.
 
+**Current runtime**:
+The Managed runtime yal runs LINE with while the user follows the recommended Runtime. It changes
+only when the user agrees to an update, or rolls back.
+
+**Previous runtime**:
+The Managed runtime the last update or Rollback moved away from, kept so that going back needs no
+download.
+
+**Rollback**:
+Going back from the Current runtime to the Previous runtime.
+_Avoid_: downgrade, revert
+
 **Shared folder**:
 A Host folder the user has allowed LINE to see.
 

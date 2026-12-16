@@ -180,6 +180,24 @@ than the root. A change made while the application runs says it takes effect whe
 restarts. A list `yal folders` could not give, or a change yal refused, says why, and a list that
 failed shows no folder.
 
+Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
+application runs on the Runtime it started with until it restarts, after an update or a Rollback
+made while it runs; and that the Compatibility list cannot know it when it is the system's Wine or
+one at a path. While the list recommends another Managed runtime, it says so with a button that
+names the download's size (`runtime.update.size`), or says it downloads nothing when that Runtime is
+kept already; nothing is downloaded until it is pressed, and then `yal runtime update` runs, its
+progress shown as it comes. A button goes back to the Runtime kept from before the last update
+(`yal runtime rollback`) and says that going back needs no download; with none kept, it is
+disabled and says why. Below, the Runtimes kept on the computer, as `yal runtime list` reports
+them, each with its Wine version, what it is (selected, current, from before the last update,
+recommended) and the space it takes; then a button back to the recommended Runtime, disabled while
+it is selected, a button for the system's Wine, disabled and saying why when there is none, and a
+field for the full path of a Wine with a button that selects it (`yal runtime use`). A Runtime yal
+refuses shows the error code's message. A change made while the application runs says it takes
+effect when the application restarts. The status summary names the system's Wine or a Wine at a
+path as such, says the list does not know them, that the application runs on the Runtime it
+started with until it restarts, and the update the list recommends.
+
 ## Words
 
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that
