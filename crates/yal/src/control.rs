@@ -172,10 +172,11 @@ fn session_runs(environment: &Environment) -> bool {
 }
 
 fn send(stream: &mut UnixStream, action: &str) -> Result<(), Failure> {
-    let request = format!(
-        "{}\n",
-        Record::new(REQUEST).field("action", action).to_line()
-    );
+    send_record(stream, &Record::new(REQUEST).field("action", action))
+}
+
+fn send_record(stream: &mut UnixStream, record: &Record) -> Result<(), Failure> {
+    let request = format!("{}\n", record.to_line());
     stream.write_all(request.as_bytes()).map_err(|e| {
         Failure::new(
             codes::SESSION_CONTROL_FAILED,
@@ -336,6 +337,31 @@ pub fn start(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
         _ => Err(Failure::new(
             codes::SESSION_SUPERVISOR_FAILED,
             "it ended before the application showed a window",
+        )),
+    }
+}
+
+/// `yal open-url URL`: hands a link the application opened to the running Supervisor, which opens
+/// a web link in the Host's default browser (`docs/handoff.md`). Without a Supervisor nothing is
+/// opened.
+pub fn open_url(paths: &Paths, name: &str, url: &str, out: &mut Out) -> Result<(), Failure> {
+    // No Supervisor is started from here: this runs in a Wine process's environment, which a
+    // Supervisor started now would pass on to the opener.
+    let Some(mut stream) = connect(paths, name) else {
+        return Err(Failure::bare(codes::SESSION_NOT_RUNNING));
+    };
+    send_record(
+        &mut stream,
+        &Record::new(REQUEST)
+            .field("action", "open-url")
+            .field("url", url),
+    )?;
+    let answered = |r: &Record| r.is("handoff") || r.is(kind::ERROR);
+    match relay(stream, out, SHOW_TIME, &answered)? {
+        Some(record) if answered(&record) => Ok(()),
+        _ => Err(Failure::new(
+            codes::SESSION_SUPERVISOR_FAILED,
+            "it ended without an answer",
         )),
     }
 }

@@ -128,6 +128,8 @@ enum Request {
     Start(Sender<Record>),
     Show(Sender<Record>),
     Stop(Sender<Record>),
+    /// A link the application opened, from yal's handler of links (`docs/handoff.md`).
+    OpenUrl(String, Sender<Record>),
     /// What a StatusNotifierItem host did with the bridge's item.
     Tray(tray::Event),
     /// One of the application's Popups mapped.
@@ -648,6 +650,9 @@ fn serve(stream: UnixStream, requests: &Sender<Request>) {
             Some("start") => Some(Request::Start(answers)),
             Some("show") => Some(Request::Show(answers)),
             Some("stop") => Some(Request::Stop(answers)),
+            Some("open-url") => record
+                .get("url")
+                .map(|url| Request::OpenUrl(url.to_owned(), answers)),
             _ => None,
         },
         _ => None,
@@ -1247,6 +1252,7 @@ impl Supervisor {
                     }
                     stopping.requesters.push(waiter);
                 }
+                Request::OpenUrl(url, waiter) => self.open_url(&url, &waiter),
                 // The Session is ending: what the tray asked of it is moot, and so is what
                 // arrives.
                 Request::Tray(_) | Request::Popup | Request::Notification => {}
@@ -1268,6 +1274,10 @@ impl Supervisor {
                 self.begin_stop(vec![waiter], None);
                 Flow::Continue
             }
+            Request::OpenUrl(url, waiter) => {
+                self.open_url(&url, &waiter);
+                Flow::Continue
+            }
             Request::Tray(happened) => {
                 self.act_on_tray(happened);
                 Flow::Continue
@@ -1281,6 +1291,33 @@ impl Supervisor {
                     .write(&event(&self.name, "notification").field("action", "show"));
                 self.show_from_tray();
                 Flow::Continue
+            }
+        }
+    }
+
+    /// Opens a link the application opened, when it is a web link, with the Host's opener in the
+    /// launch environment (`docs/handoff.md`). The session log notes what kind of link it was and
+    /// what came of it, never the link.
+    fn open_url(&mut self, url: &str, waiter: &Sender<Record>) {
+        let scheme = crate::handoff::scheme_of(url);
+        let logged = event(&self.name, "handoff").field("scheme", scheme.name());
+        if !scheme.opened() {
+            self.log.write(&logged.field("result", "refused"));
+            let _ = waiter.send(codes::HANDOFF_REFUSED.record(Some(&format!(
+                "a link of the kind {} is not handed to the Host",
+                scheme.name()
+            ))));
+            return;
+        }
+        match crate::handoff::open(url) {
+            Ok(()) => {
+                self.log.write(&logged.field("result", "opened"));
+                let _ = waiter.send(Record::new("handoff").field("result", "opened"));
+            }
+            Err(reason) => {
+                self.log
+                    .write(&logged.field("result", "failed").field("reason", &reason));
+                let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
             }
         }
     }
