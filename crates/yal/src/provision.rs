@@ -1671,6 +1671,86 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
     })
 }
 
+/// The file of the last Provisioning's log, beside the session logs (`session::log_dir`).
+pub const LOG_FILE: &str = "provision.log";
+
+/// The log of the Provisioning that runs, until it ends: [`ProvisionLog`].
+pub const LOG_PART: &str = "provision.log.part";
+
+/// How many earlier Provisioning logs are kept: `provision.1.log`, the last, onwards.
+const KEPT_LOGS: usize = 9;
+
+/// The log of one Provisioning of the Environment whose logs are in `dir`: its records but its
+/// progress, each with the time it was written, the values with the home path, the user's name and
+/// the host's name taken out (`redact`), as the Diagnostic report quotes it (`docs/report.md`). It
+/// is written to [`LOG_PART`] as the Provisioning runs; once it has ended, a log of one that applied
+/// a step or failed becomes [`LOG_FILE`], the earlier ones moved along, and one of a Provisioning
+/// that found everything ready, as most starts do, goes, so that the log of the install that
+/// mattered stays. A log a Provisioning cut short left is kept as the last one when the next begins.
+struct ProvisionLog {
+    dir: PathBuf,
+    /// Whether the Provisioning applied a step or failed.
+    worth: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ProvisionLog {
+    /// Begins a log in `dir`, with the writer an [`Out`] hands records to; `None` when it cannot be
+    /// written: Provisioning goes on without one.
+    fn open(dir: &Path) -> Option<(Self, crate::out::Log)> {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        fs::create_dir_all(dir).ok()?;
+        if dir.join(LOG_PART).is_file() {
+            keep_log(dir);
+        }
+        let mut file = fs::File::create(dir.join(LOG_PART)).ok()?;
+        let worth = std::sync::Arc::new(AtomicBool::new(false));
+        let seen = worth.clone();
+        let redactor = crate::redact::Redactor::current();
+        let writer: crate::out::Log = Box::new(move |record: &Record| {
+            let did = record.is(crate::records::kind::ERROR)
+                || (record.is(STEP_RECORD)
+                    && matches!(record.get("state"), Some(state::APPLIED | state::FAILED)));
+            if did {
+                seen.store(true, Ordering::Relaxed);
+            }
+            let record = record.clone().field("time", crate::supervisor::utc_now());
+            let _ = writeln!(file, "{}", redactor.apply_record(&record).to_line());
+        });
+        Some((
+            Self {
+                dir: dir.to_owned(),
+                worth,
+            },
+            writer,
+        ))
+    }
+
+    /// Ends the log: kept as the last one when the Provisioning did something, else removed.
+    fn finish(self) {
+        if self.worth.load(std::sync::atomic::Ordering::Relaxed) {
+            keep_log(&self.dir);
+        } else {
+            let _ = fs::remove_file(self.dir.join(LOG_PART));
+        }
+    }
+}
+
+/// Makes the log being written in `dir` the last one, moving the earlier ones along.
+fn keep_log(dir: &Path) {
+    for i in (1..KEPT_LOGS).rev() {
+        let _ = fs::rename(
+            dir.join(format!("provision.{i}.log")),
+            dir.join(format!("provision.{}.log", i + 1)),
+        );
+    }
+    let _ = fs::rename(dir.join(LOG_FILE), dir.join("provision.1.log"));
+    let _ = fs::rename(dir.join(LOG_PART), dir.join(LOG_FILE));
+}
+
+/// A Provisioning: one at a time per Environment (its lock), none while the application runs or a
+/// Supervisor holds the Environment, and then [`provision_in`] with its log ([`ProvisionLog`]),
+/// which takes the error it ends with too.
 fn provision_when(
     paths: &Paths,
     name: &str,
@@ -1679,7 +1759,6 @@ fn provision_when(
     applies: Applies,
     prepare: Option<Prepare<'_>>,
 ) -> Result<(), Failure> {
-    let config = Config::load(paths)?;
     let environment = Environment::new(paths, name);
     fs::create_dir_all(&environment.dir).map_err(|e| {
         Failure::new(
@@ -1688,8 +1767,6 @@ fn provision_when(
         )
     })?;
     let _lock = lock(&environment, out)?;
-    // Wine's processes keep their caches there (`childenv::CACHE`), Provisioning's too.
-    let _ = fs::create_dir_all(environment.dir.join(crate::childenv::CACHE));
     // The Session's programs are not waited for: they end only when the application is stopped.
     // A Supervisor that holds the Environment counts as well: it is about to start the
     // application, which waits for no Provisioning (`session::launch`), or has just ended it.
@@ -1708,6 +1785,33 @@ fn provision_when(
             )),
         };
     }
+    let log = ProvisionLog::open(&crate::session::log_dir(paths, name)).map(|(log, writer)| {
+        out.log_to(writer);
+        log
+    });
+    let result = provision_in(paths, out, &environment, applies, prepare);
+    if let Err(failure) = &result {
+        out.to_log(&failure.code.record(Some(&failure.reason)));
+    }
+    out.unlog();
+    if let Some(log) = log {
+        log.finish();
+    }
+    result
+}
+
+fn provision_in(
+    paths: &Paths,
+    out: &mut Out,
+    environment: &Environment,
+    applies: Applies,
+    prepare: Option<Prepare<'_>>,
+) -> Result<(), Failure> {
+    let config = Config::load(paths)?;
+    let name = environment.name.as_str();
+    let environment = environment.clone();
+    // Wine's processes keep their caches there (`childenv::CACHE`), Provisioning's too.
+    let _ = fs::create_dir_all(environment.dir.join(crate::childenv::CACHE));
     // A Host that cannot run the application stops Provisioning before it downloads or installs
     // anything (Doctor's blockers). They look once this run holds the lock, so a run that waited
     // for another sees what that one left, not what it was still making.
@@ -2026,6 +2130,71 @@ mod tests {
         fs::remove_file(local.join("data")).unwrap();
         fs::remove_dir_all(local.join("bin")).unwrap();
         assert!(program_places(&environment, &profile).unwrap().is_empty());
+    }
+
+    /// Writes `records` through a Provisioning log in `logs`, as an [`Out`] hands them over, and
+    /// ends it.
+    fn provision_logged(logs: &Path, records: &[Record]) {
+        let (log, writer) = ProvisionLog::open(logs).expect("a log");
+        let mut out = Out::to(Box::new(std::io::sink()));
+        out.log_to(writer);
+        for record in records {
+            out.record(record);
+        }
+        out.unlog();
+        log.finish();
+    }
+
+    #[test]
+    fn a_provisioning_log_is_kept_when_the_run_did_something_and_moves_the_earlier_ones_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        let progress = || Record::new(crate::records::kind::PROGRESS).field("step", "download");
+        // Everything ready, as most starts find it: no log, and the last one stays.
+        provision_logged(&logs, &[step_record("runtime", state::SATISFIED, "")]);
+        assert!(!logs.join(LOG_FILE).exists() && !logs.join(LOG_PART).exists());
+        // A step applied: kept, without its progress.
+        provision_logged(
+            &logs,
+            &[progress(), step_record("prefix", state::APPLIED, "")],
+        );
+        let first = fs::read_to_string(logs.join(LOG_FILE)).unwrap();
+        assert!(
+            first.contains("state=applied") && !first.contains("progress"),
+            "{first}"
+        );
+        assert!(
+            first
+                .lines()
+                .all(|l| crate::records::Record::parse(l).is_some())
+        );
+        provision_logged(&logs, &[step_record("runtime", state::SATISFIED, "")]);
+        assert_eq!(fs::read_to_string(logs.join(LOG_FILE)).unwrap(), first);
+        // A failure: kept as the last one, the one before moved along.
+        provision_logged(&logs, &[codes::RESET_FAILED.record(Some("why"))]);
+        assert!(
+            fs::read_to_string(logs.join(LOG_FILE))
+                .unwrap()
+                .contains("code=reset/failed")
+        );
+        assert_eq!(
+            fs::read_to_string(logs.join("provision.1.log")).unwrap(),
+            first
+        );
+        // One a Provisioning cut short left is the last one when the next begins.
+        fs::write(logs.join(LOG_PART), "@@step id=prefix state=applying\n").unwrap();
+        provision_logged(&logs, &[step_record("runtime", state::SATISFIED, "")]);
+        assert_eq!(
+            fs::read_to_string(logs.join(LOG_FILE)).unwrap(),
+            "@@step id=prefix state=applying\n"
+        );
+        assert_eq!(
+            fs::read_to_string(logs.join("provision.2.log")).unwrap(),
+            first
+        );
+        // Where no log can be written, there is none, and Provisioning goes on.
+        fs::write(dir.path().join("a-file"), "").unwrap();
+        assert!(ProvisionLog::open(&dir.path().join("a-file/logs")).is_none());
     }
 
     #[test]

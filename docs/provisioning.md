@@ -114,6 +114,16 @@ tests provision on both, with the Stand-in's installer saving such shortcuts, an
 menu, MIME, icon and desktop directories empty; with the switches removed, the distribution's Wine
 fills them.
 
+Each Provisioning, a `yal start`'s too, once it holds the lock and finds the application not
+running, writes its records but its progress, each with the time it was written, the error it ends
+with among them, to `<state>/logs/<environment>/provision.log.part`; every record's values are read
+first, and the home path, the user's name and the host's name replaced, as in the Diagnostic report
+that quotes the log (`docs/report.md`). When it has ended, the log of one that applied a step or
+failed becomes `provision.log`, the earlier ones moved along (`provision.1.log` is the last,
+`provision.9.log` the oldest kept), and the log of one that found everything ready, as most starts
+do, is removed, so that the log of the install that mattered stays. A log a Provisioning cut short
+left is kept as the last one when the next begins.
+
 Every Wine process yal starts gets the launch environment yal was started with, without
 `WINEARCH`, `WINELOADER`, `WINESERVER` and `WINEDLLPATH`, which would make it use files other than
 the Runtime's own, and with `WINEPREFIX`, `WINEDEBUG=-all`, `WINEDLLOVERRIDES`, the Environment's
