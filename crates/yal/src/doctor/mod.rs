@@ -346,6 +346,13 @@ pub const CHECKS: &[Check] = &[
         run: host::ibus_xim,
     },
     Check {
+        code: codes::HOST_OPENER,
+        severity: Severity::Warning,
+        about: "The Host's opener, `xdg-open` on the launch environment's `PATH`, which yal hands the web links the application opens to (`docs/handoff.md`).",
+        packages: &[],
+        run: host::opener,
+    },
+    Check {
         code: codes::HOST_SCALE,
         severity: Severity::Info,
         about: "The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).",

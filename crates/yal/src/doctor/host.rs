@@ -486,6 +486,21 @@ pub fn ibus_xim(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// The Host's opener, which yal hands the application's web links to (`docs/handoff.md`).
+pub fn opener(cx: &Context) -> Vec<Finding> {
+    let opener = crate::handoff::OPENER;
+    if crate::handoff::opener(&crate::childenv::launch_environment()).is_none() {
+        return vec![Finding::failed(format!("no {opener} on PATH"))];
+    }
+    if crate::handoff::list_entry(&crate::handoff::handler(cx.paths)).is_none() {
+        return vec![Finding::failed(format!(
+            "links reach {opener} through Wine's own browser list, in Wine's environment: yal's \
+             data directory's path has a comma or a quote in it, or is too long for that list"
+        ))];
+    }
+    vec![Finding::passed(format!("{opener} is there"))]
+}
+
 /// The scale the application draws at: the one the settings name, else yal's guess, from the
 /// display Doctor asked within its time limit.
 pub fn scale(cx: &Context) -> Vec<Finding> {
