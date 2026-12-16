@@ -1,6 +1,7 @@
 //! The X display as yal sees it: the client windows of the display with their Structural signals
 //! (ADR 0006): process id, override-redirect, transient, mapped, place and size; and who holds the
-//! XEmbed tray selection. A window's title and pixels are never read here. Asked to, it asks a
+//! XEmbed tray selection. A window's title and pixels are never read here, but the window
+//! manager's own name, for the Diagnostic report ([`Display::window_manager`]). Asked to, it asks a
 //! window to close, as the close button of its frame does, and double-clicks a tray icon, as a
 //! person does.
 //!
@@ -164,6 +165,51 @@ impl Display {
             .ok()?;
         // A STRING property is Latin-1: a byte that is not UTF-8 does not lose the rest.
         let text = String::from_utf8_lossy(&reply.value).into_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// The name the window manager gives itself, `_NET_WM_NAME` of the window the root window's
+    /// `_NET_SUPPORTING_WM_CHECK` names, as GNOME's, KDE's, Xfce's and i3 give it: the one title
+    /// this module reads, of the desktop's own program, never an application's window. That window
+    /// must name itself in its own `_NET_SUPPORTING_WM_CHECK`, as EWMH has it: a stale property,
+    /// left by a window manager that has gone, can name a window the X server has given to another
+    /// program since, whose title is not read. `None` when the window manager gives no name.
+    pub fn window_manager(&self) -> Option<String> {
+        let atom = |name: &str| -> Option<u32> {
+            let atom = self
+                .conn
+                .intern_atom(true, name.as_bytes())
+                .ok()?
+                .reply()
+                .ok()?
+                .atom;
+            (atom != u32::from(AtomEnum::NONE)).then_some(atom)
+        };
+        let check = atom("_NET_SUPPORTING_WM_CHECK")?;
+        let checked = |of: u32| -> Option<u32> {
+            self.conn
+                .get_property(false, of, check, AtomEnum::WINDOW, 0, 1)
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()?
+                .next()
+        };
+        let window = supporting_window(self.root, checked)?;
+        let name = self
+            .conn
+            .get_property(
+                false,
+                window,
+                atom("_NET_WM_NAME")?,
+                atom("UTF8_STRING")?,
+                0,
+                256,
+            )
+            .ok()?
+            .reply()
+            .ok()?;
+        let text = String::from_utf8_lossy(&name.value).into_owned();
         (!text.is_empty()).then_some(text)
     }
 
@@ -572,6 +618,15 @@ impl Display {
     }
 }
 
+/// The window that names the window manager: the one the root window's `_NET_SUPPORTING_WM_CHECK`
+/// names (`check` reads that property of a window), as long as it names itself in its own, as EWMH
+/// has it. A stale property can name a window another program has since, which names none, or
+/// another.
+fn supporting_window(root: u32, check: impl Fn(u32) -> Option<u32>) -> Option<u32> {
+    let window = check(root)?;
+    (check(window)? == window).then_some(window)
+}
+
 /// The first 32-bit value of a property of each window, `None` where it has none.
 fn card32_of(
     conn: &RustConnection,
@@ -608,4 +663,23 @@ fn exists_of(conn: &RustConnection, windows: &[XId], property: u32) -> Result<Ve
                 .is_ok_and(|r| r.type_ != u32::from(AtomEnum::NONE))
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn the_window_manager_is_named_by_a_window_that_names_itself() {
+        let named = |pairs: &[(u32, u32)]| {
+            let map: HashMap<u32, u32> = pairs.iter().copied().collect();
+            move |window: u32| map.get(&window).copied()
+        };
+        assert_eq!(supporting_window(1, named(&[(1, 7), (7, 7)])), Some(7));
+        // A stale property: the window it names is another program's now, naming none or another.
+        assert_eq!(supporting_window(1, named(&[(1, 7)])), None);
+        assert_eq!(supporting_window(1, named(&[(1, 7), (7, 9), (9, 9)])), None);
+        assert_eq!(supporting_window(1, named(&[])), None);
+    }
 }
