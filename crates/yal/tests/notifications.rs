@@ -24,21 +24,15 @@
 
 mod common;
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use bench::{Bench, Fake, Kind, Options};
+use bench::{Fake, Kind, Options};
 use common::Run;
 use common::fixture::{Fixture, get};
+use common::maps::{Maps, SHOWN_AT_MOST};
 use common::stand_in::eventually;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use x11rb::connection::Connection as _;
-use x11rb::protocol::Event;
-use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
 use yal::records::Record;
 
 /// What a Popup says in these tests: a sender and a secret, which must reach nothing of yal's.
@@ -47,9 +41,6 @@ const SECRET: &str = "Alice: the code is 4242";
 const QUIET: Duration = Duration::from_secs(3);
 /// How long a burst of arrivals lasts past its latest, with a margin.
 const BURST: Duration = Duration::from_millis(10_500);
-/// How long a hidden Popup, or a window it owns, may stay mapped: a moment, under the load of a
-/// full check.
-const SHOWN_AT_MOST: Duration = Duration::from_millis(250);
 
 /// The notifications the Bench's notification service received, in order.
 fn notified(f: &Fixture) -> Vec<Value> {
@@ -101,89 +92,6 @@ fn all_logs(f: &Fixture) -> String {
         text.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
     }
     text
-}
-
-/// The maps and unmaps of the windows at the display's top level, with their times, as a client of
-/// its own hears them.
-struct Maps {
-    heard: Arc<Mutex<Vec<(Instant, u32, bool)>>>,
-    stopping: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Maps {
-    fn start(bench: &Bench) -> Self {
-        let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
-        let root = conn.setup().roots[screen].root;
-        conn.change_window_attributes(
-            root,
-            &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
-        )
-        .expect("asked")
-        .check()
-        .expect("listening");
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let stopping = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let (heard, stopping) = (Arc::clone(&heard), Arc::clone(&stopping));
-            std::thread::spawn(move || {
-                while !stopping.load(Ordering::SeqCst) {
-                    while let Ok(Some(event)) = conn.poll_for_event() {
-                        let now = Instant::now();
-                        let mut heard = heard.lock().expect("the record");
-                        match event {
-                            Event::MapNotify(ev) if ev.event == root => {
-                                heard.push((now, ev.window, true));
-                            }
-                            Event::UnmapNotify(ev) if ev.event == root => {
-                                heard.push((now, ev.window, false));
-                            }
-                            _ => {}
-                        }
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-            })
-        };
-        Self {
-            heard,
-            stopping,
-            thread: Some(thread),
-        }
-    }
-
-    /// From now on only.
-    fn clear(&self) {
-        self.heard.lock().expect("the record").clear();
-    }
-
-    /// How long each window that was mapped and then unmapped stayed mapped, the longest first,
-    /// and how many windows mapped in all.
-    fn shown(&self) -> (Vec<Duration>, usize) {
-        let heard = self.heard.lock().expect("the record");
-        let mut mapped: HashMap<u32, Instant> = HashMap::new();
-        let mut shown = Vec::new();
-        let mut maps = 0;
-        for (at, window, map) in heard.iter() {
-            if *map {
-                maps += 1;
-                mapped.insert(*window, *at);
-            } else if let Some(since) = mapped.remove(window) {
-                shown.push(at.duration_since(since));
-            }
-        }
-        shown.sort_unstable_by(|a, b| b.cmp(a));
-        (shown, maps)
-    }
-}
-
-impl Drop for Maps {
-    fn drop(&mut self) {
-        self.stopping.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
 }
 
 fn exercise(kind: Kind) {

@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod fixture;
+pub mod maps;
 pub mod stand_in;
 pub mod tray;
 
