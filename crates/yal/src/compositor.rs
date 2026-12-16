@@ -1,0 +1,623 @@
+//! The compositor of the Host's session (ticket 20): sway and i3, which yal speaks to through their
+//! IPC, and Hyprland, which it tells apart but does not command (it has no Bench to prove commands
+//! on). Every other desktop is none of them.
+//!
+//! yal never writes a compositor's configuration and adds no rule: what it asks of a compositor is
+//! for one window of the Session's, and goes with the window: to focus it, or to mark it urgent.
+//! sway takes both as commands; i3 has no command for urgency, and takes it as EWMH's
+//! demands-attention state, which a client other than the window's may ask a window manager for
+//! (`Display::demand_attention`). Of the compositor's tree yal reads the kinds of its nodes, their
+//! ids, windows and urgency, and never a window's title (ADR 0006). Its messages carry no socket
+//! path, which can hold a user's name (i3's default is under `/tmp/i3-<user>.*`).
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+/// The setting that switches what yal asks of a compositor on and off.
+pub const SETTING: &str = "compositor.rules";
+
+/// How long a message to the compositor may take: one that hangs must not hold up the Supervisor.
+const IPC_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The i3 IPC's message types yal sends (sway speaks the same protocol).
+const RUN_COMMAND: u32 = 0;
+const GET_WORKSPACES: u32 = 1;
+const GET_TREE: u32 = 4;
+const GET_VERSION: u32 = 7;
+const MAGIC: &[u8] = b"i3-ipc";
+
+/// A compositor yal tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Sway,
+    I3,
+    Hyprland,
+}
+
+impl Kind {
+    /// Its name in records.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Sway => "sway",
+            Kind::I3 => "i3",
+            Kind::Hyprland => "hyprland",
+        }
+    }
+}
+
+/// Where the compositor holds a window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    /// The X window.
+    pub window: u32,
+    /// The name of its workspace; `None` for a place the compositor lists as no workspace: its
+    /// scratchpad.
+    pub workspace: Option<String>,
+    /// Whether the compositor shows that workspace now.
+    pub shown: bool,
+    /// Whether the compositor marks the window urgent.
+    pub urgent: bool,
+}
+
+/// What yal asks of a compositor for a main window it holds where it does not show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// Focus it, which shows its workspace.
+    Bring,
+    /// Mark it urgent, as the compositor shows a window that wants the user.
+    MarkUrgent,
+}
+
+impl Ask {
+    /// What to ask for the window `held`, for a request made on workspace `from` while the focus
+    /// is on workspace `here` now: nothing for a window the compositor shows, or keeps in its
+    /// scratchpad where its user put it; to bring it while the user is still where they asked
+    /// from; and else to mark it urgent rather than take them back. `here` is asked only when
+    /// it decides.
+    pub fn for_window(
+        held: &Held,
+        from: Option<&str>,
+        here: impl FnOnce() -> Option<String>,
+    ) -> Option<Self> {
+        if held.shown || held.workspace.is_none() {
+            return None;
+        }
+        let stayed = from.is_some() && here().as_deref() == from;
+        Some(if stayed { Ask::Bring } else { Ask::MarkUrgent })
+    }
+
+    /// Its name in the session log's `action`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Ask::Bring => "bring",
+            Ask::MarkUrgent => "urgent",
+        }
+    }
+}
+
+/// The window a look takes for the one its request asked for, of those the compositor holds now
+/// (`held`, in the order of their ids): the first it took after the request, or that the
+/// application asked since to be shown, which the compositor marks urgent; `before` holds the
+/// windows it held as the request came, each with whether it was urgent then. When none is such,
+/// the first it holds once the look has `settled`, and none before.
+pub fn asked_for<'a>(
+    held: &'a [Held],
+    before: &HashMap<u32, bool>,
+    settled: bool,
+) -> Option<&'a Held> {
+    held.iter()
+        .find(|h| match before.get(&h.window) {
+            None => true,
+            Some(was_urgent) => h.urgent && !was_urgent,
+        })
+        .or_else(|| held.first().filter(|_| settled))
+}
+
+/// How a compositor takes what yal asks for one window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Means {
+    /// A command of its IPC.
+    Command(String),
+    /// EWMH's demands-attention state, asked of the window manager on the X display.
+    DemandAttention,
+}
+
+/// The compositor of the session, and where it listens.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Compositor {
+    pub kind: Kind,
+    socket: PathBuf,
+}
+
+impl std::fmt::Debug for Compositor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Not the socket: its path can hold a user's name.
+        f.debug_struct("Compositor")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A node of an i3 or sway tree, of which yal reads these alone: not its name, which for a
+/// window is its title.
+#[derive(Deserialize)]
+struct Node {
+    #[serde(default)]
+    id: u64,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    window: Option<u64>,
+    #[serde(default)]
+    urgent: bool,
+    #[serde(default)]
+    nodes: Vec<Node>,
+    #[serde(default)]
+    floating_nodes: Vec<Node>,
+}
+
+/// A workspace, as GET_WORKSPACES describes it.
+#[derive(Deserialize)]
+struct Workspace {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    visible: bool,
+    #[serde(default)]
+    focused: bool,
+}
+
+/// GET_VERSION's answer.
+#[derive(Deserialize)]
+struct Version {
+    #[serde(default)]
+    variant: Option<String>,
+}
+
+/// RUN_COMMAND's answer, one for each command.
+#[derive(Debug, Deserialize)]
+struct Outcome {
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+impl Compositor {
+    /// The compositor of the session: the first of `root_socket` (the IPC socket i3 names on the
+    /// X display's root window, `I3_SOCKET_PATH`), `SWAYSOCK` and `I3SOCK` whose IPC answers,
+    /// sway or i3 by its answer, so that a variable another session left behind names nothing;
+    /// else Hyprland, by `HYPRLAND_INSTANCE_SIGNATURE` under `XDG_RUNTIME_DIR`, when its socket
+    /// takes a connection; `None` for any other desktop.
+    pub fn detect(
+        var: impl Fn(&str) -> Option<OsString>,
+        root_socket: Option<PathBuf>,
+    ) -> Option<Self> {
+        let set = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let candidates = [root_socket, set("SWAYSOCK"), set("I3SOCK")];
+        for socket in candidates.into_iter().flatten() {
+            if let Ok(version) = ask::<Version>(&socket, GET_VERSION, "") {
+                let kind = if version.variant.as_deref() == Some("sway") {
+                    Kind::Sway
+                } else {
+                    Kind::I3
+                };
+                return Some(Self { kind, socket });
+            }
+        }
+        if let (Some(signature), Some(runtime)) =
+            (set("HYPRLAND_INSTANCE_SIGNATURE"), set("XDG_RUNTIME_DIR"))
+        {
+            let socket = runtime.join("hypr").join(signature).join(".socket.sock");
+            if connect(&socket).is_ok() {
+                return Some(Self {
+                    kind: Kind::Hyprland,
+                    socket,
+                });
+            }
+        }
+        None
+    }
+
+    /// Whether yal asks this compositor anything: sway and i3.
+    pub fn asked(&self) -> bool {
+        self.kind != Kind::Hyprland
+    }
+
+    /// Where the compositor holds each of `windows` it holds, one tree for them all; none for a
+    /// compositor yal does not ask.
+    pub fn holding(&self, windows: &[u32]) -> Result<Vec<Held>, String> {
+        if !self.asked() || windows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tree: Node = ask(&self.socket, GET_TREE, "")?;
+        let found: Vec<(u32, Option<u64>, bool)> = windows
+            .iter()
+            .filter_map(|window| {
+                let (workspace, urgent) = place_of(&tree, *window, None)?;
+                Some((*window, workspace, urgent))
+            })
+            .collect();
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let workspaces: Vec<Workspace> = ask(&self.socket, GET_WORKSPACES, "")?;
+        Ok(found
+            .into_iter()
+            .map(|(window, workspace, urgent)| {
+                // The scratchpad is a workspace of the tree that GET_WORKSPACES does not list.
+                let listed = workspaces.iter().find(|w| Some(w.id) == workspace);
+                Held {
+                    window,
+                    workspace: listed.map(|w| w.name.clone()),
+                    shown: listed.is_some_and(|w| w.visible),
+                    urgent,
+                }
+            })
+            .collect())
+    }
+
+    /// The name of the workspace that has the focus now; `None` for a compositor yal does not
+    /// ask.
+    pub fn focused_workspace(&self) -> Result<Option<String>, String> {
+        if !self.asked() {
+            return Ok(None);
+        }
+        let workspaces: Vec<Workspace> = ask(&self.socket, GET_WORKSPACES, "")?;
+        Ok(workspaces.into_iter().find(|w| w.focused).map(|w| w.name))
+    }
+
+    /// How this compositor takes `ask` for the X window `window`.
+    pub fn means(&self, ask: Ask, window: u32) -> Means {
+        match (ask, self.kind) {
+            (Ask::MarkUrgent, Kind::I3) => Means::DemandAttention,
+            (Ask::Bring, _) => Means::Command(format!("[id={window}] focus")),
+            (Ask::MarkUrgent, _) => Means::Command(format!("[id={window}] urgent enable")),
+        }
+    }
+
+    /// Runs `command`, one of [`Means::Command`]; an error when the compositor did not do it.
+    pub fn run(&self, command: &str) -> Result<(), String> {
+        if !self.asked() {
+            return Err("yal does not command Hyprland".into());
+        }
+        let outcomes: Vec<Outcome> = ask(&self.socket, RUN_COMMAND, command)?;
+        if !outcomes.is_empty() && outcomes.iter().all(|o| o.success) {
+            return Ok(());
+        }
+        let why = outcomes
+            .iter()
+            .find_map(|o| o.error.clone())
+            .unwrap_or_else(|| "no outcome".into());
+        Err(format!("the compositor refused: {why}"))
+    }
+}
+
+/// The workspace node that holds the X window `window` below `node`, and whether the window is
+/// urgent; `within` is the workspace node `node` is in.
+fn place_of(node: &Node, window: u32, within: Option<u64>) -> Option<(Option<u64>, bool)> {
+    let within = if node.kind == "workspace" {
+        Some(node.id)
+    } else {
+        within
+    };
+    if node.window == Some(u64::from(window)) {
+        return Some((within, node.urgent));
+    }
+    node.nodes
+        .iter()
+        .chain(&node.floating_nodes)
+        .find_map(|child| place_of(child, window, within))
+}
+
+/// A connection to the Unix socket at `path` that never waits to be made: a compositor that
+/// stopped, whose queue of connections is full, refuses at once rather than hold the caller.
+fn connect(path: &Path) -> std::io::Result<UnixStream> {
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    let fd = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )?;
+    rustix::net::connect(&fd, &SocketAddrUnix::new(path)?)?;
+    rustix::io::ioctl_fionbio(&fd, false)?;
+    let stream = UnixStream::from(fd);
+    stream.set_read_timeout(Some(IPC_TIMEOUT))?;
+    stream.set_write_timeout(Some(IPC_TIMEOUT))?;
+    Ok(stream)
+}
+
+/// Sends one message of the i3 IPC to `socket`, and reads its answer as a `T`. Its errors name no
+/// path, and nothing the answer said.
+fn ask<T: DeserializeOwned>(socket: &Path, kind: u32, payload: &str) -> Result<T, String> {
+    let failed = |e: std::io::Error| format!("the compositor's IPC: {e}");
+    let mut stream = connect(socket).map_err(failed)?;
+    let length = u32::try_from(payload.len()).map_err(|e| e.to_string())?;
+    let mut message = Vec::with_capacity(14 + payload.len());
+    message.extend_from_slice(MAGIC);
+    message.extend_from_slice(&length.to_le_bytes());
+    message.extend_from_slice(&kind.to_le_bytes());
+    message.extend_from_slice(payload.as_bytes());
+    stream.write_all(&message).map_err(failed)?;
+    let mut header = [0u8; 14];
+    stream.read_exact(&mut header).map_err(failed)?;
+    if &header[..6] != MAGIC {
+        return Err("the compositor's IPC answered something else".into());
+    }
+    let length = u32::from_le_bytes([header[6], header[7], header[8], header[9]]);
+    let mut body = vec![0u8; usize::try_from(length).map_err(|e| e.to_string())?];
+    stream.read_exact(&mut body).map_err(failed)?;
+    serde_json::from_slice(&body).map_err(|e| {
+        format!(
+            "the compositor's IPC answered what yal does not read, at line {} column {}",
+            e.line(),
+            e.column()
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> + use<> {
+        let pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| OsString::from(v))
+        }
+    }
+
+    /// A compositor's IPC that answers GET_VERSION with `version`, with a tree in which windows
+    /// have titles: window 42 on workspace 9, urgent, and window 7 in the scratchpad, workspace 1
+    /// shown; and records the commands it is sent.
+    struct FakeIpc {
+        socket: PathBuf,
+        commands: Arc<Mutex<Vec<String>>>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl FakeIpc {
+        fn start(version: serde_json::Value) -> Self {
+            let dir = tempfile::tempdir().expect("a directory");
+            let socket = dir.path().join("ipc.sock");
+            let listener = UnixListener::bind(&socket).expect("listening");
+            let commands = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&commands);
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut header = [0u8; 14];
+                    if stream.read_exact(&mut header).is_err() {
+                        continue;
+                    }
+                    let length = u32::from_le_bytes([header[6], header[7], header[8], header[9]]);
+                    let kind = u32::from_le_bytes([header[10], header[11], header[12], header[13]]);
+                    let mut payload = vec![0u8; length as usize];
+                    let _ = stream.read_exact(&mut payload);
+                    let answer = match kind {
+                        GET_VERSION => version.clone(),
+                        GET_TREE => {
+                            serde_json::json!({"id": 1, "type": "root", "name": "root", "nodes": [
+                                {"id": 10, "type": "output", "name": "__i3", "nodes": [
+                                    {"id": 11, "type": "workspace", "name": "__i3_scratch", "floating_nodes": [
+                                        {"id": 12, "type": "floating_con", "name": "a title", "window": 7, "urgent": false}
+                                    ]}
+                                ]},
+                                {"id": 20, "type": "output", "name": "screen", "nodes": [
+                                    {"id": 21, "type": "workspace", "name": "1", "nodes": []},
+                                    {"id": 22, "type": "workspace", "name": "9", "nodes": [
+                                        {"id": 23, "type": "con", "name": "another title", "window": 42, "urgent": true},
+                                        {"id": 24, "type": "con", "name": "a terminal", "app_id": "foot", "focused": true}
+                                    ]}
+                                ]}
+                            ]})
+                        }
+                        GET_WORKSPACES => serde_json::json!([
+                            {"id": 21, "name": "1", "visible": true, "focused": true},
+                            {"id": 22, "name": "9", "visible": false, "focused": false}
+                        ]),
+                        RUN_COMMAND => {
+                            recorded
+                                .lock()
+                                .expect("the record")
+                                .push(String::from_utf8_lossy(&payload).into_owned());
+                            serde_json::json!([{"success": true}])
+                        }
+                        _ => serde_json::json!(null),
+                    };
+                    let body = answer.to_string().into_bytes();
+                    let mut reply = MAGIC.to_vec();
+                    reply.extend_from_slice(&(body.len() as u32).to_le_bytes());
+                    reply.extend_from_slice(&kind.to_le_bytes());
+                    reply.extend_from_slice(&body);
+                    let _ = stream.write_all(&reply);
+                }
+            });
+            Self {
+                socket,
+                commands,
+                _dir: dir,
+            }
+        }
+
+        fn path(&self) -> String {
+            self.socket.display().to_string()
+        }
+    }
+
+    fn sway() -> FakeIpc {
+        FakeIpc::start(serde_json::json!({"variant": "sway", "human_readable": "1.9"}))
+    }
+
+    fn i3() -> FakeIpc {
+        FakeIpc::start(serde_json::json!({"human_readable": "4.23 (2023-10-29)"}))
+    }
+
+    #[test]
+    fn the_compositor_is_the_first_that_answers() {
+        let (sway, i3) = (sway(), i3());
+        let found = Compositor::detect(env(&[("SWAYSOCK", &sway.path())]), None).expect("sway");
+        assert_eq!(found.kind, Kind::Sway);
+        let found = Compositor::detect(env(&[("I3SOCK", &i3.path())]), None).expect("i3");
+        assert_eq!(found.kind, Kind::I3);
+        // The display's own i3 comes before a variable of another session's.
+        let found = Compositor::detect(env(&[("SWAYSOCK", &sway.path())]), Some(i3.socket.clone()))
+            .expect("i3");
+        assert_eq!(found.kind, Kind::I3);
+        // A socket that answers nothing names nothing: the next one counts.
+        let found = Compositor::detect(
+            env(&[("SWAYSOCK", "/nowhere/sway.sock"), ("I3SOCK", &i3.path())]),
+            Some(PathBuf::from("/nowhere/i3.sock")),
+        )
+        .expect("i3");
+        assert_eq!(found.kind, Kind::I3);
+        assert_eq!(
+            Compositor::detect(env(&[("SWAYSOCK", "/nowhere/sway.sock")]), None),
+            None
+        );
+        assert_eq!(
+            Compositor::detect(env(&[("XDG_CURRENT_DESKTOP", "GNOME")]), None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_windows_place_is_read_in_one_tree() {
+        let ipc = i3();
+        let i3 = Compositor::detect(env(&[("I3SOCK", &ipc.path())]), None).expect("i3");
+        let held = i3.holding(&[42, 7, 5]).expect("the tree");
+        assert_eq!(
+            held,
+            [
+                Held {
+                    window: 42,
+                    workspace: Some("9".into()),
+                    shown: false,
+                    urgent: true,
+                },
+                Held {
+                    window: 7,
+                    workspace: None,
+                    shown: false,
+                    urgent: false,
+                },
+            ]
+        );
+        assert_eq!(
+            i3.focused_workspace().expect("workspaces").as_deref(),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn the_only_requests_are_for_one_window() {
+        let (sway_ipc, i3_ipc) = (sway(), i3());
+        let sway = Compositor::detect(env(&[("SWAYSOCK", &sway_ipc.path())]), None).expect("sway");
+        let i3 = Compositor::detect(env(&[("I3SOCK", &i3_ipc.path())]), None).expect("i3");
+        assert_eq!(
+            sway.means(Ask::MarkUrgent, 42),
+            Means::Command("[id=42] urgent enable".into())
+        );
+        // i3 has no command for urgency.
+        assert_eq!(i3.means(Ask::MarkUrgent, 42), Means::DemandAttention);
+        for compositor in [&sway, &i3] {
+            let Means::Command(command) = compositor.means(Ask::Bring, 42) else {
+                panic!("no command to bring a window");
+            };
+            compositor.run(&command).expect("focused");
+        }
+        let Means::Command(command) = sway.means(Ask::MarkUrgent, 42) else {
+            panic!("no command to mark a window urgent");
+        };
+        sway.run(&command).expect("marked");
+        assert_eq!(
+            *sway_ipc.commands.lock().expect("the record"),
+            ["[id=42] focus", "[id=42] urgent enable"]
+        );
+        assert_eq!(
+            *i3_ipc.commands.lock().expect("the record"),
+            ["[id=42] focus"]
+        );
+    }
+
+    #[test]
+    fn the_window_asked_for_is_one_that_came_or_turned_urgent() {
+        let held = |window: u32, urgent: bool| Held {
+            window,
+            workspace: Some("9".into()),
+            shown: false,
+            urgent,
+        };
+        let before = HashMap::from([(5, false), (6, true)]);
+        let pick =
+            |held: &[Held], settled: bool| asked_for(held, &before, settled).map(|h| h.window);
+        // One that was there, with a lower id, is passed over for the one that came.
+        assert_eq!(pick(&[held(5, false), held(9, false)], false), Some(9));
+        // One that was there and turned urgent: the application asked to show it.
+        assert_eq!(pick(&[held(5, true)], false), Some(5));
+        // One urgent already is no sign.
+        assert_eq!(pick(&[held(6, true)], false), None);
+        // Nothing new: nothing, until the look settles on the first.
+        assert_eq!(pick(&[held(5, false), held(6, true)], false), None);
+        assert_eq!(pick(&[held(5, false), held(6, true)], true), Some(5));
+        assert_eq!(pick(&[], true), None);
+    }
+
+    #[test]
+    fn a_window_is_brought_while_its_user_stays_and_else_marked_urgent() {
+        let held = |workspace: Option<&str>, shown: bool| Held {
+            window: 42,
+            workspace: workspace.map(str::to_owned),
+            shown,
+            urgent: false,
+        };
+        let here = |name: &str| {
+            let name = name.to_owned();
+            move || Some(name)
+        };
+        let unasked = || -> Option<String> { panic!("the focused workspace was asked for") };
+        assert_eq!(
+            Ask::for_window(&held(Some("9"), true), Some("1"), unasked),
+            None
+        );
+        // In the scratchpad, where its user put it.
+        assert_eq!(
+            Ask::for_window(&held(None, false), Some("1"), unasked),
+            None
+        );
+        assert_eq!(
+            Ask::for_window(&held(Some("9"), false), Some("1"), here("1")),
+            Some(Ask::Bring)
+        );
+        assert_eq!(
+            Ask::for_window(&held(Some("9"), false), Some("1"), here("3")),
+            Some(Ask::MarkUrgent)
+        );
+        // Where the user asked from, or where they are, is not known: they are not taken.
+        assert_eq!(
+            Ask::for_window(&held(Some("9"), false), None, here("1")),
+            Some(Ask::MarkUrgent)
+        );
+        assert_eq!(
+            Ask::for_window(&held(Some("9"), false), Some("1"), || None),
+            Some(Ask::MarkUrgent)
+        );
+    }
+}
