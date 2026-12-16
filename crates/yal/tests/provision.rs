@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use bench::fakes::http::Trouble;
 use bench::{Bench, Kind, Options};
 use common::{Run, write_program, yal_binary};
+use sha2::Digest as _;
 use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
@@ -727,6 +728,13 @@ fn the_stamp_tells_how_the_environment_was_last_provisioned() {
     assert_eq!(get(&f.status(), "stamp"), "fresh");
     let installed = fs::read_to_string(f.environment().join("installed.toml")).expect("installed");
     assert!(installed.contains("sha256 = "), "{installed}");
+    // The status says which installer installed the application: the checksum of the file served.
+    let served = fs::read(&moved).expect("the installer");
+    let sum: String = sha2::Sha256::digest(&served)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(get(&f.status(), "application.sha256"), sum);
 
     // Another build provisioned it last.
     let stamp = f.environment().join("stamp.toml");

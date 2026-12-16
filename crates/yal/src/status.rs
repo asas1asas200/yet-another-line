@@ -352,6 +352,11 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
             .as_ref()
             .and_then(|profile| probe.version(&environment, profile))
     };
+    let sha256 = if installed == Some(true) {
+        crate::provision::installed_sha256(&environment)
+    } else {
+        None
+    };
     let runtime = probe.runtime.fields(paths);
     let field = |name: &str| {
         runtime
@@ -431,6 +436,7 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
             profile.as_ref().map_or("", |p| p.id.as_str()),
         )
         .field("application.version", version.unwrap_or_default())
+        .field("application.sha256", sha256.unwrap_or_default())
         .field("application.compatibility", judged)
         .field("application.advisory", advisory)
         .field("yal.newest", newest.unwrap_or_default());

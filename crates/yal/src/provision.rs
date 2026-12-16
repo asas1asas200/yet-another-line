@@ -802,11 +802,21 @@ pub const INSTALLED_FILE: &str = "installed.toml";
 
 /// The profile of the last install recorded as complete, from `installed.toml`.
 fn installed_profile(environment: &Environment) -> Option<String> {
+    installed_text(environment, "profile")
+}
+
+/// The SHA-256 of the installer that made the last install recorded as complete, from
+/// `installed.toml`: nothing pins an installer's checksum, so the status tells which one ran.
+pub fn installed_sha256(environment: &Environment) -> Option<String> {
+    installed_text(environment, "sha256")
+}
+
+fn installed_text(environment: &Environment, key: &str) -> Option<String> {
     let doc: DocumentMut = fs::read_to_string(environment.dir.join(INSTALLED_FILE))
         .ok()?
         .parse()
         .ok()?;
-    doc.get("profile")?.as_str().map(str::to_owned)
+    doc.get(key)?.as_str().map(str::to_owned)
 }
 
 fn write_installed(
@@ -1100,6 +1110,20 @@ fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installers_checksum_is_read_back_from_the_install_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Environment {
+            name: "default".into(),
+            dir: dir.path().to_owned(),
+        };
+        assert_eq!(installed_sha256(&env), None);
+        let sum = "ab".repeat(32);
+        write_installed(&env, "line", "https://example.invalid/i.exe", &sum).unwrap();
+        assert_eq!(installed_sha256(&env).as_deref(), Some(sum.as_str()));
+        assert_eq!(installed_profile(&env).as_deref(), Some("line"));
+    }
     use std::cell::Cell;
     use std::io::Write;
     use std::sync::{Arc, Mutex};
