@@ -1,0 +1,90 @@
+# LINE's App profile (ticket 13). The format is docs/app-profile.md; it has the same fields as the
+# Stand-in's. The installer's address, its silent switch, the install layout and the version probe
+# were confirmed by hand on the pinned Runtime in a Bench (crates/yal/tests/line_install.rs, an
+# opt-in test that reaches LINE's server). The window and tray rules are LINE's Content and are not
+# confirmed here: they are observed and marked confirmed in tickets 15 and 36, with real LINE and a
+# test account. Each rule below says confirmed or unconfirmed.
+#
+# LINE does not start in a Prefix on the installed files alone: its security verification rejects
+# Wine's unsigned system DLLs, and LineLauncher needs its Data folder. The maintainer-supplied
+# Provisioning step makes it runnable (ticket 14, docs/adr/0008); this profile only installs it.
+schema = 1
+id = "line"
+name = "LINE"
+
+[installer]
+# confirmed 2026-12-16: the real installer LINE's bootstrapper resolves to for 64-bit Windows 10
+# (desktop.line-scdn.net/win/bin/real/installer/installer.json). ~78 MB, NSIS; `/S` installs it
+# unattended, exit 0. Served over HTTPS from LINE's own CDN; no redirect was seen, and none to
+# another host is allowed.
+url = "https://desktop.line-scdn.net/win/bin/real/installer/LineInst.exe"
+redirect_hosts = ["desktop.line-scdn.net"]
+arguments = ["/S"]
+timeout_seconds = 600
+
+# Doctor counts these before Provisioning. confirmed order of magnitude: the installer is about
+# 78 MB and LINE installs about 250 MB under the user's local application data.
+[space]
+installer_bytes = 90_000_000
+installed_bytes = 400_000_000
+
+# confirmed 2026-12-16: LINE installs per-user with no elevation; LineLauncher.exe starts LINE.exe.
+[entry]
+path = '%LOCALAPPDATA%\LINE\bin\LineLauncher.exe'
+arguments = []
+
+# confirmed: LINE.exe and LineLauncher.exe run as the application. LineUpdater.exe and
+# LineConnector.exe ship beside them and may run; they are left out until ticket 15 confirms which
+# belong to a running Session.
+[processes]
+images = ["LINE.exe", "LineLauncher.exe"]
+
+# unconfirmed: LINE is single-instance, so starting LineLauncher again is expected to show the
+# running window, as the Stand-in's does; confirmed in ticket 15.
+[show]
+method = "start-again"
+
+# confirmed 2026-12-16: the installer records the version under the user's uninstall key.
+[version]
+registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LINE'
+registry_value = "DisplayVersion"
+
+# unconfirmed window rules, in the shape the Stand-in's profile uses for a Qt application that
+# draws its own frame. LINE's windows are Content; placeholders until tickets 15 and 36 observe
+# the login window, a chat window, Popups and Shadow windows with a test account and correct them.
+[[windows]]
+class = "shadow"
+override_redirect = true
+transient = true
+max_thickness = 16
+min_length = 32
+
+[[windows]]
+class = "popup"
+override_redirect = true
+transient = false
+min_thickness = 32
+
+[[windows]]
+class = "main"
+override_redirect = false
+transient = false
+min_thickness = 32
+
+# unconfirmed tray rules: LINE's tray icon states (idle and unread) are observed and corrected in
+# ticket 36. The colours and regions below are placeholders and are not used until then.
+[[tray]]
+state = "unread"
+unread = "yes"
+colour = "#06c755"
+tolerance = 64
+region = "top-right"
+min_percent = 5
+
+[[tray]]
+state = "idle"
+unread = "no"
+colour = "#06c755"
+tolerance = 48
+region = "whole"
+min_percent = 20

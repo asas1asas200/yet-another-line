@@ -13,11 +13,14 @@ use toml_edit::{DocumentMut, Item, TableLike};
 pub const SCHEMA: i64 = 1;
 
 /// The profiles built into yal, by identifier.
-pub const BUILT_IN: &[(&str, &str)] = &[("stand-in", include_str!("stand-in.toml"))];
+pub const BUILT_IN: &[(&str, &str)] = &[
+    ("stand-in", include_str!("stand-in.toml")),
+    ("line", include_str!("line.toml")),
+];
 
 /// The identifiers of the built-in profiles, in the order of [`BUILT_IN`]: the values the
 /// `environment.*.profile` setting takes.
-pub const IDS: &[&str] = &["stand-in"];
+pub const IDS: &[&str] = &["stand-in", "line"];
 
 /// The profile an Environment uses unless the configuration names another.
 pub const DEFAULT: &str = "stand-in";
