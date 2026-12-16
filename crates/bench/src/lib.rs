@@ -138,6 +138,8 @@ pub struct Options {
     /// Lines added to the end of the compositor's configuration (i3's or sway's), such as an
     /// `assign` that some test needs before the compositor starts.
     pub compositor: Vec<String>,
+    /// The DPI the X server of an X11 Bench declares (`-dpi`), when not its own default.
+    pub dpi: Option<u16>,
 }
 
 impl Options {
@@ -150,7 +152,15 @@ impl Options {
             vnc_on: None,
             size: (1280, 800),
             compositor: Vec::new(),
+            dpi: None,
         }
+    }
+
+    /// With an X server that declares `dpi`, for an X11 Bench.
+    #[must_use]
+    pub fn dpi(mut self, dpi: u16) -> Self {
+        self.dpi = Some(dpi);
+        self
     }
 
     /// With `lines` at the end of the compositor's configuration.
@@ -504,6 +514,9 @@ impl Bench {
             "tcp".into(),
             "-noreset".into(),
         ];
+        if let Some(dpi) = options.dpi {
+            args.extend(["-dpi".into(), dpi.to_string().into()]);
+        }
         let Some(vnc) = vnc else {
             args.extend(["-screen".into(), "0".into(), format!("{w}x{h}x24").into()]);
             return args;
