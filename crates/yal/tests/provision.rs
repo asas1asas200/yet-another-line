@@ -215,7 +215,7 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 8] = [
+const STEPS: [&str; 9] = [
     "runtime",
     "prefix",
     "graphics",
@@ -223,6 +223,7 @@ const STEPS: [&str; 8] = [
     "input",
     "scale",
     "handoff",
+    "folders",
     "application",
 ];
 
@@ -263,17 +264,16 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
 
     // The installer saved its shortcuts in the Start menu and on the desktop, which makes Wine's
     // menu builder write entries on the Host when it is on; with it off, the Host has none: no
-    // menu entries, icons, file associations or desktop launchers.
+    // menu entries, icons, file associations or desktop launchers. The Bench's user has the XDG
+    // directories but no user-directory settings, so GLib's Desktop, `$HOME/Desktop`, is shared
+    // (ticket 25): the installer ran with a Desktop of the Prefix's own, whose shortcut yal then
+    // removed, and the Start menu's stays in the Prefix.
     let shortcuts = find_files(&f.prefix().join("drive_c/users"), "Stand-in.lnk");
-    assert_eq!(shortcuts.len(), 2, "{shortcuts:?}");
-    for place in ["Start Menu", "Desktop"] {
-        assert!(
-            shortcuts
-                .iter()
-                .any(|p| p.to_string_lossy().contains(place)),
-            "no shortcut in {place}: {shortcuts:?}"
-        );
-    }
+    assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
+    assert!(
+        shortcuts[0].to_string_lossy().contains("Start Menu"),
+        "{shortcuts:?}"
+    );
     // Wine ran as yal's one Windows user, not as the Bench's user: the only profile beside
     // Wine's shared one is that user's, so a run under another Unix name finds the same data.
     let mut profiles: Vec<String> = fs::read_dir(f.prefix().join("drive_c/users"))
@@ -283,7 +283,16 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
         .collect();
     profiles.sort();
     assert_eq!(profiles, ["Public", yal::environment::WINDOWS_USER]);
-    // The Prefix's personal folders are its own: none is a link to the Host's.
+    // No drive exposes the Host's root (ticket 25): the Prefix has its own drive alone.
+    let drives: Vec<String> = fs::read_dir(f.prefix().join("dosdevices"))
+        .expect("dosdevices")
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.len() == 2 && n.ends_with(':'))
+        .collect();
+    assert_eq!(drives, ["c:"], "the Prefix's drives");
+    // The Prefix's personal folders are its own, but the Desktop GLib names: none other is a link
+    // to the Host's, as the Bench's user has no user-directory settings.
     for user in fs::read_dir(f.prefix().join("drive_c/users"))
         .expect("users")
         .filter_map(Result::ok)
@@ -293,8 +302,11 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
             .filter_map(Result::ok)
         {
             if let Ok(target) = fs::read_link(folder.path()) {
+                let desktop = folder.file_name() == "Desktop"
+                    && user.file_name() == yal::environment::WINDOWS_USER
+                    && target == f.bench.home().join("Desktop");
                 assert!(
-                    user.path().join(&target).starts_with(f.prefix()),
+                    desktop || user.path().join(&target).starts_with(f.prefix()),
                     "{} leads to {}",
                     folder.path().display(),
                     target.display()

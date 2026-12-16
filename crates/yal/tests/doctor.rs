@@ -22,7 +22,7 @@ use yal::records::Record;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 /// Every Host check's code.
-const HOST: [&str; 17] = [
+const HOST: [&str; 18] = [
     "host/architecture",
     "host/c-library",
     "host/display",
@@ -37,6 +37,7 @@ const HOST: [&str; 17] = [
     "host/xim",
     "host/ibus-xim",
     "host/opener",
+    "host/shared-folders",
     "host/scale",
     "host/fonts",
     "host/disk-space",
@@ -208,6 +209,25 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
                 }
                 continue;
             }
+            if code == "host/shared-folders" {
+                // A Bench's user has no user-directory settings: they name no folder but the Desktop
+                // GLib takes as `$HOME/Desktop`, so each finding fails, as tests/folders.rs, which
+                // writes them, shows otherwise. Each names places in the Prefix, never a Host path.
+                for record in findings(&run, code) {
+                    assert_eq!(
+                        get(record, "result"),
+                        "failed",
+                        "{kind:?} {code}:\n{}",
+                        run.stdout
+                    );
+                    assert!(
+                        !get(record, "finding").contains('/'),
+                        "{kind:?} {code}:\n{}",
+                        run.stdout
+                    );
+                }
+                continue;
+            }
             let result = get(finding(&run, code), "result");
             match code {
                 "host/optional-libraries" => assert!(
@@ -215,6 +235,7 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
                     "{kind:?} {code}:\n{}",
                     run.stdout
                 ),
+                // No input method runs in a Bench.
                 "host/input-method" => {
                     assert_eq!(result, "failed", "{kind:?} {code}:\n{}", run.stdout)
                 }
