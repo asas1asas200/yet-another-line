@@ -6,19 +6,65 @@ import type { Adapter } from '../../adapter/types'
 import ProgressLine from '../../components/ProgressLine.vue'
 import { failureText } from '../../composables/failureText'
 import { createFonts, restartKey, type FontOffer, type LanguageFont } from '../../composables/fonts'
-import { awaitsRestart } from '../../composables/setting'
+import { createScale } from '../../composables/scale'
+import { awaitsRestart, createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 
 /**
- * Display: the font that shows each language the application shows, and emoji, as `yal fonts`
- * reports it, and for a language no font covers, the open-licence font yal offers to download
- * into the Environment, with its size and licence. A download reaches a running application when
- * it restarts.
+ * Display: the scale the application draws at (`display.scale`), Automatic naming yal's guess as
+ * `yal scale` reports it; and the font that shows each language the application shows, and emoji,
+ * as `yal fonts` reports it, with, for a language no font covers, the open-licence font yal offers
+ * to download into the Environment, with its size and licence. Either reaches a running
+ * application when it restarts.
  */
 // `status` is the dialog's for every tab; Display does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
 const fonts = createFonts(props.adapter)
+const scaleSetting = createSetting(props.adapter, 'display.scale')
+const scale = createScale(props.adapter)
+
+const PERCENTS = [100, 125, 150, 175, 200, 225, 250, 300] as const
+/** What Automatic stands for: yal's guess once it has said it, loading or unknown before. */
+const automatic = computed(() => {
+  if (scale.state.loading) {
+    return t('settings.display.scaleAutoNamed', { value: t('settings.loading') })
+  }
+  if (scale.state.guess === undefined || scale.state.source === 'unavailable') {
+    return scale.state.failure
+      ? t('settings.display.scaleAutoNamed', { value: t('settings.unknown') })
+      : t('settings.display.scaleAutomatic')
+  }
+  return t('settings.display.scaleAuto', { percent: String(scale.state.guess) })
+})
+const scales = computed(() => [
+  { value: 'auto', title: automatic.value },
+  ...PERCENTS.map((percent) => ({
+    value: String(percent),
+    title: t('settings.display.percent', { percent: String(percent) }),
+  })),
+])
+/** Why the scale cannot be chosen now, or '' when it can. */
+const scaleBusy = computed(() => {
+  if (scaleSetting.state.loading) return t('settings.loading')
+  return scaleSetting.state.saving ? t('settings.saving') : ''
+})
+const scaleMessages = computed(() => {
+  if (scaleSetting.state.loading) return [t('settings.loading')]
+  return [
+    t('settings.display.scaleHint'),
+    ...(scale.state.source === 'none' ? [t('settings.display.scaleUndetected')] : []),
+    ...(scaleSetting.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const scaleErrors = computed(() => [
+  ...(scaleSetting.state.failure ? [failureText(scaleSetting.state.failure, t, te)] : []),
+  ...(scale.state.failure ? [failureText(scale.state.failure, t, te)] : []),
+])
+
+async function chooseScale(value: string): Promise<void> {
+  await scaleSetting.change(value)
+}
 
 function languageName(id: string): string {
   const key = `settings.display.languages.${id}`
@@ -83,12 +129,36 @@ async function download(offer: string): Promise<void> {
 }
 
 onMounted(() => {
+  void scaleSetting.load()
+  void scale.load()
   void fonts.load()
 })
 </script>
 
 <template>
   <div class="pa-6">
+    <v-tooltip :text="scaleBusy" :disabled="!scaleBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" class="mb-4" data-testid="setting-scale-area">
+          <v-select
+            :label="t('settings.display.scale')"
+            :items="scales"
+            :model-value="scaleSetting.state.value"
+            :loading="!!scaleBusy"
+            :disabled="!!scaleBusy"
+            :messages="scaleMessages"
+            :error-messages="scaleErrors"
+            variant="outlined"
+            data-testid="setting-scale"
+            @update:model-value="chooseScale"
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-select>
+        </div>
+      </template>
+    </v-tooltip>
     <p class="text-body-medium mb-2">{{ t('settings.display.fontsHint') }}</p>
     <p v-if="fonts.state.loading" class="text-body-medium" data-testid="fonts-loading">
       {{ t('settings.loading') }}

@@ -70,6 +70,7 @@
     "graphics": "圖形",
     "input": "輸入樣式",
     "fonts": "字型",
+    "scale": "縮放比例",
     "application": "應用程式",
     "line-runnable": "簽署"
   },
@@ -327,6 +328,10 @@
         "message": "ibus 執行時沒有開啟它的 XIM 伺服器，而應用程式需要它才能使用 ibus。",
         "remedy": "請以 XIM 伺服器啟動 ibus：ibus-daemon --xim --daemonize --replace；若桌面會自行啟動 ibus 及其 XIM 伺服器則不必。然後重新啟動應用程式。"
       },
+      "host/scale": {
+        "message": "yal 無法判斷桌面的縮放比例，所以應用程式會以 100% 顯示。",
+        "remedy": "若應用程式看起來太小或太大，請在「顯示」設定中選擇縮放比例。"
+      },
       "host/fonts": {
         "message": "應用程式顯示的語言中，有語言沒有任何字型涵蓋，該語言的文字會顯示成方框。",
         "remedy": "請從發行版的套件安裝該語言的字型，或在「顯示」設定中為應用程式下載字型。應用程式下次啟動時就會使用。"
@@ -458,6 +463,13 @@
       }
     },
     "display": {
+      "scale": "縮放比例",
+      "scaleHint": "應用程式顯示的大小。",
+      "percent": "{percent}%",
+      "scaleAuto": "自動（{percent}%）",
+      "scaleAutoNamed": "自動（{value}）",
+      "scaleAutomatic": "自動",
+      "scaleUndetected": "無法判斷桌面的縮放比例，所以自動為 100%。",
       "fontsHint": "應用程式用來顯示各語言的字型，每次啟動應用程式時由 yal 設定。",
       "languages": {
         "zh-tw": "中文（繁體）",

@@ -40,6 +40,13 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
 
+const displayScale = (value: string, extra = 'restart=no'): string =>
+  `@@config key=display.scale value=${value} default=auto set=${value === 'auto' ? 'no' : 'yes'} ${extra}`
+
+/** `yal scale`: the setting, the scale in use, and yal's guess with where it came from. */
+const scaleLine = (guess: number, source: string): string =>
+  `@@scale setting=auto guess=${guess} percent=${guess}${['xft-dpi', 'screen', 'physical'].includes(source) ? ` guess.dpi=${(guess * 96) / 100}` : ''} guess.source=${source}`
+
 /** `yal fonts`: what shows a language, and for one none covers, the font yal offers. */
 const fontLine = (language: string, covered: string, family = '', offer = ''): string =>
   `@@font language=${language} covered=${covered}${family ? ` family="${family}"` : ''}${offer ? ` offer=${offer}` : ''}`
@@ -144,6 +151,8 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get compositor.rules': { lines: [compositorRules('true')] },
       'config get shadows.hide': { lines: [shadowsHide('true')] },
       fonts: { lines: fonts() },
+      'config get display.scale': { lines: [displayScale('auto')] },
+      scale: { lines: [scaleLine(150, 'xft-dpi')] },
       paths: PATHS,
       ...responses,
     },
@@ -745,6 +754,94 @@ for (const lang of LANGUAGES) {
       await expect(
         page.getByTestId('setting-input-method').locator('input[role="combobox"]'),
       ).toBeEnabled()
+    })
+
+    test('Display offers Automatic, naming the scale yal guessed, and 100 to 300 percent', async ({
+      page,
+    }) => {
+      await open(page, scenario())
+      await openDisplay(page)
+      const select = page.getByTestId('setting-scale')
+      await expect(select).toContainText(t('settings.display.scale'))
+      await expect(select).toContainText(t('settings.display.scaleAuto', { percent: '150' }))
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.display.scaleHint'))
+      await select.click()
+      await expect(page.getByRole('option')).toHaveText([
+        t('settings.display.scaleAuto', { percent: '150' }),
+        ...['100', '125', '150', '175', '200', '225', '250', '300'].map((percent) =>
+          t('settings.display.percent', { percent }),
+        ),
+      ])
+    })
+
+    test('a scale chosen while the application runs is set through yal config set and says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set display.scale 200': { lines: [displayScale('200', 'restart=yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openDisplay(page)
+      await chooseIn(page, 'setting-scale', t('settings.display.percent', { percent: '200' }))
+      expect(await count(page, 'config set display.scale 200')).toBe(1)
+      await expect(page.getByTestId('setting-scale')).toContainText(
+        t('settings.display.percent', { percent: '200' }),
+      )
+      await expect(page.getByTestId('setting-scale').locator('.v-messages')).toContainText(
+        t('settings.restart'),
+      )
+    })
+
+    test("when the desktop's scale could not be detected, Display says Automatic is 100 percent", async ({
+      page,
+    }) => {
+      await open(page, scenario({ scale: { lines: [scaleLine(100, 'none')] } }))
+      await openDisplay(page)
+      const select = page.getByTestId('setting-scale')
+      await expect(select).toContainText(t('settings.display.scaleAuto', { percent: '100' }))
+      await expect(select.locator('.v-messages')).toContainText(
+        t('settings.display.scaleUndetected'),
+      )
+    })
+
+    test('a guess yal could not report says why, and Automatic names no scale', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          scale: {
+            exitCode: 1,
+            lines: ['@@error code=internal/unexpected message="Something went wrong." reason="x"'],
+          },
+        }),
+      )
+      await openDisplay(page)
+      const select = page.getByTestId('setting-scale')
+      await expect(select).toContainText(
+        t('settings.display.scaleAutoNamed', { value: t('settings.unknown') }),
+      )
+      await expect(select.locator('.v-messages')).toContainText(
+        t('error.codes.internal/unexpected.message'),
+      )
+    })
+
+    test('until yal has guessed, Automatic names no scale', async ({ page }) => {
+      await open(
+        page,
+        scenario({ scale: { script: [{ hold: 'scale' }, { out: scaleLine(150, 'xft-dpi') }] } }),
+      )
+      await openDisplay(page)
+      await reached(page, 'scale')
+      const select = page.getByTestId('setting-scale')
+      await expect(select).toContainText(
+        t('settings.display.scaleAutoNamed', { value: t('settings.loading') }),
+      )
+      await expect(select).not.toContainText('150')
+      await release(page, 'scale')
+      await expect(select).toContainText(t('settings.display.scaleAuto', { percent: '150' }))
     })
 
     test('Display shows the font of each language, and offers one for a language none covers', async ({

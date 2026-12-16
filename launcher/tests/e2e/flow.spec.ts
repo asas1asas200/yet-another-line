@@ -19,7 +19,7 @@ import {
 
 const out = (lines: string[]): FakeEvent[] => lines.map((line) => ({ out: line }))
 
-const SATISFIED = ['runtime', 'prefix', 'graphics', 'fonts', 'input', 'application'].map(
+const SATISFIED = ['runtime', 'prefix', 'graphics', 'fonts', 'input', 'scale', 'application'].map(
   (id) => `@@step id=${id} state=satisfied`,
 )
 
@@ -35,6 +35,7 @@ const INSTALL: FakeResponse = {
       '@@step id=graphics state=unknown reason="there is no Prefix to look in"',
       '@@step id=fonts state=needed reason="there is no font configuration"',
       '@@step id=input state=unknown reason="there is no Prefix to look in"',
+      '@@step id=scale state=needed reason="no DPI is set"',
       '@@step id=application state=needed reason="the application is not installed"',
       '@@step id=runtime state=applying',
       '@@progress step=download done=25000000 total=100000000',
@@ -57,6 +58,8 @@ const INSTALL: FakeResponse = {
       '@@step id=fonts state=applied',
       '@@step id=input state=applying',
       '@@step id=input state=applied',
+      '@@step id=scale state=applying',
+      '@@step id=scale state=applied',
       '@@step id=application state=applying',
       '@@progress step=download done=4000000 total=4000000',
       '@@progress step=install done=0',
@@ -171,6 +174,7 @@ for (const language of LANGUAGES) {
         t('steps.graphics'),
         t('steps.fonts'),
         t('steps.input'),
+        t('steps.scale'),
         t('steps.application'),
       ])
       await expect(step(page, 'runtime')).toHaveAttribute('data-state', 'applying')
@@ -178,6 +182,7 @@ for (const language of LANGUAGES) {
       await expect(step(page, 'graphics')).toHaveAttribute('data-state', 'unknown')
       await expect(step(page, 'input')).toHaveAttribute('data-state', 'unknown')
       await expect(step(page, 'fonts')).toHaveAttribute('data-state', 'needed')
+      await expect(step(page, 'scale')).toHaveAttribute('data-state', 'needed')
       // Real numbers: the record carries them.
       const download = step(page, 'runtime').getByTestId('progress')
       await expect(download).toHaveAttribute('data-indeterminate', 'no')
@@ -203,6 +208,7 @@ for (const language of LANGUAGES) {
       await expect(step(page, 'graphics')).toHaveAttribute('data-state', 'applied')
       await expect(step(page, 'input')).toHaveAttribute('data-state', 'applied')
       await expect(step(page, 'fonts')).toHaveAttribute('data-state', 'applied')
+      await expect(step(page, 'scale')).toHaveAttribute('data-state', 'applied')
       const install = step(page, 'application').getByTestId('progress')
       await expect(install).toHaveAttribute('data-indeterminate', 'yes')
       await expect(install.getByTestId('progress-label')).toHaveText(t('progress.step.install'))
@@ -246,7 +252,7 @@ for (const language of LANGUAGES) {
       await reached(page, 'again')
       expect(await count(page, 'provision')).toBe(2)
       await expect(page.getByTestId('action-error')).toHaveCount(0)
-      for (const id of ['runtime', 'prefix', 'graphics', 'fonts', 'input']) {
+      for (const id of ['runtime', 'prefix', 'graphics', 'fonts', 'input', 'scale']) {
         await expect(step(page, id)).toHaveAttribute('data-state', 'satisfied')
       }
       await expect(step(page, 'application')).toHaveAttribute('data-state', 'applying')

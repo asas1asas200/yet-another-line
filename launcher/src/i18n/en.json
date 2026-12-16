@@ -70,6 +70,7 @@
     "graphics": "Graphics",
     "input": "Input style",
     "fonts": "Fonts",
+    "scale": "Scale",
     "application": "Application",
     "line-runnable": "Signing"
   },
@@ -327,6 +328,10 @@
         "message": "ibus runs without its XIM server, which the application needs to use it.",
         "remedy": "Start ibus with its XIM server, ibus-daemon --xim --daemonize --replace, unless the desktop starts ibus and its XIM server itself; then start the application again."
       },
+      "host/scale": {
+        "message": "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",
+        "remedy": "If the application looks too small or too large, choose its scale in the Display settings."
+      },
       "host/fonts": {
         "message": "No font covers a language the application shows, so its text in that language appears as boxes.",
         "remedy": "Install a font for the language from your distribution's packages, or download one for the application in the Display settings. The application uses it from its next start."
@@ -458,6 +463,13 @@
       }
     },
     "display": {
+      "scale": "Scale",
+      "scaleHint": "How large the application draws.",
+      "percent": "{percent}%",
+      "scaleAuto": "Automatic ({percent}%)",
+      "scaleAutoNamed": "Automatic ({value})",
+      "scaleAutomatic": "Automatic",
+      "scaleUndetected": "The desktop's scale could not be detected, so Automatic is 100%.",
       "fontsHint": "The font that shows each language in the application, as yal sets it up each time the application starts.",
       "languages": {
         "zh-tw": "Chinese (Traditional)",
