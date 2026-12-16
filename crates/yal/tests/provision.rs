@@ -716,13 +716,29 @@ fn a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run() {
 }
 
 /// The Environment is still ready, as after its first Provisioning.
-/// Waits until no Wine process of the Environment's Prefix is left.
+/// Waits until no Wine process of the Environment's Prefix is left. A wine server whose last
+/// program was killed can outlive it by far more than its few seconds when the machine is loaded,
+/// as in the full check, where these tests run side by side: one left alone after 10 seconds is
+/// ended as yal ends one, with SIGTERM, so that it writes the registry out.
 fn wait_until_gone(f: &Fixture) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(30);
+    let mut ended = false;
     loop {
         let left = yal::procs::of_prefix(&f.prefix());
         if left.is_empty() {
             return;
+        }
+        if !ended
+            && started.elapsed() >= Duration::from_secs(10)
+            && left.iter().all(|p| p.comm.starts_with("wineserver"))
+        {
+            for server in &left {
+                if let Some(pid) = rustix::process::Pid::from_raw(server.pid as i32) {
+                    let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+                }
+            }
+            ended = true;
         }
         assert!(
             Instant::now() < deadline,
