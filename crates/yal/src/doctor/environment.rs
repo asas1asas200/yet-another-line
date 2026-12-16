@@ -5,7 +5,7 @@
 use crate::compatibility::{self, Status, Time, fetch};
 use crate::environment::{Selection, Stamp, stamp_state};
 use crate::provision::{self, Check, Step as _};
-use crate::runtime::manifest::{Entry, Manifest};
+use crate::runtime::manifest::Entry;
 use crate::runtime::{self, Choice};
 
 use super::{Context, Finding};
@@ -15,16 +15,48 @@ pub fn runtime(cx: &Context) -> Vec<Finding> {
         Ok(survey) => survey,
         Err(failure) => return vec![Finding::unknown(failure.reason.clone())],
     };
-    let id = &survey.runtime.id;
+    // A Wine at a path is named `path`, never by its path, as with every Runtime Doctor names.
+    let id = survey.runtime.report_name().to_owned();
+    let by_path = survey.runtime.source == runtime::Source::Path;
     vec![match &survey.runtime.wine {
         None => Finding::failed(format!("{id} is not there")).about("runtime", id.clone()),
         Some(wine) => match runtime::wine_version(wine) {
             Ok(version) => Finding::passed(format!("{id} answers with Wine {version}"))
                 .about("runtime", id.clone())
                 .about("version", version),
+            // The reason names the loader, which for a Wine at a path is the user's path.
+            Err(_) if by_path => Finding::failed("the Wine at a path does not answer its version")
+                .about("runtime", id.clone()),
             Err(why) => Finding::failed(why).about("runtime", id.clone()),
         },
     }]
+}
+
+/// Whether the Compatibility list in use knows the selected Runtime. A Wine at a path is not named
+/// by its path, which may hold the user's name, as Doctor's report goes into Diagnostic reports.
+pub fn runtime_known(cx: &Context) -> Vec<Finding> {
+    let survey = match cx.survey() {
+        Ok(survey) => survey,
+        Err(failure) => return vec![Finding::unknown(failure.reason.clone())],
+    };
+    let runtime = &survey.runtime;
+    let list = compatibility::in_use(cx.paths).list;
+    let finding = match runtime.source {
+        runtime::Source::Managed if list.runtimes.iter().any(|r| r.id == runtime.id) => {
+            Finding::passed(format!("the Compatibility list knows {}", runtime.id))
+        }
+        runtime::Source::Managed => Finding::failed(format!(
+            "the Compatibility list does not name {}",
+            runtime.id
+        )),
+        runtime::Source::System => {
+            Finding::failed("the System runtime is not one the Compatibility list knows")
+        }
+        runtime::Source::Path => {
+            Finding::failed("a Wine at a path is not one the Compatibility list knows")
+        }
+    };
+    vec![finding.about("source", runtime.source.name())]
 }
 
 pub fn stamp(cx: &Context) -> Vec<Finding> {
@@ -53,11 +85,15 @@ pub fn stamp(cx: &Context) -> Vec<Finding> {
         }
         (Some(stamp), stamp_state::FOREIGN) => Finding::failed(format!(
             "made ready by yal {} with {} (Wine {}) for {}",
-            stamp.yal, stamp.runtime, stamp.wine, stamp.profile
+            stamp.yal,
+            runtime::report_name_of(&stamp.runtime),
+            stamp.wine,
+            stamp.profile
         )),
         (Some(stamp), _) => Finding::passed(format!(
             "made ready by this yal with {} (Wine {})",
-            stamp.runtime, stamp.wine
+            runtime::report_name_of(&stamp.runtime),
+            stamp.wine
         )),
     };
     vec![finding.about("stamp", state)]
@@ -129,10 +165,11 @@ pub fn compatibility(cx: &Context) -> Vec<Finding> {
                 .about("profile", profile.id.clone()),
         ];
     };
-    let runtime = &survey.runtime.id;
-    let verdict = compatibility::in_use(cx.paths)
-        .list
-        .verdict(&profile.id, &version, runtime);
+    let verdict =
+        compatibility::in_use(cx.paths)
+            .list
+            .verdict(&profile.id, &version, &survey.runtime.id);
+    let runtime = &survey.runtime.report_name().to_owned();
     let name = &profile.name;
     let finding = match verdict.status {
         Status::Works => Finding::passed(format!("{name} {version} works with {runtime}")),
@@ -267,5 +304,5 @@ fn runtime_to_install(survey: &provision::Context<'_>) -> Option<Entry> {
         // yal does not install these; the Runtime's own check says what to do.
         Choice::System | Choice::Path(_) => return None,
     }
-    Manifest::load().ok()?.get(&survey.runtime.id).cloned()
+    runtime::entry_for(survey.paths, &survey.runtime.id)
 }

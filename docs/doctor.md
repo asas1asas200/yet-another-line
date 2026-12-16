@@ -180,6 +180,14 @@ The selected Runtime: present and answering with its version.
 - **When it fails:** The selected Runtime is not there or does not answer.
 - **What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
 
+## `environment/runtime-known`
+
+Whether the Compatibility list in use knows the selected Runtime (`docs/runtime.md`): it fails for the System runtime, a Wine at a path, and a Managed runtime the list does not name, on which the application's version cannot be judged.
+
+- **Severity:** info
+- **When it fails:** The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.
+- **What to do:** Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings, or with `yal runtime use recommended` and `yal runtime update`.
+
 ## `environment/stamp`
 
 The Prefix stamp: which build of yal and which Runtime made the Environment ready (fresh, current, refreshed, foreign or unknown).

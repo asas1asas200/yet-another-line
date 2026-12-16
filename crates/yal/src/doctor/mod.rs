@@ -388,6 +388,13 @@ pub const CHECKS: &[Check] = &[
         run: environment::runtime,
     },
     Check {
+        code: codes::ENVIRONMENT_RUNTIME_KNOWN,
+        severity: Severity::Info,
+        about: "Whether the Compatibility list in use knows the selected Runtime (`docs/runtime.md`): it fails for the System runtime, a Wine at a path, and a Managed runtime the list does not name, on which the application's version cannot be judged.",
+        packages: &[],
+        run: environment::runtime_known,
+    },
+    Check {
         code: codes::ENVIRONMENT_STAMP,
         severity: Severity::Info,
         about: "The Prefix stamp: which build of yal and which Runtime made the Environment ready (fresh, current, refreshed, foreign or unknown).",
