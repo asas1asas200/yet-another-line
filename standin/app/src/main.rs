@@ -52,11 +52,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
     MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW,
     PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE,
-    SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor,
-    SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
-    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT,
+    SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
+    SetCursor, SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW,
+    ShowWindow, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT,
     WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER,
     WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP,
@@ -415,6 +415,11 @@ fn set_text(window: HWND, text: &str) {
 fn is_visible(window: HWND) -> bool {
     // SAFETY: any handle may be asked; a stale one answers false.
     !window.is_null() && unsafe { IsWindowVisible(window) } != 0
+}
+
+fn is_minimized(window: HWND) -> bool {
+    // SAFETY: any handle may be asked; a stale one answers false.
+    !window.is_null() && unsafe { IsIconic(window) } != 0
 }
 
 // The main window.
@@ -1429,6 +1434,12 @@ fn run(
             unsafe { SendMessageW(main, WM_CLOSE, 0, 0) };
             done(Answer::new())
         }
+        "minimize" => {
+            // SAFETY: the main window belongs to this thread. Shown minimized and not activated,
+            // as X saw LINE's main window when a message arrived while LINE was in its tray.
+            unsafe { ShowWindow(main, SW_SHOWMINNOACTIVE) };
+            done(Answer::new())
+        }
         "second-start-delay" => {
             let seconds: u64 = word
                 .trim()
@@ -1760,6 +1771,7 @@ fn state() -> Answer {
     Answer::new()
         .text("version", &version)
         .text("main", if is_visible(main) { "shown" } else { "hidden" })
+        .flag("minimized", is_minimized(main))
         .text("second", second_state)
         .number("popups", popups)
         .number(

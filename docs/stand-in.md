@@ -118,6 +118,7 @@ thread.
 | `hide` | hides the main window | |
 | `close` | closes the main window, as its close button does (it hides) | |
 | `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
+| `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
@@ -153,12 +154,13 @@ thread.
 | `update VERSION` | schedules VERSION for the next start | `pending` |
 | `exit` | ends the Stand-in after answering, within three seconds | |
 
-`state` answers with `version`, `main` (`shown` or `hidden`), `second` (`none`, `shown` or
-`hidden`), `popups`, `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`,
-`unread` or `other`), `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that
-reached the icon through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether
-the tray menu is open), `menu_last` (the last item chosen), `file_dialog` (whether it is open),
-`chosen` (the last file chosen), `text`, `title` and `links`.
+`state` answers with `version`, `main` (`shown` or `hidden`), `minimized` (whether Windows considers
+the main window minimized, shown or not), `second` (`none`, `shown` or `hidden`), `popups`,
+`shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`, `unread` or `other`),
+`tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that reached the icon
+through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether the tray menu is
+open), `menu_last` (the last item chosen), `file_dialog` (whether it is open), `chosen` (the last
+file chosen), `text`, `title` and `links`.
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
