@@ -15,14 +15,19 @@ unset YAL_COMPATIBILITY_URL
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YAL="$CARGO_TARGET_DIR/$MUSL_TARGET/release/yal"
 
+# How long each part took, for the summary at the end.
+times=()
+
 part() {
     local name=$1
     shift
     printf '\n==> %s\n' "$name"
+    local started=$SECONDS
     if ! "$@"; then
-        printf '\nFAILED: %s\n' "$name" >&2
+        printf '\nFAILED: %s, after %ds\n' "$name" $((SECONDS - started)) >&2
         exit 1
     fi
+    times+=("$(printf '%6ds  %s' $((SECONDS - started)) "$name")")
 }
 
 launcher_deps() {
@@ -79,4 +84,7 @@ else
     skipped=", except the container tests, skipped because Docker does not answer"
 fi
 
+printf '\nHow long each part took:\n'
+printf '%s\n' "${times[@]}"
+printf 'In all: %ds\n' "$SECONDS"
 printf '\nAll checks passed%s.\n' "$skipped"
