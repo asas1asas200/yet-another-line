@@ -86,6 +86,13 @@ pub enum Command {
     /// Show the input method the desktop runs, the one Wine is set up for, and the input style
     /// Wine asks for.
     Input,
+    /// Show which font stands in for Windows' fonts of each language the application shows, and
+    /// for emoji, and the open-licence fonts yal offers for a language no font covers.
+    Fonts {
+        /// What to do instead of showing them.
+        #[command(subcommand)]
+        action: Option<FontsCommand>,
+    },
     /// List the error codes yal can report.
     Codes {
         /// Print the user documentation of the codes instead of records.
@@ -124,6 +131,17 @@ pub enum CompatibilityCommand {
     /// Open the download page of the newest yal the list names in your web browser. Nothing is
     /// downloaded.
     OpenDownloadPage,
+}
+
+/// `yal fonts`.
+#[derive(Debug, Subcommand)]
+pub enum FontsCommand {
+    /// Download a font yal offers into the Environment, checked against its checksum. The
+    /// application uses it from its next start; nothing is installed on the Host.
+    Download {
+        /// The font's identifier, as `yal fonts` lists it.
+        id: String,
+    },
 }
 
 /// `yal runtime`.
@@ -252,6 +270,18 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                 &crate::input::look_now(),
             ));
             Ok(())
+        }
+        Command::Fonts { action } => {
+            let paths = Paths::from_env()?;
+            match action {
+                None => {
+                    crate::fonts::report(&paths, DEFAULT, out);
+                    Ok(())
+                }
+                Some(FontsCommand::Download { id }) => {
+                    crate::fonts::download(&paths, DEFAULT, &id, out)
+                }
+            }
         }
         Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
         Command::RestartSupervisor => {
