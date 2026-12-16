@@ -115,6 +115,7 @@ thread.
 | `second-start-delay SECONDS` | a Stand-in started again while this one runs waits SECONDS before it asks this one to show its window, as a program that is slow to start may; 0 for none | |
 | `hide` | hides the main window | |
 | `close` | closes the main window, as its close button does (it hides) | |
+| `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
@@ -136,6 +137,7 @@ thread.
 | `file-dialog-choose PATH` | types PATH (a Windows path) into the open dialog and confirms; answers once the dialog has closed with the choice, or fails when the dialog refuses the path, after closing its message box | `chosen` |
 | `file-dialog-cancel` | cancels the open dialog, closing its message box first if it shows one; answers once the dialog has closed | |
 | `title TEXT` | sets the main window's title | |
+| `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
 | `rects` | | `main`, `second`, `strip` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` and `strip` are `null` without one) |
 | `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
 | `update VERSION` | schedules VERSION for the next start | `pending` |

@@ -144,6 +144,15 @@ notification says only that something arrived. It reaches a running application 
 While the choice needs desktop notifications and the status says the desktop runs no notification
 service (`notifications=none`), a warning beside it says so.
 
+Input says which input method the desktop runs, as `yal input` reports it (`docs/input.md`), and
+holds the input method Wine is set up for (`input.method`) and the input style Wine asks for
+(`input.style`: beside the text, which is over-the-spot, or in a window of its own, which is root).
+Each is a choice whose first item, automatic, names what yal chose once `yal input` has said; each
+has a sentence that says what it does, and either reaches a running application when it restarts.
+A setting that could not be read can still be chosen. After a change the tab asks `yal input`
+again; a report that fails leaves nothing of the last one shown. While the input method's XIM
+server does not answer (`xim=no`), a warning says the application cannot use it.
+
 ## Words
 
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that

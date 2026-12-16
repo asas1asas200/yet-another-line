@@ -379,6 +379,12 @@ variables themselves reach none of them either. A value that cannot be read, or 
 counts as not set. Nor does any child get a file descriptor yal inherited beyond its standard
 streams: yal marks each to close when it starts a program (`docs/appimage.md`).
 
+Wine's programs get the variables that pick the Prefix and quiet Wine, and the application's
+Wine processes, as the Supervisor starts the application, the input method's `XMODIFIERS`
+(`docs/input.md`). Host programs yal starts get none of them; one the application opens on the
+Host, such as the web browser for a link, inherits the application's environment until ticket 26
+gives it a clean one.
+
 ## The session log
 
 `<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/yal`: the records of

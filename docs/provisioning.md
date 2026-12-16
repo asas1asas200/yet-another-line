@@ -55,10 +55,11 @@ not even a file's time.
 | `runtime` | The selected Runtime is there and answers `wine --version`. | Installs the Managed runtime that is selected (the recommended one or one named by identifier), as `yal runtime update` does. A System runtime or a Wine at a path that is not there is not yal's to install: `runtime/not-found`. |
 | `prefix` | The Prefix exists, is 64-bit (`#arch=win64` in `system.reg`), and Wine's menu builder and its stand-alone tray window are switched off in its registry. | Creates the Prefix under a temporary name, `prefix.partial-<pid>`, and gives it its own name only when it is complete. A Prefix that exists keeps what is in it and only gets the settings it lacks. |
 | `graphics` | Wine's graphics driver is `x11` (ADR 0004). | Sets `HKCU\Software\Wine\Drivers` `Graphics` to `x11`. |
+| `input` | Wine asks the input method in the input style the settings choose, whichever input method runs (`docs/input.md`): over-the-spot unless `input.style` names root. | Sets `HKCU\Software\Wine\X11 Driver` `InputStyle` to `overthespot` or `root`. |
 | `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
 | `line-runnable` | LINE's profile only (ticket 14, ADR 0008): the Runtime's libraries are signed with yal's certificate, the Prefix's copy of a library LINE checks (`system32\crypt32.dll`) is the Runtime's signed file, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with `osslsigncode`; puts them in place of the Prefix's copies that differ, which Wine made when it made the Prefix, before the signing, leaving alone any file without Wine's builtin mark, such as a native library installed into the Prefix; imports the certificate into the Prefix's Root store with the Runtime's `certutil`; and creates LINE's data folder. Needs `osslsigncode` and `openssl`. |
 
-Later tickets add their steps (fonts, input method, scale, Shared folders, desktop entry) to the
+Later tickets add their steps (fonts, scale, Shared folders, desktop entry) to the
 same list, in the order the spec gives.
 
 ## The Prefix and the Host

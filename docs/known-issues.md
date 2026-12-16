@@ -28,3 +28,12 @@ menu's frame was black; with picom running (its `xrender` backend, no configurat
 showed a soft grey shadow, without LINE being started again; in a sway Bench, sway composites by
 itself and the menu showed the shadow too. GNOME and KDE Plasma composite by themselves as well and
 are expected to show it the same way; they are not verified yet (ticket 34). (Ticket 36.)
+
+## Typing after a login window (Wine bug 60447)
+
+Wine bug 60447 reports that text typed with an input method into a window made after an
+application's first window closed is composed but never committed: a login window followed by the
+main window, as LINE shows them. With the Stand-in on the pinned Runtime it does not happen, in an
+X11 Bench or in the sway Bench: text typed into its main window after a first window closed commits
+(`docs/input.md`). Whether LINE meets it is checked with LINE (ticket 36); no remedy is known yet.
+(Ticket 22.)

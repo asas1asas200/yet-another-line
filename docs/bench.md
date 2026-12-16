@@ -14,7 +14,8 @@ own session.
 Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc
 dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
 `xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
-`tauri-driver` (`cargo install tauri-driver --locked`).
+`tauri-driver` (`cargo install tauri-driver --locked`); typing through input methods
+(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`.
 
 ## Fakes
 
