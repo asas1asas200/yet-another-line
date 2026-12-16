@@ -135,6 +135,9 @@ pub struct Options {
     pub vnc_on: Option<SocketAddr>,
     /// Screen size in pixels.
     pub size: (u16, u16),
+    /// Lines added to the end of the compositor's configuration (i3's or sway's), such as an
+    /// `assign` that some test needs before the compositor starts.
+    pub compositor: Vec<String>,
 }
 
 impl Options {
@@ -146,7 +149,16 @@ impl Options {
             vnc: false,
             vnc_on: None,
             size: (1280, 800),
+            compositor: Vec::new(),
         }
+    }
+
+    /// With `lines` at the end of the compositor's configuration.
+    #[must_use]
+    pub fn compositor(mut self, lines: &[&str]) -> Self {
+        self.compositor
+            .extend(lines.iter().map(|line| (*line).to_owned()));
+        self
     }
 
     /// Without one fake.
@@ -233,6 +245,15 @@ mod layout {
 /// clock alone told them apart only to its resolution, and a test that starts Benches on several
 /// threads at once had two in one directory.
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The lines a test adds to the compositor's configuration, each ended.
+fn extra_lines(options: &Options) -> String {
+    options
+        .compositor
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
 
 /// An id no other Bench has: the process's, the Bench's number in it, and the time, apart.
 fn random_id() -> String {
@@ -575,8 +596,9 @@ impl Bench {
         fs::write(
             &config,
             format!(
-                "# i3 config file (v4)\nfont pango:monospace 8\nipc-socket {}\nfocus_follows_mouse no\n",
-                ipc.display()
+                "# i3 config file (v4)\nfont pango:monospace 8\nipc-socket {}\nfocus_follows_mouse no\n{}",
+                ipc.display(),
+                extra_lines(options)
             ),
         )?;
         let config_arg = config.clone().into_os_string();
@@ -602,8 +624,9 @@ impl Bench {
             format!(
                 "xwayland force\n\
                  output HEADLESS-1 resolution {w}x{h}\n\
-                 exec sh -c 'printf %s \"$DISPLAY\" > {file}.new && mv {file}.new {file}'\n",
-                file = display_file.display()
+                 exec sh -c 'printf %s \"$DISPLAY\" > {file}.new && mv {file}.new {file}'\n{extra}",
+                file = display_file.display(),
+                extra = extra_lines(options)
             ),
         )?;
         self.set_env("WLR_BACKENDS", "headless");
