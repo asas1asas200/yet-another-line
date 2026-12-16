@@ -262,6 +262,20 @@ The download page could not be opened.
 
 **What to do:** Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.
 
+## fonts
+
+### `fonts/no-such-offer`
+
+yal offers no font under that name.
+
+**What to do:** Name one of the fonts `yal fonts` lists as offered.
+
+### `fonts/download-failed`
+
+The font could not be downloaded.
+
+**What to do:** Check the network connection and any proxy settings, then try again; the download resumes where it stopped.
+
 ## host
 
 ### `host/architecture`
@@ -341,6 +355,12 @@ The input method's XIM server does not answer, so the application cannot use the
 ibus runs without its XIM server, which the application needs to use it.
 
 **What to do:** Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.
+
+### `host/fonts`
+
+No font covers a language the application shows, so its text in that language appears as boxes.
+
+**What to do:** Install a font for the language from your distribution's packages (Noto Sans CJK covers Chinese, Japanese and Korean; Noto Sans Thai covers Thai), or download one for the application in the Display settings. If fontconfig gave no answer, install your distribution's fontconfig package first. The application uses the font from its next start.
 
 ### `host/disk-space`
 

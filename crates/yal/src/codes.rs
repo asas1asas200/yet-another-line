@@ -188,6 +188,12 @@ registry! {
     COMPATIBILITY_OPEN_FAILED: "compatibility/open-failed" =>
         "The download page could not be opened.",
         "Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.";
+    FONTS_NO_SUCH_OFFER: "fonts/no-such-offer" =>
+        "yal offers no font under that name.",
+        "Name one of the fonts `yal fonts` lists as offered.";
+    FONTS_DOWNLOAD_FAILED: "fonts/download-failed" =>
+        "The font could not be downloaded.",
+        "Check the network connection and any proxy settings, then try again; the download resumes where it stopped.";
     HOST_ARCHITECTURE: "host/architecture" =>
         "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "Use yal on a computer with a 64-bit x86 processor.";
@@ -227,6 +233,9 @@ registry! {
     HOST_IBUS_XIM: "host/ibus-xim" =>
         "ibus runs without its XIM server, which the application needs to use it.",
         "Start ibus with its XIM server, `ibus-daemon --xim --daemonize --replace`, unless the desktop starts ibus and its XIM server itself; then start the application again.";
+    HOST_FONTS: "host/fonts" =>
+        "No font covers a language the application shows, so its text in that language appears as boxes.",
+        "Install a font for the language from your distribution's packages (Noto Sans CJK covers Chinese, Japanese and Korean; Noto Sans Thai covers Thai), or download one for the application in the Display settings. If fontconfig gave no answer, install your distribution's fontconfig package first. The application uses the font from its next start.";
     HOST_DISK_SPACE: "host/disk-space" =>
         "There is not enough free disk space to install what the application needs.",
         "Free disk space where yal keeps its data, then try again.";
