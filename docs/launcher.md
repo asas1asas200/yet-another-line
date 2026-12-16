@@ -8,12 +8,18 @@ operation itself: it runs `yal` commands and renders the records they report (AD
 ## The adapter
 
 The frontend reaches `yal` only through the adapter in `launcher/src/adapter/types.ts`, which has
-two operations and no product logic:
+no product logic: two operations that run `yal`, and two that reach what of the desktop a page
+cannot, for the Diagnostic report (`docs/report.md`):
 
 - `run(args, onLine)`: run `yal <args>`, call `onLine` for each line of its output as it arrives,
   resolve to the exit status.
 - `subscribeStatus(onLine, onEnd)`: run `yal status --watch` and pass its lines until the
   returned function is called; call `onEnd` if the stream ends by itself.
+- `copyText(text)`: put the text on the desktop's clipboard, through the window's GTK.
+- `saveText(text, labels)`: ask where to save the text with GTK's file chooser, titled and
+  labelled in the window's language and opened on the Documents folder, else the home folder,
+  and write it there; resolve to whether it was written, false when the user cancelled; a failure
+  says why in a few words.
 
 On the Rust side each stream ends with a message carrying the exit status, sent on the same
 channel as the lines, so the frontend never sees the end before the last line. Reloading the page
@@ -25,7 +31,8 @@ Two implementations exist:
   `yal` named by `YAL_BIN`, else the one beside the Launcher's own binary, else `yal` on the
   search path.
 - `fake.ts`, used in a plain browser. A test sets `window.__yalFakeScenario` before the page loads
-  (responses by command line, initial status lines, or `unavailable`) and drives the status stream
+  (responses by command line, initial status lines, what the save dialog does, or `unavailable`),
+  reads what was copied and saved from `window.__yalFake`, and drives the status stream
   afterwards through `window.__yalFake.pushStatus(line)`. A response can be a script: lines it
   prints, status lines it sends while it runs, pauses, and holds that wait until the test calls
   `release(name)`. A list of responses answers successive runs of the same command, which is how a

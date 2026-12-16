@@ -18,6 +18,12 @@ class Unreachable implements Adapter {
   subscribeStatus(): Promise<() => void> {
     return Promise.reject(new Error('the yal command is out of reach'))
   }
+  copyText(): Promise<void> {
+    return Promise.reject(new Error('the desktop is out of reach'))
+  }
+  saveText(): Promise<boolean> {
+    return Promise.reject(new Error('the desktop is out of reach'))
+  }
 }
 
 /**

@@ -2,7 +2,9 @@
 //!
 //! It offers the frontend two operations, "run a command and stream its records" and "subscribe
 //! to status", and contains no product logic: which command to run and what its lines mean is
-//! decided by the frontend and by `yal` (ADR 0001).
+//! decided by the frontend and by `yal` (ADR 0001). Besides, it reaches the two things of the
+//! desktop a page cannot, for the Diagnostic report (ticket 31): the clipboard, and the file
+//! chooser that asks where to save a text.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -11,7 +13,8 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use serde::Serialize;
+use gtk::prelude::*;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, State};
@@ -143,6 +146,82 @@ fn unsubscribe(id: u32, subscriptions: State<'_, Subscriptions>) {
     subscriptions.end(id);
 }
 
+/// Puts `text` on the desktop's clipboard, from the window's GTK, on its main thread. The window
+/// owns the clipboard's content while it runs, as X11 has it; a clipboard manager keeps it once
+/// the window closes, as GTK asks it to.
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.run_on_main_thread(move || {
+        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        clipboard.set_text(&text);
+        clipboard.store();
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// The words of the save dialog, in the window's language.
+#[derive(Debug, Clone, Deserialize)]
+struct SaveLabels {
+    title: String,
+    accept: String,
+    cancel: String,
+    name: String,
+}
+
+/// Asks where to save `text` with GTK's file chooser, over the window, opened on the Documents
+/// folder, else the home folder, never on the window's working directory, which in the AppImage is
+/// inside the read-only image; and writes the text there: `true` once written, `false` when the
+/// user cancelled. A failure says why, in a few words without the path.
+#[tauri::command]
+async fn save_text(app: AppHandle, text: String, labels: SaveLabels) -> Result<bool, String> {
+    let (send, chosen) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let parent = handle
+            .get_webview_window("main")
+            .and_then(|window| window.gtk_window().ok());
+        let dialog = gtk::FileChooserNative::new(
+            Some(&labels.title),
+            parent.as_ref(),
+            gtk::FileChooserAction::Save,
+            Some(&labels.accept),
+            Some(&labels.cancel),
+        );
+        dialog.set_do_overwrite_confirmation(true);
+        let folder = gtk::glib::user_special_dir(gtk::glib::UserDirectory::Documents)
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(gtk::glib::home_dir);
+        dialog.set_current_folder(&folder);
+        dialog.set_current_name(&labels.name);
+        let path = (dialog.run() == gtk::ResponseType::Accept)
+            .then(|| dialog.filename())
+            .flatten();
+        let _ = send.send(path);
+    })
+    .map_err(|e| e.to_string())?;
+    let path = tauri::async_runtime::spawn_blocking(move || chosen.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    match path {
+        Some(path) => write_text(&path, &text).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+/// Writes `text` to `path`, beside it first and renamed into place, so that a write cut short
+/// leaves no half of it.
+fn write_text(path: &std::path::Path, text: &str) -> Result<(), String> {
+    let failed = |e: std::io::Error| e.kind().to_string();
+    let partial = path.with_extension(format!("{}.part", std::process::id()));
+    std::fs::write(&partial, text)
+        .and_then(|()| std::fs::rename(&partial, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&partial);
+            failed(e)
+        })
+}
+
 /// Opens the Launcher window and runs until it is closed.
 ///
 /// # Panics
@@ -156,7 +235,13 @@ pub fn start() {
                 webview.app_handle().state::<Subscriptions>().end_all();
             }
         })
-        .invoke_handler(tauri::generate_handler![run, subscribe_status, unsubscribe])
+        .invoke_handler(tauri::generate_handler![
+            run,
+            subscribe_status,
+            unsubscribe,
+            copy_text,
+            save_text
+        ])
         .build(tauri::generate_context!())
         .expect("the Launcher window could not start");
     app.run(|app, event| {
@@ -164,4 +249,30 @@ pub fn start() {
             app.state::<Subscriptions>().end_all();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_text_is_written_whole_and_a_failed_write_leaves_nothing() {
+        let dir = std::env::temp_dir().join(format!("yal-launcher-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("yal-report.txt");
+        write_text(&path, "a report\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a report\n");
+        // Written again over the first.
+        write_text(&path, "another\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "another\n");
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let err = write_text(&dir.join("missing/yal-report.txt"), "x").unwrap_err();
+        assert!(!err.contains('/'), "a path in {err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

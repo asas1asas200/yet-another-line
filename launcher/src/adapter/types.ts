@@ -1,6 +1,19 @@
+/** The words of a save dialog, in the window's language. */
+export interface SaveLabels {
+  /** The dialog's title. */
+  title: string
+  /** Its button that saves. */
+  accept: string
+  /** Its button that cancels. */
+  cancel: string
+  /** The file name it offers. */
+  name: string
+}
+
 /**
- * The adapter between the Launcher window and the `yal` command. It has two operations and no
- * product logic: everything the window shows comes from the records `yal` reports.
+ * The adapter between the Launcher window and the `yal` command. It runs `yal` and has no product
+ * logic: everything the window shows comes from the records `yal` reports. Besides, it reaches
+ * the two things of the Host's desktop a page cannot: its clipboard and its file chooser.
  */
 export interface Adapter {
   /**
@@ -14,6 +27,16 @@ export interface Adapter {
    * `onEnd` if the stream ends by itself. Resolves to a function that ends the subscription.
    */
   subscribeStatus(onLine: (line: string) => void, onEnd: () => void): Promise<() => void>
+
+  /** Puts `text` on the desktop's clipboard. */
+  copyText(text: string): Promise<void>
+
+  /**
+   * Asks where to save `text`, with the desktop's file chooser in these words, and writes it there.
+   * Resolves to true once it is written, false when the user cancelled; rejects when it could not
+   * be written.
+   */
+  saveText(text: string, labels: SaveLabels): Promise<boolean>
 }
 
 /** What the Rust side sends over a channel: a line of output, or the end of the output. */

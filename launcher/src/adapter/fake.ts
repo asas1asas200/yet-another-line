@@ -1,4 +1,4 @@
-import type { Adapter } from './types'
+import type { Adapter, SaveLabels } from './types'
 
 /**
  * A scripted replacement for `yal`, so the frontend runs in a browser during development and
@@ -40,7 +40,16 @@ export interface FakeScenario {
   statusDelayMs?: number
   /** Behave as if the yal command could not be started at all. */
   unavailable?: boolean
+  /**
+   * What the save dialog does: `saved` (by default), `cancelled`, or `failed`, as when the file
+   * could not be written. A list answers the saves in turn, its last answering every save after it.
+   */
+  save?: SaveOutcome | SaveOutcome[]
+  /** What putting a text on the clipboard does: `copied` (by default), or `failed`. */
+  copy?: 'copied' | 'failed'
 }
+
+export type SaveOutcome = 'saved' | 'cancelled' | 'failed'
 
 /** Where the fake keeps every command line it was asked to run, across reloads of the page. */
 export const HISTORY_KEY = 'yal-fake-history'
@@ -49,6 +58,10 @@ export class FakeAdapter implements Adapter {
   readonly calls: string[][] = []
   /** The command lines whose commands have ended, in the order they ended. */
   readonly ended: string[] = []
+  /** What was put on the clipboard, in turn. */
+  readonly copied: string[] = []
+  /** What each save dialog was given, in turn, and what it did. */
+  readonly saves: { text: string; labels: SaveLabels; outcome: SaveOutcome }[] = []
   private readonly subscribers = new Map<(line: string) => void, () => void>()
   private readonly answered = new Map<string, number>()
   private readonly holds = new Map<string, { waiting: (() => void)[]; released: boolean }>()
@@ -89,6 +102,20 @@ export class FakeAdapter implements Adapter {
     return () => {
       this.subscribers.delete(onLine)
     }
+  }
+
+  async copyText(text: string): Promise<void> {
+    if (this.scenario.copy === 'failed') throw new Error('no clipboard')
+    this.copied.push(text)
+  }
+
+  async saveText(text: string, labels: SaveLabels): Promise<boolean> {
+    const configured = this.scenario.save ?? 'saved'
+    const list = Array.isArray(configured) ? configured : [configured]
+    const outcome = list[Math.min(this.saves.length, list.length - 1)] ?? 'saved'
+    this.saves.push({ text, labels, outcome })
+    if (outcome === 'failed') throw new Error('permission denied')
+    return outcome === 'saved'
   }
 
   /** Sends a line to every status subscriber. */

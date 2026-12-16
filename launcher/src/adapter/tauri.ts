@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import type { Adapter, StreamMessage } from './types'
+import type { Adapter, SaveLabels, StreamMessage } from './types'
 
 /**
  * The adapter inside the Tauri window: the Rust side spawns `yal` and streams its lines. The end
@@ -32,5 +32,13 @@ export class TauriAdapter implements Adapter {
       ended = true
       void invoke('unsubscribe', { id })
     }
+  }
+
+  async copyText(text: string): Promise<void> {
+    await invoke('copy_text', { text })
+  }
+
+  saveText(text: string, labels: SaveLabels): Promise<boolean> {
+    return invoke<boolean>('save_text', { text, labels })
   }
 }

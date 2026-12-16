@@ -19,6 +19,8 @@ path = "src/lib.rs"
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
+# The window's own GTK, which Tauri brings: its clipboard and its file chooser.
+gtk = "0.18"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.11", features = [] }
 
