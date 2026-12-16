@@ -155,6 +155,12 @@ registry! {
     RESET_FAILED: "reset/failed" =>
         "Something yal keeps could not be removed, so the reset stopped part-way.",
         "Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left.";
+    LOGS_NONE: "logs/none" =>
+        "There are no logs yet.",
+        "yal keeps the logs once the application has been installed or started.";
+    LOGS_OPEN_FAILED: "logs/open-failed" =>
+        "The folder of the logs could not be opened.",
+        "Install xdg-utils, which provides xdg-open, and choose a file manager in your desktop's settings; the folder is the one `yal logs` names.";
     SESSION_NO_DISPLAY: "session/no-display" =>
         "There is no X display to show the application on.",
         "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available.";

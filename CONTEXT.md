@@ -131,7 +131,8 @@ The set of checks that tells a user whether the Host, the Environment and LINE a
 state, and what to do when they are not.
 
 **Diagnostic report**:
-The redacted text a user can share to report a problem.
+The redacted text a user can share to report a problem: `yal report`, and the same text in the
+Maintenance tab (`docs/report.md`).
 
 **Compatibility list**:
 Data published by the project that says which LINE versions work with which Runtimes.

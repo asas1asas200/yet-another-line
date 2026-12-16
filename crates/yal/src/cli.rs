@@ -116,6 +116,18 @@ pub enum Command {
         #[arg(long)]
         settings: bool,
     },
+    /// Print the Diagnostic report, a text to paste into a bug report: versions, the system, the
+    /// desktop, the input method, the scale, the graphics driver, Doctor's findings, the settings
+    /// and the last lines of the logs, with the home folder, the user's name and the computer's
+    /// name taken out. Nothing is sent anywhere.
+    Report,
+    /// Say where the session logs and the Provisioning logs are; with `--open`, open their folder
+    /// in the desktop's file manager.
+    Logs {
+        /// Open the folder.
+        #[arg(long)]
+        open: bool,
+    },
     /// Show the Shared folders: Windows' personal folders and the folders shared as drives, the
     /// Host folder each is, whether it is there, and what the Prefix has for it.
     Folders {
@@ -356,6 +368,11 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         Command::Folders {
             action: Some(FoldersCommand::Share { path }),
         } => crate::folders::share(&Paths::from_env()?, &path, out),
+        Command::Report => {
+            crate::report::report(&Paths::from_env()?, DEFAULT, out);
+            Ok(())
+        }
+        Command::Logs { open } => crate::report::logs(&Paths::from_env()?, DEFAULT, open, out),
         Command::Reset {
             level,
             stop,

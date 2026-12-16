@@ -34,6 +34,7 @@ pub mod provision;
 pub mod records;
 pub mod redact;
 pub mod registry;
+pub mod report;
 pub mod reset;
 pub mod runtime;
 pub mod scale;

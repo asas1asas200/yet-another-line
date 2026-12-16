@@ -416,6 +416,20 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The status as the Supervisor that runs publishes it, else read here, starting nothing: no
+/// Supervisor for a Session that runs without one, which `yal status` would start. The Diagnostic
+/// report tells what it finds, and a Supervisor it started could fetch the Compatibility list.
+pub(crate) fn status_as_found(paths: &Paths, name: &str, probe: &mut Probe) -> Record {
+    if let Some(mut stream) = connect(paths, name)
+        && send(&mut stream, "subscribe").is_ok()
+        && let Ok(Next::Record(record)) = Records::new(stream, CLIENT_WAIT).next()
+        && record.is(kind::STATUS)
+    {
+        return reported(record, true);
+    }
+    reported(status::snapshot(paths, name, probe), false)
+}
+
 /// A subscription to the status the Supervisor publishes: the Supervisor that runs, or a new one
 /// that adopts a Session running without one. `None` when neither a Supervisor nor a Session
 /// runs.

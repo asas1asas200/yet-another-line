@@ -89,6 +89,9 @@ fn every_command_exits_non_zero_exactly_when_it_emitted_an_error_code() {
         &["config"],
         &[],
         &["status", "--bogus"],
+        &["report"],
+        &["logs"],
+        &["logs", "--open"],
     ];
     for args in cases {
         dirs.run(args).assert_exit_matches_errors();
@@ -103,6 +106,8 @@ fn the_root_variable_keeps_every_write_under_it() {
         &["config", "get"],
         &["status"],
         &["codes"],
+        &["report"],
+        &["logs"],
     ] {
         assert_eq!(dirs.run(args).status, 0);
     }

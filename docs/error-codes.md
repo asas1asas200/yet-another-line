@@ -194,6 +194,20 @@ Something yal keeps could not be removed, so the reset stopped part-way.
 
 **What to do:** Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left.
 
+## logs
+
+### `logs/none`
+
+There are no logs yet.
+
+**What to do:** yal keeps the logs once the application has been installed or started.
+
+### `logs/open-failed`
+
+The folder of the logs could not be opened.
+
+**What to do:** Install xdg-utils, which provides xdg-open, and choose a file manager in your desktop's settings; the folder is the one `yal logs` names.
+
 ## session
 
 ### `session/no-display`
