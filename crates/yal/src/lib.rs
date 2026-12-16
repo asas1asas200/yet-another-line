@@ -32,6 +32,7 @@ pub mod profile;
 pub mod progress;
 pub mod provision;
 pub mod records;
+pub mod redact;
 pub mod registry;
 pub mod reset;
 pub mod runtime;
