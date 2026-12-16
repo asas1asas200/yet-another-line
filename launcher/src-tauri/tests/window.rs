@@ -72,9 +72,10 @@ fn shows_what_yal_status_reports(kind: Kind) {
     );
 
     // An application appears in the Environment; `yal status` and the window both follow.
-    let bin = root.join(
-        "data/environments/default/prefix/drive_c/users/someone/AppData/Local/YalStandIn/bin",
-    );
+    let bin = root
+        .join("data/environments/default/prefix/drive_c/users")
+        .join(yal::environment::WINDOWS_USER)
+        .join("AppData/Local/YalStandIn/bin");
     fs::create_dir_all(&bin).expect("the application's directory");
     fs::write(bin.join("stand-in-launcher.exe"), "MZ").expect("an entry point");
     let reported = reported_state(&bench, &yal, root.as_os_str());
