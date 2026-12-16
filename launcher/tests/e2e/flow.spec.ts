@@ -19,7 +19,7 @@ import {
 
 const out = (lines: string[]): FakeEvent[] => lines.map((line) => ({ out: line }))
 
-const SATISFIED = ['runtime', 'prefix', 'graphics', 'application'].map(
+const SATISFIED = ['runtime', 'prefix', 'graphics', 'input', 'application'].map(
   (id) => `@@step id=${id} state=satisfied`,
 )
 
@@ -33,6 +33,7 @@ const INSTALL: FakeResponse = {
       '@@step id=runtime state=needed reason="the Runtime is not installed"',
       '@@step id=prefix state=needed reason="there is no Prefix"',
       '@@step id=graphics state=unknown reason="there is no Prefix to look in"',
+      '@@step id=input state=unknown reason="there is no Prefix to look in"',
       '@@step id=application state=needed reason="the application is not installed"',
       '@@step id=runtime state=applying',
       '@@progress step=download done=25000000 total=100000000',
@@ -51,6 +52,8 @@ const INSTALL: FakeResponse = {
       '@@step id=prefix state=applied',
       '@@step id=graphics state=applying',
       '@@step id=graphics state=applied',
+      '@@step id=input state=applying',
+      '@@step id=input state=applied',
       '@@step id=application state=applying',
       '@@progress step=download done=4000000 total=4000000',
       '@@progress step=install done=0',
@@ -67,7 +70,7 @@ const INSTALL_FAILS: FakeResponse = {
   script: [
     { status: STATUS.provisioning },
     ...out([
-      ...SATISFIED.slice(0, 3),
+      ...SATISFIED.slice(0, -1),
       '@@step id=application state=needed reason="the application is not installed"',
       '@@step id=application state=applying',
       '@@progress step=install done=0',
@@ -83,7 +86,7 @@ const INSTALL_CONTINUES: FakeResponse = {
   script: [
     { status: STATUS.provisioning },
     ...out([
-      ...SATISFIED.slice(0, 3),
+      ...SATISFIED.slice(0, -1),
       '@@step id=application state=needed reason="the application is not installed"',
       '@@step id=application state=applying',
       '@@progress step=install done=0',
@@ -163,11 +166,13 @@ for (const language of LANGUAGES) {
         t('steps.runtime'),
         t('steps.prefix'),
         t('steps.graphics'),
+        t('steps.input'),
         t('steps.application'),
       ])
       await expect(step(page, 'runtime')).toHaveAttribute('data-state', 'applying')
       await expect(step(page, 'prefix')).toHaveAttribute('data-state', 'needed')
       await expect(step(page, 'graphics')).toHaveAttribute('data-state', 'unknown')
+      await expect(step(page, 'input')).toHaveAttribute('data-state', 'unknown')
       // Real numbers: the record carries them.
       const download = step(page, 'runtime').getByTestId('progress')
       await expect(download).toHaveAttribute('data-indeterminate', 'no')
@@ -191,6 +196,7 @@ for (const language of LANGUAGES) {
 
       await reached(page, 'installer')
       await expect(step(page, 'graphics')).toHaveAttribute('data-state', 'applied')
+      await expect(step(page, 'input')).toHaveAttribute('data-state', 'applied')
       const install = step(page, 'application').getByTestId('progress')
       await expect(install).toHaveAttribute('data-indeterminate', 'yes')
       await expect(install.getByTestId('progress-label')).toHaveText(t('progress.step.install'))
@@ -234,7 +240,7 @@ for (const language of LANGUAGES) {
       await reached(page, 'again')
       expect(await count(page, 'provision')).toBe(2)
       await expect(page.getByTestId('action-error')).toHaveCount(0)
-      for (const id of ['runtime', 'prefix', 'graphics']) {
+      for (const id of ['runtime', 'prefix', 'graphics', 'input']) {
         await expect(step(page, id)).toHaveAttribute('data-state', 'satisfied')
       }
       await expect(step(page, 'application')).toHaveAttribute('data-state', 'applying')

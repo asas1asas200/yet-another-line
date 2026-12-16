@@ -68,6 +68,7 @@
     "runtime": "Runtime",
     "prefix": "Prefix",
     "graphics": "Graphics",
+    "input": "Input style",
     "application": "Application",
     "line-runnable": "Signing"
   },
@@ -305,6 +306,18 @@
         "message": "The desktop has no system tray, so the application's icon has nowhere to appear.",
         "remedy": "Add a system tray to your panel, or switch the Tray bridge on in the General settings if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with the Show button or yal show."
       },
+      "host/input-method": {
+        "message": "No input method runs, so text can be typed in the application only as the keyboard's layout gives it.",
+        "remedy": "To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one chosen in the Input settings; yal sets Wine up for it at the next start of the application."
+      },
+      "host/xim": {
+        "message": "The input method's XIM server does not answer, so the application cannot use the input method.",
+        "remedy": "Have the input method serve XIM, which Wine needs: fcitx5 does unless its XIM frontend is turned off, and ibus does when it starts with --xim. Then start the application again."
+      },
+      "host/ibus-xim": {
+        "message": "ibus runs without its XIM server, which the application needs to use it.",
+        "remedy": "Start ibus with its XIM server, ibus-daemon --xim --daemonize --replace, unless the desktop starts ibus and its XIM server itself; then start the application again."
+      },
       "host/disk-space": {
         "message": "There is not enough free disk space to install what the application needs.",
         "remedy": "Free disk space where yal keeps its data, then try again."
@@ -319,7 +332,7 @@
       },
       "environment/step": {
         "message": "A Provisioning step is not satisfied.",
-        "remedy": "Apply it with the Install button or yal provision."
+        "remedy": "Run yal provision to apply it; while the application runs, it is applied when the application starts again."
       },
       "environment/application": {
         "message": "The application is not installed, or its version cannot be read.",
@@ -408,6 +421,28 @@
       },
       "hint": "Desktop notifications say only that something arrived, never who sent it or what it says.",
       "missing": "This desktop runs no notification service, so desktop notifications cannot be shown."
+    },
+    "input": {
+      "found": "This desktop runs {method}.",
+      "foundOther": "This desktop runs an input method yal does not know ({name}); Wine uses it as the desktop sets it up.",
+      "foundNone": "No input method runs on this desktop.",
+      "foundUnknown": "yal could not tell which input method this desktop runs.",
+      "noXim": "This input method does not answer the way Wine needs (XIM), so the application cannot use it.",
+      "method": "Input method",
+      "methodHint": "Wine is set up for it when the application starts.",
+      "style": "Input style",
+      "styleHint": "Where the input method shows what you type.",
+      "auto": "Automatic ({value})",
+      "automatic": "Automatic",
+      "methods": {
+        "fcitx5": "fcitx5",
+        "ibus": "ibus",
+        "none": "None"
+      },
+      "styles": {
+        "over-the-spot": "Beside the text",
+        "root": "In a window of its own"
+      }
     }
   }
 }

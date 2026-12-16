@@ -46,6 +46,13 @@ const compatibilityFetch = (value: string): string =>
 const trayBridge = (value: string, extra = 'restart=no'): string =>
   `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
+const inputSetting = (key: string, value: string, extra = 'restart=no'): string =>
+  `@@config key=${key} value=${value} default=auto set=${value === 'auto' ? 'no' : 'yes'} ${extra}`
+
+/** `yal input`: what the desktop runs and what Wine is set up for. */
+const inputRecord = (found: string, method: string, xim = 'yes', extra = ''): string =>
+  `@@input found=${found} ${extra} method=${method} method.auto=yes xim=${xim} style=over-the-spot style.auto=yes style.default=over-the-spot`
+
 const compositorRules = (value: string, extra = 'restart=no'): string =>
   `@@config key=compositor.rules value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
@@ -80,6 +87,16 @@ const PATHS: FakeResponse = {
       out: `@@place name=logs path=${PLACES.logs} state=unknown reason="permission denied"`,
     },
   ],
+}
+
+/** The Input tab's scenario: fcitx5 runs, and both settings say auto. */
+function inputScenario(responses: FakeScenario['responses'] = {}): FakeScenario {
+  return scenario({
+    'config get input.method': { lines: [inputSetting('input.method', 'auto')] },
+    'config get input.style': { lines: [inputSetting('input.style', 'auto')] },
+    input: { lines: [inputRecord('fcitx5', 'fcitx5')] },
+    ...responses,
+  })
 }
 
 function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
@@ -126,6 +143,17 @@ async function openNotifications(page: Page): Promise<void> {
   await openSettings(page)
   await page.getByTestId('tab-notifications').click()
   await expect(page.getByTestId('panel-notifications')).toBeVisible()
+}
+
+async function openInput(page: Page): Promise<void> {
+  await openSettings(page)
+  await page.getByTestId('tab-input').click()
+  await expect(page.getByTestId('panel-input')).toBeVisible()
+}
+
+async function chooseIn(page: Page, testId: string, title: string): Promise<void> {
+  await page.getByTestId(testId).click()
+  await page.getByRole('option', { name: title, exact: true }).click()
 }
 
 async function chooseMode(page: Page, title: string): Promise<void> {
@@ -509,6 +537,174 @@ for (const lang of LANGUAGES) {
       await release(page, 'shadows')
       await expect(shadowsSwitch(page)).toBeEnabled()
       await expect(shadowsSwitch(page)).not.toBeChecked()
+    })
+
+    test('Input shows the input method the desktop runs, and what Wine is set up for', async ({
+      page,
+    }) => {
+      await open(page, inputScenario())
+      await openInput(page)
+      await expect(page.getByTestId('input-found')).toHaveText(
+        t('settings.input.found', { method: t('settings.input.methods.fcitx5') }),
+      )
+      const method = page.getByTestId('setting-input-method')
+      await expect(method).toContainText(t('settings.input.method'))
+      await expect(method).toContainText(
+        t('settings.input.auto', { value: t('settings.input.methods.fcitx5') }),
+      )
+      await expect(method.locator('.v-messages')).toHaveText(t('settings.input.methodHint'))
+      const style = page.getByTestId('setting-input-style')
+      await expect(style).toContainText(
+        t('settings.input.auto', { value: t('settings.input.styles.over-the-spot') }),
+      )
+      await expect(style.locator('.v-messages')).toHaveText(t('settings.input.styleHint'))
+      await expect(page.getByTestId('input-no-xim')).toHaveCount(0)
+      // Two styles, which both input methods offer as Wine asks for them, and Automatic.
+      await style.click()
+      await expect(page.getByRole('option')).toHaveText([
+        t('settings.input.auto', { value: t('settings.input.styles.over-the-spot') }),
+        t('settings.input.styles.over-the-spot'),
+        t('settings.input.styles.root'),
+      ])
+    })
+
+    test('Input names an input method and a style through yal config set, and asks yal again', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...inputScenario({
+          'config set input.method ibus': {
+            lines: [inputSetting('input.method', 'ibus', 'restart=yes')],
+          },
+          'config set input.style root': {
+            lines: [inputSetting('input.style', 'root', 'restart=yes')],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openInput(page)
+      await chooseIn(page, 'setting-input-method', t('settings.input.methods.ibus'))
+      await expect(page.getByTestId('setting-input-method')).toContainText(
+        t('settings.input.methods.ibus'),
+      )
+      expect(await count(page, 'config set input.method ibus')).toBe(1)
+      await expect(page.getByTestId('setting-input-method').locator('.v-messages')).toContainText(
+        t('settings.restart'),
+      )
+      await chooseIn(page, 'setting-input-style', t('settings.input.styles.root'))
+      expect(await count(page, 'config set input.style root')).toBe(1)
+      await expect(page.getByTestId('setting-input-style').locator('.v-messages')).toContainText(
+        t('settings.restart'),
+      )
+      // Asked once as the tab opened, and again after each change.
+      expect(await count(page, 'input')).toBe(3)
+    })
+
+    test('a choice made while the application does not run says nothing of a restart', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        inputScenario({
+          'config set input.method ibus': {
+            lines: [inputSetting('input.method', 'ibus', 'restart=yes')],
+          },
+        }),
+      )
+      await openInput(page)
+      await chooseIn(page, 'setting-input-method', t('settings.input.methods.ibus'))
+      expect(await count(page, 'config set input.method ibus')).toBe(1)
+      await expect(page.getByTestId('setting-input-method').locator('.v-messages')).toHaveText(
+        t('settings.input.methodHint'),
+      )
+    })
+
+    test('Input names an input method yal does not know by its XIM server', async ({ page }) => {
+      await open(
+        page,
+        inputScenario({
+          input: { lines: [inputRecord('other', 'none', 'none', 'found.server=uim')] },
+        }),
+      )
+      await openInput(page)
+      await expect(page.getByTestId('input-found')).toHaveText(
+        t('settings.input.foundOther', { name: 'uim' }),
+      )
+      await expect(page.getByTestId('setting-input-method')).toContainText(
+        t('settings.input.auto', { value: 'uim' }),
+      )
+    })
+
+    test('a setting that could not be read can still be chosen', async ({ page }) => {
+      await open(
+        page,
+        inputScenario({
+          'config get input.method': {
+            lines: ['@@error code=config/unreadable reason=x'],
+            exitCode: 1,
+          },
+          'config set input.method fcitx5': {
+            lines: [inputSetting('input.method', 'fcitx5')],
+          },
+        }),
+      )
+      await openInput(page)
+      const select = page.getByTestId('setting-input-method')
+      await expect(select.locator('input[role="combobox"]')).toBeEnabled()
+      await chooseIn(page, 'setting-input-method', t('settings.input.methods.fcitx5'))
+      expect(await count(page, 'config set input.method fcitx5')).toBe(1)
+      await expect(select).toContainText(t('settings.input.methods.fcitx5'))
+    })
+
+    test('Input says so when no input method runs', async ({ page }) => {
+      await open(page, inputScenario({ input: { lines: [inputRecord('none', 'none', 'none')] } }))
+      await openInput(page)
+      await expect(page.getByTestId('input-found')).toHaveText(t('settings.input.foundNone'))
+      await expect(page.getByTestId('setting-input-method')).toContainText(
+        t('settings.input.auto', { value: t('settings.input.methods.none') }),
+      )
+      await expect(page.getByTestId('input-no-xim')).toHaveCount(0)
+    })
+
+    test('Input warns when the XIM server of the input method does not answer', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        inputScenario({
+          input: { lines: [inputRecord('ibus', 'ibus', 'no')] },
+        }),
+      )
+      await openInput(page)
+      await expect(page.getByTestId('input-no-xim')).toHaveText(t('settings.input.noXim'))
+    })
+
+    test('while the input method setting is read its select is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        inputScenario({
+          'config get input.method': {
+            script: [{ hold: 'method' }, { out: inputSetting('input.method', 'auto') }],
+          },
+        }),
+      )
+      await openInput(page)
+      const area = page.getByTestId('setting-input-method-area')
+      await reached(page, 'method')
+      await expect(
+        page.getByTestId('setting-input-method').locator('input[role="combobox"]'),
+      ).toBeDisabled()
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'method')
+      await expect(
+        page.getByTestId('setting-input-method').locator('input[role="combobox"]'),
+      ).toBeEnabled()
     })
 
     test('Notifications chooses how new messages announce themselves through yal config set', async ({

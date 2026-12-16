@@ -68,6 +68,7 @@
     "runtime": "執行環境",
     "prefix": "Prefix",
     "graphics": "圖形",
+    "input": "輸入樣式",
     "application": "應用程式",
     "line-runnable": "簽署"
   },
@@ -305,6 +306,18 @@
         "message": "桌面沒有系統匣，應用程式的圖示無處顯示。",
         "remedy": "若需要圖示，請在面板中加入系統匣；若面板顯示 StatusNotifierItem，也可在「一般」設定中開啟系統匣橋接。兩者皆無時，可用「顯示」按鈕或 yal show 叫回應用程式。"
       },
+      "host/input-method": {
+        "message": "沒有執行中的輸入法，所以在應用程式裡只能照鍵盤配置打字。",
+        "remedy": "要打中文、日文或韓文，請啟動 fcitx5 或 ibus，或是「輸入」設定裡選的輸入法；下次啟動應用程式時，yal 會依它設定 Wine。"
+      },
+      "host/xim": {
+        "message": "輸入法的 XIM 伺服器沒有回應，所以應用程式用不了這個輸入法。",
+        "remedy": "請讓輸入法提供 XIM，Wine 需要它：fcitx5 只要沒關掉 XIM 前端就會提供，ibus 則要以 --xim 啟動。然後重新啟動應用程式。"
+      },
+      "host/ibus-xim": {
+        "message": "ibus 執行時沒有開啟它的 XIM 伺服器，而應用程式需要它才能使用 ibus。",
+        "remedy": "請以 XIM 伺服器啟動 ibus：ibus-daemon --xim --daemonize --replace；若桌面會自行啟動 ibus 及其 XIM 伺服器則不必。然後重新啟動應用程式。"
+      },
       "host/disk-space": {
         "message": "可用磁碟空間不足，無法安裝應用程式所需的檔案。",
         "remedy": "請在 yal 存放資料的位置釋出磁碟空間，然後再試一次。"
@@ -319,7 +332,7 @@
       },
       "environment/step": {
         "message": "有佈建步驟尚未滿足。",
-        "remedy": "請用「安裝」按鈕或 yal provision 套用。"
+        "remedy": "請執行 yal provision 來套用；應用程式執行中時，會在下次啟動應用程式時套用。"
       },
       "environment/application": {
         "message": "應用程式尚未安裝，或無法讀取其版本。",
@@ -408,6 +421,28 @@
       },
       "hint": "桌面通知只會說有新內容送達，不會顯示是誰傳來的或內容是什麼。",
       "missing": "這個桌面沒有執行通知服務，因此無法顯示桌面通知。"
+    },
+    "input": {
+      "found": "這個桌面正在執行 {method}。",
+      "foundOther": "這個桌面正在執行 yal 不認得的輸入法（{name}）；Wine 會照桌面的設定使用它。",
+      "foundNone": "這個桌面沒有執行任何輸入法。",
+      "foundUnknown": "yal 無法判斷這個桌面正在執行哪個輸入法。",
+      "noXim": "這個輸入法沒有以 Wine 需要的方式（XIM）回應，所以應用程式用不了它。",
+      "method": "輸入法",
+      "methodHint": "應用程式啟動時，Wine 會照這裡的設定使用輸入法。",
+      "style": "輸入樣式",
+      "styleHint": "輸入法顯示正在輸入的文字的位置。",
+      "auto": "自動（{value}）",
+      "automatic": "自動",
+      "methods": {
+        "fcitx5": "fcitx5",
+        "ibus": "ibus",
+        "none": "無"
+      },
+      "styles": {
+        "over-the-spot": "在文字旁",
+        "root": "在獨立的視窗"
+      }
     }
   }
 }
