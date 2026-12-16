@@ -91,7 +91,10 @@ built frontend, so build that first (`npm --prefix launcher run build`); a Rust 
 Launcher refuses a built frontend older than its sources.
 
 Run every check (formatting, lints, type checks, all tests and the static build) with one
-command. It stops at the first part that fails and exits non-zero:
+command. It stops at the first part that fails and exits non-zero, and says how long each part
+took. yal's test files run once each, those that test the program the AppImage ships against the
+static binary, and a few at a time, each with two tests at once (`YAL_CHECK_LANES` sets how many),
+so that their Benches do not crowd the machine:
 
 ```bash
 scripts/check
