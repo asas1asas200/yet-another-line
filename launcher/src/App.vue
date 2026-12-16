@@ -101,6 +101,7 @@ window.addEventListener('pagehide', () => unsubscribe?.())
           :yal="yal"
           :flow="flow.state"
           :settled="ui.languageSettled"
+          :adapter="adapter"
           @run="(activity) => flow.run(activity)"
         />
       </v-container>

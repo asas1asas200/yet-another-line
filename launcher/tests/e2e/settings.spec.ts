@@ -5,6 +5,7 @@ import { formatBytes } from '../../src/format/bytes'
 import {
   LANGUAGES,
   STATUS,
+  compatibilityLine,
   count,
   open,
   pushStatus,
@@ -38,6 +39,9 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
+
+const compatibilityFetch = (value: string): string =>
+  `@@config key=compatibility.fetch value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} restart=no`
 
 const trayBridge = (value: string, extra = 'restart=no'): string =>
   `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
@@ -84,6 +88,8 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     responses: {
       'config get general.language': { lines: [language('system')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
+      'config get compatibility.fetch': { lines: [compatibilityFetch('true')] },
+      compatibility: { lines: [compatibilityLine()] },
       'config get notifications.mode': { lines: [notificationsMode('popups')] },
       'config get compositor.rules': { lines: [compositorRules('true')] },
       'config get shadows.hide': { lines: [shadowsHide('true')] },

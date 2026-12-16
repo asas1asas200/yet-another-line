@@ -80,7 +80,7 @@ yal compatibility fetch
 
 The fetch is one HTTPS GET of the address the build was given:
 
-- **When.** When the user asks, by this command; and at most
+- **When.** When the user asks, by this command or the Launcher window's Check now; and at most
   once a day from the Supervisor, which looks as it starts and every hour after whether a day has
   passed since the last attempt began. An attempt is noted as it begins
   (`<cache>/compatibility/fetch.toml`), so one cut short counts for the day too. Nothing else
@@ -146,3 +146,12 @@ the newest yal the list names (`yal.newest`), and whether it is newer than the `
 the status (`yal.newer`): the Supervisor may be of another version. Doctor reports the same
 (`environment/compatibility`) and the list in use with its age (`environment/compatibility-list`,
 `docs/doctor.md`).
+
+## In the Launcher window
+
+The status summary shows the installed version's status (Works, Does not work, Untested, or
+Unknown, never a guess); a version known not to work brings a warning with the list's advice; a
+newer yal named by the list brings a notice with a button that opens its download page in the web
+browser, through `yal compatibility open-download-page` and the Host's opener (`xdg-open`).
+Nothing is downloaded: the user downloads from the page. The General settings hold the switch for
+the fetch, the date of the list in use, and Check now (`docs/launcher.md`).

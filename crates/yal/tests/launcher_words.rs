@@ -1,12 +1,15 @@
 //! Every word of yal's that the Launcher window shows by name has a translation in each of its
 //! languages: the states `yal status` reports, the Provisioning steps and the states they report,
-//! the steps progress is reported for, the levels of `yal stop`, and the places of `yal paths`
-//! with their states. A word added to yal without its translations fails here, before a user sees
-//! it untranslated. (Error codes are checked beside their registry.)
+//! the steps progress is reported for, the levels of `yal stop`, the places of `yal paths` with
+//! their states, and what the Compatibility list says of a version, its advice and what a fetch
+//! came to. A word added to yal without its translations fails here, before a user sees it
+//! untranslated. (Error codes are checked beside their registry.)
 
 use std::path::Path;
 
 use serde_json::Value;
+use yal::compatibility::fetch::Outcome;
+use yal::compatibility::{Advisory, Status};
 use yal::places;
 use yal::progress;
 use yal::provision;
@@ -85,4 +88,36 @@ fn every_state_of_a_place_but_measured_has_a_translation() {
     );
     assert_translated(&["settings", "general", "size"], &[MEASURING, ABSENT]);
     assert_translated(&["settings"], &[UNKNOWN]);
+}
+
+#[test]
+fn what_the_compatibility_list_says_of_a_version_has_a_translation() {
+    use yal::status::compatibility;
+    let names: Vec<&str> = Status::ALL.iter().map(|s| s.name()).collect();
+    for name in &names {
+        assert!(
+            compatibility::ALL.contains(name),
+            "{name} is no status value"
+        );
+    }
+    assert_translated(&["status", "compatibility"], &compatibility::ALL);
+}
+
+#[test]
+fn every_advice_of_the_compatibility_list_has_a_translation() {
+    let names: Vec<&str> = Advisory::ALL.iter().map(|a| a.name()).collect();
+    assert_translated(&["status", "advisory"], &names);
+}
+
+/// A fetch that received no list fails with its code, whose message the window shows; every other
+/// outcome is said in words.
+#[test]
+fn every_outcome_of_a_fetch_but_failed_has_a_translation() {
+    let names: Vec<&str> = Outcome::ALL
+        .iter()
+        .filter(|o| **o != Outcome::Failed)
+        .map(|o| o.name())
+        .collect();
+    assert_eq!(names, ["updated", "not-newer", "unusable"]);
+    assert_translated(&["settings", "general", "compatibilityOutcome"], &names);
 }

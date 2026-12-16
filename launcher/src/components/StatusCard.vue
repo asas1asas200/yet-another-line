@@ -2,21 +2,30 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiAlertCircleOutline } from '@mdi/js'
+import type { Adapter } from '../adapter/types'
 import type { Activity, FlowState } from '../composables/flow'
 import type { YalState } from '../composables/yal'
 import ActionBar from './ActionBar.vue'
+import CompatibilityAdvisory from './CompatibilityAdvisory.vue'
 import ErrorAlert from './ErrorAlert.vue'
 import FailureAlert from './FailureAlert.vue'
+import NewerYalNotice from './NewerYalNotice.vue'
 import StatusSummary from './StatusSummary.vue'
 import StepList from './StepList.vue'
 import SupervisorNotice from './SupervisorNotice.vue'
 
 /**
- * The main view: the status summary, the steps of an installation under way, what failed, and
- * the actions. Until the language is settled it shows only that it is loading, so that nothing
+ * The main view: the status summary, the Compatibility list's advice for a version known not to
+ * work and its news of a newer yal, the steps of an installation under way, what failed, and the
+ * actions. Until the language is settled it shows only that it is loading, so that nothing
  * appears in another language first.
  */
-const props = defineProps<{ yal: YalState; flow: FlowState; settled: boolean }>()
+const props = defineProps<{
+  yal: YalState
+  flow: FlowState
+  settled: boolean
+  adapter?: Adapter | null
+}>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
@@ -38,6 +47,17 @@ const showSteps = computed(
       </div>
       <template v-else>
         <StatusSummary :yal="yal" />
+        <CompatibilityAdvisory
+          v-if="!yal.lost && yal.status['application.compatibility'] === 'broken'"
+          class="mt-4"
+          :yal="yal"
+        />
+        <NewerYalNotice
+          v-if="!yal.lost && yal.status['yal.newer'] === 'yes'"
+          class="mt-4"
+          :yal="yal"
+          :adapter="adapter ?? null"
+        />
         <SupervisorNotice
           v-if="!yal.lost && yal.status['supervisor.current'] === 'no'"
           class="mt-4"

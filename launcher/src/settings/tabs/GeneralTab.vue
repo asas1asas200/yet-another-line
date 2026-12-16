@@ -7,9 +7,11 @@ import { PLACES, createPlaces } from '../../composables/places'
 import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
+import CompatibilitySetting from '../CompatibilitySetting.vue'
 
 /**
- * General: the window's language, whether the Tray bridge presents the application's tray icon,
+ * General: the window's language, the Compatibility list and its daily fetch
+ * (`CompatibilitySetting.vue`), whether the Tray bridge presents the application's tray icon,
  * whether yal asks a tiling compositor to bring the application's window into view and keep its
  * popups from the keyboard, whether it hides the shadow frames the application draws around its
  * windows, and where yal keeps its files with the space each takes.
@@ -152,6 +154,8 @@ onMounted(() => {
         </div>
       </template>
     </v-tooltip>
+
+    <CompatibilitySetting class="mt-2" :adapter="adapter" />
 
     <v-tooltip :text="trayBusy" :disabled="!trayBusy" location="bottom">
       <template #activator="{ props: activator }">

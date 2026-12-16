@@ -73,6 +73,10 @@ const DEFAULTS: Record<string, string> = {
   stamp: 'unknown',
   'application.profile': 'stand-in',
   'application.version': '',
+  'application.compatibility': '',
+  'application.advisory': '',
+  'yal.newest': '',
+  'yal.newer': '',
   'runtime.id': 'kron4ek-11.21-wow64',
   'runtime.source': 'managed',
   'runtime.state': 'missing',
@@ -90,7 +94,13 @@ const READY = { 'runtime.state': 'ready', 'runtime.version': '11.21' }
 
 /** The version of the yal the window runs, as the fake's Supervisor of that yal names it. */
 export const THIS_VERSION = '0.1.0+1a2b3c4d5e6f'
-const INSTALLED = { ...READY, installed: 'yes', stamp: 'fresh', 'application.version': '1.0.0' }
+const INSTALLED = {
+  ...READY,
+  installed: 'yes',
+  stamp: 'fresh',
+  'application.version': '1.0.0',
+  'application.compatibility': 'works',
+}
 
 export const STATUS = {
   notInstalled: statusLine(),
@@ -106,6 +116,29 @@ export const STATUS = {
     'windows.main': '1',
     ...INSTALLED,
   }),
+}
+
+/** `yal compatibility` as a build that fetches the list reports it, with these values over those. */
+export function compatibilityLine(fields: Record<string, string> = {}): string {
+  const all: Record<string, string> = {
+    source: 'built-in',
+    published: '2026-12-16T00:00:00Z',
+    age: '0',
+    address: 'https://compatibility.yal.invalid/compatibility-1.json',
+    fetch: 'on',
+    checked: '',
+    outcome: '',
+    reason: '',
+    newest: '',
+    newer: '',
+    download: '',
+    ...fields,
+  }
+  // A value with spaces or quotes is written between quotes, as yal writes it.
+  const quoted = (value: string) =>
+    value === '' || /[\s"\\]/.test(value) ? `"${value.replace(/["\\]/g, '\\$&')}"` : value
+  const pairs = Object.entries(all).map(([key, value]) => `${key}=${quoted(value)}`)
+  return `@@compatibility ${pairs.join(' ')}`
 }
 
 /** The old shorthand of the status tests. */

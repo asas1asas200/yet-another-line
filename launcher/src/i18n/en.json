@@ -23,7 +23,25 @@
       "unknown": "Unknown",
       "notInstalled": "Not installed",
       "notWorking": "Not working",
-      "wine": "Wine {version}"
+      "wine": "Wine {version}",
+      "compatibility": "Compatibility"
+    },
+    "compatibility": {
+      "works": "Works",
+      "broken": "Does not work",
+      "untested": "Untested",
+      "unknown": "Unknown"
+    },
+    "broken": "The installed version is known not to work with the selected Runtime.",
+    "advisory": {
+      "update-yal": "A newer yal works with it: update yal.",
+      "switch-runtime": "Another Runtime works with it: select the Runtime yal recommends in the Runtime settings.",
+      "wait": "No fix is out yet: wait for one."
+    },
+    "newer": {
+      "text": "yal {version} is out.",
+      "open": "Download page",
+      "opening": "Opening…"
     }
   },
   "action": {
@@ -345,6 +363,18 @@
         "en": "English",
         "zh-TW": "繁體中文",
         "ja": "日本語"
+      },
+      "compatibility": "Compatibility list",
+      "compatibilityHint": "Once a day, yal asks the project which versions of the application work and whether a newer yal is out. The request carries nothing that identifies you.",
+      "compatibilityInUse": "List in use: {date}",
+      "compatibilityCheck": "Check now",
+      "compatibilityChecking": "Checking…",
+      "compatibilityUnavailable": "This build of yal fetches no list.",
+      "compatibilityOff": "Switch the list on to check it.",
+      "compatibilityOutcome": {
+        "updated": "A newer list is in use now.",
+        "not-newer": "The list in use is the newest.",
+        "unusable": "The project's list could not be used; yal goes by the one it has."
       },
       "trayBridge": "Tray bridge",
       "trayBridgeHint": "Shows the application's tray icon in panels that have no classic system tray.",

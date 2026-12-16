@@ -5,8 +5,9 @@ import { mdiCheckCircle, mdiCircleOutline, mdiHelpCircleOutline } from '@mdi/js'
 import type { YalState } from '../composables/yal'
 
 /**
- * The status summary: the state, the Unread indicator, the application's version and the
- * Runtime's version. Each says unknown until a status record has confirmed it.
+ * The status summary: the state, the Unread indicator, the application's version, what the
+ * Compatibility list says of that version with the selected Runtime, and the Runtime's version.
+ * Each says unknown until a status record has confirmed it.
  */
 const props = defineProps<{ yal: YalState }>()
 const { t } = useI18n()
@@ -45,6 +46,22 @@ const unread = computed<Shown>(() => {
 const version = computed<Shown>(() => {
   const status = props.yal.status
   if (status['application.version']) return { text: status['application.version'], known: true }
+  if (status.installed === 'no') return { text: t('status.summary.notInstalled'), known: true }
+  return unknown()
+})
+
+const COMPATIBILITY = ['works', 'broken', 'untested']
+
+/**
+ * How the installed version fares with the selected Runtime by the Compatibility list: works, does
+ * not work, untested, each only as yal says it; nothing installed when nothing is.
+ */
+const compatibility = computed<Shown>(() => {
+  const status = props.yal.status
+  const value = status['application.compatibility']
+  if (value && COMPATIBILITY.includes(value)) {
+    return { text: t(`status.compatibility.${value}`), known: true }
+  }
   if (status.installed === 'no') return { text: t('status.summary.notInstalled'), known: true }
   return unknown()
 })
@@ -96,6 +113,16 @@ const runtime = computed<Shown>(() => {
         <th scope="row" style="width: 40%">{{ t('status.summary.version') }}</th>
         <td data-testid="application-version" :data-known="version.known ? 'yes' : 'no'">
           {{ version.text }}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row" style="width: 40%">{{ t('status.summary.compatibility') }}</th>
+        <td
+          data-testid="application-compatibility"
+          :data-known="compatibility.known ? 'yes' : 'no'"
+          :data-value="yal.status['application.compatibility'] ?? ''"
+        >
+          {{ compatibility.text }}
         </td>
       </tr>
       <tr>

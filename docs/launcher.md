@@ -37,10 +37,12 @@ as the Rust reader, `crates/yal/tests/vectors/records.json`.
 
 ## The main view
 
-One card: a summary (the state, the Unread indicator, the application's version, the Runtime's
-version, each unknown until a status record confirms it, and the Unread indicator a yes or no only
-while `yal status` says so), the steps of an installation under way, what failed, and the
-actions. Each action has exactly one command behind it:
+One card: a summary (the state, the Unread indicator, the application's version, what the
+Compatibility list says of that version with the selected Runtime, the Runtime's version, each
+unknown until a status record confirms it, the Unread indicator a yes or no only while `yal status`
+says so, and the version's status Works, Does not work or Untested only as `yal status` says it,
+`docs/compatibility.md`), the steps of an installation under way, what failed, and the actions.
+Each action has exactly one command behind it:
 
 | State | Primary action | Beside it |
 |---|---|---|
@@ -71,6 +73,15 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   `session/stopped` (`docs/session.md`), which the window does not show as a failure.
 - Closing the window stops only its own `yal status --watch`. A Session runs under its
   Supervisor, which is not a child of the window (`docs/session.md`).
+- While the status says the installed version is known not to work
+  (`application.compatibility=broken`), a warning says so, with the Compatibility list's advice
+  when it gives one (`application.advisory`: update yal, select the Runtime yal recommends, or
+  wait for a fix); `launcher/src/components/CompatibilityAdvisory.vue`.
+- While the status says the list names a yal newer than the window's (`yal.newer=yes`), a notice
+  names its version (`yal.newest`) and offers its download page, which `yal compatibility
+  open-download-page` opens in the web browser; nothing is downloaded. While it opens, the button
+  says so; a failure shows its translated message and details. The notice is
+  `launcher/src/components/NewerYalNotice.vue`, which runs its command itself.
 - While the status says the Supervisor is of another version of yal (`supervisor.current=no`), as
   after the AppImage was replaced while the application ran, a notice names that version and
   offers Restart: `yal restart-supervisor`, which leaves the application running
@@ -105,6 +116,13 @@ General holds:
 
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
+- The Compatibility list (`launcher/src/settings/CompatibilitySetting.vue`): a switch for its
+  fetch (`compatibility.fetch`) with a sentence that says yal asks the project once a day and that
+  the request identifies nobody; the date of the list in use, from `yal compatibility`; and Check
+  now, which runs `yal compatibility fetch` and says what came of it: a newer list in use, the
+  list in use already the newest, a list that could not be used, or the failure's message. Check
+  now waits, and says why, while the list is read, while it runs and while the switch is off; in a
+  build of yal that fetches no list, both controls stay disabled and say so.
 - The Tray bridge (`tray.bridge`), a switch with a sentence that says what it does: on, it shows
   the application's tray icon in panels without a classic system tray (ADR 0007). It reaches a
   running application when it restarts. While its value is not known, the switch shows none.
@@ -161,8 +179,10 @@ cd launcher && YAL_BIN=../target/debug/yal npx tauri dev
 tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.ts` runs every
 state and transition of the main view in each of the three languages, with the expected words
 read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
-dialog. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state, Provisioning
-step, progress step, stop level, place and place state yal reports has a translation.
+dialog, and `tests/e2e/compatibility.spec.ts` the Compatibility list's summary, advice, newer yal
+and General section. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state,
+Provisioning step, progress step, stop level, place and place state yal reports has a translation,
+and every status, advice and fetch outcome of the Compatibility list.
 
 The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs` and `settings.rs`,
 part of the Rust tests. They open the built Launcher in a Bench of each kind through
