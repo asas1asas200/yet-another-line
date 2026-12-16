@@ -585,6 +585,42 @@ impl Step for GraphicsStep {
     }
 }
 
+/// Wine asks the input method in the input style the settings choose, over-the-spot unless they
+/// name another (ticket 22): `InputStyle` under `HKCU\Software\Wine\X11 Driver`. It does not
+/// depend on the input method found, so that every look gives the same answer.
+#[derive(Debug)]
+pub struct InputStep;
+
+const X11_DRIVER: &str = r"Software\Wine\X11 Driver";
+
+/// The input style Wine is to ask for, by the settings; settings that cannot be read are taken to
+/// say auto.
+fn input_style(cx: &Context<'_>) -> crate::input::Style {
+    Config::load(cx.paths).map_or(crate::input::DEFAULT_STYLE, |config| {
+        crate::input::style(&config).0
+    })
+}
+
+impl Step for InputStep {
+    fn id(&self) -> &'static str {
+        "input"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let wanted = input_style(cx).registry_value();
+        match cx.environment.user_hive().text(X11_DRIVER, "InputStyle") {
+            Some(style) if style.eq_ignore_ascii_case(wanted) => Check::Satisfied,
+            Some(other) => Check::Needed(format!("the input style is {other}, not {wanted}")),
+            None => Check::Needed("no input style is set".into()),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let wanted = input_style(cx).registry_value();
+        cx.set_user_values(&[(X11_DRIVER, "InputStyle", Data::Text(wanted))])
+    }
+}
+
 /// The application is installed as its App profile says.
 #[derive(Debug)]
 pub struct ApplicationStep;
@@ -788,6 +824,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(RuntimeStep),
         Box::new(PrefixStep),
         Box::new(GraphicsStep),
+        Box::new(InputStep),
         Box::new(ApplicationStep),
     ];
     if profile.id == "line" {
