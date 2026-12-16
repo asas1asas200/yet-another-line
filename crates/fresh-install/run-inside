@@ -1,10 +1,13 @@
 #!/bin/sh
 # Plays a new user inside a Fresh-install run (docs/fresh-install.md): in a Bench of the run's
 # container, the user has just downloaded yal's AppImage, makes it executable, installs, starts,
-# looks at the status and stops. yal-fresh-install runs this; it exits 0 only when a Session ran,
-# took nothing from the Host that the default desktop lacks, and then stopped with nothing of Wine
-# left. The records of every command and the logs of the run go to /evidence. The steps are said on
-# the standard output, which the run shows; the standard error is the Bench's log
+# looks at the status, opens the Launcher window and closes it, stops, wipes everything with the
+# settings, and installs and starts again. yal-fresh-install runs this; it exits 0 only when a
+# Session ran, took nothing from the Host that the default desktop lacks, and then stopped with
+# nothing of Wine left, when the window opened and closed, when Wipe left the home, the runtime
+# folder and the user's files in /tmp as they were before yal first ran, and when yal installed and
+# started again after it. The records of every command and the logs of the run go to /evidence. The
+# steps are said on the standard output, which the run shows; the standard error is the Bench's log
 # (/evidence/bench.log).
 #
 #   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP
@@ -176,6 +179,44 @@ fi
 mkdir -p "$HOME/Downloads" || fail "no Downloads folder"
 cp /test/yal.AppImage "$app" && chmod +x "$app" || fail "the AppImage could not be downloaded"
 
+# What the user's home holds: each folder by its path, each link by its path and where it leads,
+# and each file by its path and SHA-256, so that a file yal changed shows as well as one it left;
+# but the AppImage the user downloaded and, with an App profile other than the Stand-in's, what is
+# inside the Prefixes and the folders the Shared folders lead to, whose names can be Content
+# (ADR 0006): a Prefix Wipe left still shows, by the folders it is in. Taken before yal first
+# runs, and again after Wipe with the settings, which is to leave it the same (ticket 30).
+listing() {
+    set -- -path ./Downloads/yal-x86_64.AppImage
+    case "$profile" in
+    "" | stand-in) ;;
+    *)
+        for folder in Desktop Documents Downloads Music Pictures Videos; do
+            set -- "$@" -o -path "./$folder"
+        done
+        set -- "$@" -o -path './.local/share/yal/environments/*/prefix'
+        ;;
+    esac
+    (
+        cd "$HOME" || exit 1
+        find . -mindepth 1 \( "$@" \) -prune -o -type d -printf 'd %p\n'
+        find . -mindepth 1 \( "$@" \) -prune -o -type l -printf 'l %p -> %l\n'
+        find . -mindepth 1 \( "$@" \) -prune -o -type f -print0 | xargs -0r sha256sum |
+            sed 's/^\([0-9a-f]*\)  \(.*\)$/f \2 \1/'
+    ) | LC_ALL=C sort
+}
+# What else of the user's a session can hold: the runtime folder, and the user's files in /tmp,
+# where Wine keeps its servers.
+others() {
+    (
+        if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then
+            cd "$XDG_RUNTIME_DIR" && find . -mindepth 1 -maxdepth 2 -printf 'runtime %p\n'
+        fi
+        find /tmp -mindepth 1 -maxdepth 2 -user "$(id -u)" -printf 'tmp %p\n' 2>/dev/null
+    ) | LC_ALL=C sort
+}
+listing >"$evidence/home-before.txt" || fail "the home could not be listed"
+others >"$evidence/others-before.txt" || fail "the runtime folder and /tmp could not be listed"
+
 # The downloads: from the Bench's local server, unless the real network was asked for.
 if [ "$network" = yes ]; then
     unset YAL_DOWNLOAD_MIRROR
@@ -200,6 +241,59 @@ host_libraries_are_the_desktops
 
 kept running
 
+# The Launcher window, opened as a person opens it, and closed through the compositor: it comes
+# on the screen, its page asks yal for the status, and once closed its program ends.
+process_of() {
+    for dir in /proc/[0-9]*; do
+        case "$(readlink "$dir/exe" 2>/dev/null)" in
+        */"$1") echo "${dir#/proc/}" && return 0 ;;
+        esac
+    done
+    return 1
+}
+watches_status() {
+    for dir in /proc/[0-9]*; do
+        [ "$(sed -n 's/^PPid:[[:space:]]*//p' "$dir/status" 2>/dev/null)" = "$1" ] || continue
+        case "$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null)" in
+        */usr/bin/yal\ status\ --watch*) return 0 ;;
+        esac
+    done
+    return 1
+}
+ended() {
+    state=$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$1/status" 2>/dev/null)
+    [ -z "$state" ] || [ "$state" = Z ]
+}
+say "The Launcher window opens."
+"$app" >"$evidence/window.log" 2>&1 &
+started=$!
+launcher=
+i=0
+until [ -n "$launcher" ] && /test/yal-bench windows | grep -q "pid=$launcher .*viewable=yes" &&
+    watches_status "$launcher"; do
+    i=$((i + 1))
+    [ "$i" -lt 240 ] || fail "the Launcher window did not open with its page in two minutes"
+    kill -0 "$started" 2>/dev/null || fail "the AppImage ended before its window opened"
+    [ -n "$launcher" ] || launcher=$(process_of usr/bin/yal-launcher) || launcher=
+    sleep 0.5
+done
+if [ -n "${SWAYSOCK:-}" ]; then
+    swaymsg -q "[pid=$launcher] kill"
+else
+    for id in $(/test/yal-bench windows |
+        sed -n "s/^id=\(0x[0-9a-f]*\) pid=$launcher .*viewable=yes.*/\1/p"); do
+        i3-msg -q "[id=$((id))] kill"
+    done
+fi
+i=0
+until ended "$launcher"; do
+    i=$((i + 1))
+    [ "$i" -lt 120 ] || fail "the Launcher window was closed, and its program still runs"
+    sleep 0.5
+done
+wait "$started" 2>/dev/null
+say "The Launcher window opened with its page, and closed."
+
 run stop stop || fail "Stop failed: $(why stop)"
 run stopped status || fail "the status could not be read: $(why stopped)"
 if ! has stopped state=stopped || ! has stopped processes=0; then
@@ -219,4 +313,47 @@ if [ -n "$left" ]; then
     fail "Wine still runs after Stop: $(echo $names)"
 fi
 say "The Session stopped, and nothing of it runs."
+
+# The first Session's logs, before Wipe removes them.
+logs=${XDG_STATE_HOME:-$HOME/.local/state}/yal/logs
+if [ -d "$logs" ]; then
+    cp -R "$logs" "$evidence/session-logs-first"
+fi
+
+# Wipe, with the settings: the home, the runtime folder and the user's files in /tmp are as they
+# were before yal first ran.
+run wipe reset wipe --settings || fail "Wipe failed: $(why wipe)"
+listing >"$evidence/home-after-wipe.txt" || fail "the home could not be listed"
+if ! diff -u "$evidence/home-before.txt" "$evidence/home-after-wipe.txt" \
+    >"$evidence/home-after-wipe.diff"; then
+    fail "Wipe left the home other than before yal ran: $(grep '^[-+][dlf] ' \
+        "$evidence/home-after-wipe.diff" | head -n 8 | tr '\n' ' ')"
+fi
+others >"$evidence/others-after-wipe.txt" || fail "the runtime folder and /tmp could not be listed"
+# dconf, the desktop's settings store, keeps a file of the session's in the runtime folder from the
+# first time a program reads the desktop's settings, as the window's start does for the colour
+# scheme (`gsettings`, docs/appimage.md): it is the desktop's, every session that ran such a
+# program has it, and it goes when the session ends. Nothing else may differ.
+diff -u "$evidence/others-before.txt" "$evidence/others-after-wipe.txt" \
+    >"$evidence/others-after-wipe.diff"
+left=$(grep '^[-+][rt]' "$evidence/others-after-wipe.diff" |
+    grep -vx -e '+runtime ./dconf' -e '+runtime ./dconf/user')
+if [ -n "$left" ]; then
+    fail "Wipe left the runtime folder or /tmp other than before yal ran: $(echo "$left" |
+        head -n 8 | tr '\n' ' ')"
+fi
+say "After Wipe, the home, the runtime folder and /tmp are as they were before yal first ran."
+
+# And an install starts over from the beginning in the same run.
+if [ -n "$profile" ]; then
+    run profile-again config set environment.default.profile "$profile" ||
+        fail "the App profile $profile could not be chosen again: $(why profile-again)"
+fi
+run install-again provision || fail "Install after Wipe failed: $(why install-again)"
+run start-again start || fail "Start after Wipe failed: $(why start-again)"
+run running-again status || fail "the status could not be read: $(why running-again)"
+has running-again state=running ||
+    fail "no Session runs after Start after Wipe: $(record running-again status)"
+run stop-again stop || fail "Stop after Wipe failed: $(why stop-again)"
+say "After Wipe, yal installed and started again from the beginning."
 finish 0

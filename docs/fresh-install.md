@@ -3,14 +3,32 @@
 A Fresh-install run plays a new user on a clean machine. A new container of a distribution's
 default desktop installation, with an empty home and no Wine, gets the built AppImage as if just
 downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, installs
-(`yal provision`), starts (`yal start`), sees that a Session runs (`yal status`) and stops it
-(`yal stop`). The run passes only when all of this holds:
+(`yal provision`), starts (`yal start`), sees that a Session runs (`yal status`), opens the
+Launcher window and closes it, and stops the Session (`yal stop`); then wipes everything yal put
+there, the settings too (`yal reset wipe --settings`, `docs/reset.md`), and installs and starts
+again. The run passes only when all of this holds:
 
 - a Session runs after Start;
 - every library of the Host that the Session's Wine programs map comes from a package of the
   default desktop, or from the list of what the image adds for yal (see below);
+- the Launcher window comes on the screen, its page asks yal for the status, and once closed
+  through the compositor its program ends (`window.log` in the evidence);
 - after Stop, `yal status` reports the Session stopped with no process, and no process runs any of
-  Wine's executables.
+  Wine's executables;
+- after the Wipe, the user's home holds what it held before yal first ran: every folder by its
+  path, every link by its path and where it leads, every file by its path and SHA-256, so that a
+  file yal changed shows as well as one it left; the downloaded AppImage left aside
+  (`home-before.txt`, `home-after-wipe.txt` and their difference in the evidence). With an App
+  profile other than the Stand-in's, what is inside the Prefixes and the folders the Shared folders
+  lead to are left out of the listing, as their names can be the application's Content: a Prefix
+  the Wipe left still shows, by the folders it is in;
+- after the Wipe, the runtime folder (`XDG_RUNTIME_DIR`) and the user's files in `/tmp` hold what
+  they held before yal first ran, by path (`others-before.txt`, `others-after-wipe.txt` and their
+  difference), but for dconf's file of the session (`dconf/user` in the runtime folder), which the
+  desktop's settings store makes the first time a program reads the desktop's settings, as the
+  window's start reads the colour scheme (`docs/appimage.md`): every session that ran such a
+  program has it, and it goes when the session ends;
+- after the Wipe, yal installs and starts a Session again from the beginning.
 
 ```bash
 scripts/fresh-install-run ubuntu-22.04
@@ -55,8 +73,14 @@ installer has no real address (`stand-in.yal.invalid`), so a run with `--network
 App profile; the local server has no installer but the Stand-in's, so a run with another profile
 needs `--network`.
 
-LINE's App profile is not built yet. Once it is, `--profile line --network` installs real LINE in
-the container, which the project's rules allow only to the tickets that say so.
+With LINE's App profile, `--profile line --network` installs real LINE in the container, which
+the project's rules allow only to the tickets that say so.
+
+The Bench makes the XDG base folders in its home before the run (`~/.config`, `~/.local/share`,
+`~/.local/state`, `~/.cache`), as a desktop session does; Wipe leaves them in any case
+(`docs/reset.md`), so the comparison takes them as they were. The logs of the first Session are
+kept in the evidence before the Wipe removes them (`session-logs-first`), and those of the second
+when the run ends (`session-logs`).
 
 ### Keeping a run to watch it
 
