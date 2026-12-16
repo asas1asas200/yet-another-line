@@ -71,31 +71,83 @@ part "test assets" scripts/fetch-test-assets
 # Compatibility list from a Bench's server. A test file is in one list or the other, never in
 # neither, as the second is what the first leaves.
 STATIC_TESTS=(cli runtime runtime_pinned provision doctor session tray notifications appimage)
+# Each test file starts Benches, each an X server or sway, a window manager and Wine. cargo runs one
+# test file at a time, so a file of a few long tests left the machine idle, while as many tests at
+# once as the machine has cores made their 30-second waits fail under load, and a failure costs the
+# whole check again. So the test files run LANES at a time, longest first, each with THREADS tests
+# at once: about a third of the cores in all. Unit tests keep every core.
+THREADS=2
+THIRD=$(( $(nproc) / 3 > 1 ? $(nproc) / 3 : 1 ))
+LANES=${YAL_CHECK_LANES:-$(( (THIRD + THREADS - 1) / THREADS ))}
+# How long each test file took in a full check (seconds, 2026-12-17), to start the longest first;
+# a file not listed counts as long, so that a new one is not left to the end.
+declare -A WEIGHT=(
+    [notifications]=191 [session]=184 [provision]=178 [scale]=172 [compositor]=131 [input]=123
+    [tray]=108 [fonts]=101 [shadows]=95 [compatibility]=88 [handoff]=57 [doctor]=54
+    [tray_double_click]=44 [tray_bridge]=34 [runtime_pinned]=30 [runtime]=11 [stand_in]=6 [cli]=3
+)
 development_tests() {
-    local file name args=()
-    for file in crates/yal/tests/*.rs; do
-        name=$(basename "$file" .rs)
-        if [[ " ${STATIC_TESTS[*]} " != *" $name "* ]]; then
-            args+=(--test "$name")
-        fi
-    done
     cargo test --workspace --locked --exclude yal &&
         cargo test --locked -p yal --lib --bins &&
-        cargo test --locked -p yal --doc &&
-        cargo test --locked -p yal "${args[@]}"
+        cargo test --locked -p yal --doc
 }
-static_tests() {
-    local name args=()
-    for name in "${STATIC_TESTS[@]}"; do
-        args+=(--test "$name")
+yal_test_files() {
+    local logs="$CARGO_TARGET_DIR/check-logs"
+    rm -rf "$logs"
+    mkdir -p "$logs"
+    # Built once; each program then runs as cargo would run it, from the package's directory.
+    local built
+    built=$(cargo test --locked -p yal --no-run 2>&1) || {
+        printf '%s\n' "$built"
+        return 1
+    }
+    local -A program=()
+    local name path
+    while read -r name path; do
+        program[$name]="$PWD/$path"
+    done < <(printf '%s\n' "$built" |
+        sed -n 's/^ *Executable tests\/\([a-z0-9_]*\)\.rs (\(.*\))$/\1 \2/p')
+    local -a order
+    mapfile -t order < <(for name in "${!program[@]}"; do
+        printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
+    done | sort -rn | cut -d' ' -f2)
+    local running=0 failed=()
+    for name in "${order[@]}"; do
+        if [ "$running" -ge "$LANES" ]; then
+            wait -n || true
+            running=$((running - 1))
+        fi
+        (
+            if [[ " ${STATIC_TESTS[*]} " == *" $name "* ]]; then
+                export YAL_TEST_BINARY="$STATIC_YAL"
+            fi
+            status=0
+            cd crates/yal &&
+                "${program[$name]}" --test-threads "$THREADS" >"$logs/$name.log" 2>&1 ||
+                status=$?
+            echo "$status" >"$logs/$name.status"
+        ) &
+        running=$((running + 1))
     done
-    YAL_TEST_BINARY="$STATIC_YAL" cargo test --locked -p yal "${args[@]}"
+    wait
+    for name in $(printf '%s\n' "${!program[@]}" | sort); do
+        printf '\n---- tests/%s.rs%s\n' "$name" \
+            "$([[ " ${STATIC_TESTS[*]} " == *" $name "* ]] && echo ', against the static binary')"
+        cat "$logs/$name.log"
+        if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
+            failed+=("$name")
+        fi
+    done
+    if [ "${#failed[@]}" -gt 0 ]; then
+        printf '\nTest files that failed: %s\n' "${failed[*]}" >&2
+        return 1
+    fi
 }
 part "rust tests" development_tests
 part "static build of yal" cargo build --release --locked -p yal --target "$MUSL_TARGET"
 part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
     cargo test --locked -p yal --test static_binary --test compatibility -- --ignored
-part "command tests on the static binary" static_tests
+part "yal's test files" yal_test_files
 # Doctor's checks on other distributions' files run in their containers, when Docker answers.
 # Without Docker they are skipped, and the last line says so.
 skipped=""
