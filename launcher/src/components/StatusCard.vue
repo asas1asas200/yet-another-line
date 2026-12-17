@@ -1,25 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiAlertCircleOutline } from '@mdi/js'
 import type { Adapter } from '../adapter/types'
 import type { Activity, FlowState } from '../composables/flow'
+import { answerOf, noticeFor } from '../composables/notice'
 import { resetFor } from '../composables/reset'
 import type { YalState } from '../composables/yal'
 import ActionBar from './ActionBar.vue'
 import CompatibilityAdvisory from './CompatibilityAdvisory.vue'
 import ErrorAlert from './ErrorAlert.vue'
 import FailureAlert from './FailureAlert.vue'
+import FirstRunNotice from './FirstRunNotice.vue'
 import NewerYalNotice from './NewerYalNotice.vue'
 import StatusSummary from './StatusSummary.vue'
 import StepList from './StepList.vue'
 import SupervisorNotice from './SupervisorNotice.vue'
 
 /**
- * The main view: the status summary, the Compatibility list's advice for a version known not to
- * work and its news of a newer yal, the steps of an installation under way, what failed, and the
- * actions. Until the language is settled it shows only that it is loading, so that nothing
- * appears in another language first.
+ * The main view: the status summary, the first-run notice while the status says it is not
+ * acknowledged, the
+ * Compatibility list's advice for a version known not to work and its news of a newer yal, the
+ * steps of an installation under way, what failed, and the actions. Until the language is settled
+ * it shows only that it is loading, so that nothing appears in another language first.
  */
 const props = defineProps<{
   yal: YalState
@@ -33,6 +36,30 @@ const { t } = useI18n()
 /** Why the actions wait: a reset of the Settings' Maintenance runs; '' when none does. */
 const held = computed(() =>
   props.adapter && resetFor(props.adapter).state.running ? t('action.why.reset') : '',
+)
+
+/** An install refused for the notice is no failure to show beside it, nor to try again. */
+const NOTICE_REFUSED = 'notice/unacknowledged'
+/** The first-run notice, once there is a yal. */
+const notice = computed(() => (props.adapter ? noticeFor(props.adapter) : null))
+/** Whether the notice is acknowledged, as the status says, for the actions that install. */
+const noticeAnswer = computed(() =>
+  notice.value ? answerOf(props.yal.status, notice.value.state.confirmed) : 'checking',
+)
+// The status's word on the notice stands once it changes, and once an install was refused for it.
+watch(
+  () => props.yal.status.notice,
+  () => notice.value?.settle(),
+)
+watch(
+  () => props.flow.failure?.error?.code,
+  (code) => {
+    if (code === NOTICE_REFUSED) notice.value?.settle()
+  },
+)
+/** The failure shown, with its retry: not an install refused for the notice, which is shown. */
+const shownFailure = computed(() =>
+  props.flow.failure?.error?.code === NOTICE_REFUSED ? null : props.flow.failure,
 )
 
 /** Steps are worth showing while something is done or failed, not for a run of checks alone. */
@@ -53,6 +80,11 @@ const showSteps = computed(
       </div>
       <template v-else>
         <StatusSummary :yal="yal" />
+        <FirstRunNotice
+          v-if="notice && noticeAnswer === 'no' && !yal.unavailable && !yal.lost"
+          class="mt-4"
+          :notice="notice"
+        />
         <CompatibilityAdvisory
           v-if="!yal.lost && yal.status['application.compatibility'] === 'broken'"
           class="mt-4"
@@ -97,10 +129,10 @@ const showSteps = computed(
           <v-progress-linear indeterminate rounded height="6" />
         </div>
         <FailureAlert
-          v-if="flow.failure"
+          v-if="shownFailure"
           class="mt-4"
-          :failure="flow.failure"
-          @retry="emit('run', flow.failure.activity)"
+          :failure="shownFailure"
+          @retry="emit('run', shownFailure.activity)"
         />
         <ErrorAlert v-if="yal.failure" class="mt-4" :error="yal.failure" testid="command-error" />
       </template>
@@ -111,6 +143,7 @@ const showSteps = computed(
         :flow="flow"
         :settled="settled"
         :held="held"
+        :notice="noticeAnswer"
         @run="(a) => emit('run', a)"
       />
     </v-card-actions>

@@ -2,14 +2,26 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Activity, FlowState } from '../composables/flow'
+import type { NoticeAnswer } from '../composables/notice'
 import type { YalState } from '../composables/yal'
 
 /**
  * The one primary action that follows the state (Install, Start, Show), and Stop beside Show
  * while a Session runs. A button that cannot be used stays in place, disabled, and says why.
  * `held` says why every action waits, as while a reset runs; '' when nothing holds them.
+ * `notice` is whether the first-run notice is acknowledged: Install and Start, which install what
+ * is missing, wait for it.
  */
-const props = defineProps<{ yal: YalState; flow: FlowState; settled: boolean; held?: string }>()
+const props = withDefaults(
+  defineProps<{
+    yal: YalState
+    flow: FlowState
+    settled: boolean
+    held?: string
+    notice?: NoticeAnswer
+  }>(),
+  { held: '', notice: 'yes' },
+)
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
@@ -40,6 +52,17 @@ function enabled(action: Activity, label: string, disabled = false): Button {
   return { action, label, loading: false, disabled, why: disabled ? t('action.why.wait') : '' }
 }
 
+/**
+ * A button for an action that installs what is missing first: while the first-run notice is not
+ * acknowledged it waits for that, and says why; while that is not known yet it is still loading.
+ */
+function installing(action: Activity, label: string, disabled = false): Button {
+  if (props.notice === 'checking') return none(t('status.loading'), true, t('action.why.checking'))
+  if (props.notice === 'no')
+    return { action, label, loading: false, disabled: true, why: t('action.why.notice') }
+  return enabled(action, label, disabled)
+}
+
 /** A button as `held` leaves it: one that could be used waits, and says why. */
 function hold(button: Button): Button {
   if (!props.held || button.loading || button.disabled) return button
@@ -55,12 +78,12 @@ function primaryButton(): Button {
   if (flow.start) return busy('start', t('action.starting'))
   if (checking.value) return none(t('status.loading'), true, t('action.why.checking'))
   if (props.yal.unavailable) return none(t('status.state.unknown'), false, t('action.why.noYal'))
-  if (state === 'not-installed') return enabled('install', t('action.install'))
+  if (state === 'not-installed') return installing('install', t('action.install'))
   if (state === 'provisioning') {
     const button = busy('install', t('action.installing'))
     return { ...button, why: t('action.why.provisioning') }
   }
-  if (state === 'stopped') return enabled('start', t('action.start'), flow.stop)
+  if (state === 'stopped') return installing('start', t('action.start'), flow.stop)
   if (state === 'running') {
     if (flow.show) return busy('show', t('action.showing'))
     return enabled('show', t('action.show'), flow.stop || flow.restart)

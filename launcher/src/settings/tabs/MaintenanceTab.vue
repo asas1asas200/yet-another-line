@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import ProgressLine from '../../components/ProgressLine.vue'
 import { failureText } from '../../composables/failureText'
+import { answerOf, noticeFor } from '../../composables/notice'
 import { reportFor } from '../../composables/report'
 import { resetFor, type ResetLevel } from '../../composables/reset'
 import { runtimesFor } from '../../composables/runtime'
@@ -64,6 +65,19 @@ const busy = computed(() => {
   if (props.status?.state === 'provisioning') return t('settings.maintenance.waitInstall')
   return ''
 })
+
+const notice = noticeFor(props.adapter)
+/** Why Repair and Reinstall, which install, wait: the first-run notice is not acknowledged. */
+const unacknowledged = computed(() =>
+  answerOf(props.status ?? {}, notice.state.confirmed) === 'no'
+    ? t('settings.maintenance.notice')
+    : '',
+)
+
+/** Why a level's button cannot be used now, or '' when it can. */
+function why(level: ResetLevel): string {
+  return busy.value || (level === 'wipe' ? '' : unacknowledged.value)
+}
 
 const failure = computed(() => (reset.state.failure ? failureText(reset.state.failure, t, te) : ''))
 
@@ -128,13 +142,13 @@ async function wipe(): Promise<void> {
           {{ t(`settings.maintenance.${level}.text`) }}
         </div>
       </div>
-      <v-tooltip :text="busy" :disabled="!busy" location="bottom">
+      <v-tooltip :text="why(level)" :disabled="!why(level)" location="bottom">
         <template #activator="{ props: activator }">
           <span v-bind="activator" :data-testid="`reset-${level}-area`">
             <v-btn
               color="primary"
               variant="tonal"
-              :disabled="!!busy"
+              :disabled="!!why(level)"
               :data-testid="`reset-${level}-button`"
               @click="press(level)"
             >

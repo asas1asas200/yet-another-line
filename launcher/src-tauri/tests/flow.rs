@@ -113,6 +113,27 @@ impl Fixture {
             .unwrap_or_else(|| panic!("no status record in {text}"))
     }
 
+    /// Runs the real `yal` with `args` in the root, and returns the first record of `kind` it
+    /// printed.
+    fn yal_record(&self, args: &[&str], kind: &str) -> Record {
+        let output = self
+            .bench
+            .command(&self.yal)
+            .args(args)
+            .env("YAL_ROOT", &self.root)
+            .stdin(Stdio::null())
+            .output()
+            .expect("yal runs");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(output.status.success(), "yal {args:?} failed: {text}");
+        text.lines()
+            .find_map(|line| match parse_line(line) {
+                Line::Record(record) if record.kind() == kind => Some(record),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {kind} record in {text}"))
+    }
+
     /// A WebDriver for windows that run `yal_bin` (the real `yal`, or a wrapper that runs it),
     /// with `extra` in their environment and so in the application's.
     fn driver(&self, yal_bin: &Path, extra: &[(&str, &OsStr)]) -> Driver {
@@ -224,9 +245,10 @@ fn install_start_close_reopen_stop(kind: Kind) {
         .bench
         .http_trouble(&format!("/{INSTALLER}"), Trouble::Slow(INSTALLER_RATE));
     assert_eq!(get(&fixture.status(), "state"), "not-installed");
+    // A first run: the first-run notice not acknowledged yet.
+    fixture.yal_record(&["config", "set", "notice.acknowledged", "0"], "config");
 
-    // Install: the steps by name, with real numbers for the download and an indeterminate bar
-    // where there are none.
+    // The notice comes before Install can be pressed; its one acknowledgement, through yal, lets it.
     let driver = fixture.driver(&fixture.yal, &[]);
     let window = driver.open(launcher_binary()).expect("the window opens");
     observe(&window);
@@ -236,6 +258,34 @@ fn install_start_close_reopen_stop(kind: Kind) {
         "install",
         primary_action,
     );
+    wait_for(&window, WAIT, "[data-testid=notice]");
+    assert_eq!(
+        content_of(&window, "[data-testid=notice-text]").as_deref(),
+        Some(translated(&en, &["notice", "text"]))
+    );
+    assert_eq!(
+        attribute_of(&window, "[data-testid=action-primary]", "disabled").as_deref(),
+        Some("true"),
+        "Install waits for the notice"
+    );
+    click(&window, "[data-testid=notice-acknowledge]");
+    wait_until(&window, "the notice acknowledged", "gone", |w| {
+        Some(
+            if w.find("[data-testid=notice]").is_some() {
+                "shown"
+            } else {
+                "gone"
+            }
+            .to_owned(),
+        )
+    });
+    assert_eq!(
+        get(&fixture.yal_record(&["notice"], "notice"), "acknowledged"),
+        "yes"
+    );
+
+    // Install: the steps by name, with real numbers for the download and an indeterminate bar
+    // where there are none.
     assert_eq!(
         text_of(&window, "[data-testid=action-primary]").as_deref(),
         Some(translated(&en, &["action", "install"]))

@@ -9,6 +9,11 @@ declare global {
   }
 }
 
+/** `yal notice` as yal reports it: whether the first-run notice is acknowledged. */
+export function noticeLine(acknowledged: boolean): string {
+  return `@@notice version=1 acknowledged=${acknowledged ? 'yes' : 'no'} terms=https://terms.line.me/line_terms?lang=en`
+}
+
 /** Loads the window with the fake adapter set up for this scenario. */
 export async function open(page: Page, scenario: FakeScenario): Promise<void> {
   await page.addInitScript((s) => {
@@ -77,6 +82,7 @@ const DEFAULTS: Record<string, string> = {
   'application.advisory': '',
   'yal.newest': '',
   'yal.newer': '',
+  notice: 'yes',
   'runtime.id': 'kron4ek-11.21-wow64',
   'runtime.source': 'managed',
   'runtime.state': 'missing',

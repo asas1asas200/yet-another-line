@@ -64,6 +64,15 @@ No state's action is shown before a status record has confirmed the state, so th
 opened beside a running Session shows nothing but the loading state before Show. Every disabled
 button has a tooltip that says why. The flow is `launcher/src/composables/flow.ts`:
 
+- While the status says the first-run notice is not acknowledged (`notice=no`,
+  `docs/notice.md`), the notice shows above the actions, with I understand (`yal notice
+  --acknowledge`) and a button that opens the terms of use (`yal notice --open-terms`); Install and
+  Start stay disabled and say why, as Repair and Reinstall do in Maintenance. yal's answer to I
+  understand stands until the status changes its word on the notice; an install refused with
+  `notice/unacknowledged` shows the notice, not a failure with Try again. Until a status record has
+  said, Install and Start are still loading. The notice is `launcher/src/components/FirstRunNotice.vue`, its state
+  `launcher/src/composables/notice.ts`.
+
 - It reads the `step`, `progress` and `stop` records of the command it runs. Steps are shown by
   name, each with its state; the step under way shows its progress with the record's numbers, or
   an indeterminate bar when the record carries none. A run in which every check is satisfied

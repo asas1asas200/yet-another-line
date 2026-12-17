@@ -49,6 +49,12 @@
       "opening": "正在開啟…"
     }
   },
+  "notice": {
+    "title": "安裝之前",
+    "text": "yal 是非官方的啟動器，與發行 LINE 的 LY Corporation 沒有關係。它會從 LINE 的伺服器下載 LINE 的官方安裝程式，並安裝在這台電腦上。LY Corporation 不支援以這種方式使用 LINE。安裝 LINE 即表示您同意 LY Corporation 的服務條款。",
+    "acknowledge": "我了解",
+    "terms": "服務條款"
+  },
   "action": {
     "install": "安裝",
     "installing": "正在安裝…",
@@ -67,7 +73,8 @@
       "noYal": "無法啟動 yal 指令。",
       "provisioning": "安裝正在進行中。",
       "wait": "請等候進行中的操作完成。",
-      "reset": "正在重設：請等它完成。"
+      "reset": "正在重設：請等它完成。",
+      "notice": "請先閱讀並確認上方的說明。"
     }
   },
   "steps": {
@@ -612,6 +619,7 @@
       "followingRecommended": "已選擇建議的執行環境。"
     },
     "maintenance": {
+      "notice": "請先在主畫面確認首次使用說明。",
       "runs": "應用程式正在執行：以下每一項都會先停止它。",
       "working": "正在重設…",
       "repair": {

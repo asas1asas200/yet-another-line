@@ -49,6 +49,12 @@
       "opening": "Opening…"
     }
   },
+  "notice": {
+    "title": "Before you install",
+    "text": "yal is an unofficial launcher, not affiliated with LY Corporation, which publishes LINE. It downloads LINE's official installer from LINE's servers and installs it on this computer. LY Corporation does not support running LINE this way. Installing LINE means you accept LY Corporation's terms of use.",
+    "acknowledge": "I understand",
+    "terms": "Terms of use"
+  },
   "action": {
     "install": "Install",
     "installing": "Installing…",
@@ -67,7 +73,8 @@
       "noYal": "The yal command could not be started.",
       "provisioning": "An installation is under way.",
       "wait": "Wait for the action under way to finish.",
-      "reset": "A reset is under way: wait until it has finished."
+      "reset": "A reset is under way: wait until it has finished.",
+      "notice": "Read the notice above and confirm it first."
     }
   },
   "steps": {
@@ -612,6 +619,7 @@
       "followingRecommended": "The recommended Runtime is selected already."
     },
     "maintenance": {
+      "notice": "Confirm the first-run notice in the main view first.",
       "runs": "The application runs: each of these stops it first.",
       "working": "Resetting…",
       "repair": {
