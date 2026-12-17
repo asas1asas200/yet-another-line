@@ -510,6 +510,9 @@
       "compositorRulesHint": "On sway and i3, brings the application's window into view when it opens on a workspace that is not shown; on sway, it also keeps the application's popups from taking the keyboard.",
       "shadows": "Hide shadow frames",
       "shadowsHint": "Hides the frames the application draws around its windows, which would otherwise stay above other windows and catch their clicks.",
+      "startOnLogin": "Start on login",
+      "startOnLoginHint": "When you log in, the application starts hidden, and this window stays closed.",
+      "startOnLoginNoTray": "This desktop shows no tray: show the application from its entry in your application menu, or with Show in this window.",
       "places": {
         "title": "Where yal keeps its files",
         "config": "Configuration",

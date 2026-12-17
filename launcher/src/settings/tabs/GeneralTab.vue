@@ -10,17 +10,19 @@ import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
 import CompatibilitySetting from '../CompatibilitySetting.vue'
 
 /**
- * General: the window's language, the Compatibility list and its daily fetch
- * (`CompatibilitySetting.vue`), whether the Tray bridge presents the application's tray icon,
+ * General: the window's language, whether the application starts, hidden, when the user logs in
+ * (which says how to show it where the status finds no tray), the Compatibility list and its daily
+ * fetch (`CompatibilitySetting.vue`), whether the Tray bridge presents the application's tray icon,
  * whether yal asks a tiling compositor to bring the application's window into view and keep its
  * popups from the keyboard, whether it hides the shadow frames the application draws around its
  * windows, and where yal keeps its files with the space each takes.
  */
-// `status` is the dialog's for every tab; General does not read it.
+// `status` is the dialog's for every tab; General reads where the application's tray icon shows.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
 
 const language = createSetting(props.adapter, 'general.language')
+const startOnLogin = createSetting(props.adapter, 'general.start_on_login')
 const trayBridge = createSetting(props.adapter, 'tray.bridge')
 const compositorRules = createSetting(props.adapter, 'compositor.rules')
 const shadows = createSetting(props.adapter, 'shadows.hide')
@@ -42,6 +44,24 @@ const languageMessages = computed(() => {
 })
 const languageErrors = computed(() =>
   language.state.failure ? [failureText(language.state.failure, t, te)] : [],
+)
+
+/** Why the start-on-login switch cannot be used now, or '' when it can. */
+const startBusy = computed(() => {
+  if (startOnLogin.state.loading) return t('settings.loading')
+  if (startOnLogin.state.saving) return t('settings.saving')
+  return startOnLogin.state.value === undefined ? t('settings.unknown') : ''
+})
+/** What starting on login does, and, where the status finds no tray, how to show the application. */
+const startMessages = computed(() => {
+  if (startOnLogin.state.loading) return [t('settings.loading')]
+  return [
+    t('settings.general.startOnLoginHint'),
+    ...(props.status?.tray === 'none' ? [t('settings.general.startOnLoginNoTray')] : []),
+  ]
+})
+const startErrors = computed(() =>
+  startOnLogin.state.failure ? [failureText(startOnLogin.state.failure, t, te)] : [],
 )
 
 /** Why the switch cannot be used now, or '' when it can. */
@@ -107,6 +127,10 @@ async function choose(value: string): Promise<void> {
   }
 }
 
+async function switchStart(on: boolean | null): Promise<void> {
+  await startOnLogin.change(on ? 'true' : 'false')
+}
+
 async function switchTray(on: boolean | null): Promise<void> {
   await trayBridge.change(on ? 'true' : 'false')
 }
@@ -121,6 +145,7 @@ async function switchShadows(on: boolean | null): Promise<void> {
 
 onMounted(() => {
   void language.load()
+  void startOnLogin.load()
   void trayBridge.load()
   void compositorRules.load()
   void shadows.load()
@@ -151,6 +176,29 @@ onMounted(() => {
               <span class="text-body-small">{{ message }}</span>
             </template>
           </v-select>
+        </div>
+      </template>
+    </v-tooltip>
+
+    <v-tooltip :text="startBusy" :disabled="!startBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" class="mt-2" data-testid="setting-start-on-login-area">
+          <v-switch
+            :label="t('settings.general.startOnLogin')"
+            :model-value="startOnLogin.state.value === 'true'"
+            :indeterminate="startOnLogin.state.value === undefined"
+            :loading="startOnLogin.state.loading || startOnLogin.state.saving"
+            :disabled="!!startBusy"
+            :messages="startMessages"
+            :error-messages="startErrors"
+            color="primary"
+            data-testid="setting-start-on-login"
+            @update:model-value="switchStart"
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-switch>
         </div>
       </template>
     </v-tooltip>

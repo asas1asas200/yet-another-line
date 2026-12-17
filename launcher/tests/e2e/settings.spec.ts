@@ -96,6 +96,9 @@ const fontsWithoutEmoji = (downloaded = false): string[] => [
 const compatibilityFetch = (value: string): string =>
   `@@config key=compatibility.fetch value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} restart=no`
 
+const startOnLogin = (value: string): string =>
+  `@@config key=general.start_on_login value=${value} default=false set=${value === 'false' ? 'no' : 'yes'} restart=no`
+
 const trayBridge = (value: string, extra = 'restart=no'): string =>
   `@@config key=tray.bridge value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
@@ -157,6 +160,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     status: [STATUS.stopped],
     responses: {
       'config get general.language': { lines: [language('system')] },
+      'config get general.start_on_login': { lines: [startOnLogin('false')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
       'config get compatibility.fetch': { lines: [compatibilityFetch('true')] },
       compatibility: { lines: [compatibilityLine()] },
@@ -187,6 +191,9 @@ const messagesOf = (page: Page) => page.getByTestId('setting-language').locator(
 const trayMessagesOf = (page: Page) =>
   page.getByTestId('setting-tray-bridge').locator('.v-messages')
 const traySwitch = (page: Page) => page.getByTestId('setting-tray-bridge').locator('input')
+const startSwitch = (page: Page) => page.getByTestId('setting-start-on-login').locator('input')
+const startMessagesOf = (page: Page) =>
+  page.getByTestId('setting-start-on-login').locator('.v-messages')
 const compositorSwitch = (page: Page) =>
   page.getByTestId('setting-compositor-rules').locator('input')
 const compositorMessagesOf = (page: Page) =>
@@ -410,6 +417,63 @@ for (const lang of LANGUAGES) {
       )
       await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
       await expect(page.locator('html')).toHaveAttribute('lang', code)
+    })
+
+    test('General switches start on login through yal config set', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'config set general.start_on_login true': { lines: [startOnLogin('true')] },
+          'config set general.start_on_login false': { lines: [startOnLogin('false')] },
+        }),
+      )
+      await openSettings(page)
+      await expect(page.getByTestId('setting-start-on-login')).toContainText(
+        t('settings.general.startOnLogin'),
+      )
+      // The status cannot tell whether the desktop shows a tray: the switch says only what it does.
+      await expect(startMessagesOf(page)).toHaveText(t('settings.general.startOnLoginHint'))
+      await expect(startSwitch(page)).not.toBeChecked()
+      await startSwitch(page).click()
+      await expect(startSwitch(page)).toBeChecked()
+      expect(await count(page, 'config set general.start_on_login true')).toBe(1)
+      await startSwitch(page).click()
+      await expect(startSwitch(page)).not.toBeChecked()
+      expect(await count(page, 'config set general.start_on_login false')).toBe(1)
+      await expect(startMessagesOf(page)).not.toContainText(t('settings.restart'))
+    })
+
+    test('where the status finds no tray, start on login says how to show the application', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario(),
+        status: [STATUS.stopped.replace('tray=unknown', 'tray=none')],
+      })
+      await openSettings(page)
+      await expect(startMessagesOf(page)).toContainText(t('settings.general.startOnLoginHint'))
+      await expect(startMessagesOf(page)).toContainText(t('settings.general.startOnLoginNoTray'))
+      // Once a tray shows, the line about showing it without one goes.
+      await pushStatus(page, STATUS.stopped.replace('tray=unknown', 'tray=statusnotifier'))
+      await expect(startMessagesOf(page)).toHaveText(t('settings.general.startOnLoginHint'))
+    })
+
+    test('start on login that cannot be set up stays off and says why', async ({ page }) => {
+      await open(
+        page,
+        scenario({
+          'config set general.start_on_login true': {
+            exitCode: 1,
+            lines: [
+              '@@error code=desktop/unwritable message="The menu entry, its icon or the file that starts the application on login could not be written or removed." reason="the file that starts the application on login could not be written: permission denied"',
+            ],
+          },
+        }),
+      )
+      await openSettings(page)
+      await startSwitch(page).click()
+      await expect(startMessagesOf(page)).toContainText(t('error.codes.desktop/unwritable.message'))
+      await expect(startSwitch(page)).not.toBeChecked()
     })
 
     test('General switches the Tray bridge through yal config set', async ({ page }) => {

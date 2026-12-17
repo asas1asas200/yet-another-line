@@ -134,6 +134,11 @@ General holds:
 
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
+- Start on login (`general.start_on_login`, `docs/desktop.md`), a switch with a sentence that says
+  what it does: when the user logs in, the application starts hidden and the window stays closed.
+  Where the status finds no tray (`tray=none`), a second sentence says how to show the application
+  then: from its entry in the application menu, or with Show in the main view. A change takes
+  effect at once, also while the application runs.
 - The Compatibility list (`launcher/src/settings/CompatibilitySetting.vue`): a switch for its
   fetch (`compatibility.fetch`) with a sentence that says yal asks the project once a day and that
   the request identifies nobody; the date of the list in use, from `yal compatibility`; and Check
