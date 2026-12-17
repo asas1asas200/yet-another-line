@@ -106,6 +106,17 @@ fn all_processes() -> HashMap<u32, (u32, char)> {
         .collect()
 }
 
+/// The running children of a process.
+pub fn children(pid: u32) -> Vec<u32> {
+    let mut found: Vec<u32> = all_processes()
+        .into_iter()
+        .filter(|(_, (ppid, state))| *ppid == pid && running(*state))
+        .map(|(child, _)| child)
+        .collect();
+    found.sort_unstable();
+    found
+}
+
 /// The live processes that belong to the Bench, other than this process.
 pub fn members(scope: Scope<'_>) -> Vec<u32> {
     let me = std::process::id();

@@ -11,6 +11,10 @@ use x11rb::protocol::xproto::{
     StackMode, WindowClass,
 };
 
+/// The kinds this file starts: those whose programs the check container has. A GNOME Bench
+/// needs a desktop installation's GNOME Shell: tests/gnome.rs starts one in a desktop image.
+const KINDS: [Kind; 2] = [Kind::X11, Kind::Sway];
+
 fn start(options: &Options) -> Bench {
     Bench::start(options).unwrap_or_else(|e| panic!("the Bench did not start: {e}"))
 }
@@ -131,7 +135,7 @@ xwininfo -root -tree; echo @@
 DISPLAY="$1" xwininfo -root -tree; echo @@
 busctl --user list --no-pager; echo @@
 env"#;
-    for kind in Kind::ALL {
+    for kind in KINDS {
         let out = outer
             .command(env!("CARGO_BIN_EXE_yal-bench"))
             .args(["run", "--kind", kind.name(), "--without"])
@@ -720,7 +724,7 @@ fn the_http_server_serves_ranges_and_records_requests() {
 
 #[test]
 fn a_person_can_attach_by_vnc_to_either_kind() {
-    for kind in Kind::ALL {
+    for kind in KINDS {
         let bench = start(&Options::new(kind).only(&[]).vnc());
         let port = bench.vnc_port().expect("a VNC port");
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -737,7 +741,7 @@ fn a_person_can_attach_by_vnc_to_either_kind() {
 
 #[test]
 fn a_person_can_attach_by_vnc_on_the_address_asked_for_in_either_kind() {
-    for kind in Kind::ALL {
+    for kind in KINDS {
         // A port that is free now, as a container that publishes one has it. Another test can
         // take it before the VNC server binds it, which then ends: another port is chosen.
         let (bench, port) = (0..5)
@@ -806,7 +810,7 @@ fn the_command_line_prints_how_to_attach() {
 
 #[test]
 fn teardown_stops_every_process_started_inside_and_removes_the_directory() {
-    for kind in Kind::ALL {
+    for kind in KINDS {
         let bench = start(&Options::new(kind));
         // A process that detaches from the command that started it, and one that also clears
         // its environment, so only its working directory says where it came from.
@@ -1103,7 +1107,7 @@ fn display_by_structure(kind: Kind) {
 
 #[test]
 fn a_test_can_read_the_display_by_structure_in_either_kind() {
-    for kind in Kind::ALL {
+    for kind in KINDS {
         display_by_structure(kind);
     }
 }

@@ -1,10 +1,11 @@
 //! Benches: isolated desktop sessions for testing.
 //!
 //! A Bench has its own home, XDG directories, session bus and display, so nothing a test runs in
-//! it can touch the desktop the developer works in. Two kinds exist: X11 with i3, and headless
-//! sway with XWayland. Each Bench carries fakes that record what they receive: a notification
-//! service, a StatusNotifierItem host, an XEmbed tray, the Host's opener and a local HTTP server
-//! that stands in for downloads. Each can be switched off.
+//! it can touch the desktop the developer works in. Three kinds exist: X11 with i3, headless sway
+//! with XWayland, and headless GNOME Shell with its Xwayland. Each Bench carries fakes that record
+//! what they receive: a notification service, a StatusNotifierItem host, an XEmbed tray, the
+//! Host's opener and a local HTTP server that stands in for downloads. Each can be switched off,
+//! and a GNOME Bench leaves out the first three, whose real ones its desktop has.
 //!
 //! Every process a Bench starts, and every process started inside it, carries the variable
 //! [`ID_VAR`] with the Bench's id; teardown stops each of them by process id. See
@@ -52,6 +53,9 @@ pub const WATCH_VAR: &str = "YAL_BENCH_VNC";
 pub const VNC_PORT_FILE: &str = "vnc-port";
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long GNOME Shell may take to be ready, with its extensions and its Xwayland: drawing in
+/// software, in a container, it takes longer than the other kinds' compositors.
+const GNOME_START_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The kinds of Bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,23 +64,48 @@ pub enum Kind {
     X11,
     /// Headless sway with XWayland.
     Sway,
+    /// Headless GNOME Shell with its Xwayland, in the session the distribution logs into, with
+    /// the desktop's own notification service and, where the session has one, its own
+    /// StatusNotifierItem host and XEmbed tray.
+    Gnome,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 2] = [Kind::X11, Kind::Sway];
+    pub const ALL: [Kind; 3] = [Kind::X11, Kind::Sway, Kind::Gnome];
 
     /// The kind's name on the command line.
     pub fn name(self) -> &'static str {
         match self {
             Kind::X11 => "x11",
             Kind::Sway => "sway",
+            Kind::Gnome => "gnome",
         }
     }
 
     /// The kind with that name.
     pub fn from_name(name: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    /// The fakes a Bench of this kind leaves out, because its desktop has the real service: a
+    /// GNOME Bench's notifications go to GNOME Shell, and its tray is the one of the session's
+    /// AppIndicator extension, or none.
+    pub fn desktop_services(self) -> &'static [Fake] {
+        match self {
+            Kind::X11 | Kind::Sway => &[],
+            Kind::Gnome => &[Fake::Notifications, Fake::Sni, Fake::XEmbed],
+        }
+    }
+
+    /// The name under which the Bench starts the program that serves its display, as
+    /// [`Bench::ended_programs`] reports it.
+    fn display_program(self) -> &'static str {
+        match self {
+            Kind::X11 => "x",
+            Kind::Sway => "sway",
+            Kind::Gnome => "gnome-shell",
+        }
     }
 }
 
@@ -136,18 +165,23 @@ pub struct Options {
     /// Screen size in pixels.
     pub size: (u16, u16),
     /// Lines added to the end of the compositor's configuration (i3's or sway's), such as an
-    /// `assign` that some test needs before the compositor starts.
+    /// `assign` that some test needs before the compositor starts. GNOME Shell has no such
+    /// configuration: a GNOME Bench refuses them.
     pub compositor: Vec<String>,
     /// The DPI the X server of an X11 Bench declares (`-dpi`), when not its own default.
     pub dpi: Option<u16>,
 }
 
 impl Options {
-    /// A Bench of `kind` with every fake and no VNC.
+    /// A Bench of `kind` with every fake but those of its desktop's own services
+    /// ([`Kind::desktop_services`]), and no VNC.
     pub fn new(kind: Kind) -> Self {
         Self {
             kind,
-            fakes: Fake::ALL.to_vec(),
+            fakes: Fake::ALL
+                .into_iter()
+                .filter(|fake| !kind.desktop_services().contains(fake))
+                .collect(),
             vnc: false,
             vnc_on: None,
             size: (1280, 800),
@@ -203,6 +237,30 @@ impl Options {
     /// Whether a person can attach by VNC: asked for, or an address to serve it on given.
     fn with_vnc(&self) -> bool {
         self.vnc || self.vnc_on.is_some()
+    }
+
+    /// Why a Bench of its kind cannot start as these options ask, if it cannot.
+    fn refusal(&self) -> Option<String> {
+        let desktop: Vec<&str> = self
+            .fakes
+            .iter()
+            .filter(|fake| self.kind.desktop_services().contains(fake))
+            .map(|fake| fake.name())
+            .collect();
+        if !desktop.is_empty() {
+            return Some(format!(
+                "a {} Bench has its desktop's own services, not the fakes {}",
+                self.kind.name(),
+                desktop.join(", ")
+            ));
+        }
+        if self.kind == Kind::Gnome && self.with_vnc() {
+            return Some("a gnome Bench has no VNC server".to_owned());
+        }
+        if self.kind == Kind::Gnome && !self.compositor.is_empty() {
+            return Some("GNOME Shell has no configuration to add lines to".to_owned());
+        }
+        None
     }
 }
 
@@ -296,6 +354,102 @@ fn connectable_unix(path: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(path).is_ok()
 }
 
+/// The Wayland display of a GNOME Bench's shell, in the Bench's own runtime directory.
+const GNOME_WAYLAND_DISPLAY: &str = "wayland-0";
+/// Where distributions install GNOME's settings daemon of the X display.
+const XSETTINGS_DAEMON: [&str; 2] = ["/usr/libexec/gsd-xsettings", "/usr/lib/gsd-xsettings"];
+/// The name the settings daemon of the X display owns on the session bus.
+const XSETTINGS_NAME: &str = "org.gnome.SettingsDaemon.XSettings";
+
+/// The GNOME session a GNOME Bench plays: the one the distribution logs into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GnomeSession {
+    /// GNOME Shell's session mode.
+    mode: &'static str,
+    /// `XDG_CURRENT_DESKTOP`, from the session file's `DesktopNames`.
+    desktop: &'static str,
+    /// `XDG_SESSION_DESKTOP` and `DESKTOP_SESSION`: the session's name.
+    name: &'static str,
+    /// Whether its mode enables a StatusNotifierItem host: Ubuntu's AppIndicator extension.
+    tray: bool,
+}
+
+impl GnomeSession {
+    /// Ubuntu's session where its mode is installed, with its dock, desktop icons and
+    /// AppIndicator extensions; GNOME's own elsewhere, which has no tray.
+    fn installed() -> GnomeSession {
+        if Path::new("/usr/share/gnome-shell/modes/ubuntu.json").is_file() {
+            GnomeSession {
+                mode: "ubuntu",
+                desktop: "ubuntu:GNOME",
+                name: "ubuntu",
+                tray: true,
+            }
+        } else {
+            GnomeSession {
+                mode: "user",
+                desktop: "GNOME",
+                name: "gnome",
+                tray: false,
+            }
+        }
+    }
+}
+
+/// Whether a program said `READY=1` on `socket`, as a service tells systemd it is ready
+/// (`sd_notify`). Every message waiting there is read.
+fn said_ready(socket: &std::os::unix::net::UnixDatagram) -> bool {
+    let mut message = [0u8; 4096];
+    let mut ready = false;
+    while let Ok(length) = socket.recv(&mut message) {
+        ready |= message[..length]
+            .split(|b| *b == b'\n')
+            .any(|line| line == b"READY=1");
+    }
+    ready
+}
+
+/// The display and the authority file of the Xwayland that the process `shell` started: mutter
+/// starts it as `Xwayland :N ... -auth FILE ...`.
+fn xwayland_of(shell: u32) -> Option<(String, Option<PathBuf>)> {
+    use std::os::unix::ffi::OsStrExt as _;
+    procs::children(shell).into_iter().find_map(|pid| {
+        let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let args: Vec<&[u8]> = line.split(|b| *b == 0).collect();
+        if !args.first()?.ends_with(b"Xwayland") {
+            return None;
+        }
+        let display = args.iter().find(|a| a.starts_with(b":"))?;
+        let authority = args
+            .iter()
+            .position(|a| *a == b"-auth")
+            .and_then(|i| args.get(i + 1))
+            .map(|path| PathBuf::from(OsStr::from_bytes(path)));
+        Some((String::from_utf8_lossy(display).into_owned(), authority))
+    })
+}
+
+/// Makes `/tmp/.X11-unix`, where X servers put their sockets, writable by all with the sticky
+/// bit, as a system's start does: mutter starts no Xwayland in a directory without those
+/// permissions, and makes one without them itself where there is none, as in a container.
+fn x11_unix_dir() -> Result<()> {
+    let dir = Path::new("/tmp/.X11-unix");
+    if let Err(e) = fs::create_dir(dir)
+        && e.kind() != std::io::ErrorKind::AlreadyExists
+    {
+        return err(format!("cannot make {}: {e}", dir.display()));
+    }
+    if fs::metadata(dir)?.permissions().mode() & 0o1777 != 0o1777 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o1777)).map_err(|e| {
+            Error(format!(
+                "{} is not writable by all with the sticky bit, as mutter needs: {e}",
+                dir.display()
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 fn x_socket(display: &str) -> PathBuf {
     let number = display
         .trim_start_matches(':')
@@ -312,12 +466,17 @@ impl Bench {
         if options.vnc_on.is_some_and(|address| address.port() == 0) {
             return err("VNC needs a port to serve on, not 0");
         }
+        if let Some(refusal) = options.refusal() {
+            return err(refusal);
+        }
         procs::adopt_orphans();
         remove_stale(&std::env::temp_dir());
         let id = random_id();
         let dir = std::env::temp_dir().join(format!("{DIR_PREFIX}{id}"));
-        let watched =
-            !options.with_vnc() && std::env::var_os(WATCH_VAR).is_some_and(|v| !v.is_empty());
+        // A GNOME Bench has no VNC server, so it cannot be watched.
+        let watched = options.kind != Kind::Gnome
+            && !options.with_vnc()
+            && std::env::var_os(WATCH_VAR).is_some_and(|v| !v.is_empty());
         let options = &Options {
             vnc: options.vnc || watched,
             ..options.clone()
@@ -376,10 +535,15 @@ impl Bench {
             fs::create_dir_all(home.join(sub))?;
         }
         self.base_env();
+        // First, so that the services the session bus starts reach it as well.
+        if self.kind == Kind::Gnome {
+            self.start_system_bus()?;
+        }
         self.start_bus()?;
         match self.kind {
             Kind::X11 => self.start_x11(options)?,
             Kind::Sway => self.start_sway(options)?,
+            Kind::Gnome => self.start_gnome(options)?,
         }
         if let Some(port) = self.vnc_port {
             fs::write(self.dir.join(VNC_PORT_FILE), port.to_string())?;
@@ -443,6 +607,18 @@ impl Bench {
 
     /// Starts a process with the Bench's environment, its output in the Bench's log directory.
     fn spawn(&mut self, name: &str, program: &str, args: &[&OsStr], stdout: Stdio) -> Result<()> {
+        self.spawn_with(name, program, args, stdout, &[])
+    }
+
+    /// Starts a process as [`Bench::spawn`] does, with `extra` added to its environment alone.
+    fn spawn_with(
+        &mut self,
+        name: &str,
+        program: &str,
+        args: &[&OsStr],
+        stdout: Stdio,
+        extra: &[(&str, &OsStr)],
+    ) -> Result<()> {
         let log = fs::File::create(self.dir.join(layout::LOG).join(format!("{name}.log")))?;
         // Its own process group: an interrupt typed at the terminal reaches the program that
         // started the Bench, which then tears the Bench down in order.
@@ -450,6 +626,7 @@ impl Bench {
             .args(args)
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .envs(extra.iter().copied())
             .current_dir(self.dir.join(layout::HOME))
             .stdin(Stdio::null())
             .stdout(stdout)
@@ -462,21 +639,56 @@ impl Bench {
     }
 
     fn start_bus(&mut self) -> Result<()> {
-        let socket = self.dir.join(layout::RUN).join("bus");
         let services = self.dir.join("dbus-services");
         fs::create_dir_all(&services)?;
-        let config = self.dir.join("dbus.conf");
+        // A GNOME session's bus starts the services the system installs, as a desktop session's
+        // does: GNOME Shell's notification service among them, which the shell asks the bus to
+        // start (`docs/bench.md`). The other kinds' buses start only the Bench's own.
+        let system_services = match self.kind {
+            Kind::Gnome => "\n  <standard_session_servicedirs/>",
+            Kind::X11 | Kind::Sway => "",
+        };
+        // Its socket is where a program looks for the session bus without being told:
+        // `$XDG_RUNTIME_DIR/bus`.
+        let address = self.start_dbus(
+            "dbus",
+            "session",
+            "bus",
+            &format!(
+                "\n  <servicedir>{}</servicedir>{system_services}",
+                services.display()
+            ),
+        )?;
+        self.bus = address.clone();
+        self.set_env("DBUS_SESSION_BUS_ADDRESS", address);
+        Ok(())
+    }
+
+    /// Starts an empty system bus of the Bench's own, for a session that does not start without
+    /// one, as GNOME Shell does not: a container has none, and the machine's, where there is one,
+    /// stays out of reach.
+    fn start_system_bus(&mut self) -> Result<()> {
+        let address = self.start_dbus("system-bus", "system", "system-bus", "")?;
+        self.set_env("DBUS_SYSTEM_BUS_ADDRESS", address);
+        Ok(())
+    }
+
+    /// Starts a bus of `kind` (`session` or `system`) under `name`, listening on `socket` in the
+    /// Bench's runtime directory, with `extra` in its configuration, and returns its address once
+    /// it answers.
+    fn start_dbus(&mut self, name: &str, kind: &str, socket: &str, extra: &str) -> Result<String> {
+        let socket = self.dir.join(layout::RUN).join(socket);
+        let config = self.dir.join(format!("{name}.conf"));
         fs::write(
             &config,
             format!(
                 r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
-  <type>session</type>
+  <type>{kind}</type>
   <keep_umask/>
   <listen>unix:path={socket}</listen>
-  <auth>EXTERNAL</auth>
-  <servicedir>{services}</servicedir>
+  <auth>EXTERNAL</auth>{extra}
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
     <allow eavesdrop="true"/>
@@ -485,23 +697,19 @@ impl Bench {
 </busconfig>
 "#,
                 socket = socket.display(),
-                services = services.display()
             ),
         )?;
         let arg = OsString::from(format!("--config-file={}", config.display()));
         self.spawn(
-            "dbus",
+            name,
             "dbus-daemon",
             &[arg.as_os_str(), OsStr::new("--nofork")],
             Stdio::null(),
         )?;
-        wait_for("the session bus", START_TIMEOUT, || {
+        wait_for(&format!("the {kind} bus"), START_TIMEOUT, || {
             connectable_unix(&socket)
         })?;
-        self.bus = format!("unix:path={}", socket.display());
-        let bus = self.bus.clone();
-        self.set_env("DBUS_SESSION_BUS_ADDRESS", bus);
-        Ok(())
+        Ok(format!("unix:path={}", socket.display()))
     }
 
     /// The X server's arguments: Xvfb's, or Xvnc's listening on `vnc` when one is given.
@@ -697,6 +905,138 @@ impl Bench {
         Ok(())
     }
 
+    /// Starts GNOME Shell headless, with a virtual monitor of the Bench's size, in the session the
+    /// distribution logs into, and waits for what that session has once it runs: its Xwayland
+    /// display, its notification service, the settings daemon of its X display and, where the
+    /// session has one, its tray.
+    fn start_gnome(&mut self, options: &Options) -> Result<()> {
+        let session = GnomeSession::installed();
+        // As the display manager and gnome-session set them for a GNOME session on Wayland before
+        // the shell starts; the shell's displays come once it runs.
+        let names = [
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("XDG_CURRENT_DESKTOP", session.desktop),
+            ("XDG_SESSION_DESKTOP", session.name),
+            ("DESKTOP_SESSION", session.name),
+            ("GNOME_SHELL_SESSION_MODE", session.mode),
+        ];
+        for (name, value) in names {
+            self.set_env(name, value);
+        }
+        let bus = zbus::blocking::connection::Builder::address(self.bus.as_str())?.build()?;
+        let bus = zbus::blocking::fdo::DBusProxy::new(&bus)?;
+        // The services the bus starts get the session's environment, as gnome-session gives it to
+        // the bus before it starts the shell.
+        self.update_activation_environment(&bus, &names.map(|(name, _)| name))?;
+        x11_unix_dir()?;
+        // GNOME Shell tells systemd that it is ready, once its extensions are enabled, through the
+        // socket NOTIFY_SOCKET names: here, one of the Bench's.
+        let ready_socket = self.dir.join(layout::RUN).join("shell-ready");
+        let ready = std::os::unix::net::UnixDatagram::bind(&ready_socket)?;
+        ready.set_nonblocking(true)?;
+        let (w, h) = options.size;
+        let monitor = OsString::from(format!("{w}x{h}"));
+        let mode = OsString::from(format!("--mode={}", session.mode));
+        self.spawn_with(
+            "gnome-shell",
+            "gnome-shell",
+            &[
+                OsStr::new("--headless"),
+                OsStr::new("--virtual-monitor"),
+                &monitor,
+                OsStr::new("--wayland-display"),
+                OsStr::new(GNOME_WAYLAND_DISPLAY),
+                &mode,
+            ],
+            Stdio::null(),
+            &[("NOTIFY_SOCKET", ready_socket.as_os_str())],
+        )?;
+        let mut is_ready = false;
+        wait_for("GNOME Shell to be ready", GNOME_START_TIMEOUT, || {
+            is_ready = is_ready || said_ready(&ready);
+            is_ready || self.ended("gnome-shell")
+        })?;
+        if !is_ready {
+            return err("gnome-shell ended before it was ready");
+        }
+        // mutter starts Xwayland with the display and the authority file for the session's X
+        // clients on its command line.
+        let shell = self.child_id("gnome-shell")?;
+        let mut xwayland = None;
+        wait_for("GNOME Shell's Xwayland", START_TIMEOUT, || {
+            xwayland = xwayland_of(shell);
+            xwayland.is_some()
+        })?;
+        let (display, authority) = xwayland.unwrap_or_default();
+        self.display = display.clone();
+        self.set_env("DISPLAY", display);
+        self.set_env("WAYLAND_DISPLAY", GNOME_WAYLAND_DISPLAY);
+        let mut shared = vec!["DISPLAY", "WAYLAND_DISPLAY"];
+        if let Some(authority) = authority {
+            self.set_env("XAUTHORITY", authority);
+            shared.push("XAUTHORITY");
+        }
+        let wayland = self.dir.join(layout::RUN).join(GNOME_WAYLAND_DISPLAY);
+        wait_for("Xwayland and the Wayland display", START_TIMEOUT, || {
+            connectable_unix(&x_socket(&self.display)) && connectable_unix(&wayland)
+        })?;
+        self.update_activation_environment(&bus, &shared)?;
+        // The desktop's own services, which the shell started: its notification service, which
+        // the bus starts at the shell's asking, and the tray of its AppIndicator extension.
+        let mut names = vec![fakes::notifications::NAME];
+        if session.tray {
+            names.push(fakes::sni::WATCHER);
+        }
+        // And the settings daemon of the X display, which the session starts once Xwayland runs:
+        // X clients read the desktop's settings from it, as XSETTINGS and as X resources such as
+        // `Xft.dpi`. It is ready once it owns its name, as systemd tells for its unit.
+        let xsettings = XSETTINGS_DAEMON.iter().find(|p| Path::new(p).is_file());
+        if let Some(program) = xsettings {
+            self.spawn("gsd-xsettings", program, &[], Stdio::null())?;
+            names.push(XSETTINGS_NAME);
+        }
+        for name in names {
+            wait_for(&format!("{name} on the session bus"), START_TIMEOUT, || {
+                zbus::names::BusName::try_from(name)
+                    .ok()
+                    .and_then(|name| bus.name_has_owner(name).ok())
+                    .unwrap_or(false)
+            })?;
+        }
+        // And the settings serve the display, which a client that starts at once reads.
+        if xsettings.is_some() {
+            wait_for("XSETTINGS on the display", START_TIMEOUT, || {
+                x11::screen_selection_owned(&self.display, "_XSETTINGS_S").unwrap_or(false)
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Gives the services the session bus starts from now on the Bench's value of each of
+    /// `names`, as a desktop session does for its own (`UpdateActivationEnvironment`).
+    fn update_activation_environment(
+        &self,
+        bus: &zbus::blocking::fdo::DBusProxy<'_>,
+        names: &[&str],
+    ) -> Result<()> {
+        let mut environment = std::collections::HashMap::new();
+        for name in names {
+            if let Some(value) = self.var(name).and_then(OsStr::to_str) {
+                environment.insert(*name, value);
+            }
+        }
+        Ok(bus.update_activation_environment(environment)?)
+    }
+
+    /// The process id of the Bench's own program started under `name`.
+    fn child_id(&self, name: &str) -> Result<u32> {
+        self.children
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, child)| child.id())
+            .ok_or_else(|| Error(format!("the Bench started no {name}")))
+    }
+
     /// Starts wayvnc on `asked`, or on a free port of the loopback interface. A free port is free
     /// when it is chosen, but another program can take it before wayvnc listens, which then ends
     /// at once: it is tried again on another port. A port that was asked for is tried once.
@@ -835,9 +1175,8 @@ impl Bench {
     /// already be another Bench's, whose windows a look would find.
     fn display_lives(&self) -> Result<()> {
         let ended = self.ended_programs();
-        let server = ended
-            .iter()
-            .any(|e| e.starts_with("x ended") || e.starts_with("sway ended"));
+        let server_ended = format!("{} ended", self.kind.display_program());
+        let server = ended.iter().any(|e| e.starts_with(&server_ended));
         if server {
             return err(format!(
                 "the Bench's display is gone: of the Bench's programs, {}",
@@ -872,7 +1211,7 @@ impl Bench {
         &self.bus
     }
 
-    /// The compositor's IPC socket (i3's or sway's).
+    /// The compositor's IPC socket (i3's or sway's); empty in a GNOME Bench, which has none.
     pub fn ipc(&self) -> &Path {
         &self.ipc
     }
@@ -908,11 +1247,13 @@ impl Bench {
         cmd
     }
 
-    /// Runs the compositor's message tool (`i3-msg` or `swaymsg`) with `args`.
+    /// Runs the compositor's message tool (`i3-msg` or `swaymsg`) with `args`. GNOME Shell has
+    /// none: a GNOME Bench fails.
     pub fn msg(&self, args: &[&str]) -> Result<Output> {
         let tool = match self.kind {
             Kind::X11 => "i3-msg",
             Kind::Sway => "swaymsg",
+            Kind::Gnome => return err("GNOME Shell has no message tool"),
         };
         Ok(self
             .command(tool)
@@ -995,8 +1336,22 @@ impl Bench {
         }
     }
 
+    /// Fails when the Bench's desktop has the real service that `fake` stands in for, as a GNOME
+    /// Bench has: the fake would compete with it.
+    fn refuse_desktop_service(&self, fake: Fake) -> Result<()> {
+        if self.kind.desktop_services().contains(&fake) {
+            return err(format!(
+                "a {} Bench has its desktop's own service, not the fake {}",
+                self.kind.name(),
+                fake.name()
+            ));
+        }
+        Ok(())
+    }
+
     /// Starts an XEmbed tray, as a panel that starts would.
     pub fn start_xembed(&mut self) -> Result<()> {
+        self.refuse_desktop_service(Fake::XEmbed)?;
         if self.xembed.is_none() {
             let recorder = Recorder::create(&self.dir.join(layout::REC).join("xembed.jsonl"))?;
             self.xembed = Some(XEmbedTray::start(&self.display, recorder)?);
@@ -1007,6 +1362,7 @@ impl Bench {
     /// Starts an XEmbed tray that takes the selection from the one that holds it, as a panel that
     /// starts after another tray does. Fails while the Bench's own tray runs.
     pub fn take_over_xembed(&mut self) -> Result<()> {
+        self.refuse_desktop_service(Fake::XEmbed)?;
         if self.xembed.is_some() {
             return err("the Bench's XEmbed tray runs already");
         }
@@ -1042,6 +1398,7 @@ impl Bench {
     /// Starts a StatusNotifierItem watcher that no host has registered with, as a desktop's
     /// watcher service is while no panel shows items. Stopped like the host, with `stop_sni`.
     pub fn start_sni_without_host(&mut self) -> Result<()> {
+        self.refuse_desktop_service(Fake::Sni)?;
         if self.sni.is_none() {
             let recorder = Recorder::create(&self.dir.join(layout::REC).join("sni.jsonl"))?;
             self.sni = Some(SniHost::start_with(&self.bus, recorder, false)?);
@@ -1051,6 +1408,7 @@ impl Bench {
 
     /// Starts a StatusNotifierItem host, as a panel that starts would.
     pub fn start_sni(&mut self) -> Result<()> {
+        self.refuse_desktop_service(Fake::Sni)?;
         if self.sni.is_none() {
             let recorder = Recorder::create(&self.dir.join(layout::REC).join("sni.jsonl"))?;
             self.sni = Some(SniHost::start(&self.bus, recorder)?);

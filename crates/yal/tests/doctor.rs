@@ -180,12 +180,12 @@ impl Fixture {
 /// their result is not asserted here; a container test proves both of their results.
 #[test]
 fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
-    for kind in Kind::ALL {
+    for kind in [Kind::X11, Kind::Sway] {
         let f = Fixture::new(&Options::new(kind));
         let run = f.doctor();
         let skipped = match kind {
             Kind::X11 => "host/xwayland",
-            Kind::Sway => "host/display",
+            Kind::Sway | Kind::Gnome => "host/display",
         };
         for code in HOST {
             if code == "host/fonts" {
@@ -273,7 +273,9 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
         }
         match kind {
             Kind::X11 => assert_result(&run, "host/xwayland", "skipped", "not a Wayland session"),
-            Kind::Sway => assert_result(&run, "host/xwayland", "passed", "XWayland answers"),
+            Kind::Sway | Kind::Gnome => {
+                assert_result(&run, "host/xwayland", "passed", "XWayland answers");
+            }
         }
         assert_result(
             &run,

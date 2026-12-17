@@ -1,7 +1,7 @@
 //! `yal-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! yal-bench run --kind x11|sway [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
+//! yal-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
 //! yal-bench windows
 //! ```
 //!
@@ -29,7 +29,7 @@ use std::time::Duration;
 use bench::{Bench, Fake, Kind, Options};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-const USAGE: &str = "usage: yal-bench run --kind x11|sway [--vnc | --vnc-on ADDRESS:PORT] \
+const USAGE: &str = "usage: yal-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
 [--without FAKE,...] [-- COMMAND ARGS...]
        yal-bench windows
 fakes: notifications, sni, xembed, opener, http";

@@ -10,16 +10,21 @@ own session.
 |---|---|---|---|
 | `x11` | `Xvfb` (`Xvnc` with VNC) | i3 | X11 clients run directly. |
 | `sway` | sway's XWayland | headless sway (`WLR_BACKENDS=headless`, pixman renderer) | `wayvnc` with VNC. |
+| `gnome` | GNOME Shell's Xwayland | headless GNOME Shell (`--headless --virtual-monitor`), in the distribution's own session | The desktop's own notification service and tray, not the fakes; no VNC (see below). |
 
 Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc
 dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
 `xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
 `tauri-driver` (`cargo install tauri-driver --locked`); typing through input methods
-(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`.
+(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME Bench needs
+GNOME Shell as a desktop installation brings it, so it runs in a desktop image
+(`docs/fresh-install.md`) rather than in the check container.
 
 ## Fakes
 
-Each Bench carries fakes that record what they receive; each can be switched off.
+Each Bench carries fakes that record what they receive; each can be switched off. A GNOME Bench
+carries only `opener` and `http`: its desktop has the real notification service and tray, and it
+refuses the fakes of those (`Kind::desktop_services`).
 
 | Fake | Stands in for | Recording |
 |---|---|---|
@@ -92,6 +97,76 @@ uses. A bare port is published on every interface of the Host; nothing asks for 
 
 ```bash
 YAL_CHECK_VNC=5900 YAL_CHECK_VNC_WEB=6080 scripts/check-in-container cargo test -p yal --test session
+```
+
+## The GNOME Bench
+
+A GNOME Bench plays a GNOME session on Wayland, headless. With the Bench's home, runtime folder and
+session bus, it runs
+
+```text
+gnome-shell --headless --virtual-monitor 1280x800 --wayland-display wayland-0 --mode=MODE
+```
+
+in the session the distribution logs into: Ubuntu's where its session mode is installed
+(`/usr/share/gnome-shell/modes/ubuntu.json`), with its dock, desktop icons and AppIndicator
+extensions, as mode `ubuntu` with `XDG_CURRENT_DESKTOP=ubuntu:GNOME` and `XDG_SESSION_DESKTOP`,
+`DESKTOP_SESSION` and `GNOME_SHELL_SESSION_MODE` set to `ubuntu`; GNOME's own elsewhere, as mode
+`user` with `GNOME` and `gnome`, which has no tray. `XDG_SESSION_TYPE` is `wayland` and
+`WAYLAND_DISPLAY` is `wayland-0`; `DISPLAY` and `XAUTHORITY` are those of the Xwayland that mutter
+starts for the session's X clients, read from its command line (`Xwayland :0 -rootless ... -auth
+FILE ...`). mutter draws with no GPU (`Created surfaceless renderer without GPU`). Once Xwayland
+answers, the Bench starts the settings daemon of the X display, `gsd-xsettings`, as the session
+does: X clients read the desktop's settings from it, as XSETTINGS and as X resources such as
+`Xft.dpi`.
+
+The Bench is ready when GNOME Shell says so as it says it to systemd, `READY=1` on the socket
+`NOTIFY_SOCKET` names (here one of the Bench's), which it does once its extensions are enabled,
+about a second after its start; when its displays answer; when the desktop's own services own
+their names on the session bus: GNOME Shell's notification service `org.freedesktop.Notifications`,
+the settings daemon `org.gnome.SettingsDaemon.XSettings` and, in Ubuntu's session, the AppIndicator
+extension `org.kde.StatusNotifierWatcher`; and when the settings daemon holds the display's
+`_XSETTINGS_S0`, so that an X client that starts at once reads the desktop's settings.
+
+Ubuntu's AppIndicator extension, in GNOME Shell's own process, is also an XEmbed tray: it holds the
+display's `_NET_SYSTEM_TRAY_S0`, so an XEmbed icon such as Wine's docks there, and yal's Tray
+bridge stays out of the way (ADR 0007). GNOME's own session has neither: no StatusNotifierItem
+watcher, no XEmbed tray.
+
+A GNOME session needs three things a container lacks, which the Bench gives it:
+
+- A system bus. GNOME Shell 42 does not start without one: its first use of it throws (`Could not
+  connect: No such file or directory`) and the shell ends within a second. The Bench gives the
+  session an empty one of its own (`DBUS_SYSTEM_BUS_ADDRESS`), so the machine's stays out of reach;
+  logind, UPower, NetworkManager, AccountsService and polkit are missing, and the shell's
+  indicators for them stay empty.
+- A session bus that starts the services the system installs (`<standard_session_servicedirs/>`),
+  as a desktop session's does. GNOME Shell 42 serves notifications from a process of its own,
+  `gjs /usr/share/gnome-shell/org.gnome.Shell.Notifications`, which the shell asks the bus to
+  start; on a bus that starts only the Bench's own services, as the other kinds' do, there is no
+  notification service at all. The bus is given the session's variables for the services it
+  starts, as gnome-session gives them (`UpdateActivationEnvironment`). It starts some twenty of
+  them as the shell starts: the calendar server and Evolution's data server, GNOME Online
+  Accounts, the gvfs volume monitors, dconf, the accessibility bus among them.
+- `/tmp/.X11-unix`, writable by all with the sticky bit. Without it mutter makes the directory
+  without those permissions and then refuses it (`Failed to start X Wayland: Directory
+  "/tmp/.X11-unix" is not writable`), which ends the shell.
+
+A GNOME Bench has no VNC server, so it can be neither watched nor attached to; no message tool
+(`msg` fails, `ipc` is empty): GNOME Shell takes no commands but through its D-Bus interfaces; no
+configuration lines (`compositor`); and the fakes `notifications`, `sni` and `xembed` refuse to
+start in it, at its start or later. It runs no gnome-session, and of the settings daemons
+gnome-session starts, only `gsd-xsettings`. GNOME Shell starts `ibus-daemon` itself, whose
+`ibus-x11` and `ibus-extension-gtk3` are X clients with windows of their own.
+
+GNOME Shell comes with a desktop installation, so the GNOME Bench's tests
+(`crates/bench/tests/gnome.rs`) are ignored in the check container. `scripts/check-gnome-bench`
+builds them as a static program in the check container and runs them in a new container of Ubuntu
+22.04's desktop image (`docs/fresh-install.md`), whose default desktop is GNOME 42 with Ubuntu's
+AppIndicator extension:
+
+```bash
+scripts/check-gnome-bench
 ```
 
 ## Languages
@@ -185,4 +260,8 @@ each Bench holds a lock on its directory for as long as it lives.
   directories. A program that deliberately connects to another session's socket by path can still
   reach it; Benches are a safety net for tests, not a security boundary.
 - X server sockets live in `/tmp/.X11-unix`, as for any X server; display numbers are chosen by the
-  server, so Benches can run side by side.
+  server, so Benches can run side by side. mutter takes two for each GNOME Bench: one for the
+  session's X clients and one for the programs it starts itself.
+- A GNOME Bench runs no gnome-session and has an empty system bus (see above): what needs logind,
+  UPower, NetworkManager, AccountsService or polkit does not work in it, and of gnome-session's
+  settings daemons only `gsd-xsettings` runs.

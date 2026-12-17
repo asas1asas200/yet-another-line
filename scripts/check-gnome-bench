@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs the tests of the GNOME Bench (crates/bench/tests/gnome.rs, docs/bench.md) where GNOME Shell
+# is: in a new container of Ubuntu 22.04's desktop image (container/desktop/images), whose default
+# desktop is GNOME with Ubuntu's AppIndicator extension. The tests are built in the check container
+# as a static program, which runs on any distribution, and run in the desktop image with the
+# checkout mounted read-only at its own path, where the program finds `yal-bench`.
+#
+#   scripts/check-gnome-bench
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+DISTRIBUTION=ubuntu-22.04
+
+if [ "${1:-}" = --here ]; then
+    image=$(scripts/build-desktop-image "$DISTRIBUTION")
+    built=$(cargo test --locked --no-run -p yal-bench --test gnome \
+        --target x86_64-unknown-linux-musl --message-format json)
+    program=$(printf '%s\n' "$built" | grep '"kind":\["test"\]' |
+        sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')
+    if [ -z "$program" ] || [ ! -x "$program" ]; then
+        echo "The GNOME Bench's tests were not built" >&2
+        exit 1
+    fi
+    # The image's entry point runs the program as this user (container/desktop/). The container has
+    # no network: the Bench's own HTTP server listens on the loopback interface.
+    exec docker run --rm --init --network none --shm-size 1g \
+        --env "YAL_UID=$(id -u)" --env "YAL_GID=$(id -g)" \
+        --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
+        "$image" "$program" --include-ignored --test-threads 1
+fi
+exec scripts/check-in-container scripts/check-gnome-bench --here

@@ -120,6 +120,19 @@ pub fn clipboard_text(display: &str, wait: std::time::Duration) -> Result<Option
     Ok(None)
 }
 
+/// Whether a client owns the selection of the display's screen named `prefix` and the screen's
+/// number, such as a settings daemon's `_XSETTINGS_S0` or a tray's `_NET_SYSTEM_TRAY_S0`.
+pub fn screen_selection_owned(display: &str, prefix: &str) -> Result<bool> {
+    let (conn, screen) = x11rb::connect(Some(display))?;
+    // An atom no program has made yet names a selection nobody owns; asking does not make it.
+    let name = format!("{prefix}{screen}");
+    let selection = conn.intern_atom(true, name.as_bytes())?.reply()?.atom;
+    if selection == x11rb::NONE {
+        return Ok(false);
+    }
+    Ok(conn.get_selection_owner(selection)?.reply()?.owner != x11rb::NONE)
+}
+
 /// The size of the display's first screen.
 pub fn screen_size(display: &str) -> Result<(u32, u32)> {
     let conn = connect(display)?;
