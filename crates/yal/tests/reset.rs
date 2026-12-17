@@ -5,6 +5,9 @@
 //!   Runtime changed and one of Wine's programs gone from the Prefix, a Provisioning leaves and a
 //!   Repair puts back. Repair runs the installer kept since the install, or one downloaded anew
 //!   once the application has updated itself.
+//! - Repair clears what a plug-in download that did not finish left, a plug-in recorded with a
+//!   folder that holds no file, after it keeps a copy of the settings file, and leaves every
+//!   plug-in with a file and every other byte of the application's data as they were.
 //! - Reinstall removes the program folder and installs again with the installer downloaded anew,
 //!   and the data folder, with a marker planted in it, is the same byte for byte.
 //! - Wipe removes yal's places but the settings, a downloaded font and the Environment's font
@@ -304,6 +307,86 @@ fn repair_runs_the_kept_installer_unless_the_application_has_updated_itself() {
         "the installer was not downloaded anew"
     );
     assert_all_satisfied(&f, "a Repair after an update");
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn repair_clears_what_a_plugin_download_that_did_not_finish_left_and_nothing_else() {
+    let f = Fixture::new(Kind::X11);
+    f.succeed(&["provision"]);
+    // What LINE leaves of a download that did not finish, laid out as the Stand-in's profile says:
+    // a plug-in recorded with a folder that holds no file, beside one fully fetched; and the rest
+    // of the application's data.
+    let plugin = data(&f).join("plugin");
+    fs::create_dir_all(plugin.join("Call/1.0.0.940")).expect("an empty plug-in folder");
+    fs::create_dir_all(plugin.join("Media/1.2.0.671")).expect("a plug-in folder");
+    fs::write(plugin.join("Media/1.2.0.671/media.dll"), "fetched").expect("a plug-in");
+    fs::write(plugin.join("plugin.bin"), [1u8, 2, 3]).expect("a file beside");
+    fs::create_dir_all(data(&f).join("chats")).expect("a data folder");
+    fs::write(data(&f).join("chats/one.db"), "a chat").expect("a file");
+    let settings = data(&f).join("stand-in.ini");
+    let before = "[global]\r\nexecuted_plugin_version_Call=1.0.0.940\r\n\
+                  executed_plugin_version_Media=1.2.0.671\r\nother=1\r\n\
+                  [account]\r\nexecuted_plugin_version_Call=keep\r\n";
+    fs::write(&settings, before).expect("the settings file");
+    let kept = |digests: Vec<(String, String)>| -> Vec<(String, String)> {
+        digests
+            .into_iter()
+            .filter(|(name, _)| name != "stand-in.ini")
+            .collect()
+    };
+    let others = kept(digests(&data(&f)));
+
+    let run = f.succeed(&["reset", "repair"]);
+    let records = run.of_kind("reset");
+    assert_eq!(
+        get(records[0], "removes"),
+        "stale-plugins",
+        "{}",
+        run.stdout
+    );
+    let cleared: Vec<_> = records
+        .iter()
+        .filter(|r| get(r, "state") == "cleared")
+        .collect();
+    assert_eq!(cleared.len(), 1, "{}", run.stdout);
+    assert_eq!(get(cleared[0], "plugin"), "Call");
+    assert_eq!(get(records.last().expect("done"), "state"), "done");
+    // The record is gone, every other byte is as it was, and the copy is of the file as it was.
+    assert_eq!(
+        fs::read_to_string(&settings).expect("the settings file"),
+        "[global]\r\nexecuted_plugin_version_Media=1.2.0.671\r\nother=1\r\n\
+         [account]\r\nexecuted_plugin_version_Call=keep\r\n"
+    );
+    let backup = PathBuf::from(get(cleared[0], "backup"));
+    assert!(
+        backup.starts_with(environment(&f).join("backups")),
+        "{backup:?}"
+    );
+    assert_eq!(fs::read_to_string(&backup).expect("the copy"), before);
+    // The empty folders are gone; every file of the data folder is as it was.
+    assert!(
+        !plugin.join("Call").exists(),
+        "the empty plug-in folder stayed"
+    );
+    assert_eq!(
+        kept(digests(&data(&f))),
+        others,
+        "the application's data changed"
+    );
+    assert_all_satisfied(&f, "a Repair that cleared a plug-in");
+
+    // Nothing is left to clear: a second Repair keeps no copy and changes nothing.
+    let after = fs::read(&settings).expect("the settings file");
+    let again = f.succeed(&["reset", "repair"]);
+    assert!(!again.stdout.contains("state=cleared"), "{}", again.stdout);
+    assert_eq!(fs::read(&settings).expect("the settings file"), after);
+    assert_eq!(
+        fs::read_dir(environment(&f).join("backups"))
+            .expect("the copies")
+            .count(),
+        1
+    );
     f.bench.stop().expect("the Bench stops");
 }
 

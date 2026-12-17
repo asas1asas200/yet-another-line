@@ -124,7 +124,8 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<FontsCommand>,
     },
-    /// Fix a broken setup: `repair` applies every Provisioning step again and removes nothing;
+    /// Fix a broken setup: `repair` applies every Provisioning step again and removes nothing but
+    /// what a plug-in download that did not finish left;
     /// `reinstall` replaces the application's program files and keeps its data; `wipe` removes
     /// everything yal put on the machine, the settings only with `--settings`.
     Reset {

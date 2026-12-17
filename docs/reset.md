@@ -13,7 +13,7 @@ yal reset wipe --settings
 
 | Level | Keeps | Removes |
 |---|---|---|
-| `repair` | everything | nothing: it applies every Provisioning step again, whatever its check says |
+| `repair` | everything but what a plug-in download that did not finish left | that alone, after a copy of the settings file it changes is kept; it applies every Provisioning step again, whatever its check says |
 | `reinstall` | the application's data, the settings, the Runtimes, the other downloads, the logs and the window's data | the application's program files and the kept installer; it installs the application again with the installer downloaded anew |
 | `wipe` | the settings | everything else yal put on the machine |
 | `wipe --settings` | nothing | everything yal put on the machine |
@@ -26,7 +26,8 @@ parts:
 |---|---|
 | `environments` | the Environments, each with its Prefix, fonts and caches |
 | `application` | the application's program files and the record of its install |
-| `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history |
+| `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history, all but `stale-plugins` |
+| `stale-plugins` | in the application's data, what a download of a plug-in the application fetches by itself left when it did not finish: the plug-in's record in its settings file, and its folders that hold no file (`plugins` of its App profile) |
 | `installer` | the installer kept since the install |
 | `downloads` | the other files yal downloaded and keeps: a Runtime's archive, the compatibility list |
 | `runtimes` | the Managed runtimes |
@@ -74,7 +75,20 @@ made ready, beyond what its check looks at:
 - LINE's step: the Runtime is signed when it is not, and the certificate is trusted in the Prefix
   again.
 
-Nothing is removed.
+Nothing else is removed. Before the steps, with the application stopped, Repair clears what a
+plug-in download that did not finish left (ticket 40). LINE downloads its call and media plug-ins by
+itself, a while after its first start, and records the version it last ran of each in its settings
+file (`LINE.ini`); a download that did not finish leaves the version recorded with a folder that
+holds no file, LINE then never fetches that plug-in again, and a call ends in "Unable to download
+plug in". For each recorded version whose folder is not there or holds no file, Repair keeps a copy
+of the settings file as it was in the Environment's `backups` folder
+(`backups/LINE.ini.<time>`), removes the record from it, every other byte as it was, and removes the
+version's folder and the plug-in's when they hold no file. LINE 26.7.0.4043 fetched its plug-ins
+again at its next start once the same was done by hand; after a Repair it was not yet seen. A plug-in with a file in its folder is left as it is, and so is the rest of
+the application's data. Each plug-in cleared is said in a `reset` record with `plugin`,
+`state=cleared` and `backup`, the copy's path (`docs/records.md`). The App profile says where the
+plug-ins and their records are (`plugins`, `docs/app-profile.md`); an application without plug-ins
+has nothing cleared. A copy stays until a Wipe removes the Environment.
 
 ## Reinstall
 

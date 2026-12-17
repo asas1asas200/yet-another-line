@@ -632,7 +632,7 @@
       "working": "Resetting…",
       "repair": {
         "title": "Repair",
-        "text": "Applies every installation step again and removes nothing.",
+        "text": "Applies every installation step again. It removes only what an unfinished plug-in download left.",
         "button": "Repair",
         "stopButton": "Stop and repair",
         "done": "Repaired."

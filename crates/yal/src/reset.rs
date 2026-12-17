@@ -1,5 +1,6 @@
 //! Reset levels (ticket 30): a broken setup fixed at the cost it deserves. Repair applies every
-//! Provisioning step again, forcing what it can, and removes nothing; Reinstall replaces the
+//! Provisioning step again, forcing what it can, and removes nothing but what a plug-in download
+//! that did not finish left (ticket 40); Reinstall replaces the
 //! application's program files and keeps its data, so its user stays logged in; Wipe removes
 //! everything yal put on the machine, the settings too when asked. Each is a `yal reset` level and a
 //! button in the Launcher window's Maintenance tab, and each says beforehand what it keeps and what
@@ -46,24 +47,24 @@ impl Level {
     /// downloads but the kept installer, `environments` the Environments but the application's
     /// program files and data, which have names of their own.
     pub fn plan(self, settings: bool) -> (&'static str, &'static str) {
-        const WIPED: &str = "environments,application,app-data,installer,downloads,runtimes,\
-                             yal-files,logs,runtime-files,window";
+        const WIPED: &str = "environments,application,app-data,stale-plugins,installer,downloads,\
+                             runtimes,yal-files,logs,runtime-files,window";
         match (self, settings) {
             (Level::Repair, _) => (
                 "environments,application,app-data,installer,downloads,runtimes,yal-files,\
                  settings,logs,runtime-files,window",
-                "",
+                "stale-plugins",
             ),
             (Level::Reinstall, _) => (
-                "environments,app-data,downloads,runtimes,yal-files,settings,logs,runtime-files,\
-                 window",
+                "environments,app-data,stale-plugins,downloads,runtimes,yal-files,settings,logs,\
+                 runtime-files,window",
                 "application,installer",
             ),
             (Level::Wipe, false) => ("settings", WIPED),
             (Level::Wipe, true) => (
                 "",
-                "environments,application,app-data,installer,downloads,runtimes,yal-files,logs,\
-                 runtime-files,window,settings",
+                "environments,application,app-data,stale-plugins,installer,downloads,runtimes,\
+                 yal-files,logs,runtime-files,window,settings",
             ),
         }
     }
@@ -580,8 +581,8 @@ mod tests {
             names
         };
         let every = names(
-            "environments,application,app-data,installer,downloads,runtimes,yal-files,settings,\
-             logs,runtime-files,window",
+            "environments,application,app-data,stale-plugins,installer,downloads,runtimes,\
+             yal-files,settings,logs,runtime-files,window",
         );
         for level in [Level::Repair, Level::Reinstall, Level::Wipe] {
             for settings in [false, true] {
@@ -593,7 +594,7 @@ mod tests {
                 assert_eq!(both, every, "{level:?} {settings}");
             }
         }
-        assert_eq!(names(Level::Repair.plan(false).1), Vec::<String>::new());
+        assert_eq!(names(Level::Repair.plan(false).1), ["stale-plugins"]);
         assert_eq!(
             names(Level::Reinstall.plan(false).1),
             ["application", "installer"]

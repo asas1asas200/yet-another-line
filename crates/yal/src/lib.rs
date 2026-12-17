@@ -28,6 +28,7 @@ pub mod notify;
 pub mod out;
 pub mod paths;
 pub mod places;
+pub mod plugins;
 pub mod popups;
 pub mod procs;
 pub mod profile;

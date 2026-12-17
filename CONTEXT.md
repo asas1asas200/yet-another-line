@@ -143,7 +143,8 @@ Maintenance tab (`docs/report.md`).
 Data published by the project that says which LINE versions work with which Runtimes.
 
 **Repair**:
-The reset level that re-applies Provisioning and keeps everything else.
+The reset level that re-applies Provisioning and keeps everything else, but for what a plug-in
+download of LINE's that did not finish left, which it clears after keeping a copy.
 
 **Reinstall**:
 The reset level that replaces LINE's program files and keeps the user's LINE data.

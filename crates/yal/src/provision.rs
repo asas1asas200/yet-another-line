@@ -1622,9 +1622,22 @@ pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
 }
 
 /// Repair (ticket 30): Provisioning with every step applied, whatever its check says, and checked
-/// after it as always. Everything else is kept.
+/// after it as always. Everything else is kept, but what a plug-in download that did not finish
+/// left (ticket 40).
 pub fn repair(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
-    provision_when(paths, name, out, WhenRunning::Refuse, Applies::Every, None)
+    // What a plug-in download that did not finish left, with the application stopped: it would
+    // keep the application from ever fetching that plug-in again (`crate::plugins`).
+    let clear_stale_plugins = |cx: &Context<'_>, out: &mut Out| -> Result<(), Failure> {
+        crate::plugins::clear_stale(&cx.environment, &cx.profile, out).map(|_| ())
+    };
+    provision_when(
+        paths,
+        name,
+        out,
+        WhenRunning::Refuse,
+        Applies::Every,
+        Some(&clear_stale_plugins),
+    )
 }
 
 /// Reinstall (ticket 30): downloads the installer anew, as the server serves it now, so that one

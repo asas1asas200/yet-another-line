@@ -69,6 +69,18 @@ Popup floated at the bottom right, and the call was answered from it.
 What to do: keep a bar, or gaps, on the output the main window tiles on, so that it does not cover
 the whole monitor (i3: `gaps outer 12`); or answer from the chat with the caller. (Ticket 44.)
 
+## A call ends in "Unable to download plug in"
+
+LINE downloads its call and media plug-ins by itself, a while after its first start (about 255 MB,
+ticket 40). When that download does not finish, LINE keeps the plug-ins recorded as fetched and
+never fetches them again: pressing "Voice call", or opening a photo, shows "Unable to download plug
+in". Seen with LINE 26.7.0.4043; what cut the download short is not known, and a stop in LINE's first
+minute is suspected.
+
+What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repair`. It clears what
+the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
+same made LINE fetch its plug-ins again at its next start.
+
 ## Mail links and files the application opens
 
 A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an
