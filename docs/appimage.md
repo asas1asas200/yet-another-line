@@ -36,9 +36,11 @@ The build runs in two containers.
    the image (`*.inputs.txt`): the build fetches nothing of LINE's.
 2. **Building**, in a container without any network, which the script checks: the frontend, `yal`
    and the Launcher window are compiled, linuxdeploy gathers the window's libraries into an
-   AppDir, `yal-package appdir` checks the AppDir, appimagetool makes the image, and the image
-   must report the version of the commit it was built from (`yal 0.1.0+` and the commit's first
-   12 hexadecimal digits). The build fails at the first step that fails. `yal` and `AppRun` go
+   AppDir, the list of what the AppDir carries is made with its licence texts (below),
+   `yal-package appdir` checks the AppDir, appimagetool makes the image, and the image must report
+   the version of the commit it was built from (`yal 0.1.0+` and the commit's first 12
+   hexadecimal digits) and, in `yal about`, components of every group of the list. The build fails
+   at the first step that fails. `yal` and `AppRun` go
    into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
    which breaks the static `yal`, and it puts an `AppRun` of its own in front of any other once
    the GTK plugin has added its hook, which would change the environment before `yal` records it.
@@ -56,6 +58,35 @@ build says so:
 ```bash
 YAL_COMPATIBILITY_URL=https://example.org/yal/compatibility-1.json scripts/build-appimage
 ```
+
+### What it carries, and under which licences
+
+The build lists every component the image carries, each with its version and licence, in
+`usr/share/yal/components.tsv`, one a line: its group, name, version and licence, separated by
+tabs. `packaging/appimage/components.mjs` makes it from the build's own data:
+
+| Group | What | From |
+|---|---|---|
+| `yal` | The crates `yal` is made of, Rust's standard library, and musl, which the static `yal` links | `cargo metadata` for `x86_64-unknown-linux-musl`: what `yal` reaches through normal dependencies, without the procedural macros and what only they reach, which run in the compiler |
+| `window` | The crates the Launcher window's program is made of, and Rust's standard library | The same for `x86_64-unknown-linux-gnu`, from `yal-launcher` |
+| `frontend` | The npm packages whose code the window's page holds | The frontend's build, which lists the packages of the modules its bundle was made of, and of the helpers Vite puts in it, into `dist-packages.json` (`launcher/bundled-packages.ts`); a module of no known package stops the build |
+| `library` | Ubuntu's packages whose files linuxdeploy and the GTK plugin gathered | dpkg's records in the build container: of the files a package installed under the name of a file of the AppDir, those that are that file, by its bytes, or by its build ID for a program or library, whose library path linuxdeploy changes; then the one at the same path, else the one that shares the most of its path. Its version, and the licences its copyright file names, or a pointer to the file when it is not machine-readable |
+| `image` | The AppImage runtime appimagetool puts in front of the image, and the GTK plugin's hook | The versions `container/Dockerfile` pins |
+
+The licence texts go into the image too, in `usr/share/yal/licences`: each crate's and package's
+licence files from its source, those of its REUSE folder included, or, for one whose source has
+none, the standard text of each licence it names, kept in `packaging/appimage/licences/spdx/`;
+Rust's own for what a program built with it contains (`COPYRIGHT-library.html` and the standard
+library's licences); the AppImage runtime's, with the texts of the libraries linked into it, and the
+GTK plugin's, kept in `packaging/appimage/licences/` with where each came from; musl's, from the
+build container. Every Ubuntu package's copyright file goes in `usr/share/doc`, where linuxdeploy
+puts those of the libraries it gathers. The build fails when a component names no licence or has no
+text, when a file of the AppDir is no package's file and not one of yal's own or a cache the GTK
+plugin makes, or when a package has no copyright file. The list names each Ubuntu package by its
+exact version, whose source is in Ubuntu's archive. `yal about` reports the list (`docs/records.md`), and the Launcher
+window's About tab shows it (`docs/launcher.md`); a yal that runs from no image has none and says
+so. `node --test packaging/appimage/components.test.mjs` tests the list's making, and the check runs
+it.
 
 ### The tools, pinned
 

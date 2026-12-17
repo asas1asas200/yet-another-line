@@ -1,5 +1,7 @@
 node_modules/
 dist/
 dist-test/
+dist-packages.json
+dist-test-packages.json
 test-results/
 playwright-report/

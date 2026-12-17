@@ -15,10 +15,11 @@
 # allowed ones, none of LINE's), the build container's own downloads included, before it fetches
 # the crates and npm packages the lock files name. The second has no network at all: it builds
 # the frontend, yal (static, with musl) and the Launcher window, gathers the window's libraries
-# with linuxdeploy, checks what the image carries (no glibc newer than 2.35, nothing of the Host's
-# graphics stack, no path of the machine that built it, no link out of it, all of it for every
-# user), makes the image with appimagetool, and checks that it reports the version of the commit
-# it was built from. Downloads are kept in target/appimage-cache between builds;
+# with linuxdeploy, lists every component the image carries with its version and licence and puts
+# their licence texts in it (packaging/appimage/components.mjs), checks what the image carries (no
+# glibc newer than 2.35, nothing of the Host's graphics stack, no path of the machine that built
+# it, no link out of it, all of it for every user), makes the image with appimagetool, and checks
+# that it reports the version of the commit it was built from, and the list. Downloads are kept in target/appimage-cache between builds;
 # nothing that was built is. The container steps are this script with --fetch and --build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -92,6 +93,17 @@ case "${1:-}" in
     rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
     install -m 755 "$yal" "$appdir/AppRun"
     install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/yal/start-window"
+    # What the image carries, each component with its version and licence, and their licence
+    # texts (docs/appimage.md): from Cargo's dependency graph of each program for its platform, the
+    # packages the frontend's bundle holds, as its build listed them, and the Ubuntu packages dpkg
+    # names as owners of every other file of the AppDir. A component without a licence, or a file
+    # of no component, fails the build.
+    cargo metadata --locked --offline --format-version 1 \
+        --filter-platform x86_64-unknown-linux-musl >"$ROOT/metadata-yal.json"
+    cargo metadata --locked --offline --format-version 1 \
+        --filter-platform x86_64-unknown-linux-gnu >"$ROOT/metadata-window.json"
+    node packaging/appimage/components.mjs "$appdir" . "$ROOT/metadata-yal.json" \
+        "$ROOT/metadata-window.json" launcher/dist-packages.json
     # Nothing in the image may name a path of the machine that built it: of the containers, of the
     # Host's home or of the checkout. Such a path works there and nowhere else.
     forbid=(--forbid "$ROOT")
@@ -123,6 +135,15 @@ case "${1:-}" in
         exit 1
     fi
     echo "The image fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
+    # It reports what it carries (`yal about`), of every group the list has.
+    about=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$ROOT/out/$name" about)
+    for group in yal window frontend library image; do
+        if ! grep -q "^@@component group=$group " <<<"$about"; then
+            echo "The image lists no component of $group in \`yal about\`" >&2
+            exit 1
+        fi
+    done
+    echo "The image lists $(grep -c '^@@component ' <<<"$about") components"
     exit 0
     ;;
 -*)

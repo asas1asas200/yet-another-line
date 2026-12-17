@@ -63,6 +63,7 @@ part "packaging checks formatting" cargo fmt --manifest-path "$CHECKER" --all --
 part "packaging checks lints" cargo clippy --manifest-path "$CHECKER" --locked --all-targets \
     -- -D warnings
 part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
+part "packaging list tests" node --test packaging/appimage/components.test.mjs
 # The Runtime tests serve archives from a local server; the first run downloads them once.
 part "test assets" scripts/fetch-test-assets
 # yal's test files run each once: those that run the yal the AppImage ships, the static binary,
