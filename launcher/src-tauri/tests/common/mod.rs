@@ -104,6 +104,9 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
         .command(yal)
         .args(["runtime", "update"])
         .env("YAL_ROOT", target_dir().join("test-runtime"))
+        // yal's overlay of the pinned Runtime, as scripts/fetch-test-assets builds it (ADR 0009):
+        // a yal that is not the AppImage finds it only here.
+        .env("YAL_RUNTIME_OVERLAY", assets().join("runtime-overlay"))
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
