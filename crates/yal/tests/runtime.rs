@@ -216,6 +216,17 @@ impl Fixture {
     /// one, that recommends `recommended` and names each of `runtimes` (identifier, checksum and
     /// size) at the Bench's server.
     fn keep_list(&self, recommended: &str, runtimes: &[(&str, &str, u64)], later_by: u64) {
+        self.keep_list_patched(recommended, runtimes, later_by, &[]);
+    }
+
+    /// [`Fixture::keep_list`], with the Runtimes `patched` names marked as patched by yal.
+    fn keep_list_patched(
+        &self,
+        recommended: &str,
+        runtimes: &[(&str, &str, u64)],
+        later_by: u64,
+        patched: &[&str],
+    ) {
         let built_in = yal::compatibility::List::built_in();
         let published = yal::compatibility::Time(built_in.published.0 + later_by).to_string();
         let entries: Vec<serde_json::Value> = runtimes
@@ -223,7 +234,7 @@ impl Fixture {
             .map(|(id, sha256, size)| {
                 serde_json::json!({
                     "id": id, "wine": "9.99-test", "url": format!("https://{HOST}/rt/{id}.tar.xz"),
-                    "sha256": sha256, "size": size, "root": id,
+                    "sha256": sha256, "size": size, "root": id, "patched": patched.contains(id),
                 })
             })
             .collect();
@@ -1464,5 +1475,267 @@ fn what_the_image_carries_is_no_download_for_an_update_or_for_doctor() {
     let plain = needed(&f.yal(&["doctor"]));
     let full = needed(&run_as(&f, &yal, &["doctor"]));
     assert!(plain - full >= 850.0, "plain {plain} MB, full {full} MB");
+    f.bench.stop().unwrap();
+}
+
+/// yal's overlay of a Runtime (ADR 0009): `yal runtime update` puts each file of it in place of the
+/// archive's, keeping the archive's mode, before it records the Runtime's files; an overlay that
+/// is not there, or not the file the manifest names, stops the install and leaves no Runtime.
+#[test]
+fn an_install_puts_the_overlay_in_or_stops_without_it() {
+    let f = Fixture::new();
+    f.publish("patched-1", &good_items("patched-1", noise(4_000)), None);
+    let overlay = f.bench.dir().join("overlay");
+    let file = overlay.join("patched-1/share/data.bin");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let patched = b"the file yal builds in place of the archive's".to_vec();
+    fs::write(&file, &patched).unwrap();
+    let mut manifest = fs::read_to_string(&f.manifest).unwrap();
+    manifest.push_str(&format!(
+        "overlay_source = \"https://{HOST}/src/wine-9.99.tar.xz\"\n\
+         overlay_source_sha256 = \"{}\"\n\n[[runtime.overlay]]\npath = \"share/data.bin\"\n\
+         sha256 = \"{}\"\nsize = {}\n",
+        "0".repeat(64),
+        sha256_of(&file),
+        patched.len()
+    ));
+    fs::write(&f.manifest, manifest).unwrap();
+    let with_overlay = || {
+        let run = Run::from(
+            f.command(&["runtime", "update"])
+                .env("YAL_RUNTIME_OVERLAY", &overlay)
+                .output()
+                .unwrap(),
+        );
+        run.assert_exit_matches_errors();
+        run
+    };
+    let nothing_installed = |what: &str| {
+        assert!(
+            listing(&f.runtimes()).iter().all(|p| p == ".lock"),
+            "{what}: {:?}",
+            listing(&f.runtimes())
+        );
+        assert_eq!(get(&f.status(), "runtime.state"), "missing", "{what}");
+    };
+
+    // Not in an AppImage, and no other folder named: no overlay to put in.
+    let run = f.yal(&["runtime", "update"]);
+    assert_eq!(
+        run.error_codes(),
+        ["runtime/overlay-missing"],
+        "{}",
+        run.stdout
+    );
+    nothing_installed("without an overlay");
+
+    // Another file than the one the manifest names.
+    fs::write(&file, b"another build").unwrap();
+    let run = with_overlay();
+    assert_eq!(
+        run.error_codes(),
+        ["runtime/overlay-mismatch"],
+        "{}",
+        run.stdout
+    );
+    nothing_installed("with another file");
+
+    // The file it names: in place of the archive's, with the archive's mode, and recorded.
+    fs::write(&file, &patched).unwrap();
+    let run = with_overlay();
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let dir = f.runtimes().join("patched-1");
+    let installed = dir.join("share/data.bin");
+    assert_eq!(fs::read(&installed).unwrap(), patched);
+    assert_eq!(
+        fs::metadata(&installed).unwrap().permissions().mode() & 0o7777,
+        0o644
+    );
+    assert_eq!(
+        yal::runtime::seal::verify(&dir),
+        yal::runtime::seal::Verdict::Same
+    );
+    assert_eq!(get(&f.status(), "runtime.state"), "ready");
+    f.bench.stop().unwrap();
+}
+
+/// The update from the plain archive to yal's patched Runtime of it, and the Rollback back
+/// (ADR 0009): the patched one is a Runtime of its own, the overlay goes into it alone, and the
+/// plain one keeps the archive's file.
+#[test]
+fn an_update_moves_to_the_patched_runtime_and_a_rollback_back_to_the_plain_one() {
+    let f = Fixture::new();
+    let payload = noise(50_000);
+    let (sha_plain, size_plain) = f.publish("plain", &good_items("plain", payload.clone()), None);
+    let (sha_yal, size_yal) = f.publish(
+        "plain-yal1",
+        &good_items("plain-yal1", payload.clone()),
+        None,
+    );
+    let overlay = f.bench.dir().join("overlay");
+    let file = overlay.join("plain-yal1/share/data.bin");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let patched = b"the patched file".to_vec();
+    fs::write(&file, &patched).unwrap();
+    fs::write(
+        &f.manifest,
+        format!(
+            "schema = 1\nrecommended = \"plain\"\n\n\
+             [[runtime]]\nid = \"plain\"\nwine = \"9.99-test\"\n\
+             url = \"https://{HOST}/rt/plain.tar.xz\"\nsha256 = \"{sha_plain}\"\nsize = {size_plain}\n\
+             root = \"plain\"\n\n\
+             [[runtime]]\nid = \"plain-yal1\"\nwine = \"9.99-test\"\n\
+             url = \"https://{HOST}/rt/plain-yal1.tar.xz\"\nsha256 = \"{sha_yal}\"\nsize = {size_yal}\n\
+             root = \"plain-yal1\"\noverlay_source = \"https://{HOST}/src/wine-9.99.tar.xz\"\n\
+             overlay_source_sha256 = \"{}\"\n\n[[runtime.overlay]]\npath = \"share/data.bin\"\n\
+             sha256 = \"{}\"\nsize = {}\n",
+            "0".repeat(64),
+            sha256_of(&file),
+            patched.len()
+        ),
+    )
+    .unwrap();
+    let yal = |args: &[&str]| {
+        let run = Run::from(
+            f.command(args)
+                .env("YAL_RUNTIME_OVERLAY", &overlay)
+                .output()
+                .unwrap(),
+        );
+        run.assert_exit_matches_errors();
+        run
+    };
+    let both = [
+        ("plain", sha_plain.as_str(), size_plain),
+        ("plain-yal1", sha_yal.as_str(), size_yal),
+    ];
+    let data = |id: &str| fs::read(f.runtimes().join(id).join("share/data.bin")).unwrap();
+
+    f.keep_list("plain", &both, 60);
+    let first = yal(&["runtime", "update"]);
+    assert_eq!(first.status, 0, "{}", first.stdout);
+    assert_eq!(data("plain"), payload);
+
+    // A later list recommends the patched Runtime: the update installs it with the overlay.
+    f.keep_list("plain-yal1", &both, 120);
+    assert_eq!(get(&f.status(), "runtime.update"), "plain-yal1");
+    let update = yal(&["runtime", "update"]);
+    assert_eq!(update.status, 0, "{}", update.stdout);
+    assert_eq!(data("plain-yal1"), patched);
+    assert_eq!(
+        data("plain"),
+        payload,
+        "the overlay went into the plain Runtime"
+    );
+    let status = f.status();
+    assert_eq!(get(&status, "runtime.id"), "plain-yal1");
+    assert_eq!(get(&status, "runtime.previous"), "plain");
+
+    // The Rollback goes back to the plain one, as it was; the update again downloads nothing.
+    let back = yal(&["runtime", "rollback"]);
+    assert_eq!(back.status, 0, "{}", back.stdout);
+    assert_eq!(get(&f.status(), "runtime.id"), "plain");
+    assert_eq!(data("plain"), payload);
+    let again = yal(&["runtime", "update"]);
+    assert_eq!(again.status, 0, "{}", again.stdout);
+    assert!(progress(&again, "download").is_empty(), "{}", again.stdout);
+    assert_eq!(get(&f.status(), "runtime.id"), "plain-yal1");
+    assert_eq!(
+        yal::runtime::seal::verify(&f.runtimes().join("plain-yal1")),
+        yal::runtime::seal::Verdict::Same
+    );
+    f.bench.stop().unwrap();
+}
+
+/// A patched Runtime is never installed, nor taken as installed, without its overlay (D217): an
+/// install whose overlay differs from this build's is made again; a Runtime the list says is
+/// patched and this build has no overlay for is refused; and one an earlier build installed with
+/// its overlay is kept as it is by a build that no longer carries that overlay.
+#[test]
+fn a_patched_runtime_is_never_installed_or_kept_without_its_overlay() {
+    let f = Fixture::new();
+    let payload = noise(30_000);
+    let (sha, size) = f.publish("rt-yal1", &good_items("rt-yal1", payload.clone()), None);
+    let overlay = f.bench.dir().join("overlay");
+    let file = overlay.join("rt-yal1/share/data.bin");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let manifest = |content: Option<&[u8]>| {
+        let mut text = format!(
+            "schema = 1\nrecommended = \"rt-yal1\"\n\n[[runtime]]\nid = \"rt-yal1\"\n\
+             wine = \"9.99-test\"\nurl = \"https://{HOST}/rt/rt-yal1.tar.xz\"\nsha256 = \"{sha}\"\n\
+             size = {size}\nroot = \"rt-yal1\"\n"
+        );
+        if let Some(content) = content {
+            fs::write(&file, content).unwrap();
+            text.push_str(&format!(
+                "overlay_source = \"https://{HOST}/src/wine-9.99.tar.xz\"\n\
+                 overlay_source_sha256 = \"{}\"\n\n[[runtime.overlay]]\npath = \"share/data.bin\"\n\
+                 sha256 = \"{}\"\nsize = {}\n",
+                "0".repeat(64),
+                sha256_of(&file),
+                content.len()
+            ));
+        }
+        fs::write(&f.manifest, text).unwrap();
+    };
+    let yal = |args: &[&str]| {
+        let run = Run::from(
+            f.command(args)
+                .env("YAL_RUNTIME_OVERLAY", &overlay)
+                .output()
+                .unwrap(),
+        );
+        run.assert_exit_matches_errors();
+        run
+    };
+    let installed = || fs::read(f.runtimes().join("rt-yal1/share/data.bin")).unwrap();
+
+    manifest(Some(b"first build"));
+    let first = yal(&["runtime", "update"]);
+    assert_eq!(first.status, 0, "{}", first.stdout);
+    assert_eq!(installed(), b"first build");
+
+    // A build with another overlay for it makes it again, from the archive, with that overlay.
+    manifest(Some(b"second build"));
+    let again = yal(&["runtime", "update"]);
+    assert_eq!(again.status, 0, "{}", again.stdout);
+    assert_eq!(installed(), b"second build");
+    assert_eq!(
+        yal::runtime::seal::verify(&f.runtimes().join("rt-yal1")),
+        yal::runtime::seal::Verdict::Same
+    );
+
+    // A build that no longer carries its overlay keeps it as it is installed.
+    manifest(None);
+    f.keep_list_patched("rt-yal1", &[("rt-yal1", &sha, size)], 60, &["rt-yal1"]);
+    let kept = yal(&["runtime", "update"]);
+    assert_eq!(kept.status, 0, "{}", kept.stdout);
+    assert_eq!(installed(), b"second build");
+    assert_eq!(get(&f.status(), "runtime.state"), "ready");
+
+    // A Runtime the list says is patched, which this build has no overlay for, is not installed.
+    let (other_sha, other_size) = f.publish(
+        "other-yal1",
+        &good_items("other-yal1", payload.clone()),
+        None,
+    );
+    manifest(None);
+    f.keep_list_patched(
+        "other-yal1",
+        &[
+            ("rt-yal1", &sha, size),
+            ("other-yal1", &other_sha, other_size),
+        ],
+        120,
+        &["rt-yal1", "other-yal1"],
+    );
+    let refused = yal(&["runtime", "update"]);
+    assert_eq!(
+        refused.error_codes(),
+        ["runtime/overlay-missing"],
+        "{}",
+        refused.stdout
+    );
+    assert!(!f.runtimes().join("other-yal1").exists());
     f.bench.stop().unwrap();
 }

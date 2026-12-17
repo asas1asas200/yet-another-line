@@ -18,7 +18,7 @@ Schema, draft 07):
 | `schema` | The format's version, `1`. A yal reads only lists of a schema it understands; a change that an older yal could not read takes a new schema, published at an address of its own. |
 | `published` | When the list was published, `YYYY-MM-DDTHH:MM:SSZ` in UTC. Of two lists, the one published later is the newer; a list's age counts from it. |
 | `recommended` | The identifier of the Runtime yal recommends, one of `runtimes`. |
-| `runtimes` | The Runtimes the list knows, each as the Runtime manifest names one (`docs/runtime.md`): `id`, `wine`, `url` (HTTPS), `sha256`, `size`, `unpacked` (optional) and `root`. |
+| `runtimes` | The Runtimes the list knows, each as the Runtime manifest names one (`docs/runtime.md`): `id`, `wine`, `url` (HTTPS), `sha256`, `size`, `unpacked` (optional), `root`, and `patched` (optional, `false` unless set), whether yal patches it (ADR 0009): a yal that does not carry its overlay does not install it. The list names no overlay itself: a patched Runtime takes the overlay of the manifest built into yal for its identifier and archive checksum (`docs/runtime.md`). |
 | `applications` | By App profile identifier (`line`, `stand-in`), the versions of that application the list knows, each an object of: |
 | `applications.*[].version` | The version exactly as the App profile reads it from the registry. |
 | `applications.*[].status` | By Runtime identifier, `works`, `broken` or `untested`. A Runtime not named here is untested with this version. |

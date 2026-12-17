@@ -99,6 +99,12 @@ fn the_built_in_list_reads_and_names_the_runtimes_of_the_manifest_as_the_manifes
     // Runtimes once one is newer (ticket 29): the two copies this build carries must tell the same
     // story, Runtime by Runtime and in the same order.
     assert_eq!(Manifest::from_list(&list), manifest);
+    // A Runtime the manifest patches, the list says is patched, and no other: a build without the
+    // overlay then refuses it rather than installing the plain archive under its identifier.
+    for runtime in &list.runtimes {
+        let entry = manifest.get(&runtime.id).expect("the manifest names it");
+        assert_eq!(runtime.patched, entry.overlay.is_some(), "{}", runtime.id);
+    }
     // It names no yal newer than the build that carries it, which would say so to every user.
     if let Some(yal) = &list.yal {
         assert!(!newer_than_this(&yal.version), "{}", yal.version);

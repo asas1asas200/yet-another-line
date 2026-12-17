@@ -374,12 +374,33 @@ pub struct Stamp {
     pub wine: String,
     /// The SHA-256 of the archive it came from.
     pub sha256: String,
+    /// yal's overlay as it went in (ADR 0009), each file as `PATH SHA256`; none for a plain one.
+    pub overlay: Vec<String>,
+}
+
+/// An entry's overlay as a stamp records it.
+fn overlay_lines(entry: &Entry) -> Vec<String> {
+    entry
+        .overlay
+        .iter()
+        .flat_map(|o| &o.files)
+        .map(|f| format!("{} {}", f.path, f.sha256))
+        .collect()
 }
 
 fn read_stamp(dir: &Path) -> Option<Stamp> {
     let doc: DocumentMut = fs::read_to_string(dir.join(STAMP)).ok()?.parse().ok()?;
     let text = |key: &str| doc.get(key).and_then(|i| i.as_str()).map(str::to_owned);
     Some(Stamp {
+        overlay: doc
+            .get("overlay")
+            .and_then(|i| i.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
         id: text("id")?,
         wine: text("wine")?,
         sha256: text("sha256")?,
@@ -392,6 +413,13 @@ fn write_stamp(dir: &Path, entry: &Entry, wine: &str) -> Result<(), Failure> {
     doc.insert("wine", value(wine));
     doc.insert("sha256", value(entry.sha256.as_str()));
     doc.insert("url", value(entry.url.as_str()));
+    let overlay = overlay_lines(entry);
+    if !overlay.is_empty() {
+        doc.insert(
+            "overlay",
+            value(overlay.iter().collect::<toml_edit::Array>()),
+        );
+    }
     let path = dir.join(STAMP);
     let unpack_failed = |e: std::io::Error| {
         Failure::new(
@@ -562,6 +590,22 @@ pub fn print_manifest(out: &mut Out) -> Result<(), Failure> {
                 .field("sha256", &entry.sha256)
                 .field("size", size_of_archive)
                 .field("unpacked", size(entry.unpacked))
+                .field(
+                    "overlay_source",
+                    entry
+                        .overlay
+                        .as_ref()
+                        .map(|o| o.source.as_str())
+                        .unwrap_or(""),
+                )
+                .field(
+                    "overlay_source_sha256",
+                    entry
+                        .overlay
+                        .as_ref()
+                        .map(|o| o.source_sha256.as_str())
+                        .unwrap_or(""),
+                )
                 .field(
                     "recommended",
                     if entry.id == manifest.recommended {
@@ -827,10 +871,19 @@ fn install_with(
         let wine = dir.join("bin/wine");
         is_executable(&wine) && wine_version(&wine).is_ok()
     };
-    if !again
-        && read_stamp(&dir).is_some_and(|s| s.id == entry.id && s.sha256 == entry.sha256)
-        && answers()
-    {
+    // Installed already: the same archive and, when this build carries the Runtime's overlay, that
+    // overlay as it went in; a patched one this build does not carry is kept as an earlier yal
+    // installed it, overlay and all, and a plain one never passes for it.
+    let installed = |s: &Stamp| {
+        s.id == entry.id
+            && s.sha256 == entry.sha256
+            && match (&entry.overlay, entry.patched) {
+                (Some(_), _) => s.overlay == overlay_lines(entry),
+                (None, true) => !s.overlay.is_empty(),
+                (None, false) => true,
+            }
+    };
+    if !again && read_stamp(&dir).is_some_and(|s| installed(&s)) && answers() {
         return Ok(dir);
     }
     let download = download::Download {
@@ -878,6 +931,83 @@ fn install_with(
 /// (`docs/appimage.md`): under the file name of its address.
 pub const CARRIED: &str = "usr/share/yal/runtimes";
 
+/// Where the AppImage carries the overlay of each Runtime that has one, under its identifier
+/// (ADR 0009).
+pub const OVERLAY: &str = "usr/share/yal/runtime-overlay";
+
+/// The variable that names a directory holding each Runtime's overlay under its identifier, for a
+/// yal that runs from no image, as tests and builds from a checkout do.
+pub const OVERLAY_VAR: &str = "YAL_RUNTIME_OVERLAY";
+
+/// Where the files of `id`'s overlay are: under `YAL_RUNTIME_OVERLAY`, else in the image yal runs
+/// from; none for a yal that runs from no image.
+fn overlay_dir(id: &str) -> Option<PathBuf> {
+    let base = match std::env::var_os(OVERLAY_VAR) {
+        Some(dir) => PathBuf::from(dir),
+        None => crate::appimage::tree()?.join(OVERLAY),
+    };
+    Some(base.join(id))
+}
+
+/// Puts each file of the entry's overlay in place of the archive's in the unpacked Runtime
+/// `partial`: copied beside its place, checked there against the manifest's SHA-256, given the
+/// archive's permissions, and renamed into place, so that nothing unchecked ever stands there and
+/// a link of the archive's in its place is replaced, not written through.
+fn apply_overlay(entry: &Entry, partial: &Path) -> Result<(), Failure> {
+    apply_overlay_from(entry, partial, overlay_dir(&entry.id))
+}
+
+/// [`apply_overlay`] with the overlay's files in `dir`.
+fn apply_overlay_from(entry: &Entry, partial: &Path, dir: Option<PathBuf>) -> Result<(), Failure> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(overlay) = &entry.overlay else {
+        return Ok(());
+    };
+    let dir = dir.ok_or_else(|| {
+        Failure::new(
+            codes::RUNTIME_OVERLAY_MISSING,
+            format!(
+                "{} is patched by yal, and only the AppImage carries its overlay",
+                entry.id
+            ),
+        )
+    })?;
+    for file in &overlay.files {
+        let to = partial.join(&file.path);
+        let mode = to
+            .symlink_metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .map_or(0o755, |m| m.permissions().mode() & 0o7777);
+        let parent = to.parent().unwrap_or(partial);
+        fs::create_dir_all(parent).map_err(|e| unpack_failed(parent, &e))?;
+        let mut source = fs::File::open(dir.join(&file.path)).map_err(|e| {
+            Failure::new(
+                codes::RUNTIME_OVERLAY_MISSING,
+                format!("the overlay's {} for {}: {}", file.path, entry.id, e.kind()),
+            )
+        })?;
+        let copy = parent.join(format!(".yal-overlay-{}", std::process::id()));
+        fs::File::create(&copy)
+            .and_then(|mut written| std::io::copy(&mut source, &mut written))
+            .map_err(|e| unpack_failed(&copy, &e))?;
+        if seal::digest(&copy).ok().as_deref() != Some(file.sha256.as_str()) {
+            let _ = fs::remove_file(&copy);
+            return Err(Failure::new(
+                codes::RUNTIME_OVERLAY_MISMATCH,
+                format!(
+                    "the overlay's {} for {} is not the one this version names",
+                    file.path, entry.id
+                ),
+            ));
+        }
+        fs::set_permissions(&copy, fs::Permissions::from_mode(mode))
+            .map_err(|e| unpack_failed(&copy, &e))?;
+        fs::rename(&copy, &to).map_err(|e| unpack_failed(&to, &e))?;
+    }
+    Ok(())
+}
+
 /// The record kind that tells whether the archive the full AppImage carries was used.
 pub const CARRIED_KIND: &str = "carried";
 
@@ -908,6 +1038,18 @@ fn unpack_into(
             format!("the archive of {} has no bin/wine", entry.id),
         ));
     }
+    // yal's overlay goes in before the Runtime is asked its version and sealed (ADR 0009); a
+    // patched Runtime whose overlay this build does not carry is not installed plain.
+    if entry.patched && entry.overlay.is_none() {
+        return Err(Failure::new(
+            codes::RUNTIME_OVERLAY_MISSING,
+            format!(
+                "{} is patched by yal, and this yal does not carry its overlay",
+                entry.id
+            ),
+        ));
+    }
+    apply_overlay(entry, partial)?;
     let version =
         wine_version(&wine).map_err(|why| Failure::new(codes::RUNTIME_NOT_RUNNABLE, why))?;
     // What the Runtime holds, file by file, for Repair to compare it with.
@@ -1137,6 +1279,104 @@ impl Probe {
 
 #[cfg(test)]
 mod tests {
+
+    /// An entry whose overlay is the one file `lib/x.so` with `content`'s SHA-256.
+    fn overlaid(content: &[u8]) -> Entry {
+        use sha2::{Digest, Sha256};
+        Entry {
+            id: "o-1".into(),
+            wine: "1".into(),
+            url: "https://example.org/o.tar.xz".into(),
+            sha256: "0".repeat(64),
+            size: 1,
+            unpacked: None,
+            root: "o".into(),
+            patched: true,
+            overlay: Some(manifest::Overlay {
+                source: "https://example.org/wine-1.tar.xz".into(),
+                source_sha256: "1".repeat(64),
+                files: vec![manifest::OverlayFile {
+                    path: "lib/x.so".into(),
+                    sha256: format!("{:x}", Sha256::digest(content)),
+                    size: content.len() as u64,
+                }],
+            }),
+        }
+    }
+
+    #[test]
+    fn the_overlay_replaces_the_archive_s_file_keeping_its_mode_and_never_writes_through_a_link() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, partial) = (tmp.path().join("overlay"), tmp.path().join("partial"));
+        fs::create_dir_all(dir.join("lib")).unwrap();
+        fs::write(dir.join("lib/x.so"), b"patched").unwrap();
+        fs::create_dir_all(partial.join("lib")).unwrap();
+        fs::write(partial.join("lib/x.so"), b"plain").unwrap();
+        // Neither the mode a new file gets nor the overlay's own.
+        fs::set_permissions(partial.join("lib/x.so"), fs::Permissions::from_mode(0o750)).unwrap();
+        fs::set_permissions(dir.join("lib/x.so"), fs::Permissions::from_mode(0o600)).unwrap();
+        apply_overlay_from(&overlaid(b"patched"), &partial, Some(dir.clone())).unwrap();
+        assert_eq!(fs::read(partial.join("lib/x.so")).unwrap(), b"patched");
+        let mode = fs::metadata(partial.join("lib/x.so"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o750);
+        // Nothing of the copy is left beside it.
+        assert_eq!(fs::read_dir(partial.join("lib")).unwrap().count(), 1);
+        // A link in the archive's place is replaced; what it led to stays as it was.
+        let target = tmp.path().join("elsewhere");
+        fs::write(&target, b"theirs").unwrap();
+        fs::remove_file(partial.join("lib/x.so")).unwrap();
+        std::os::unix::fs::symlink(&target, partial.join("lib/x.so")).unwrap();
+        apply_overlay_from(&overlaid(b"patched"), &partial, Some(dir)).unwrap();
+        assert!(
+            fs::symlink_metadata(partial.join("lib/x.so"))
+                .unwrap()
+                .is_file()
+        );
+        assert_eq!(fs::read(partial.join("lib/x.so")).unwrap(), b"patched");
+        assert_eq!(fs::read(&target).unwrap(), b"theirs");
+    }
+
+    #[test]
+    fn an_overlay_that_is_not_there_or_not_the_one_named_stops_the_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, partial) = (tmp.path().join("overlay"), tmp.path().join("partial"));
+        fs::create_dir_all(dir.join("lib")).unwrap();
+        fs::write(dir.join("lib/x.so"), b"something else").unwrap();
+        fs::create_dir_all(partial.join("lib")).unwrap();
+        fs::write(partial.join("lib/x.so"), b"plain").unwrap();
+        let err =
+            apply_overlay_from(&overlaid(b"patched"), &partial, Some(dir.clone())).unwrap_err();
+        assert_eq!(err.code, codes::RUNTIME_OVERLAY_MISMATCH);
+        assert_eq!(
+            fs::read(partial.join("lib/x.so")).unwrap(),
+            b"plain",
+            "the archive's file changed"
+        );
+        assert_eq!(
+            fs::read_dir(partial.join("lib")).unwrap().count(),
+            1,
+            "a copy was left"
+        );
+        let err = apply_overlay_from(&overlaid(b"patched"), &partial, None).unwrap_err();
+        assert_eq!(err.code, codes::RUNTIME_OVERLAY_MISSING);
+        let err = apply_overlay_from(
+            &overlaid(b"patched"),
+            &partial,
+            Some(tmp.path().join("none")),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, codes::RUNTIME_OVERLAY_MISSING);
+        // A Runtime with no overlay is left as unpacked.
+        let mut plain = overlaid(b"patched");
+        plain.overlay = None;
+        apply_overlay_from(&plain, &partial, None).unwrap();
+        assert_eq!(fs::read(partial.join("lib/x.so")).unwrap(), b"plain");
+    }
     use super::*;
     use crate::compatibility::{List, Time};
 

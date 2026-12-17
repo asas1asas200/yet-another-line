@@ -37,6 +37,35 @@ pub struct Entry {
     pub unpacked: Option<u64>,
     /// The one directory at the top of the archive that holds the Runtime.
     pub root: String,
+    /// The files yal puts in place of the archive's when it installs it, built from the Wine
+    /// release's source with the patches the repository keeps (ADR 0009); none for a plain build,
+    /// and none for a patched one this build does not carry.
+    pub overlay: Option<Overlay>,
+    /// Whether yal patches this Runtime: it has an overlay, or the list says it needs one. A
+    /// patched Runtime is never installed without its overlay.
+    pub patched: bool,
+}
+
+/// yal's overlay of a Runtime: the source it is built from, and its files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overlay {
+    /// Where the Wine release's source is: HTTPS only.
+    pub source: String,
+    /// The source archive's SHA-256, in lowercase hexadecimal.
+    pub source_sha256: String,
+    /// The files, at least one.
+    pub files: Vec<OverlayFile>,
+}
+
+/// One file of an overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverlayFile {
+    /// Its place in the Runtime, relative to the Runtime's directory.
+    pub path: String,
+    /// Its SHA-256, in lowercase hexadecimal.
+    pub sha256: String,
+    /// Its size in bytes.
+    pub size: u64,
 }
 
 /// The parsed manifest.
@@ -116,21 +145,35 @@ impl Manifest {
     }
 
     /// The Runtimes a Compatibility list names, and the one it recommends, as a manifest: the list
-    /// checked them as [`Manifest::parse`] checks its own when it read them (D123).
+    /// checked them as [`Manifest::parse`] checks its own when it read them (D123). An overlay is
+    /// this build's: a Runtime the list names by the identifier and archive checksum this build's
+    /// manifest gives it has that manifest's overlay, whatever address the list gives the archive;
+    /// one the list says is patched and this build has no overlay for is patched without one, which
+    /// stops its install (D217).
     pub fn from_list(list: &crate::compatibility::List) -> Self {
+        let own = Self::load().ok();
         Self {
             recommended: list.recommended.clone(),
             runtimes: list
                 .runtimes
                 .iter()
-                .map(|r| Entry {
-                    id: r.id.clone(),
-                    wine: r.wine.clone(),
-                    url: r.url.clone(),
-                    sha256: r.sha256.clone(),
-                    size: r.size,
-                    unpacked: r.unpacked,
-                    root: r.root.clone(),
+                .map(|r| {
+                    let overlay = own
+                        .as_ref()
+                        .and_then(|m| m.get(&r.id))
+                        .filter(|e| e.sha256 == r.sha256)
+                        .and_then(|e| e.overlay.clone());
+                    Entry {
+                        id: r.id.clone(),
+                        wine: r.wine.clone(),
+                        url: r.url.clone(),
+                        sha256: r.sha256.clone(),
+                        size: r.size,
+                        unpacked: r.unpacked,
+                        root: r.root.clone(),
+                        patched: r.patched || overlay.is_some(),
+                        overlay,
+                    }
                 })
                 .collect(),
         }
@@ -178,11 +221,7 @@ fn entry(item: &Item) -> Result<Entry, String> {
         return Err(format!("{id}: the address must start with https://"));
     }
     let sha256 = string(item, "sha256")?;
-    if sha256.len() != 64
-        || !sha256
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
+    if !is_sha256(&sha256) {
         return Err(format!(
             "{id}: sha256 must be 64 lowercase hexadecimal digits"
         ));
@@ -191,15 +230,90 @@ fn entry(item: &Item) -> Result<Entry, String> {
     if root.is_empty() || root.contains('/') || root == "." || root == ".." {
         return Err(format!("{id}: root must be one directory name"));
     }
+    let overlay = overlay(item, &id)?;
     Ok(Entry {
         wine: string(item, "wine")?,
         size: size(item, "size")?.ok_or("size is missing: the archive's size in bytes")?,
         unpacked: size(item, "unpacked")?,
+        patched: overlay.is_some(),
+        overlay,
         id,
         url,
         sha256,
         root,
     })
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// An entry's overlay: its files (`[[runtime.overlay]]`) and the source they are built from
+/// (`overlay_source`, `overlay_source_sha256`), which go together.
+fn overlay(item: &Item, id: &str) -> Result<Option<Overlay>, String> {
+    let mut files: Vec<OverlayFile> = Vec::new();
+    if let Some(list) = item.get("overlay") {
+        let tables = list
+            .as_array_of_tables()
+            .ok_or_else(|| format!("{id}: overlay must be an array of tables"))?;
+        for table in tables {
+            let file = overlay_file(&Item::Table(table.clone()), id)?;
+            if files.iter().any(|f| f.path == file.path) {
+                return Err(format!("{id}: the overlay names {} twice", file.path));
+            }
+            files.push(file);
+        }
+    }
+    let named = item.get("overlay_source").is_some() || item.get("overlay_source_sha256").is_some();
+    match (files.is_empty(), named) {
+        (true, false) => Ok(None),
+        (true, true) => Err(format!("{id}: an overlay source with no overlay file")),
+        (false, false) => Err(format!(
+            "{id}: an overlay with no overlay_source: its source must be named"
+        )),
+        (false, true) => {
+            let source = string(item, "overlay_source")?;
+            if !source.starts_with("https://") {
+                return Err(format!(
+                    "{id}: the overlay's source must start with https://"
+                ));
+            }
+            let source_sha256 = string(item, "overlay_source_sha256")?;
+            if !is_sha256(&source_sha256) {
+                return Err(format!(
+                    "{id}: overlay_source_sha256 must be 64 lowercase hexadecimal digits"
+                ));
+            }
+            Ok(Some(Overlay {
+                source,
+                source_sha256,
+                files,
+            }))
+        }
+    }
+}
+
+fn overlay_file(item: &Item, id: &str) -> Result<OverlayFile, String> {
+    let path = string(item, "path")?;
+    let parts: Vec<&str> = path.split('/').collect();
+    // An absolute path's first part is empty.
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || *p == "." || *p == "..")
+    {
+        return Err(format!(
+            "{id}: the overlay's path {path:?} must lead inside the Runtime"
+        ));
+    }
+    let sha256 = string(item, "sha256")?;
+    if !is_sha256(&sha256) {
+        return Err(format!(
+            "{id}: the overlay's sha256 for {path} must be 64 lowercase hexadecimal digits"
+        ));
+    }
+    let size = size(item, "size")?
+        .ok_or_else(|| format!("{id}: the overlay's size for {path} is missing"))?;
+    Ok(OverlayFile { path, sha256, size })
 }
 
 /// Whether `id` can name a Managed runtime: it becomes a directory name.
@@ -234,6 +348,86 @@ root = "a"
         assert!(pin.url.starts_with("https://"));
         assert_eq!(pin.sha256.len(), 64);
         assert!(pin.size > 0 && pin.unpacked.is_some());
+    }
+
+    /// GOOD with an overlay of one file.
+    fn with_overlay(extra: &str) -> String {
+        format!(
+            "{GOOD}overlay_source = \"https://example.org/wine-1.0.tar.xz\"\noverlay_source_sha256 = \"{}\"\n\n[[runtime.overlay]]\npath = \"lib/wine/x86_64-unix/ntdll.so\"\nsha256 = \"{}\"\nsize = 10\n{extra}",
+            "1".repeat(64),
+            "2".repeat(64)
+        )
+    }
+
+    #[test]
+    fn an_overlay_names_its_files_and_their_source() {
+        let manifest = Manifest::parse(&with_overlay("")).unwrap();
+        let overlay = manifest.recommended().overlay.clone().unwrap();
+        assert_eq!(overlay.source, "https://example.org/wine-1.0.tar.xz");
+        assert_eq!(overlay.source_sha256, "1".repeat(64));
+        assert_eq!(
+            overlay.files,
+            [OverlayFile {
+                path: "lib/wine/x86_64-unix/ntdll.so".into(),
+                sha256: "2".repeat(64),
+                size: 10,
+            }]
+        );
+        assert_eq!(Manifest::parse(GOOD).unwrap().recommended().overlay, None);
+    }
+
+    #[test]
+    fn a_bad_overlay_is_refused_with_a_reason() {
+        let file = |path: &str| {
+            format!(
+                "\n[[runtime.overlay]]\npath = \"{path}\"\nsha256 = \"{}\"\nsize = 1\n",
+                "3".repeat(64)
+            )
+        };
+        let cases = [
+            (with_overlay(&file("../escape")), "inside the Runtime"),
+            (with_overlay(&file("/abs/x")), "inside the Runtime"),
+            (with_overlay(&file("lib//x")), "inside the Runtime"),
+            (with_overlay(&file("lib/./x")), "inside the Runtime"),
+            (
+                with_overlay(&file("lib/wine/x86_64-unix/ntdll.so")),
+                "twice",
+            ),
+            (
+                with_overlay("")
+                    .replace("overlay_source = \"https://", "overlay_source = \"http://"),
+                "source must start",
+            ),
+            (
+                with_overlay("").replace(&"1".repeat(64), "zz"),
+                "overlay_source_sha256",
+            ),
+            (
+                with_overlay("").replace(&"2".repeat(64), "zz"),
+                "overlay's sha256",
+            ),
+            (
+                with_overlay("").replace(&"2".repeat(64), "abc"),
+                "overlay's sha256",
+            ),
+            (with_overlay("").replace("size = 10\n", ""), "size for"),
+            (
+                with_overlay("")
+                    .lines()
+                    .filter(|l| !l.starts_with("overlay_source"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                "no overlay_source",
+            ),
+            (
+                format!("{GOOD}overlay_source = \"https://example.org/w.tar.xz\"\n"),
+                "no overlay file",
+            ),
+        ];
+        for (text, want) in cases {
+            let err = Manifest::parse(&text).unwrap_err();
+            assert!(err.contains(want), "{want:?} not in {err:?}");
+        }
     }
 
     #[test]

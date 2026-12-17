@@ -148,6 +148,7 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
                 .command(yal_binary())
                 .args(args)
                 .env("YAL_ROOT", root.path())
+                .env(yal::runtime::OVERLAY_VAR, common::runtime_overlay())
                 .output()
                 .expect("yal runs"),
         );

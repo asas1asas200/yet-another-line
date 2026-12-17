@@ -69,7 +69,10 @@ impl Fixture {
 
     pub fn yal(&self, args: &[&str]) -> Run {
         let mut command: Command = self.bench.command(super::yal_binary());
-        command.args(args).env("YAL_ROOT", &self.root);
+        command
+            .args(args)
+            .env("YAL_ROOT", &self.root)
+            .env(yal::runtime::OVERLAY_VAR, super::runtime_overlay());
         let finished = finish(command, LONG);
         Run::from(Output {
             status: finished.status,

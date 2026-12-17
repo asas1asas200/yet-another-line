@@ -83,6 +83,28 @@
       "yal": true
     },
     {
+      "name": "a Runtime yal patches",
+      "changes": [
+        {
+          "set": "/runtimes/0/patched",
+          "to": true
+        }
+      ],
+      "schema": true,
+      "yal": true
+    },
+    {
+      "name": "a patched mark that is text",
+      "changes": [
+        {
+          "set": "/runtimes/0/patched",
+          "to": "yes"
+        }
+      ],
+      "schema": false,
+      "yal": "expected a boolean"
+    },
+    {
       "name": "a broken version without an advisory",
       "changes": [
         {

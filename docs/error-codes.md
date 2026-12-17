@@ -98,6 +98,18 @@ The Runtime could not be unpacked.
 
 **What to do:** Check that the disk is not full and the data directory is writable, then try again.
 
+### `runtime/overlay-missing`
+
+The files yal puts over this Runtime are not there.
+
+**What to do:** Install the Runtime from the AppImage, which carries them, or select a Runtime of your own.
+
+### `runtime/overlay-mismatch`
+
+A file yal puts over this Runtime is not the one this version names.
+
+**What to do:** Download the AppImage again: the file it carries is damaged or from another version.
+
 ### `runtime/not-found`
 
 There is no such Runtime.

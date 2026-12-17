@@ -102,6 +102,10 @@
           "description": "The one directory at the top of the archive.",
           "type": "string",
           "pattern": "^(?!\\.\\.?$)[0-9A-Za-z._+-]{1,128}$"
+        },
+        "patched": {
+          "description": "Whether yal patches it with an overlay of its own (ADR 0009): a yal that does not carry the overlay does not install it. False when absent.",
+          "type": "boolean"
         }
       }
     },

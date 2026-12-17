@@ -113,6 +113,7 @@ pub fn managed_runtime(bench: &Bench) -> PathBuf {
             .command(yal_binary())
             .args(["runtime", "update"])
             .env("YAL_ROOT", target_dir().join("test-runtime"))
+            .env(yal::runtime::OVERLAY_VAR, super::runtime_overlay())
             .output()
             .expect("yal runs"),
     );

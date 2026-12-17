@@ -110,6 +110,12 @@ registry! {
     RUNTIME_UNPACK_FAILED: "runtime/unpack-failed" =>
         "The Runtime could not be unpacked.",
         "Check that the disk is not full and the data directory is writable, then try again.";
+    RUNTIME_OVERLAY_MISSING: "runtime/overlay-missing" =>
+        "The files yal puts over this Runtime are not there.",
+        "Install the Runtime from the AppImage, which carries them, or select a Runtime of your own.";
+    RUNTIME_OVERLAY_MISMATCH: "runtime/overlay-mismatch" =>
+        "A file yal puts over this Runtime is not the one this version names.",
+        "Download the AppImage again: the file it carries is damaged or from another version.";
     RUNTIME_NOT_FOUND: "runtime/not-found" =>
         "There is no such Runtime.",
         "Run `yal runtime list` to see the Runtimes you can select.";

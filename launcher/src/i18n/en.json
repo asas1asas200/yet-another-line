@@ -179,6 +179,14 @@
         "message": "The Runtime could not be unpacked.",
         "remedy": "Check that the disk is not full and the data folder is writable, then try again."
       },
+      "runtime/overlay-missing": {
+        "message": "This Runtime needs a fix yal carries in its AppImage, and the fix is not there, so nothing was installed.",
+        "remedy": "Start yal from its AppImage and try again, or select a Runtime of your own."
+      },
+      "runtime/overlay-mismatch": {
+        "message": "The fix yal puts into this Runtime is not the one this version of yal names, so nothing was installed.",
+        "remedy": "Download the AppImage again: the file it carries is damaged or from another version."
+      },
       "runtime/not-found": {
         "message": "There is no such Runtime.",
         "remedy": "Choose one of the Runtimes that are listed."

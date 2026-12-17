@@ -220,6 +220,10 @@ pub struct Runtime {
     pub unpacked: Option<u64>,
     /// The one directory at the top of the archive.
     pub root: String,
+    /// Whether yal patches it (ADR 0009): a yal that does not carry its overlay does not install
+    /// it, rather than installing the plain archive under its identifier.
+    #[serde(default)]
+    pub patched: bool,
 }
 
 /// One version of an application, as the list knows it.

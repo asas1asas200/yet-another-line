@@ -109,7 +109,10 @@ impl Fixture {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut command = self.bench.command(yal_binary());
-        command.args(args).env("YAL_ROOT", &self.root);
+        command
+            .args(args)
+            .env("YAL_ROOT", &self.root)
+            .env(yal::runtime::OVERLAY_VAR, common::runtime_overlay());
         command
     }
 

@@ -22,6 +22,14 @@ pub fn yal_binary() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_yal")))
 }
 
+/// yal's overlay of the pinned Runtime (ADR 0009), as `scripts/fetch-test-assets` builds it into
+/// the test-asset directory. A yal that is not the AppImage finds it only through
+/// `YAL_RUNTIME_OVERLAY`, which each test that may install the pinned Runtime gives it, as the
+/// AppImage gives yal its own.
+pub fn runtime_overlay() -> PathBuf {
+    stand_in::assets().join("runtime-overlay")
+}
+
 /// Records in the yal root `root` that its user has acknowledged the first-run notice, as a test
 /// that installs is not about the notice (`crates/yal/tests/notice.rs` is): `yal config set`, run
 /// with nothing but the root and a search path, so that it writes nowhere else.

@@ -99,6 +99,14 @@ project names its own, with the same fields, and yal goes by it:
 | `runtime.size` | The archive's size in bytes, required: it drives progress, and a server that sends more is cut off. |
 | `runtime.unpacked` | The total size of the unpacked files, for progress. |
 | `runtime.root` | The one directory at the top of the archive; what is under it becomes the Runtime. |
+| `runtime.overlay_source` | For a Runtime yal patches (below): the Wine release's source its overlay is built from. HTTPS only. |
+| `runtime.overlay_source_sha256` | That source's SHA-256. |
+| `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
+
+The overlay's fields are the built-in manifest's alone (or those of the file `YAL_RUNTIME_MANIFEST`
+names): a list fetched from the project cannot name an overlay, as only an AppImage built with that
+overlay carries its files. A Runtime such a list names with the identifier, address and checksum of
+one the built-in manifest patches gets that one's overlay.
 
 ### The first pin: `kron4ek-11.21-wow64`
 

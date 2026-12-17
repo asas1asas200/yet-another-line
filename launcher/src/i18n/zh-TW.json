@@ -179,6 +179,14 @@
         "message": "無法解開執行環境。",
         "remedy": "請確認磁碟未滿且資料資料夾可寫入，然後再試一次。"
       },
+      "runtime/overlay-missing": {
+        "message": "這個執行環境需要 yal 隨 AppImage 附帶的修正，但找不到這個修正，因此沒有安裝任何東西。",
+        "remedy": "請從 AppImage 啟動 yal 再試一次，或選擇你自己的執行環境。"
+      },
+      "runtime/overlay-mismatch": {
+        "message": "yal 要放進這個執行環境的修正，與這個版本的 yal 指定的不符，因此沒有安裝任何東西。",
+        "remedy": "請重新下載 AppImage：它附帶的檔案已損壞，或屬於其他版本。"
+      },
       "runtime/not-found": {
         "message": "沒有這個執行環境。",
         "remedy": "請從列出的執行環境中選擇一個。"
