@@ -49,13 +49,13 @@ use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::popups;
 use crate::procs;
-use crate::profile::{IconImage, Profile, Unread};
+use crate::profile::{IconImage, Profile, Show, Unread};
 use crate::records::Record;
 use crate::runtime;
 use crate::session::{self, Level, Windows};
 use crate::status::{self, Probe, SessionView};
 use crate::tray::{self, Bridge, menu};
-use crate::x11::Display;
+use crate::x11::{Display, TrayOwner};
 
 /// The setting that limits how long starting may take before a main window is seen.
 pub const START_TIMEOUT_SETTING: &str = "session.start_timeout";
@@ -435,6 +435,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         children: Vec::new(),
         starting: None,
         showing: Vec::new(),
+        awaiting_icon: Vec::new(),
+        icon_kept: false,
         stopping: None,
         deferred: Vec::new(),
         seen_main: false,
@@ -792,6 +794,11 @@ struct Supervisor {
     children: Vec<Child>,
     starting: Option<Starting>,
     showing: Vec<(Instant, Sender<Record>)>,
+    /// Show requests that wait for the tray icon the Tray bridge was asked to keep, to double-click
+    /// it: each with its deadline and what was noted before it.
+    awaiting_icon: Vec<(Instant, Sender<Record>, Option<Before>)>,
+    /// Whether the Tray bridge was asked to keep the tray icon ([`Supervisor::keep_icon`]).
+    icon_kept: bool,
     stopping: Option<Stopping>,
     /// Starts and shows that came during a stop, for after it.
     deferred: Vec<Request>,
@@ -1184,6 +1191,9 @@ impl Supervisor {
                     .field("outcome", attempt.outcome.map_or("", |o| o.name()))
                     .field("reason", attempt.reason),
             );
+        }
+        if !self.awaiting_icon.is_empty() {
+            self.click_kept_icon();
         }
         let (record, members, windows) = self.status();
         self.publish(&record);
@@ -1694,6 +1704,11 @@ impl Supervisor {
         };
         self.log.write(&event(&self.name, "show"));
         let before = self.note_before();
+        // Where no tray holds the selection, Wine docks the tray icon nowhere: the bridge keeps it
+        // from now on.
+        if self.keep_icon() {
+            self.icon_kept = true;
+        }
         let members: Vec<u32> = procs::members(&self.environment.prefix())
             .iter()
             .map(|p| p.pid)
@@ -1717,8 +1732,75 @@ impl Supervisor {
                 self.showing.push((Instant::now() + SHOW_TIME, waiter));
                 self.begin_look(Instant::now() + SHOW_TIME, before, None);
             }
+            // The icon the bridge keeps is not docked with it yet: the double click waits for it.
+            Err(_) if self.icon_kept && self.profile.show == Show::TrayDoubleClick => {
+                self.awaiting_icon
+                    .push((Instant::now() + SHOW_TIME, waiter, before));
+            }
             Err(failure) => {
                 let _ = waiter.send(failure.code.record(Some(&failure.reason)));
+            }
+        }
+    }
+
+    /// Has the Tray bridge keep the application's tray icon where no tray holds the XEmbed
+    /// selection, as on a desktop with no tray at all: Wine docks the icon nowhere then, and
+    /// with the bridge's selection it docks it there. Whether the bridge was asked.
+    fn keep_icon(&mut self) -> bool {
+        let (Some(bridge), Some(display)) = (&self.bridge, &self.display) else {
+            return false;
+        };
+        if display.tray_owner() != Ok(TrayOwner::Nobody) {
+            return false;
+        }
+        bridge.keep();
+        self.log
+            .write(&event(&self.name, "tray").field("bridge", "keep"));
+        true
+    }
+
+    /// Double-clicks the tray icon the bridge keeps for the show requests that wait for it, once
+    /// the bridge has read its picture, and so holds a window that stays; a request whose time
+    /// is up fails.
+    fn click_kept_icon(&mut self) {
+        let kept = self.bridge.as_ref().is_some_and(|bridge| {
+            let state = bridge.state();
+            state.manager
+                && state
+                    .looks
+                    .iter()
+                    .any(|(window, _)| state.icons.contains(window))
+        });
+        let mut clicked = false;
+        if kept && let Some(wine) = self.wine.clone() {
+            let members: Vec<u32> = procs::members(&self.environment.prefix())
+                .iter()
+                .map(|p| p.pid)
+                .collect();
+            clicked = matches!(
+                session::ask_to_show(
+                    &wine,
+                    &self.environment,
+                    &self.profile,
+                    self.display.as_ref(),
+                    &members,
+                    &self.wine_input,
+                ),
+                Ok(session::Asked::Clicked)
+            );
+        }
+        let now = Instant::now();
+        for (deadline, waiter, before) in std::mem::take(&mut self.awaiting_icon) {
+            if clicked {
+                self.showing.push((deadline, waiter));
+                self.begin_look(deadline, before, None);
+            } else if now < deadline {
+                self.awaiting_icon.push((deadline, waiter, before));
+            } else {
+                let _ = waiter.send(
+                    codes::SESSION_SHOW_FAILED
+                        .record(Some("the application's tray icon is in no tray")),
+                );
             }
         }
     }
@@ -1865,6 +1947,7 @@ impl Supervisor {
                     .unwrap_or_default()
                     .into_iter()
                     .chain(self.showing.drain(..).map(|(_, waiter)| waiter))
+                    .chain(self.awaiting_icon.drain(..).map(|(_, waiter, _)| waiter))
                     .collect();
                 if !waiting.is_empty() {
                     self.log.write(&stopped);

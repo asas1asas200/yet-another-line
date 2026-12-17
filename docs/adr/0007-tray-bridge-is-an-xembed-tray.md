@@ -70,7 +70,15 @@ what they cannot hold, because it did not happen every time, is said so below.
 - The bridge takes a free selection only while a StatusNotifierItem host shows items. Without
   one, the icon would show nowhere, and the selection held would keep it from a panel's tray that
   does not take the selection from its owner, as polybar and tint2 do not by their sources (not
-  tried): the tray, and every program's icon in it, would be gone until the Session ended. When a
+  tried): the tray, and every program's icon in it, would be gone until the Session ended. The
+  one exception is a desktop with no tray at all, as GNOME's own session without an extension:
+  there an application shown by a double click on its icon, as LINE, could not be shown again
+  once hidden, since its icon is docked nowhere. A show request that finds no tray holding the
+  selection therefore has the bridge keep the icon from then on, host or not, so that the double
+  click finds it (`docs/session.md`). A panel's tray that starts later and does not take the
+  selection from its owner gets it once the Session ends; one that does takes it, and Wine docks
+  the icon there. An icon docked with the bridge only then, from nowhere, took the double click
+  in both kinds (`crates/yal/tests/tray_double_click.rs`). When a
   tray of the Host's lets the selection go, the bridge leaves it free for two seconds, so that a
   panel that starts again gets it back; a panel that is also the host, as Xfce's, takes its host
   away with it, and the bridge does not take the selection after the two seconds either. Once it

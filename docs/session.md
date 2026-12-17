@@ -168,8 +168,17 @@ registers again with a StatusNotifierItem watcher that starts again, as a panel 
 one, and goes with the Session: the Supervisor stops the bridge as it ends, before it answers the
 stop.
 
+On a desktop with no tray at all, neither an XEmbed tray nor a StatusNotifierItem host, Wine docks
+the application's icon nowhere, and an application that a double click on its icon shows, as LINE,
+could not be shown again once hidden. So a show request that finds no tray holding the selection,
+whether from `yal show`, the Launcher window's Show or a second start, has the bridge keep the icon
+from then on: it takes the selection as it does for a host, Wine docks the icon with it, and the
+double click waits until the bridge has read the icon's picture, within the show's time. Nothing
+shows of it, and `tray` stays `none`; but the icon is observed from then on, and `unread` follows it
+(ADR 0007).
+
 The session log holds what the tray did: `event=tray` with `bridge=started`, `off` or `failed`
-(and why); with `note`, what the bridge did, in Structural signals only (window and process ids);
+(and why), or `bridge=keep` when a show had it keep the icon; with `note`, what the bridge did, in Structural signals only (window and process ids);
 with `action=activate`, `show`, `open` or `quit` as the item is used; and `event=hide` when the
 application's windows are asked to close. `yal status` says where the icon shows (`tray`,
 `docs/records.md`), and so does Doctor (`host/tray`).
