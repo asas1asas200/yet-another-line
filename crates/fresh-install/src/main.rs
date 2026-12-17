@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! yal-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] [--profile ID] [--network]
-//!                   [--keep [ADDRESS:]PORT] [--timeout MINUTES]
+//!                   [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
 //! yal-fresh-install --list
 //! ```
 //!
@@ -35,7 +35,7 @@ use yal::profile::{self, Profile};
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
 const USAGE: &str = "usage: yal-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] \
-[--profile ID] [--network] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
+[--profile ID] [--network] [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
        yal-fresh-install --list";
 
 /// The list of distributions, in the checkout.
@@ -71,6 +71,9 @@ struct Asked {
     /// The App profile the run chooses in the configuration, when one is named.
     profile: Option<String>,
     network: bool,
+    /// Whether the Runtime's download address has a route: without one, as for the full
+    /// AppImage, which carries the Runtime's archive, the local server does not serve it.
+    runtime_route: bool,
     /// The Host's address and port to publish the Bench's VNC on, when the run is kept.
     keep: Option<SocketAddr>,
     timeout: Duration,
@@ -112,6 +115,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         kind: "x11".into(),
         profile: None,
         network: false,
+        runtime_route: true,
         keep: None,
         timeout: Duration::from_secs(30 * 60),
     };
@@ -125,6 +129,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             },
             "--profile" => asked.profile = Some(value()?.clone()),
             "--network" => asked.network = true,
+            "--no-runtime-route" => asked.runtime_route = false,
             "--keep" => asked.keep = Some(keep_at(value()?)?),
             "--timeout" => {
                 let minutes = value()?
@@ -141,6 +146,11 @@ fn parse(args: &[String]) -> Result<Asked, String> {
     let [distribution, appimage] = positional[..] else {
         return Err("a distribution and an AppImage are needed".into());
     };
+    // With the network, yal could download the Runtime from its real address, which the run cannot
+    // see: it could not tell a carried archive from a download.
+    if asked.network && !asked.runtime_route {
+        return Err("--no-runtime-route cannot go with --network".into());
+    }
     asked.distribution = distribution.clone();
     asked.appimage = PathBuf::from(appimage);
     Ok(asked)
@@ -245,7 +255,7 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
     let assets = std::env::var_os("YAL_TEST_ASSETS")
         .map_or_else(|| PathBuf::from("target/test-assets"), PathBuf::from);
     let file = pin.url.rsplit('/').next().unwrap_or_default();
-    let runtime_archive = if asked.network {
+    let runtime_archive = if asked.network || !asked.runtime_route {
         None
     } else {
         Some(absolute(&assets.join(file)).map_err(|e| {
@@ -441,6 +451,7 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
         asked.profile_to_choose(),
         yes_no(asked.network),
         yes_no(asked.keep.is_some()),
+        yes_no(asked.runtime_route),
     ]);
     args
 }
@@ -754,6 +765,13 @@ mod tests {
         assert_eq!(asked.profile, None);
         assert_eq!(asked.profile(), profile::DEFAULT);
         assert!(!asked.network);
+        assert!(asked.runtime_route);
+        assert!(
+            !parse(&args("arch a --no-runtime-route"))
+                .unwrap()
+                .runtime_route
+        );
+        assert!(parse(&args("arch a --network --no-runtime-route")).is_err());
         assert_eq!(asked.keep, None);
         let kept = parse(&args("arch a --kind sway --keep 5901 --timeout 5")).unwrap();
         assert_eq!(kept.kind, "sway");
@@ -822,11 +840,18 @@ mod tests {
         );
         assert!(!open.iter().any(|a| a.contains("/test/installer")));
         assert!(!open.iter().any(|a| a.contains("/test/runtime-archive")));
-        // The last arguments are run-inside's: paths, profile, network, keep.
-        assert_eq!(open[open.len() - 3..], ["", "yes", "no"]);
+        // The last arguments are run-inside's: paths, profile, network, keep, runtime route.
+        assert_eq!(open[open.len() - 4..], ["", "yes", "no", "yes"]);
         let named = parse(&args("arch a --profile stand-in")).unwrap();
         let named = run_args(&named, &parts(true), evidence, false);
-        assert_eq!(named[named.len() - 3..], ["stand-in", "no", "no"]);
+        assert_eq!(named[named.len() - 4..], ["stand-in", "no", "no", "yes"]);
+        // Without a route to the Runtime's address, nothing serves it.
+        let full = parse(&args("arch a --no-runtime-route")).unwrap();
+        let mut without = parts(true);
+        without.runtime_archive = None;
+        let full = run_args(&full, &without, evidence, false);
+        assert!(!full.iter().any(|a| a.contains("/test/runtime-archive")));
+        assert_eq!(full[full.len() - 1], "no");
     }
 
     #[test]

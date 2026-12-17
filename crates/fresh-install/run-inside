@@ -11,18 +11,21 @@
 # steps are said on the standard output, which the run shows; the standard error is the Bench's log
 # (/evidence/bench.log).
 #
-#   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP
+#   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP ROUTE
 #
 # RUNTIME-PATH and INSTALLER-PATH are where the local server serves the Runtime's archive and the
 # installer (their addresses without `https://`); PROFILE is the App profile to choose, empty for
 # yal's default; NETWORK is `yes` to download from the real addresses instead; KEEP is `yes` to
-# wait, once the Session runs or the run failed, until /evidence/release appears.
+# wait, once the Session runs or the run failed, until /evidence/release appears; ROUTE is `no` when
+# nothing serves the Runtime's archive, for the full AppImage, which carries it: the run then
+# checks that nothing asked for it, and that the Session runs on after the AppImage is deleted.
 set -u
 runtime_path=$1
 installer_path=$2
 profile=$3
 network=$4
 keep=$5
+route=${6:-yes}
 
 evidence=/evidence
 app=$HOME/Downloads/yal-x86_64.AppImage
@@ -223,10 +226,14 @@ if [ "$network" = yes ]; then
     unset YAL_DOWNLOAD_MIRROR
 else
     www=$YAL_BENCH_DIR/www
-    mkdir -p "$(dirname "$www/$runtime_path")" "$(dirname "$www/$installer_path")" &&
-        cp /test/runtime-archive "$www/$runtime_path" &&
+    mkdir -p "$(dirname "$www/$installer_path")" &&
         cp /test/installer "$www/$installer_path" ||
-        fail "the local server cannot serve the downloads"
+        fail "the local server cannot serve the installer"
+    if [ "$route" = yes ]; then
+        mkdir -p "$(dirname "$www/$runtime_path")" &&
+            cp /test/runtime-archive "$www/$runtime_path" ||
+            fail "the local server cannot serve the Runtime's archive"
+    fi
 fi
 
 if [ -n "$profile" ]; then
@@ -260,6 +267,55 @@ run running status || fail "the status could not be read: $(why running)"
 has running state=running || fail "no Session runs after Start: $(record running status)"
 say "A Session runs."
 host_libraries_are_the_desktops
+
+# The full AppImage: the Runtime came from the archive it carries, unpacked into the data folder
+# under the identifier the manifest gives it, and nothing asked the server for it; and the Session
+# runs on after the AppImage is deleted, as it runs from the data folder.
+if [ "$route" = no ]; then
+    data="${XDG_DATA_HOME:-$HOME/.local/share}/yal"
+    grep -q '^@@carried .* used=yes' "$evidence/install.log" ||
+        fail "the install did not use the archive the AppImage carries: $(grep '^@@carried ' "$evidence/install.log")"
+    run runtimes runtime list || fail "the Runtimes could not be listed: $(why runtimes)"
+    pinned=$(grep '^@@runtime ' "$evidence/runtimes.log" | grep ' recommended=yes ' | head -n 1)
+    for field in source=managed installed=yes selected=yes; do
+        case " $pinned " in
+        *" $field "*) ;;
+        *) fail "the recommended Runtime is not $field: $pinned" ;;
+        esac
+    done
+    id=$(printf '%s\n' "$pinned" | sed -n 's/^@@runtime id=\([^ ]*\) .*/\1/p')
+    case " $pinned " in
+    *" path=$data/runtimes/$id/bin/wine "*) ;;
+    *) fail "the recommended Runtime does not run from the data folder: $pinned" ;;
+    esac
+    if grep -qF "\"/$runtime_path\"" "$YAL_BENCH_DIR/rec/http.jsonl" 2>/dev/null; then
+        fail "the Runtime's archive was asked of the server"
+    fi
+    say "The Runtime $id came from the archive the AppImage carries, into the data folder."
+    # Nothing of the image is mounted now: the Session's programs run from the data folder.
+    if grep -q '/\.mount_' /proc/self/mountinfo; then
+        fail "the AppImage is still mounted while the Session runs"
+    fi
+    for pid in $(wine_processes); do
+        case "$(readlink "/proc/$pid/exe")" in
+        "$data/runtimes/$id/"*) ;;
+        *) fail "a program of the Session runs from $(readlink "/proc/$pid/exe")" ;;
+        esac
+    done
+    # Set aside in the Bench's folder, which the listings of the home and /tmp leave alone as long
+    # as it is put back before them, for the rest of the run.
+    cp "$app" "$YAL_BENCH_DIR/kept.AppImage" || fail "the AppImage could not be set aside"
+    rm "$app" || fail "the AppImage could not be deleted"
+    sleep 3
+    "$data/bin/yal" status >"$evidence/without-image.log" 2>"$evidence/without-image.err" ||
+        fail "the status could not be read without the AppImage"
+    case " $(grep '^@@status ' "$evidence/without-image.log" | tail -n 1) " in
+    *" state=running "*) ;;
+    *) fail "the Session stopped when the AppImage was deleted" ;;
+    esac
+    say "With the AppImage deleted, the Session runs on."
+    mv "$YAL_BENCH_DIR/kept.AppImage" "$app" || fail "the AppImage could not be put back"
+fi
 
 kept running
 

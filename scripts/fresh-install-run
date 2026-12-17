@@ -8,10 +8,13 @@
 #   scripts/fresh-install-run DISTRIBUTION [APPIMAGE] [OPTION...]
 #   scripts/fresh-install-run --list        the distributions of container/desktop/images
 #
-# APPIMAGE is the newest in target/appimage/ when none is named. The options:
+# APPIMAGE is the newest in target/appimage/ when none is named, which after a build is the plain
+# variant; name the full one to run it. The options:
 #   --kind x11|sway          the kind of Bench, x11 by default
 #   --profile ID             the App profile to choose; the Stand-in's when none is named
 #   --network                download from the real addresses instead of the Bench's local server
+#   --no-runtime-route       serve no Runtime archive, for the full AppImage, which carries it; the
+#                            run checks the Runtime came from it and outlives the deleted AppImage
 #   --keep [ADDRESS:]PORT    once the Session runs, keep it and serve its desktop by VNC on the
 #                            Host's PORT (on 127.0.0.1 unless an ADDRESS is named), until Enter or
 #                            an interrupt
