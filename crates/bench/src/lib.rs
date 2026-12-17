@@ -56,6 +56,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long GNOME Shell may take to be ready, with its extensions and its Xwayland: drawing in
 /// software, in a container, it takes longer than the other kinds' compositors.
 const GNOME_START_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long Plasma's shell may take to be ready: drawing its QML in software, in a container, it
+/// takes as long as GNOME Shell.
+const KDE_START_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The kinds of Bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,11 +75,16 @@ pub enum Kind {
     /// tray is the session's XEmbed tray and StatusNotifierItem host, and Xfce's notification
     /// service, which the bus starts.
     Xfce,
+    /// An X server (`Xvfb`) with KDE Plasma: KWin, the KDE daemon with its StatusNotifierItem
+    /// watcher, Plasma's shell, whose system tray is the StatusNotifierItem host and whose
+    /// notification server serves the session bus, and xembedsniproxy, which holds the XEmbed
+    /// tray selection and shows XEmbed icons as StatusNotifierItems.
+    Kde,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 4] = [Kind::X11, Kind::Sway, Kind::Gnome, Kind::Xfce];
+    pub const ALL: [Kind; 5] = [Kind::X11, Kind::Sway, Kind::Gnome, Kind::Xfce, Kind::Kde];
 
     /// The kind's name on the command line.
     pub fn name(self) -> &'static str {
@@ -85,6 +93,7 @@ impl Kind {
             Kind::Sway => "sway",
             Kind::Gnome => "gnome",
             Kind::Xfce => "xfce",
+            Kind::Kde => "kde",
         }
     }
 
@@ -96,11 +105,12 @@ impl Kind {
     /// The fakes a Bench of this kind leaves out, because its desktop has the real service: a
     /// GNOME Bench's notifications go to GNOME Shell, and its tray is the one of the session's
     /// AppIndicator extension, or none; an Xfce Bench's go to Xfce's notification service, and its
-    /// tray is the panel's.
+    /// tray is the panel's; a KDE Bench's go to Plasma's shell, and its trays are Plasma's system
+    /// tray and xembedsniproxy.
     pub fn desktop_services(self) -> &'static [Fake] {
         match self {
             Kind::X11 | Kind::Sway => &[],
-            Kind::Gnome | Kind::Xfce => &[Fake::Notifications, Fake::Sni, Fake::XEmbed],
+            Kind::Gnome | Kind::Xfce | Kind::Kde => &[Fake::Notifications, Fake::Sni, Fake::XEmbed],
         }
     }
 
@@ -108,7 +118,7 @@ impl Kind {
     /// [`Bench::ended_programs`] reports it.
     fn display_program(self) -> &'static str {
         match self {
-            Kind::X11 | Kind::Xfce => "x",
+            Kind::X11 | Kind::Xfce | Kind::Kde => "x",
             Kind::Sway => "sway",
             Kind::Gnome => "gnome-shell",
         }
@@ -171,8 +181,8 @@ pub struct Options {
     /// Screen size in pixels.
     pub size: (u16, u16),
     /// Lines added to the end of the compositor's configuration (i3's or sway's), such as an
-    /// `assign` that some test needs before the compositor starts. GNOME Shell has no such
-    /// configuration: a GNOME Bench refuses them.
+    /// `assign` that some test needs before the compositor starts. GNOME Shell, Xfce's window
+    /// manager and KWin take none: a Bench of a desktop's own refuses them.
     pub compositor: Vec<String>,
     /// The DPI the X server of an X11 Bench declares (`-dpi`), when not its own default.
     pub dpi: Option<u16>,
@@ -281,6 +291,9 @@ impl Options {
         if self.kind == Kind::Xfce && !self.compositor.is_empty() {
             return Some("Xfce's window manager has no configuration to add lines to".to_owned());
         }
+        if self.kind == Kind::Kde && !self.compositor.is_empty() {
+            return Some("KWin has no configuration to add lines to".to_owned());
+        }
         if self.kind != Kind::Gnome && self.gnome_own_session {
             return Some("GNOME's own session is for a GNOME Bench".to_owned());
         }
@@ -378,7 +391,6 @@ fn connectable_unix(path: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(path).is_ok()
 }
 
-/// The Wayland display of a GNOME Bench's shell, in the Bench's own runtime directory.
 /// An Xfce panel's configuration: one panel along the top edge, with the status tray alone, which
 /// holds the session's XEmbed tray and serves as its StatusNotifierItem host.
 const XFCE_PANEL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -402,6 +414,19 @@ const XFCE_PANEL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </channel>
 "#;
 
+/// Whether the StatusNotifierItem watcher on `connection`'s bus says a host is registered with it.
+fn host_registered(connection: &zbus::blocking::Connection) -> bool {
+    zbus::blocking::Proxy::new(
+        connection,
+        fakes::sni::WATCHER,
+        fakes::sni::WATCHER_PATH,
+        fakes::sni::WATCHER,
+    )
+    .and_then(|watcher| watcher.get_property::<bool>("IsStatusNotifierHostRegistered"))
+    .unwrap_or(false)
+}
+
+/// The Wayland display of a GNOME Bench's shell, in the Bench's own runtime directory.
 const GNOME_WAYLAND_DISPLAY: &str = "wayland-0";
 /// Where distributions install GNOME's settings daemon of the X display.
 const XSETTINGS_DAEMON: [&str; 2] = ["/usr/libexec/gsd-xsettings", "/usr/lib/gsd-xsettings"];
@@ -588,7 +613,7 @@ impl Bench {
         }
         self.base_env();
         // First, so that the services the session bus starts reach it as well.
-        if matches!(self.kind, Kind::Gnome | Kind::Xfce) {
+        if matches!(self.kind, Kind::Gnome | Kind::Xfce | Kind::Kde) {
             self.start_system_bus()?;
         }
         self.start_bus()?;
@@ -597,6 +622,7 @@ impl Bench {
             Kind::Sway => self.start_sway(options)?,
             Kind::Gnome => self.start_gnome(options)?,
             Kind::Xfce => self.start_xfce(options)?,
+            Kind::Kde => self.start_kde(options)?,
         }
         if let Some(port) = self.vnc_port {
             fs::write(self.dir.join(VNC_PORT_FILE), port.to_string())?;
@@ -694,12 +720,12 @@ impl Bench {
     fn start_bus(&mut self) -> Result<()> {
         let services = self.dir.join("dbus-services");
         fs::create_dir_all(&services)?;
-        // A GNOME or Xfce session's bus starts the services the system installs, as a desktop
+        // A GNOME, Xfce or KDE session's bus starts the services the system installs, as a desktop
         // session's does: the desktop's notification service among them, which the bus starts
         // when it is first asked (`docs/bench.md`). The other kinds' buses start only the Bench's
         // own.
         let system_services = match self.kind {
-            Kind::Gnome | Kind::Xfce => "\n  <standard_session_servicedirs/>",
+            Kind::Gnome | Kind::Xfce | Kind::Kde => "\n  <standard_session_servicedirs/>",
             Kind::X11 | Kind::Sway => "",
         };
         // Its socket is where a program looks for the session bus without being told:
@@ -1132,6 +1158,63 @@ impl Bench {
         Ok(())
     }
 
+    /// KDE Plasma on the X server, as startplasma-x11 starts the parts a test meets: KWin, the
+    /// KDE daemon, one of whose modules is the StatusNotifierItem watcher, Plasma's shell, whose
+    /// system tray is the StatusNotifierItem host and whose notification server serves the session
+    /// bus, and xembedsniproxy, which holds the XEmbed tray selection and shows each XEmbed icon
+    /// as a StatusNotifierItem. The shell makes its default layout at its first start, a panel
+    /// with the system tray, with no dialog.
+    fn start_kde(&mut self, options: &Options) -> Result<()> {
+        // As the display manager and startplasma-x11 set them for a Plasma session on X11.
+        let names = [
+            ("XDG_CURRENT_DESKTOP", "KDE"),
+            ("XDG_SESSION_DESKTOP", "KDE"),
+            ("DESKTOP_SESSION", "plasma"),
+            ("KDE_FULL_SESSION", "true"),
+            ("KDE_SESSION_VERSION", "5"),
+        ];
+        for (name, value) in names {
+            self.set_env(name, value);
+        }
+        self.start_x_server(options)?;
+        let connection =
+            zbus::blocking::connection::Builder::address(self.bus.as_str())?.build()?;
+        let bus = zbus::blocking::fdo::DBusProxy::new(&connection)?;
+        let mut shared: Vec<&str> = names.map(|(name, _)| name).to_vec();
+        shared.extend(["DISPLAY", "XDG_SESSION_TYPE"]);
+        self.update_activation_environment(&bus, &shared)?;
+        let owned = |name: &str| {
+            zbus::names::BusName::try_from(name)
+                .ok()
+                .and_then(|name| bus.name_has_owner(name).ok())
+                .unwrap_or(false)
+        };
+        self.spawn("kwin_x11", "kwin_x11", &[], Stdio::null())?;
+        wait_for("KWin", KDE_START_TIMEOUT, || {
+            x11::window_manager_runs(&self.display).unwrap_or(false)
+        })?;
+        self.spawn("kded5", "kded5", &[], Stdio::null())?;
+        wait_for(
+            "the KDE daemon's StatusNotifierItem watcher",
+            KDE_START_TIMEOUT,
+            || owned(fakes::sni::WATCHER),
+        )?;
+        self.spawn("plasmashell", "plasmashell", &[], Stdio::null())?;
+        wait_for(
+            "Plasma's system tray as the StatusNotifierItem host",
+            KDE_START_TIMEOUT,
+            || host_registered(&connection),
+        )?;
+        wait_for("Plasma's notification server", KDE_START_TIMEOUT, || {
+            owned(fakes::notifications::NAME)
+        })?;
+        self.spawn("xembedsniproxy", "xembedsniproxy", &[], Stdio::null())?;
+        wait_for("xembedsniproxy's XEmbed tray", KDE_START_TIMEOUT, || {
+            x11::screen_selection_owned(&self.display, "_NET_SYSTEM_TRAY_S").unwrap_or(false)
+        })?;
+        Ok(())
+    }
+
     /// Gives the services the session bus starts from now on the Bench's value of each of
     /// `names`, as a desktop session does for its own (`UpdateActivationEnvironment`).
     fn update_activation_environment(
@@ -1331,7 +1414,8 @@ impl Bench {
         &self.bus
     }
 
-    /// The compositor's IPC socket (i3's or sway's); empty in a GNOME Bench, which has none.
+    /// The compositor's IPC socket (i3's or sway's); empty in a Bench of a desktop's own, GNOME,
+    /// Xfce or KDE Plasma, which has none.
     pub fn ipc(&self) -> &Path {
         &self.ipc
     }
@@ -1367,14 +1451,15 @@ impl Bench {
         cmd
     }
 
-    /// Runs the compositor's message tool (`i3-msg` or `swaymsg`) with `args`. GNOME Shell has
-    /// none: a GNOME Bench fails.
+    /// Runs the compositor's message tool (`i3-msg` or `swaymsg`) with `args`. GNOME Shell, Xfce's
+    /// window manager and KWin have none: a Bench of a desktop's own fails.
     pub fn msg(&self, args: &[&str]) -> Result<Output> {
         let tool = match self.kind {
             Kind::X11 => "i3-msg",
             Kind::Sway => "swaymsg",
             Kind::Gnome => return err("GNOME Shell has no message tool"),
             Kind::Xfce => return err("Xfce's window manager has no message tool"),
+            Kind::Kde => return err("KWin has no message tool"),
         };
         Ok(self
             .command(tool)

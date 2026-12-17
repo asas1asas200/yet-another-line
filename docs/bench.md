@@ -12,12 +12,13 @@ own session.
 | `sway` | sway's XWayland | headless sway (`WLR_BACKENDS=headless`, pixman renderer) | `wayvnc` with VNC. |
 | `gnome` | GNOME Shell's Xwayland | headless GNOME Shell (`--headless --virtual-monitor`), in the distribution's own session | The desktop's own notification service and tray, not the fakes; no VNC (see below). |
 | `xfce` | `Xvfb` (`Xvnc` with VNC) | xfwm4, with Xfce's settings daemon and panel | The desktop's own notification service and tray, not the fakes (see below). |
+| `kde` | `Xvfb` (`Xvnc` with VNC) | KWin (`kwin_x11`), with the KDE daemon, Plasma's shell and xembedsniproxy | The desktop's own notification service and trays, not the fakes (see below). |
 
 Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc
 dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
 `xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
 `tauri-driver` (`cargo install tauri-driver --locked`); typing through input methods
-(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME or Xfce
+(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME, Xfce or KDE
 Bench needs its desktop as a desktop installation brings it, so it runs in a desktop image
 (`docs/fresh-install.md`) rather than in the check container.
 
@@ -188,6 +189,34 @@ Its tests (`crates/bench/tests/xfce.rs`) run in a new container of Xubuntu 22.04
 
 ```bash
 scripts/check-desktop-bench xfce
+```
+
+## The KDE Bench
+
+A KDE Bench plays a Plasma session on X, as startplasma-x11 starts the parts a test meets:
+`Xvfb` (`Xvnc` with VNC), then KWin (`kwin_x11`), the KDE daemon (`kded5`), one of whose modules
+is the StatusNotifierItem watcher, Plasma's shell (`plasmashell`), whose system tray is the
+session's StatusNotifierItem host and whose notification server serves the session bus, and
+`xembedsniproxy`, which holds the display's XEmbed tray selection and shows each icon docked with
+it as a StatusNotifierItem. The variables are a Plasma session's on X11: `XDG_CURRENT_DESKTOP` and
+`XDG_SESSION_DESKTOP` set to `KDE`, `DESKTOP_SESSION=plasma`, `KDE_FULL_SESSION=true` and
+`KDE_SESSION_VERSION=5`. Its bus starts the services the system installs, as a desktop session's
+does. The shell makes its default layout at its first start, a panel with the system tray, with no
+dialog. The Bench is ready once the window manager says it runs, the watcher owns its name with a
+host registered, the notification service owns its name and the tray holds its selection. It
+refuses the fakes of the desktop's own services and configuration lines, as the GNOME Bench does.
+
+Two things differ from Xfce. Plasma's system tray shows only StatusNotifierItems: the XEmbed
+tray is xembedsniproxy's, so Wine docks an application's icon with it, an XEmbed tray of the
+Host's, and the Tray bridge stays out of the way (`tray=xembed`, ADR 0007), as with Xfce's panel.
+And KWin places a new window at the top left corner of an empty screen: a window's left and top
+Shadow windows then lie wholly off the screen, and Wine maps no such window, so they never show at
+all; the Shadow window suite counts the maps of the Shadow windows that meet the screen.
+
+Its tests (`crates/bench/tests/kde.rs`) run in a new container of Kubuntu 22.04's desktop image:
+
+```bash
+scripts/check-desktop-bench kde
 ```
 
 ## Languages

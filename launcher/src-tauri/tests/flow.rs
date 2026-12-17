@@ -167,7 +167,7 @@ impl Fixture {
         let criterion = match self.bench.kind() {
             Kind::X11 => "[class=\"^Yal-launcher$\"] kill",
             Kind::Sway => "[app_id=\"^yal-launcher$\"] kill",
-            Kind::Gnome | Kind::Xfce => {
+            Kind::Gnome | Kind::Xfce | Kind::Kde => {
                 unreachable!("these tests start no Bench of a desktop's own")
             }
         };

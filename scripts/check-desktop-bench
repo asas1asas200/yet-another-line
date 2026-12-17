@@ -5,7 +5,7 @@
 # desktop image with the checkout mounted read-only at its own path, where the program finds
 # `yal-bench`.
 #
-#   scripts/check-desktop-bench DESKTOP   DESKTOP: gnome or xfce
+#   scripts/check-desktop-bench DESKTOP   DESKTOP: gnome, xfce or kde
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,8 +13,9 @@ desktop=${1:?usage: scripts/check-desktop-bench DESKTOP}
 case "$desktop" in
     gnome) distribution=ubuntu-22.04 ;;
     xfce) distribution=xubuntu-22.04 ;;
+    kde) distribution=kubuntu-22.04 ;;
     *)
-        echo "No desktop $desktop: there are gnome and xfce" >&2
+        echo "No desktop $desktop: there are gnome, xfce and kde" >&2
         exit 2
         ;;
 esac
