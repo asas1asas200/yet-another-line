@@ -268,6 +268,26 @@ has running state=running || fail "no Session runs after Start: $(record running
 say "A Session runs."
 host_libraries_are_the_desktops
 
+# The Runtime answers the question LINE asks of the helpers that connect to it (ADR 0009): the
+# Stand-in asks it of its own, as LINE does, and writes what came of it in its data folder.
+case "$profile" in
+"" | stand-in)
+    helper=
+    for _ in $(seq 60); do
+        for file in "${XDG_DATA_HOME:-$HOME/.local/share}"/yal/environments/default/prefix/drive_c/users/*/AppData/Local/YalStandIn/helper; do
+            if [ -f "$file" ]; then
+                helper=$(cat "$file")
+            fi
+        done
+        [ -z "$helper" ] || break
+        sleep 1
+    done
+    [ "$helper" = authenticated ] ||
+        fail "the Stand-in did not trust its helper as LINE trusts one: ${helper:-no answer}"
+    say "The Runtime answers the question LINE asks of its helpers."
+    ;;
+esac
+
 # The full AppImage: the Runtime came from the archive it carries, unpacked into the data folder
 # under the identifier the manifest gives it, and nothing asked the server for it; and the Session
 # runs on after the AppImage is deleted, as it runs from the data folder.

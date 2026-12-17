@@ -47,6 +47,12 @@ pub fn data_dir() -> PathBuf {
     local.join("YalStandIn")
 }
 
+/// The file that holds what came of the main program's helper (`helper` in the state), once it
+/// came to something, for a run that reads files and not the control interface.
+pub fn helper_file() -> PathBuf {
+    data_dir().join("helper")
+}
+
 /// Where the programs are installed.
 pub fn install_dir() -> PathBuf {
     data_dir().join("bin")

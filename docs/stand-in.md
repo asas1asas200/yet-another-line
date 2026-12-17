@@ -26,7 +26,7 @@ the results land in `target/stand-in/`:
 |---|---|
 | `stand-in-setup.exe` | The installer. It carries the other two programs. |
 | `stand-in.exe` | The main program. With `--fonts FILE` it writes what it sees of the fonts to FILE, as the three font commands below answer, and ends without a window or the single-instance check, so that a test can ask outside a Session. |
-| `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. |
+| `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. With `--helper PIPE` it is the main program's helper instead: it connects to that pipe, trying for ten seconds, and waits for one byte from it. |
 
 The sources are the Rust workspace `standin/`, separate from yal's because it builds for Windows:
 `common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
@@ -59,6 +59,14 @@ well under a second, and a test that looks for the installer's process every so 
   running one show its window; the second process ends at once. A start while one is still
   starting waits for its window; a start while one is ending takes its place once its window is
   gone.
+- **A helper it trusts as LINE trusts one.** At each start the main program serves a named pipe,
+  starts its launcher as a helper that connects to it, and asks Windows whether the client of the
+  pipe runs the launcher's file, `NtQueryInformationProcess` with `ProcessImageFileMapping`
+  (information class 44), as LINE asks of its updater and its call plug-in before it trusts them
+  (ticket 40), and asks again of another file, its own, which the answer must tell apart. Wine
+  11.21 does not answer that question, and yal's overlay of the pinned Runtime does
+  (`docs/runtime.md`, ADR 0009). What came of it is `helper` in the state, and is written to
+  `%LOCALAPPDATA%\YalStandIn\helper`, which a start removes first, for a run that reads files.
 - **A second top-level window** on request, closed by its close button.
 - **Popups**: borderless windows at the bottom right of the work area, stacked upwards in the lowest
   free place, so one never covers another, on top, never activated, owned by nothing. Clicking one
@@ -160,7 +168,11 @@ the main window minimized, shown or not), `second` (`none`, `shown` or `hidden`)
 `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that reached the icon
 through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether the tray menu is
 open), `menu_last` (the last item chosen), `file_dialog` (whether it is open), `chosen` (the last
-file chosen), `text`, `title` and `links`.
+file chosen), `text`, `title`, `links` and `helper` (`waiting` until the helper's exchange ends,
+then `authenticated` when the answer is yes for the launcher's file and no for the other,
+`refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file is
+taken for the client's image too, or `failed:STEP` when the exchange itself did not happen, as
+`failed:connect` for a helper that does not connect within 15 seconds).
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
@@ -178,6 +190,7 @@ it against LINE itself:
 | installs per user into the local application data with its own unattended installer, and records its version in the registry | the same, with `/S` |
 | its installer ends at once, with exit status 2, when it is started by a path on no drive | the same, with exit status 6 |
 | starts through a small launcher program that starts the main program | the same |
+| trusts a helper that connects to its pipe only when Windows says it runs the expected file (information class 44) | the same, with its launcher as the helper |
 | puts shortcuts in the Start menu and on the desktop, as Windows installers do (not yet checked against LINE's installer) | the same, as shell links |
 | keeps one instance: starting it again shows the running one's window | the same, by a named mutex and a registered window message |
 | hides to its tray icon when its window is closed | the same |

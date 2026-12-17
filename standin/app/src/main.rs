@@ -10,6 +10,7 @@ mod control;
 mod draw;
 mod folders;
 mod fonts;
+mod helper;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -236,6 +237,7 @@ fn main() {
             s.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
             s.icons = draw::Look::ALL.map(draw::tray_icon);
         });
+        helper::start();
         for (class, procedure) in [
             (MAIN_CLASS, main_proc as WindowProc),
             (SECOND_CLASS, second_proc),
@@ -1789,4 +1791,5 @@ fn state() -> Answer {
         .text("text", &text_of(edit))
         .text("title", &text_of(main))
         .number("links", links)
+        .text("helper", &helper::result())
 }

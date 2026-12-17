@@ -45,6 +45,13 @@ fn exercise(kind: Kind) {
         (si.tray_state()? == "idle").then_some(())
     });
     assert_eq!(si.state()["tray_icon"], true);
+    // Its helper, started as LINE starts its updater, is trusted as LINE trusts one: the Runtime
+    // answers the question LINE asks of a helper that connects to it, as yal's overlay makes it
+    // answer (ADR 0009).
+    si.wait("the helper's answer", |si| {
+        (si.state()["helper"].as_str()? != "waiting").then_some(())
+    });
+    assert_eq!(si.state()["helper"], "authenticated");
 
     // Popups: at the bottom right, override-redirect, owned by nothing; they close.
     assert_eq!(si.ask("popup")["popups"], 1);

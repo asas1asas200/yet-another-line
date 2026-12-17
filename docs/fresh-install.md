@@ -14,6 +14,9 @@ again, and installs and starts again. The run passes only when all of this holds
 - with `--no-runtime-route`, the Runtime came from the archive the AppImage carries, and the
   Session runs on after the AppImage is deleted;
 - a Session runs after Start;
+- with the Stand-in's App profile, the Runtime answers the question LINE asks of the helpers that
+  connect to it (information class 44, ADR 0009): the Stand-in asks it of its own helper at its
+  start and writes `authenticated` in its data folder (`docs/stand-in.md`);
 - every library of the Host that the Session's Wine programs map comes from a package of the
   default desktop, or from the list of what the image adds for yal (see below);
 - the Launcher window comes on the screen, its page asks yal for the status, and once closed
