@@ -1,8 +1,11 @@
 # The AppImage
 
-yal ships as one AppImage for x86_64, `yal-VERSION-x86_64.AppImage`. It carries `yal`, built
-statically with musl, and the Launcher window with the GTK and WebKit libraries it needs. It
-downloads the Runtime the first time a user installs (`docs/runtime.md`).
+yal ships as an AppImage for x86_64 in two variants, built together from one checkout. Both carry
+`yal`, built statically with musl, and the Launcher window with the GTK and WebKit libraries it
+needs. `yal-VERSION-x86_64.AppImage` downloads the Runtime the first time a user installs
+(`docs/runtime.md`); the full variant, `yal-VERSION-full-x86_64.AppImage`, for slow or metered
+connections, carries the recommended Runtime's archive as well, and unpacks it from itself into the
+data folder instead. Everything else is the same.
 
 ## Building it
 
@@ -15,32 +18,39 @@ build container (`container/Dockerfile`): Ubuntu 22.04, so nothing the image car
 newer than 2.35, the oldest yal supports. The commit's own `scripts/build-container` makes the
 container from the commit's own Dockerfile, with Docker's classic builder; Docker is all the Host
 needs. Changes not committed are not built, the build container's included, and the script says
-so; `scripts/build-appimage COMMIT` builds another commit. The image lands in
-`target/appimage/`, beside its SHA-256 checksum, the places its build fetched from
+so; `scripts/build-appimage COMMIT` builds another commit. Both images land in
+`target/appimage/`, each beside its SHA-256 checksum, the places its build fetched from
 (`*.inputs.txt`), and the libraries it takes from the Host (`*.host-libraries.txt`): every library
-a file in the image needs that the image does not carry, by the name it asks for.
+a file in the image needs that the image does not carry, by the name it asks for. The build prints
+the size of each.
 
 The build runs in two containers.
 
 1. **Fetching.** `packaging/check` (`yal-package inputs`) reads where the build fetches from: the
-   crates of `Cargo.lock`, the npm packages of `launcher/package-lock.json`, the addresses, the
-   pulled image and the tools' own downloads of `container/Dockerfile` and
-   `scripts/build-container`, and any file that would send Cargo or npm elsewhere (`.cargo/config`,
-   `.npmrc`). Every address must be at a place it allows: Ubuntu's archive and image, Rust's and
-   Node.js's downloads, the repositories of the four AppImage tools on GitHub, and the crate and
-   npm registries. None may be LINE's. The check needs the build container to run, so the
+   crates of `Cargo.lock`, the npm packages of `launcher/package-lock.json`, the archive of the
+   Runtime the manifest recommends (`crates/yal/src/runtime/manifest.toml`), which the full
+   variant carries, the addresses, the pulled image and the tools' own downloads of
+   `container/Dockerfile` and `scripts/build-container`, and any file that would send Cargo or npm
+   elsewhere (`.cargo/config`, `.npmrc`). Every address must be at a place it allows: Ubuntu's
+   archive and image, Rust's and Node.js's downloads, the repositories of the four AppImage tools
+   and the releases of Kron4ek's Wine builds on GitHub, and the crate and npm registries. None may
+   be LINE's. The check needs the build container to run, so the
    container's own downloads come first; they are pinned, each checked against its checksum, and
    named in the files the check reads, and a refused place fails the build before any crate or
    package is fetched and before any image is made. Then the crates and packages are fetched,
-   npm's without running any package's scripts. The places and what each gave are written beside
+   npm's without running any package's scripts, and the Runtime's archive, kept in
+   `target/appimage-cache/runtime/` between builds and checked against the manifest's SHA-256
+   whether it was downloaded or kept. The places and what each gave are written beside
    the image (`*.inputs.txt`): the build fetches nothing of LINE's.
 2. **Building**, in a container without any network, which the script checks: the frontend, `yal`
    and the Launcher window are compiled, linuxdeploy gathers the window's libraries into an
-   AppDir, the list of what the AppDir carries is made with its licence texts (below),
-   `yal-package appdir` checks the AppDir, appimagetool makes the image, and the image must report
-   the version of the commit it was built from (`yal 0.1.0+` and the commit's first 12
-   hexadecimal digits) and, in `yal about`, components of every group of the list. The build fails
-   at the first step that fails. `yal` and `AppRun` go
+   AppDir, the full variant's AppDir is the same with the Runtime's archive in
+   `usr/share/yal/runtimes/`, checked against the manifest's SHA-256 again, the list of what each
+   AppDir carries is made with its licence texts (below), and for each variant `yal-package
+   appdir` checks the AppDir, appimagetool makes the image, and the image must report the version
+   of the commit it was built from (`yal 0.1.0+` and the commit's first 12 hexadecimal digits) and,
+   in `yal about`, components of every group of its list, the full variant's Runtime too. The
+   build fails at the first step that fails. `yal` and `AppRun` go
    into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
    which breaks the static `yal`, and it puts an `AppRun` of its own in front of any other once
    the GTK plugin has added its hook, which would change the environment before `yal` records it.
@@ -72,6 +82,7 @@ tabs. `packaging/appimage/components.mjs` makes it from the build's own data:
 | `frontend` | The npm packages whose code the window's page holds | The frontend's build, which lists the packages of the modules its bundle was made of, and of the helpers Vite puts in it, into `dist-packages.json` (`launcher/bundled-packages.ts`); a module of no known package stops the build |
 | `library` | Ubuntu's packages whose files linuxdeploy and the GTK plugin gathered | dpkg's records in the build container: of the files a package installed under the name of a file of the AppDir, those that are that file, by its bytes, or by its build ID for a program or library, whose library path linuxdeploy changes; then the one at the same path, else the one that shares the most of its path. Its version, and the licences its copyright file names, or a pointer to the file when it is not machine-readable |
 | `image` | The AppImage runtime appimagetool puts in front of the image, and the GTK plugin's hook | The versions `container/Dockerfile` pins |
+| `runtime` | The full variant's alone: Wine, as the Runtime it carries | The manifest's entry for the archive, by its file name; its licence (LGPL-2.1-or-later, with the libraries its source bundles under their own terms), and where the source of that build is: Wine's release at WineHQ and the release of the build on GitHub (a fifth field of its line). A build of patched Wine (Staging, TkG, Proton), whose source the list cannot name, fails the build |
 
 The licence texts go into the image too, in `usr/share/yal/licences`: each crate's and package's
 licence files from its source, those of its REUSE folder included, or, for one whose source has
@@ -79,7 +90,9 @@ none, the standard text of each licence it names, kept in `packaging/appimage/li
 Rust's own for what a program built with it contains (`COPYRIGHT-library.html` and the standard
 library's licences); the AppImage runtime's, with the texts of the libraries linked into it, and the
 GTK plugin's, kept in `packaging/appimage/licences/` with where each came from; musl's, from the
-build container. Every Ubuntu package's copyright file goes in `usr/share/doc`, where linuxdeploy
+build container; and for the full variant Wine's and those of the libraries its source bundles,
+kept for the version the manifest pins, which the build checks
+(`packaging/appimage/licences/runtime/wine-version`). Every Ubuntu package's copyright file goes in `usr/share/doc`, where linuxdeploy
 puts those of the libraries it gathers. The build fails when a component names no licence or has no
 text, when a file of the AppDir is no package's file and not one of yal's own or a cache the GTK
 plugin makes, or when a package has no copyright file. The list names each Ubuntu package by its
@@ -208,8 +221,14 @@ and `yal restart-supervisor` restarts it (`docs/session.md`).
 
 ```bash
 scripts/build-appimage
-scripts/check-appimage
+scripts/check-appimage target/appimage/yal-VERSION-x86_64.AppImage
+scripts/check-appimage target/appimage/yal-VERSION-full-x86_64.AppImage
+scripts/fresh-install-run ubuntu-22.04 target/appimage/yal-VERSION-full-x86_64.AppImage --no-runtime-route
 ```
+
+The two variants are tested alike, each named; without one, the newest image is taken, which after
+a build is the plain variant. The full variant's Fresh-install run serves no Runtime archive: its
+install must take the one the image carries (`docs/fresh-install.md`).
 
 `scripts/check-appimage` runs the tests of a built AppImage (`launcher/src-tauri/tests/appimage.rs`)
 in the check container, with FUSE so that the image is mounted as on a desktop

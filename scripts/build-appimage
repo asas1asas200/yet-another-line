@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Builds yal's AppImage (docs/appimage.md) from the checkout's last commit, every part again from
-# source, in the build container: Ubuntu 22.04, so that nothing the image carries needs a glibc
-# newer than 2.35. scripts/build-container makes the container; Docker is all the Host needs.
+# Builds yal's AppImage in its two variants (docs/appimage.md) from the checkout's last commit,
+# every part again from source, in the build container: Ubuntu 22.04, so that nothing an image
+# carries needs a glibc newer than 2.35. scripts/build-container makes the container; Docker is all
+# the Host needs.
 #
 #   scripts/build-appimage           builds the last commit into
-#                                    target/appimage/yal-VERSION-x86_64.AppImage
+#                                    target/appimage/yal-VERSION-x86_64.AppImage and the full
+#                                    variant, which carries the recommended Runtime's archive,
+#                                    target/appimage/yal-VERSION-full-x86_64.AppImage
 #   scripts/build-appimage COMMIT    builds COMMIT instead
 #
 # YAL_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
@@ -15,11 +18,13 @@
 # allowed ones, none of LINE's), the build container's own downloads included, before it fetches
 # the crates and npm packages the lock files name. The second has no network at all: it builds
 # the frontend, yal (static, with musl) and the Launcher window, gathers the window's libraries
-# with linuxdeploy, lists every component the image carries with its version and licence and puts
-# their licence texts in it (packaging/appimage/components.mjs), checks what the image carries (no
-# glibc newer than 2.35, nothing of the Host's graphics stack, no path of the machine that built
-# it, no link out of it, all of it for every user), makes the image with appimagetool, and checks
-# that it reports the version of the commit it was built from, and the list. Downloads are kept in target/appimage-cache between builds;
+# with linuxdeploy, makes the full variant's AppDir the same with the recommended Runtime's archive
+# (fetched in the first container and checked against the manifest's checksum in both), lists every
+# component each image carries with its version and licence and puts their licence texts in it
+# (packaging/appimage/components.mjs), checks what each image carries (no glibc newer than 2.35,
+# nothing of the Host's graphics stack, no path of the machine that built it, no link out of it, all
+# of it for every user), makes each image with appimagetool, checks that it reports the version of
+# the commit it was built from and its list, and prints the size of each. Downloads are kept in target/appimage-cache between builds;
 # nothing that was built is. The container steps are this script with --fetch and --build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,6 +46,21 @@ case "${1:-}" in
     "$ROOT/checker/release/yal-package" inputs . | tee "$ROOT/inputs.txt"
     cargo fetch --locked
     npm ci --prefix launcher --ignore-scripts --no-audit --no-fund
+    # The archive of the Runtime the full variant carries, the one the manifest recommends: kept in
+    # the cache between builds, downloaded when it is not there, and checked against the manifest's
+    # checksum either way.
+    IFS=$'\t' read -r _ _ rt_url rt_sha _ rt_file < <("$ROOT/checker/release/yal-package" runtime .)
+    archive="$ROOT/runtime-cache/$rt_file"
+    if ! echo "$rt_sha  $archive" | sha256sum --check --status 2>/dev/null; then
+        rm -f "$archive"
+        curl -fsSL --retry 3 -o "$archive.part" "$rt_url"
+        if ! echo "$rt_sha  $archive.part" | sha256sum --check --status; then
+            rm -f "$archive.part"
+            echo "The Runtime's archive is not the one the manifest names" >&2
+            exit 1
+        fi
+        mv "$archive.part" "$archive"
+    fi
     exit 0
     ;;
 --build)
@@ -93,17 +113,45 @@ case "${1:-}" in
     rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
     install -m 755 "$yal" "$appdir/AppRun"
     install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/yal/start-window"
-    # What the image carries, each component with its version and licence, and their licence
+    # The full variant (ticket 33): the same AppDir, and the archive of the Runtime the manifest
+    # recommends, checked against the manifest's checksum here again, as yal checks it before it
+    # unpacks it.
+    IFS=$'\t' read -r rt_id _ rt_url rt_sha _ rt_file < <("$checker" runtime .)
+    # yal reads the manifest by itself: it must name the same recommended Runtime, or the full
+    # variant's yal would not take the archive it carries.
+    yal_pin=$("$yal" runtime manifest | grep '^@@manifest .* recommended=yes')
+    for want in "id=$rt_id" "url=$rt_url" "sha256=$rt_sha"; do
+        case " $yal_pin " in
+        *" $want "*) ;;
+        *)
+            echo "yal's manifest names \"$yal_pin\", not $want" >&2
+            exit 1
+            ;;
+        esac
+    done
+    fullappdir="$ROOT/yal-full.AppDir"
+    fullname="yal-$version-full-x86_64.AppImage"
+    rm -rf "$fullappdir"
+    cp -a "$appdir" "$fullappdir"
+    carried="$fullappdir/usr/share/yal/runtimes/$rt_file"
+    install -D -m 644 "$ROOT/runtime-cache/$rt_file" "$carried"
+    if ! echo "$rt_sha  $carried" | sha256sum --check --status; then
+        echo "The Runtime's archive is not the one the manifest names" >&2
+        exit 1
+    fi
+    # What each image carries, each component with its version and licence, and their licence
     # texts (docs/appimage.md): from Cargo's dependency graph of each program for its platform, the
-    # packages the frontend's bundle holds, as its build listed them, and the Ubuntu packages dpkg
-    # names as owners of every other file of the AppDir. A component without a licence, or a file
-    # of no component, fails the build.
+    # packages the frontend's bundle holds, as its build listed them, the Ubuntu packages dpkg
+    # names as owners of every other file of the AppDir, and the Runtime the full variant carries.
+    # A component without a licence or a text, or a file of no component, fails the build.
     cargo metadata --locked --offline --format-version 1 \
         --filter-platform x86_64-unknown-linux-musl >"$ROOT/metadata-yal.json"
     cargo metadata --locked --offline --format-version 1 \
         --filter-platform x86_64-unknown-linux-gnu >"$ROOT/metadata-window.json"
-    node packaging/appimage/components.mjs "$appdir" . "$ROOT/metadata-yal.json" \
-        "$ROOT/metadata-window.json" launcher/dist-packages.json
+    for dir in "$appdir" "$fullappdir"; do
+        node packaging/appimage/components.mjs "$dir" . "$ROOT/metadata-yal.json" \
+            "$ROOT/metadata-window.json" launcher/dist-packages.json
+    done
     # Nothing in the image may name a path of the machine that built it: of the containers, of the
     # Host's home or of the checkout. Such a path works there and nowhere else.
     forbid=(--forbid "$ROOT")
@@ -112,38 +160,47 @@ case "${1:-}" in
             forbid+=(--forbid "$path")
         fi
     done
-    "$checker" appdir "$appdir" "${forbid[@]}"
-    "$checker" host-libraries "$appdir" >"$ROOT/host-libraries.txt"
-
     mkdir -p "$ROOT/out"
-    ARCH=x86_64 appimagetool --no-appstream --runtime-file /opt/appimage/runtime-x86_64 \
-        "$appdir" "$ROOT/out/$name"
-    # The image reports the version of the commit it was built from.
-    expected="yal $version+$YAL_BUILD_ID"
-    reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$ROOT/out/$name" --version)
-    if [ "$reported" != "$expected" ]; then
-        echo "The image reports \"$reported\", not \"$expected\"" >&2
-        exit 1
-    fi
-    echo "The image reports \"$reported\""
-    # It fetches the Compatibility list from the address it was given, and from none without one.
-    fetches=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$ROOT/out/$name" compatibility |
-        grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//')
-    if [ "$fetches" != "$YAL_COMPATIBILITY_URL" ]; then
-        echo "The image fetches the Compatibility list from \"$fetches\"," \
-            "not \"$YAL_COMPATIBILITY_URL\"" >&2
-        exit 1
-    fi
-    echo "The image fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
-    # It reports what it carries (`yal about`), of every group the list has.
-    about=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$ROOT/out/$name" about)
-    for group in yal window frontend library image; do
-        if ! grep -q "^@@component group=$group " <<<"$about"; then
-            echo "The image lists no component of $group in \`yal about\`" >&2
+    # Checks the AppDir DIR, makes its image IMAGE, and checks what the image reports: the version
+    # of the commit it was built from, the Compatibility list's address, and in `yal about` the
+    # components of every group the rest of the arguments name.
+    make_image() {
+        local dir=$1 image=$ROOT/out/$2 expected reported fetches about group
+        shift 2
+        "$checker" appdir "$dir" "${forbid[@]}"
+        "$checker" host-libraries "$dir" >"${image%.AppImage}.host-libraries.txt"
+        ARCH=x86_64 appimagetool --no-appstream --runtime-file /opt/appimage/runtime-x86_64 \
+            "$dir" "$image"
+        expected="yal $version+$YAL_BUILD_ID"
+        reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version)
+        if [ "$reported" != "$expected" ]; then
+            echo "${image##*/} reports \"$reported\", not \"$expected\"" >&2
             exit 1
         fi
+        echo "${image##*/} reports \"$reported\""
+        fetches=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$image" compatibility |
+            grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//')
+        if [ "$fetches" != "$YAL_COMPATIBILITY_URL" ]; then
+            echo "${image##*/} fetches the Compatibility list from \"$fetches\"," \
+                "not \"$YAL_COMPATIBILITY_URL\"" >&2
+            exit 1
+        fi
+        echo "It fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
+        about=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$image" about)
+        for group in "$@"; do
+            if ! grep -q "^@@component group=$group " <<<"$about"; then
+                echo "${image##*/} lists no component of $group in yal about" >&2
+                exit 1
+            fi
+        done
+        echo "It lists $(grep -c '^@@component ' <<<"$about") components"
+    }
+    make_image "$appdir" "$name" yal window frontend library image
+    make_image "$fullappdir" "$fullname" yal window frontend library image runtime
+    # The sizes of both variants.
+    for image in "$ROOT/out/$name" "$ROOT/out/$fullname"; do
+        echo "${image##*/}: $(du -h "$image" | cut -f1) ($(stat -c %s "$image") bytes)"
     done
-    echo "The image lists $(grep -c '^@@component ' <<<"$about") components"
     exit 0
     ;;
 -*)
@@ -159,7 +216,7 @@ if [ "$ref" = HEAD ] && ! git diff-index --quiet HEAD --; then
         "$commit, without them." >&2
 fi
 rm -rf "$WORK"
-mkdir -p "$WORK/src" "$WORK/home" "$CACHE/cargo" "$CACHE/npm" "$OUT"
+mkdir -p "$WORK/src" "$WORK/home" "$CACHE/cargo" "$CACHE/npm" "$CACHE/runtime" "$OUT"
 git archive --format=tar "$commit" | tar -x -C "$WORK/src"
 # The commit's own script makes the build container from the commit's own Dockerfile, so that the
 # tools the commit names are the ones that build it, and the check below reads what was fetched.
@@ -167,7 +224,8 @@ git archive --format=tar "$commit" | tar -x -C "$WORK/src"
 
 args=(--rm --user "$(id -u):$(id -g)" -e HOME="$ROOT/home" -e npm_config_cache="$ROOT/npm-cache"
     -v "$PWD/$WORK:$ROOT" -v "$PWD/$CACHE/cargo:/opt/cargo/registry"
-    -v "$PWD/$CACHE/npm:$ROOT/npm-cache" -w "$ROOT/src")
+    -v "$PWD/$CACHE/npm:$ROOT/npm-cache" -v "$PWD/$CACHE/runtime:$ROOT/runtime-cache"
+    -w "$ROOT/src")
 proxies=()
 for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     if [ -n "${!var:-}" ]; then
@@ -179,9 +237,10 @@ docker run "${args[@]}" --network none -e YAL_BUILD_ID="$commit" \
     -e YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}" \
     -e YAL_HOST_HOME="$HOME" -e YAL_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage --build
 
-built=$(ls "$WORK"/out/*.AppImage)
-cp "$built" "$OUT/"
-cp "$WORK/inputs.txt" "$OUT/$(basename "$built" .AppImage).inputs.txt"
-cp "$WORK/host-libraries.txt" "$OUT/$(basename "$built" .AppImage).host-libraries.txt"
-(cd "$OUT" && sha256sum "$(basename "$built")" >"$(basename "$built").sha256")
-echo "Built $OUT/$(basename "$built") ($(du -h "$built" | cut -f1)) from $commit"
+for built in "$WORK"/out/*.AppImage; do
+    cp "$built" "$OUT/"
+    cp "$WORK/inputs.txt" "$OUT/$(basename "$built" .AppImage).inputs.txt"
+    cp "${built%.AppImage}.host-libraries.txt" "$OUT/"
+    (cd "$OUT" && sha256sum "$(basename "$built")" >"$(basename "$built").sha256")
+    echo "Built $OUT/$(basename "$built") ($(du -h "$built" | cut -f1)) from $commit"
+done
