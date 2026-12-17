@@ -685,22 +685,19 @@ pub fn disk_space(cx: &Context) -> Vec<Finding> {
     if need.downloads + need.data == 0 {
         return vec![Finding::passed("Provisioning needs no more space")];
     }
-    // What goes where, by file system: downloads and data often share one.
-    let mut places: Vec<(u64, PathBuf, u64)> = Vec::new();
-    for (dir, bytes) in [
-        (cx.paths.downloads(), need.downloads),
-        (cx.paths.data.clone(), need.data),
+    let mut wanted = Vec::new();
+    for (dir, bytes, copied) in [
+        (cx.paths.downloads(), need.downloads, 0),
+        (cx.paths.data.clone(), need.data, need.copied),
     ] {
         let at = existing(&dir).to_owned();
         let device = match fs::metadata(&at) {
             Ok(meta) => std::os::unix::fs::MetadataExt::dev(&meta),
             Err(e) => return vec![Finding::unknown(format!("{}: {e}", at.display()))],
         };
-        match places.iter_mut().find(|(d, _, _)| *d == device) {
-            Some(place) => place.2 += bytes,
-            None => places.push((device, at, bytes)),
-        }
+        wanted.push((device, at, bytes, copied));
     }
+    let places = by_filesystem(wanted);
     let mut texts = Vec::new();
     let mut short = false;
     for (_, at, bytes) in &places {
@@ -725,6 +722,20 @@ pub fn disk_space(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// What goes where, by filesystem, from `(device, place, bytes, copied)` with the downloads first:
+/// downloads and data often share one, and then the installer is linked into the Prefix, so the
+/// bytes a copy would take are not needed (D209).
+fn by_filesystem(wanted: Vec<(u64, PathBuf, u64, u64)>) -> Vec<(u64, PathBuf, u64)> {
+    let mut places: Vec<(u64, PathBuf, u64)> = Vec::new();
+    for (device, at, bytes, copied) in wanted {
+        match places.iter_mut().find(|(d, _, _)| *d == device) {
+            Some(place) => place.2 += bytes,
+            None => places.push((device, at, bytes + copied)),
+        }
+    }
+    places
+}
+
 /// A size as a person reads it, in decimal units.
 fn size(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
@@ -737,6 +748,26 @@ fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installer_s_copy_counts_only_where_data_has_a_filesystem_of_its_own() {
+        let downloads = PathBuf::from("/d");
+        let data = PathBuf::from("/a");
+        assert_eq!(
+            by_filesystem(vec![
+                (1, downloads.clone(), 90, 0),
+                (1, data.clone(), 400, 90)
+            ]),
+            [(1, downloads.clone(), 490)]
+        );
+        assert_eq!(
+            by_filesystem(vec![
+                (1, downloads.clone(), 90, 0),
+                (2, data.clone(), 400, 90)
+            ]),
+            [(1, downloads, 90), (2, data, 490)]
+        );
+    }
 
     #[test]
     fn glibc_names_its_version_in_its_banner() {

@@ -271,6 +271,10 @@ pub struct Need {
     pub downloads: u64,
     /// In the data directory: the Runtime, the Prefix and the application.
     pub data: u64,
+    /// In the data directory as well, when it is on another filesystem than the download
+    /// directory: the installer runs from the Prefix, linked there where it can be and copied
+    /// where it cannot (D209).
+    pub copied: u64,
 }
 
 /// What Provisioning still needs, from what is missing now: the Runtime's archive and files from
@@ -290,6 +294,7 @@ pub fn space_needed(cx: &Context) -> Result<Need, String> {
     if application_check(survey) != Check::Satisfied {
         need.downloads += survey.profile.space.installer;
         need.data += survey.profile.space.installed;
+        need.copied += survey.profile.space.installer;
     }
     Ok(need)
 }
