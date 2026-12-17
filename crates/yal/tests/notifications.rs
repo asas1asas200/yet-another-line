@@ -370,3 +370,123 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
 fn notifications_follow_the_mode_in_a_sway_bench() {
     exercise(Kind::Sway);
 }
+
+/// What a monitor of the Bench's session bus heard of calls to the notification service's
+/// `Notify`, as `dbus-monitor` prints them: each call's text, its arguments one a line.
+struct Heard {
+    text: std::sync::Arc<std::sync::Mutex<String>>,
+    child: std::process::Child,
+}
+
+impl Heard {
+    fn start(f: &Fixture) -> Self {
+        use std::io::Read as _;
+        let mut child = f
+            .bench
+            .command("dbus-monitor")
+            .args([
+                "--session",
+                "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("dbus-monitor runs");
+        let text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let mut stdout = child.stdout.take().expect("its output");
+        let kept = std::sync::Arc::clone(&text);
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            while let Ok(n) = stdout.read(&mut buffer) {
+                if n == 0 {
+                    break;
+                }
+                kept.lock()
+                    .expect("the text")
+                    .push_str(&String::from_utf8_lossy(&buffer[..n]));
+            }
+        });
+        // The monitor takes its place on the bus before anything is sent.
+        std::thread::sleep(Duration::from_secs(1));
+        Self { text, child }
+    }
+
+    /// The calls to the service's well-known name heard so far. GNOME Shell 42 serves the name
+    /// from a process of its own, which relays each call to the shell, by its unique name: the
+    /// monitor hears that as a second call, which is no second notification.
+    fn calls(&self) -> Vec<String> {
+        let text = self.text.lock().expect("the text").clone();
+        text.split("method call ")
+            .filter(|call| {
+                call.contains("member=Notify")
+                    && call.contains("destination=org.freedesktop.Notifications ")
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+impl Drop for Heard {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// In GNOME's own session, whose notification service is GNOME Shell's: Popups by default, and in
+/// native mode one notification for a burst, sent to GNOME's service, carrying no word of the
+/// Popup's. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
+    let f = Fixture::new(Kind::Gnome);
+    let heard = Heard::start(&f);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    f.ask(&format!("popup 0 {SECRET}"));
+    f.status_until("windows.popup", "1");
+    std::thread::sleep(QUIET);
+    assert!(heard.calls().is_empty(), "{:#?}", heard.calls());
+    f.ask("close-popups");
+    f.succeed(&["stop"]);
+
+    f.succeed(&["config", "set", "notifications.mode", "native"]);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    for n in 1..=3 {
+        f.ask(&format!("popup 0 {SECRET} ({n})"));
+    }
+    let calls = eventually("a notification sent to GNOME's service", || {
+        let calls = heard.calls();
+        (!calls.is_empty()).then_some(calls)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    f.gnome_shot("gnome-native-notification");
+    std::thread::sleep(QUIET);
+    let calls_after = heard.calls();
+    assert_eq!(calls_after.len(), 1, "{calls_after:#?}");
+    let call = &calls[0];
+    for word in [
+        r#"string "yal""#,
+        r#"string "Stand-in""#,
+        r#"string "Something new has arrived.""#,
+    ] {
+        assert!(call.contains(word), "{word} is not in {call}");
+    }
+    assert!(!call.contains("4242") && !call.contains("Alice"), "{call}");
+    // The Popups stay hidden.
+    for _ in 0..5 {
+        let now = f.status();
+        assert_eq!(get(&now, "windows.popup"), "0", "{}", now.to_line());
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    let status = f.status();
+    assert_eq!(
+        get(&status, "notifications"),
+        "service",
+        "{}",
+        status.to_line()
+    );
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}

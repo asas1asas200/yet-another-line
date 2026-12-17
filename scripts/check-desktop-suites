@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs yal's suites in a desktop's own Bench (ticket 34, docs/desktops.md): each test file named,
+# built in the check container as a static program, which runs on any distribution, runs in a new
+# container of the desktop's image with the checkout mounted read-only at its own path, and runs
+# its tests for that desktop's Bench kind (`..._in_a_gnome_bench`), which the quick check leaves
+# out.
+#
+#   scripts/check-desktop-suites DESKTOP [TEST_FILE...]   DESKTOP: gnome; the files default to all
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+desktop=${1:?usage: scripts/check-desktop-suites DESKTOP [TEST_FILE...]}
+shift
+case "$desktop" in
+    gnome) distribution=ubuntu-22.04 ;;
+    *)
+        echo "No desktop $desktop: gnome is the one there is" >&2
+        exit 2
+        ;;
+esac
+files=("$@")
+if [ ${#files[@]} -eq 0 ]; then
+    files=(session tray notifications shadows)
+fi
+
+if [ "${YAL_DESKTOP_HERE:-}" = 1 ]; then
+    image=$(scripts/build-desktop-image "$distribution")
+    # What the suites start, as the whole check prepares it: the Runtime archives among the test
+    # assets, which a worktree shares with the checkout it came from, and the Stand-in.
+    scripts/fetch-test-assets >/dev/null
+    scripts/build-stand-in --here >/dev/null
+    assets=$(realpath "${YAL_TEST_ASSETS:-target/test-assets}")
+    # A folder for screenshots of what the desktop shows, for a person to look at.
+    shots=()
+    if [ -n "${YAL_DESKTOP_SHOTS:-}" ]; then
+        mkdir -p "$YAL_DESKTOP_SHOTS"
+        shots=(--mount "type=bind,source=$YAL_DESKTOP_SHOTS,target=$YAL_DESKTOP_SHOTS"
+            --env "YAL_DESKTOP_SHOTS=$YAL_DESKTOP_SHOTS")
+    fi
+    status=0
+    for file in "${files[@]}"; do
+        built=$(cargo test --locked --no-run -p yal --test "$file" \
+            --target x86_64-unknown-linux-musl --message-format json)
+        program=$(printf '%s\n' "$built" | grep '"kind":\["test"\]' |
+            sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)
+        if [ -z "$program" ] || [ ! -x "$program" ]; then
+            echo "The test file $file was not built" >&2
+            exit 1
+        fi
+        echo "==> $file in a $desktop Bench"
+        # The image's entry point runs the program as this user (container/desktop/). The container
+        # has no network: the Bench's own HTTP server listens on the loopback interface.
+        docker run --rm --init --network none --shm-size 1g --security-opt seccomp=unconfined \
+            --env "YAL_UID=$(id -u)" --env "YAL_GID=$(id -g)" \
+            --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
+            --mount "type=bind,source=$assets,target=$assets,readonly" --env "YAL_TEST_ASSETS=$assets" \
+            --env CARGO_TARGET_DIR=/tmp/yal-target "${shots[@]}" \
+            "$image" "$program" --include-ignored --test-threads 1 "_in_a_${desktop}_bench" ||
+            status=1
+    done
+    exit $status
+fi
+exec scripts/check-in-container env YAL_DESKTOP_HERE=1 scripts/check-desktop-suites "$desktop" "${files[@]}"

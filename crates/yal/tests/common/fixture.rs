@@ -142,6 +142,37 @@ impl Fixture {
             .collect()
     }
 
+    /// With `YAL_DESKTOP_SHOTS` naming a folder, saves what GNOME Shell shows there as `NAME.png`,
+    /// for a person to look at: the Stand-in's windows, never LINE's. GNOME Shell takes a
+    /// screenshot for a caller that owns one of a few names, `org.gnome.Screenshot` among them,
+    /// which nothing else owns in a Bench.
+    pub fn gnome_shot(&self, name: &str) {
+        let Some(dir) = std::env::var_os("YAL_DESKTOP_SHOTS") else {
+            return;
+        };
+        let file = PathBuf::from(dir).join(format!("{name}.png"));
+        let script = r#"
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+              "RequestName", GLib.Variant("(su)", ("org.gnome.Screenshot", 4)), None,
+              Gio.DBusCallFlags.NONE, -1, None)
+bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot",
+              "org.gnome.Shell.Screenshot", "Screenshot",
+              GLib.Variant("(bbs)", (False, False, sys.argv[1])), GLib.VariantType("(bs)"),
+              Gio.DBusCallFlags.NONE, -1, None)
+"#;
+        let out = self
+            .bench
+            .command("python3")
+            .args(["-c", script])
+            .arg(&file)
+            .output()
+            .expect("python3 runs");
+        assert!(out.status.success(), "a screenshot: {out:?}");
+    }
+
     /// The session log as it is now.
     pub fn log(&self) -> String {
         fs::read_to_string(self.root.join("state/logs/default/session.log")).unwrap_or_default()

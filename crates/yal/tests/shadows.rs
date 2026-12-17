@@ -674,3 +674,59 @@ fn shadow_windows_in_an_x11_bench() {
 fn shadow_windows_in_a_sway_bench() {
     exercise(Kind::Sway);
 }
+
+/// In GNOME's own session: the Shadow windows of the main window, a second window and a Popup are
+/// hidden as they show, and the Popup they lay around shows. As X shows it: what mutter composites
+/// is no X window's, so no pixel of it is asked. Runs in a desktop image:
+/// `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn shadow_windows_stay_hidden_in_a_gnome_bench() {
+    let f = Fixture::new(Kind::Gnome);
+    let maps = Maps::start(&f.bench);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    assert!(f.log().contains("event=shadows hide=on"), "{}", f.log());
+    f.ask("second");
+    f.ask("popup 0 a Popup");
+    eventually(
+        "Windows to show the Shadow windows of three windows",
+        || (f.ask("state")["shadows"] == 12).then_some(()),
+    );
+    let looked = Instant::now();
+    while looked.elapsed() < Duration::from_secs(2) {
+        let shown = shown_shadows(&f);
+        assert!(shown.is_empty(), "Shadow windows show: {shown:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let members = f.members();
+    let ids: HashSet<u32> = shadows(&f, |pid| members.contains(&pid))
+        .into_iter()
+        .map(|w| w.id)
+        .collect();
+    assert_eq!(ids.len(), 12, "the Shadow windows are there, hidden");
+    hidden_at_once(Kind::Gnome, &maps, &ids, 12, "as they first showed");
+    let popups = f
+        .bench
+        .x11_windows()
+        .expect("the windows")
+        .into_iter()
+        .filter(|w| {
+            w.viewable
+                && w.pid.is_some_and(|pid| members.contains(&pid))
+                && f.profile.classify(&WindowFacts {
+                    override_redirect: w.override_redirect,
+                    transient: w.transient_for.is_some(),
+                    width: w.width,
+                    height: w.height,
+                    image: None,
+                }) == WindowClass::Popup
+        })
+        .count();
+    assert_eq!(popups, 1, "the Popup does not show");
+    f.gnome_shot("gnome-shadows-hidden");
+    f.ask("close-second");
+    f.ask("close-popups");
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
