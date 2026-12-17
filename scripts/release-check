@@ -32,7 +32,7 @@ for distribution in $(scripts/build-desktop-image --list); do
     parts+=("fresh-install-$distribution-full"
         "scripts/fresh-install-run $distribution $FULL --no-runtime-route")
 done
-for desktop in gnome xfce; do
+for desktop in gnome xfce kde; do
     parts+=("desktop-bench-$desktop" "scripts/check-desktop-bench $desktop")
     parts+=("desktop-suites-$desktop" "scripts/check-desktop-suites $desktop")
 done
@@ -43,7 +43,7 @@ pending=(
     "real LINE in a Fresh-install run of the shipped AppImage|15"
     "real LINE after a person logs in: tray, Popups, Shadow windows, typing, links and files|36"
     "a call with real LINE, both ways, with sound|40, 41"
-    "KDE Plasma and Hyprland, which have no Bench yet|34"
+    "Hyprland, which has no Bench yet|34"
 )
 
 if [ "${1:-}" = --list ]; then
