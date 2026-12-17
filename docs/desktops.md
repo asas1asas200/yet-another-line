@@ -11,6 +11,7 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 | i3 4.23 (X11) | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
 | sway 1.9 | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
 | GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | not verified | none: yal gives GNOME no rules |
+| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `yal show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: yal gives GNOME no rules |
 | KDE Plasma | not verified | not verified | not verified | not verified | not verified | none |
 | Xfce | not verified | not verified | not verified | not verified | not verified | none |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
@@ -31,7 +32,12 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.
 
-GNOME's own session, as Arch's image runs it, has no tray at all; its row is not verified yet.
+GNOME's own session, as Fedora's and Arch Linux's GNOME run it, has no tray at all. Its Bench runs
+GNOME's own session in Ubuntu's image (`Options::gnome_own_session`): there, a show request has the
+Tray bridge keep the application's icon, and a double click on it then shows the application
+(`crates/yal/tests/tray_double_click.rs`; `docs/session.md`). With LINE 26.7.0.4043, which a double
+click on its icon shows, the same was run by hand in an i3 Bench with no tray at all: shown within
+a second after it closed to the tray, four times in a row.
 
 ## Running the desktop suites
 
