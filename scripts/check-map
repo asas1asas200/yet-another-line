@@ -1,0 +1,51 @@
+# Which of yal's test files (crates/yal/tests/NAME.rs) a change can affect, for
+# `scripts/check --changed` (docs/checks.md). Each line: a path prefix, then the test files a change
+# under it can affect, ALL for every one, NONE for none. The longest prefix that matches a changed
+# path decides; a path no line matches selects every file, and so does any line naming ALL. A
+# changed test file selects itself. The whole check runs every file whatever this says.
+
+# Writing that no program reads.
+docs/                                  NONE
+.scratch/                              NONE
+README.md                              NONE
+CONTEXT.md                             NONE
+CLAUDE.md                              NONE
+LICENSE                                NONE
+
+# yal's areas that a few files exercise.
+crates/yal/src/profile/                compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor
+crates/yal/src/tray/                   tray tray_bridge tray_double_click doctor session
+crates/yal/src/notify.rs               notifications doctor
+crates/yal/src/popups.rs               compositor shadows notifications
+crates/yal/src/compositor.rs           compositor shadows minimized session
+crates/yal/src/scale.rs                scale provision reset doctor
+crates/yal/src/fonts.rs                fonts provision reset doctor
+crates/yal/src/input.rs                input provision reset doctor launcher_words
+crates/yal/src/folders.rs              folders provision reset runtime_update doctor
+crates/yal/src/handoff.rs              handoff provision reset doctor
+crates/yal/src/notice.rs               notice provision reset cli
+crates/yal/src/report.rs               report cli
+crates/yal/src/redact.rs               report
+crates/yal/src/about.rs                about
+crates/yal/src/version.rs              about cli
+crates/yal/src/codes.rs                cli
+crates/yal/src/compatibility/          compatibility runtime runtime_update about launcher_words
+crates/yal/src/runtime/                runtime runtime_pinned runtime_update provision reset doctor session line
+crates/yal/src/doctor/                 doctor doctor_containers provision
+crates/yal/tests/vectors/              records_vectors compatibility runtime
+
+# The rest of yal, the Bench, the Stand-in and the build: every file.
+crates/yal/                            ALL
+crates/bench/                          ALL
+standin/                               ALL
+Cargo.toml                             ALL
+Cargo.lock                             ALL
+container/check.Dockerfile             ALL
+scripts/check                          ALL
+
+# Parts the whole check covers by its other parts, and the AppImage's checks.
+launcher/                              launcher_words appimage
+packaging/                             appimage static_binary
+compatibility/                         compatibility runtime runtime_update about
+container/desktop/                     doctor_containers
+scripts/                               NONE

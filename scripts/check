@@ -2,9 +2,31 @@
 # The local check: formatting, lints and every test. It stops at the first part that fails and
 # exits non-zero; it exits zero only when every part passed.
 #
-#   scripts/check
+#   scripts/check                   the whole check, before a push and a release
+#   scripts/check --changed [BASE]  every part but yal's test files whole: of those, the ones the
+#                                   changes since BASE can affect (scripts/check-map), BASE being
+#                                   the branch's upstream unless named (docs/checks.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# The test files of crates/yal/tests to run: every one, unless --changed names fewer.
+SELECTED=ALL
+CHANGED_FROM=""
+if [ "${1:-}" = --changed ]; then
+    CHANGED_FROM=${2:-$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)}
+    if [ -z "$CHANGED_FROM" ]; then
+        echo "scripts/check --changed: name the base, as the branch has no upstream" >&2
+        exit 2
+    fi
+    base=$(git merge-base HEAD "$CHANGED_FROM")
+    SELECTED=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
+        scripts/check-select | tr '\n' ' ')
+    SELECTED=${SELECTED% }
+    printf 'Changes since %s select: %s\n' "$CHANGED_FROM" "${SELECTED:-no test file of yal}"
+elif [ -n "${1:-}" ]; then
+    echo "usage: scripts/check [--changed [BASE]]" >&2
+    exit 2
+fi
 
 MUSL_TARGET=x86_64-unknown-linux-musl
 # The builds the check tests are a development build, which fetches the Compatibility list from an
@@ -64,6 +86,7 @@ part "packaging checks lints" cargo clippy --manifest-path "$CHECKER" --locked -
     -- -D warnings
 part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
 part "packaging list tests" node --test packaging/appimage/components.test.mjs
+part "test selection map" scripts/check-select --self-test
 # The Runtime tests serve archives from a local server; the first run downloads them once.
 part "test assets" scripts/fetch-test-assets
 # yal's test files run each once: those that run the yal the AppImage ships, the static binary,
@@ -120,7 +143,9 @@ yal_test_files() {
     done
     local -a order
     mapfile -t order < <(for name in "${!program[@]}"; do
-        printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
+        if [ "$SELECTED" = ALL ] || [[ " $SELECTED " == *" $name "* ]]; then
+            printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
+        fi
     done | sort -rn | cut -d' ' -f2)
     local running=0 failed=()
     for name in "${order[@]}"; do
@@ -141,7 +166,7 @@ yal_test_files() {
         running=$((running + 1))
     done
     wait
-    for name in $(printf '%s\n' "${!program[@]}" | sort); do
+    for name in $(printf '%s\n' "${order[@]}" | sort); do
         printf '\n---- tests/%s.rs%s\n' "$name" \
             "$([[ " ${STATIC_TESTS[*]} " == *" $name "* ]] && echo ', against the static binary')"
         cat "$logs/$name.log"
@@ -162,7 +187,9 @@ part "yal's test files" yal_test_files
 # Doctor's checks on other distributions' files run in their containers, when Docker answers.
 # Without Docker they are skipped, and the last line says so.
 skipped=""
-if docker info >/dev/null 2>&1; then
+if [ "$SELECTED" != ALL ] && [[ " $SELECTED " != *" doctor_containers "* ]]; then
+    printf '\n==> container tests\nnot selected by the changes\n'
+elif docker info >/dev/null 2>&1; then
     part "container tests" env YAL_STATIC_BINARY="$STATIC_YAL" \
         cargo test --locked -p yal --test doctor_containers -- --ignored
 else
@@ -173,4 +200,9 @@ fi
 printf '\nHow long each part took:\n'
 printf '%s\n' "${times[@]}"
 printf 'In all: %ds\n' "$SECONDS"
-printf '\nAll checks passed%s.\n' "$skipped"
+if [ "$SELECTED" = ALL ]; then
+    printf '\nAll checks passed%s.\n' "$skipped"
+else
+    printf '\nThe checks the changes since %s select passed%s; the whole check runs every test file.\n' \
+        "$CHANGED_FROM" "$skipped"
+fi
