@@ -6,8 +6,9 @@ Which check to run when, and how long each takes on the machine the project is c
 | When | Command | What it runs | Time |
 |---|---|---|---|
 | While working on a change | `scripts/check --changed [BASE]` | every part but yal's test files whole: formatting, lints, unit tests, the browser tests, the builds; of yal's test files, the ones the changes since BASE can affect | about 4 minutes, plus the selected files |
-| Before a push | `scripts/check` | everything, every test file | about 22 minutes |
-| Before a release, and after a change to packaging, startup or the Runtime | `scripts/check`, then `scripts/build-appimage`, `scripts/check-appimage` on both images and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | about 45 minutes |
+| Before a push | `scripts/check` | everything, every test file | about 17 minutes |
+| Before a release, and after a change to packaging, startup or the Runtime | `scripts/check`, then `scripts/build-appimage`, `scripts/check-appimage` on both images and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | about 30 minutes |
+| Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome` | yal's suites on GNOME's own Bench, in a desktop image (`docs/desktops.md`) | about 8 minutes |
 
 ## The selection
 

@@ -1,0 +1,54 @@
+# Desktops
+
+What yal is proven to do on each desktop, from its suites run on that desktop's own Bench (ticket
+34). The Benches of i3 and sway run in the check container with fakes for the tray and the
+notification service (`docs/bench.md`); GNOME's runs in a desktop image with the desktop's own.
+
+## The matrix
+
+| Desktop | Session | Tray | Native notifications | Shadow windows hidden | Popups take no focus | Compositor rules |
+|---|---|---|---|---|---|---|
+| i3 4.23 (X11) | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
+| sway 1.9 | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | not verified | none: yal gives GNOME no rules |
+| KDE Plasma | not verified | not verified | not verified | not verified | not verified | none |
+| Xfce | not verified | not verified | not verified | not verified | not verified | none |
+| Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
+
+"Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in
+`scripts/check`, on GNOME in `scripts/check-desktop-suites gnome`. The GNOME tests that are proven:
+
+- Session (`crates/yal/tests/session.rs`): start, show, stop and Adoption, as on i3 and sway.
+- Tray (`crates/yal/tests/tray.rs`): `yal status` says `tray=xembed`, and the Stand-in's icon is
+  embedded in a window of the tray's; the Tray bridge stays out of the way (ADR 0007).
+- Native notifications (`crates/yal/tests/notifications.rs`): Popups mode sends none; native
+  mode sends one for a burst of three Popups to GNOME Shell's service, as `dbus-monitor` hears the
+  call (yal, Stand-in, "Something new has arrived.", no word of the Popup's), and the Popups stay
+  hidden. GNOME Shell 42 serves the service from a process of its own, which relays each call to
+  the shell: the monitor hears that as a second call, to a unique name, which is no second
+  notification.
+- Shadow windows (`crates/yal/tests/shadows.rs`): the twelve Shadow windows of a main window, a
+  second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
+  what mutter composites is no X window's, so the test reads no pixel.
+
+GNOME's own session, as Arch's image runs it, has no tray at all; its row is not verified yet.
+
+## Running the desktop suites
+
+```bash
+scripts/check-desktop-suites gnome            # every desktop suite
+scripts/check-desktop-suites gnome session    # one test file
+```
+
+With `YAL_DESKTOP_SHOTS` naming a folder inside the checkout, the GNOME tests save what GNOME
+Shell shows at each proof point there (`gnome-tray-docked.png`, `gnome-native-notification.png`,
+`gnome-shadows-hidden.png`), for a person to look at; GNOME Shell takes a screenshot for a caller
+that owns one of a few names on the session bus, `org.gnome.Screenshot` among them, which the test
+takes first. Only the Stand-in's windows are on screen.
+
+Each test file is built in the check container as a static program and runs in a new container of
+the desktop's image (`container/desktop/images`) with the checkout mounted read-only at its own
+path, its tests for that desktop's Bench kind only (`..._in_a_gnome_bench`), which `scripts/check`
+leaves out (they are ignored there). The test assets, which a worktree shares with its checkout,
+are mounted too, and the tests keep their shared Runtime in the container's own `/tmp`. Wine needs
+seccomp off, as in the check container. It is part of the release check (`docs/checks.md`).
