@@ -834,6 +834,13 @@ fn a_session_runs_under_its_supervisor_in_a_gnome_bench() {
     exercise(Kind::Gnome);
 }
 
+/// In Xfce, which runs in a desktop image: `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn a_session_runs_under_its_supervisor_in_an_xfce_bench() {
+    exercise(Kind::Xfce);
+}
+
 /// What `yal --version` prints after `yal `, such as `0.1.0+1a2b3c4d5e6f`.
 fn version_of(yal: &Path) -> String {
     let out = Command::new(yal)

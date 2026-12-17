@@ -455,7 +455,8 @@ fn the_supervisor_presents_the_tray_icon_in_a_sway_bench() {
 }
 
 /// The Session's windows with `_XEMBED_INFO`, each with whether a window other than the root holds
-/// it: an icon docked in an XEmbed tray.
+/// it: an icon docked in an XEmbed tray. Eight levels deep: Xfce's panel holds an icon in a socket of
+/// its tray plugin, in a plug of the plugin's own, in a socket of the panel's.
 fn docked_icons(f: &Fixture) -> Vec<(u32, bool)> {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
@@ -476,7 +477,7 @@ fn docked_icons(f: &Fixture) -> Vec<(u32, bool)> {
         let Ok(Ok(tree)) = conn.query_tree(window).map(|c| c.reply()) else {
             continue;
         };
-        if depth < 4 {
+        if depth < 8 {
             pending.extend(tree.children.iter().map(|w| (*w, depth + 1)));
         }
         let card = |property| {
@@ -495,21 +496,34 @@ fn docked_icons(f: &Fixture) -> Vec<(u32, bool)> {
     found
 }
 
-/// In Ubuntu's GNOME session, whose AppIndicator extension is an XEmbed tray in GNOME Shell's own
-/// process: Wine docks the icon there, and `yal status` says so (ADR 0007). Runs in a desktop
-/// image: `scripts/check-desktop-suites gnome`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
-fn the_icon_docks_in_the_desktops_own_tray_in_a_gnome_bench() {
-    let f = Fixture::new(Kind::Gnome);
+/// On a desktop whose own XEmbed tray holds the tray selection: Wine docks the icon there, and
+/// `yal status` says so (ADR 0007).
+fn docks_in_the_desktops_own_tray(kind: Kind) {
+    let f = Fixture::new(kind);
     f.succeed(&["start"]);
     let status = f.status_until("tray", "xembed");
-    let docked = eventually("the Stand-in's icon docked in GNOME's tray", || {
+    let docked = eventually("the Stand-in's icon docked in the desktop's tray", || {
         let icons = docked_icons(&f);
         icons.iter().any(|(_, held)| *held).then_some(icons)
     });
-    eprintln!("GNOME: status {status:?}; icons {docked:?}");
-    f.gnome_shot("gnome-tray-docked");
+    eprintln!("{kind:?}: status {status:?}; icons {docked:?}");
+    f.shot(&format!("{}-tray-docked", kind.name()));
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// In Ubuntu's GNOME session, whose AppIndicator extension is an XEmbed tray in GNOME Shell's own
+/// process. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn the_icon_docks_in_the_desktops_own_tray_in_a_gnome_bench() {
+    docks_in_the_desktops_own_tray(Kind::Gnome);
+}
+
+/// In Xfce, whose panel's status tray is an XEmbed tray. Runs in a desktop image:
+/// `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn the_icon_docks_in_the_desktops_own_tray_in_an_xfce_bench() {
+    docks_in_the_desktops_own_tray(Kind::Xfce);
 }

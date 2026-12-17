@@ -433,13 +433,10 @@ impl Drop for Heard {
     }
 }
 
-/// In GNOME's own session, whose notification service is GNOME Shell's: Popups by default, and in
-/// native mode one notification for a burst, sent to GNOME's service, carrying no word of the
-/// Popup's. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
-fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
-    let f = Fixture::new(Kind::Gnome);
+/// On a desktop with its own notification service: Popups by default, and in native mode one
+/// notification for a burst, sent to the desktop's service, carrying no word of the Popup's.
+fn notifications_reach_the_desktops_own_service(kind: Kind) {
+    let f = Fixture::new(kind);
     let heard = Heard::start(&f);
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -456,12 +453,12 @@ fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
     for n in 1..=3 {
         f.ask(&format!("popup 0 {SECRET} ({n})"));
     }
-    let calls = eventually("a notification sent to GNOME's service", || {
+    let calls = eventually("a notification sent to the desktop's service", || {
         let calls = heard.calls();
         (!calls.is_empty()).then_some(calls)
     });
     std::thread::sleep(Duration::from_millis(500));
-    f.gnome_shot("gnome-native-notification");
+    f.shot(&format!("{}-native-notification", kind.name()));
     std::thread::sleep(QUIET);
     let calls_after = heard.calls();
     assert_eq!(calls_after.len(), 1, "{calls_after:#?}");
@@ -489,4 +486,20 @@ fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
     );
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// In GNOME's own session, whose notification service is GNOME Shell's. Runs in a desktop image:
+/// `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
+    notifications_reach_the_desktops_own_service(Kind::Gnome);
+}
+
+/// In Xfce, whose notification service is xfce4-notifyd. Runs in a desktop image:
+/// `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn notifications_reach_the_desktops_own_service_in_an_xfce_bench() {
+    notifications_reach_the_desktops_own_service(Kind::Xfce);
 }

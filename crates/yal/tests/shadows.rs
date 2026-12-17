@@ -679,14 +679,11 @@ fn shadow_windows_in_a_sway_bench() {
     exercise(Kind::Sway);
 }
 
-/// In GNOME's own session: the Shadow windows of the main window, a second window and a Popup are
-/// hidden as they show, and the Popup they lay around shows. As X shows it: what mutter composites
-/// is no X window's, so no pixel of it is asked. Runs in a desktop image:
-/// `scripts/check-desktop-suites gnome`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
-fn shadow_windows_stay_hidden_in_a_gnome_bench() {
-    let f = Fixture::new(Kind::Gnome);
+/// On a desktop's own Bench: the Shadow windows of the main window, a second window and a Popup
+/// are hidden as they show, and the Popup they lay around shows. As X shows it: what the desktop's
+/// compositor makes of the screen is no X window's, so no pixel of it is asked.
+fn shadow_windows_stay_hidden(kind: Kind) {
+    let f = Fixture::new(kind);
     let maps = Maps::start(&f.bench);
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -709,7 +706,7 @@ fn shadow_windows_stay_hidden_in_a_gnome_bench() {
         .map(|w| w.id)
         .collect();
     assert_eq!(ids.len(), 12, "the Shadow windows are there, hidden");
-    hidden_at_once(Kind::Gnome, &maps, &ids, 12, "as they first showed");
+    hidden_at_once(kind, &maps, &ids, 12, "as they first showed");
     let popups = f
         .bench
         .x11_windows()
@@ -728,9 +725,23 @@ fn shadow_windows_stay_hidden_in_a_gnome_bench() {
         })
         .count();
     assert_eq!(popups, 1, "the Popup does not show");
-    f.gnome_shot("gnome-shadows-hidden");
+    f.shot(&format!("{}-shadows-hidden", kind.name()));
     f.ask("close-second");
     f.ask("close-popups");
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// In GNOME's own session. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn shadow_windows_stay_hidden_in_a_gnome_bench() {
+    shadow_windows_stay_hidden(Kind::Gnome);
+}
+
+/// In Xfce. Runs in a desktop image: `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn shadow_windows_stay_hidden_in_an_xfce_bench() {
+    shadow_windows_stay_hidden(Kind::Xfce);
 }

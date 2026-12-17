@@ -110,7 +110,7 @@ fn kept_icon_shows(options: &Options) {
     // No tray shows it.
     assert_eq!(get(&f.status(), "tray"), "none");
     if options.kind == Kind::Gnome {
-        f.gnome_shot("gnome-own-session-shown-with-no-tray");
+        f.shot("gnome-own-session-shown-with-no-tray");
     }
 
     // From then on a double click on the kept icon shows the application.

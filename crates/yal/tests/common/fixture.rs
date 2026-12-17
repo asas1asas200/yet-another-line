@@ -142,16 +142,17 @@ impl Fixture {
             .collect()
     }
 
-    /// With `YAL_DESKTOP_SHOTS` naming a folder, saves what GNOME Shell shows there as `NAME.png`,
+    /// With `YAL_DESKTOP_SHOTS` naming a folder, saves what the screen shows there as `NAME.png`,
     /// for a person to look at: the Stand-in's windows, never LINE's. GNOME Shell takes a
     /// screenshot for a caller that owns one of a few names, `org.gnome.Screenshot` among them,
-    /// which nothing else owns in a Bench.
-    pub fn gnome_shot(&self, name: &str) {
+    /// which nothing else owns in a Bench; on an X server, the root window holds what shows.
+    pub fn shot(&self, name: &str) {
         let Some(dir) = std::env::var_os("YAL_DESKTOP_SHOTS") else {
             return;
         };
         let file = PathBuf::from(dir).join(format!("{name}.png"));
-        let script = r#"
+        if self.bench.kind() == Kind::Gnome {
+            let script = r#"
 import sys
 from gi.repository import Gio, GLib
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -163,14 +164,36 @@ bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot",
               GLib.Variant("(bbs)", (False, False, sys.argv[1])), GLib.VariantType("(bs)"),
               Gio.DBusCallFlags.NONE, -1, None)
 "#;
-        let out = self
-            .bench
-            .command("python3")
-            .args(["-c", script])
-            .arg(&file)
-            .output()
-            .expect("python3 runs");
-        assert!(out.status.success(), "a screenshot: {out:?}");
+            let out = self
+                .bench
+                .command("python3")
+                .args(["-c", script])
+                .arg(&file)
+                .output()
+                .expect("python3 runs");
+            assert!(out.status.success(), "a screenshot: {out:?}");
+            return;
+        }
+        let root = {
+            use x11rb::connection::Connection as _;
+            let (conn, screen) = x11rb::connect(Some(self.bench.display())).expect("the display");
+            conn.setup().roots[screen].root
+        };
+        let pixels = self.bench.pixels(root).expect("the screen's pixels");
+        let out = fs::File::create(&file).expect("the screenshot's file");
+        let mut encoder =
+            png::Encoder::new(std::io::BufWriter::new(out), pixels.width, pixels.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let bytes: Vec<u8> = pixels
+            .rgb
+            .iter()
+            .flat_map(|(r, g, b)| [*r, *g, *b])
+            .collect();
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&bytes))
+            .expect("the screenshot is written");
     }
 
     /// The session log as it is now.
