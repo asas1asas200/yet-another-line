@@ -170,6 +170,9 @@ pub struct Options {
     pub compositor: Vec<String>,
     /// The DPI the X server of an X11 Bench declares (`-dpi`), when not its own default.
     pub dpi: Option<u16>,
+    /// For a GNOME Bench, GNOME's own session even where the distribution's own is installed, as
+    /// Ubuntu's: with no extension, and so with no tray.
+    pub gnome_own_session: bool,
 }
 
 impl Options {
@@ -187,7 +190,16 @@ impl Options {
             size: (1280, 800),
             compositor: Vec::new(),
             dpi: None,
+            gnome_own_session: false,
         }
+    }
+
+    /// For a GNOME Bench, GNOME's own session, which has no tray, even where the distribution's
+    /// own session is installed.
+    #[must_use]
+    pub fn gnome_own_session(mut self) -> Self {
+        self.gnome_own_session = true;
+        self
     }
 
     /// With an X server that declares `dpi`, for an X11 Bench.
@@ -259,6 +271,9 @@ impl Options {
         }
         if self.kind == Kind::Gnome && !self.compositor.is_empty() {
             return Some("GNOME Shell has no configuration to add lines to".to_owned());
+        }
+        if self.kind != Kind::Gnome && self.gnome_own_session {
+            return Some("GNOME's own session is for a GNOME Bench".to_owned());
         }
         None
     }
@@ -386,12 +401,17 @@ impl GnomeSession {
                 tray: true,
             }
         } else {
-            GnomeSession {
-                mode: "user",
-                desktop: "GNOME",
-                name: "gnome",
-                tray: false,
-            }
+            GnomeSession::own()
+        }
+    }
+
+    /// GNOME's own session: no extension, and so no tray.
+    fn own() -> GnomeSession {
+        GnomeSession {
+            mode: "user",
+            desktop: "GNOME",
+            name: "gnome",
+            tray: false,
         }
     }
 }
@@ -910,7 +930,11 @@ impl Bench {
     /// display, its notification service, the settings daemon of its X display and, where the
     /// session has one, its tray.
     fn start_gnome(&mut self, options: &Options) -> Result<()> {
-        let session = GnomeSession::installed();
+        let session = if options.gnome_own_session {
+            GnomeSession::own()
+        } else {
+            GnomeSession::installed()
+        };
         // As the display manager and gnome-session set them for a GNOME session on Wayland before
         // the shell starts; the shell's displays come once it runs.
         let names = [
