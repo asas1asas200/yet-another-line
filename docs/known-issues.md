@@ -103,6 +103,16 @@ What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repai
 the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
 same made LINE fetch its plug-ins again at its next start.
 
+## Installing LINE on Arch Linux needs osslsigncode from the AUR
+
+yal's LINE step signs Wine's libraries with `osslsigncode` and `openssl` (ADR 0008), so that LINE's
+check of the system libraries' signatures passes. Ubuntu, Fedora and openSUSE package
+`osslsigncode`; Arch Linux has it only in the AUR, so on a new Arch installation Install stops at
+the LINE step with `provision/line-failed`, after its downloads, and Doctor does not warn of it yet
+(ticket 14).
+
+What to do: install `osslsigncode` from the AUR, then Install again.
+
 ## Mail links and files the application opens
 
 A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an
