@@ -19,8 +19,10 @@
 //!   shows. When the check fails, LINE's message comes in a plain dialog, without Shadow windows,
 //!   and with a window of LineLauncher's beside it.
 //! - None of LINE's Shadow windows stays mapped: the profile recognises every one, corners too.
-//! - `yal status` reports one main window and LINE's version, which the test prints for the record.
+//! - `yal status` reports one main window, LINE's version, which the test prints for the record,
+//!   and the SHA-256 of the installer it ran, which is the served file's.
 //! - `yal stop` ends the Session and leaves no process of the Prefix.
+//! - A second `yal provision` finds every step satisfied and downloads nothing.
 
 mod common;
 
@@ -32,6 +34,7 @@ use bench::x11::XWindow;
 use bench::{Bench, Kind, Options};
 use common::fixture::{Fixture, get};
 use common::stand_in::assets;
+use sha2::{Digest, Sha256};
 use yal::profile::Profile;
 use yal::runtime::manifest::{BUILT_IN, Manifest};
 
@@ -104,6 +107,18 @@ fn reaches_the_login_window(kind: Kind) {
     assert_eq!(get(&status, "windows.main"), "1", "{}", status.to_line());
     let version = get(&status, "application.version");
     assert!(!version.is_empty(), "{}", status.to_line());
+    // The installer the step ran is the one served, as its checksum says.
+    let installer = installer_asset(&f.profile.installer.url);
+    let served: String = Sha256::digest(fs::read(&installer).expect("the installer"))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        get(&status, "application.sha256"),
+        served,
+        "{}",
+        status.to_line()
+    );
     eprintln!(
         "LINE {version} reached its login window on the Runtime {} in a {kind:?} Bench",
         get(&status, "runtime.id")
@@ -119,6 +134,27 @@ fn reaches_the_login_window(kind: Kind) {
         );
         std::thread::sleep(Duration::from_millis(250));
     }
+
+    // A second Provision finds every step satisfied, and downloads nothing: no step reports any
+    // progress.
+    let again = f.succeed(&["provision"]);
+    let changed: Vec<(&str, &str)> = again
+        .of_kind("step")
+        .into_iter()
+        .map(|step| (get(step, "id"), get(step, "state")))
+        .filter(|(_, state)| *state != "satisfied")
+        .collect();
+    assert!(changed.is_empty(), "{changed:?}:\n{}", again.stdout);
+    assert!(
+        again.of_kind("progress").is_empty(),
+        "the second Provision downloaded:\n{}",
+        again.stdout
+    );
+}
+
+/// The test asset served for `url`, named as its last part.
+fn installer_asset(url: &str) -> std::path::PathBuf {
+    assets().join(url.rsplit('/').next().expect("a file name"))
 }
 
 /// A Bench that serves the pinned Runtime and LINE's installer, with a yal root inside that has
