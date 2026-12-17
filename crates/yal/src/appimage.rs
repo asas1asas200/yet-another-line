@@ -3,8 +3,9 @@
 //! environment the AppImage was started with before anything, such as a shell, can add to it. It
 //! passes that environment on in [`childenv::LAUNCH_ENVIRONMENT`], puts the copy of yal for
 //! long-lived programs into the data directory, and notes there where the AppImage file is, for
-//! those programs. Then it runs the image's yal with the arguments, or, without any, the start of
-//! the Launcher window, which sets up the GTK and WebKit the image carries for the window alone.
+//! those programs and for the menu entry, which it points there (`docs/desktop.md`). Then it runs
+//! the image's yal with the arguments, or, without any, the start of the Launcher window, which
+//! sets up the GTK and WebKit the image carries for the window alone.
 
 use std::ffi::OsString;
 use std::fs;
@@ -92,10 +93,11 @@ pub fn start(root: &Path) -> ExitCode {
     // The runtime names the AppImage file when it mounted the image here; an image unpacked and
     // started directly has no file to name.
     let mounted = std::env::var_os("APPDIR").is_some_and(|dir| Path::new(&dir) == root);
-    if let (Ok(paths), true, Some(image)) = (&paths, mounted, std::env::var_os("APPIMAGE"))
-        && let Err(e) = note(paths, Path::new(&image))
-    {
-        eprintln!("yal: where the AppImage is was not noted now ({e})");
+    if let (Ok(paths), true, Some(image)) = (&paths, mounted, std::env::var_os("APPIMAGE")) {
+        match note(paths, Path::new(&image)) {
+            Ok(()) => crate::desktop::follow(paths),
+            Err(e) => eprintln!("yal: where the AppImage is was not noted now ({e})"),
+        }
     }
     let mut command = if args.is_empty() {
         // The window's start finds the image by `APPDIR`: the runtime sets it to the image's
@@ -158,8 +160,8 @@ pub fn note_running_image(paths: &Paths) {
     ) else {
         return;
     };
-    if runs_from(&exe, Path::new(&dir)) {
-        let _ = note(paths, Path::new(&image));
+    if runs_from(&exe, Path::new(&dir)) && note(paths, Path::new(&image)).is_ok() {
+        crate::desktop::follow(paths);
     }
 }
 

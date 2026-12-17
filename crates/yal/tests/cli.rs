@@ -103,6 +103,7 @@ fn the_root_variable_keeps_every_write_under_it() {
     let dirs = TestDirs::new();
     for args in [
         &["config", "set", "general.language", "zh-TW"][..],
+        &["config", "set", "general.start_on_login", "true"],
         &["config", "get"],
         &["status"],
         &["codes"],

@@ -44,13 +44,14 @@ const HOST: [&str; 18] = [
 ];
 
 /// Every Environment check's code.
-const ENVIRONMENT: [&str; 6] = [
+const ENVIRONMENT: [&str; 7] = [
     "environment/runtime",
     "environment/stamp",
     "environment/step",
     "environment/application",
     "environment/compatibility",
     "environment/compatibility-list",
+    "environment/desktop-entry",
 ];
 
 /// The address the Stand-in's profile downloads its installer from.
@@ -775,8 +776,17 @@ fn the_environment_checks_follow_provisioning() {
         .find(|r| get(r, "step") == "runtime")
         .expect("the Runtime's step");
     assert_eq!(get(runtime_step, "result"), "failed", "{}", empty.stdout);
-    // With the Runtime installed, only the Prefix and the application are missing.
+    // With the Runtime installed, only the Prefix and the application are missing, and the menu
+    // entry of the AppImage yal was started from (`docs/desktop.md`).
     f.ready_to_provision();
+    let image = f.bench.dir().join("yal.AppImage");
+    std::fs::write(&image, "").expect("the AppImage");
+    std::fs::create_dir_all(f.root.join("data")).expect("the data folder");
+    std::fs::write(
+        f.root.join("data/appimage.path"),
+        image.as_os_str().as_encoded_bytes(),
+    )
+    .expect("where the AppImage is");
     let before = f.doctor();
     assert_eq!(before.status, 0, "{}", before.stdout);
     assert_result(

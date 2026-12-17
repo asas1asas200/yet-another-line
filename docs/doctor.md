@@ -220,6 +220,14 @@ The installed application's version as the Compatibility list in use judges it w
 - **When it fails:** The installed application's version is known not to work with the selected Runtime.
 - **What to do:** Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.
 
+## `environment/desktop-entry`
+
+The menu entry yal made, and the file that starts the application on login while that is on: each runs an AppImage that is there (`docs/desktop.md`). Skipped while yal made neither.
+
+- **Severity:** warning
+- **When it fails:** The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.
+- **What to do:** Start yal once from the AppImage where it is now: it points the menu entry and start on login there.
+
 ## `environment/compatibility-list`
 
 The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether yal fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.

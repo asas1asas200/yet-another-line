@@ -491,13 +491,48 @@ fn config_command(paths: &Paths, action: ConfigCommand, out: &mut Out) -> Result
             }
         }
         ConfigCommand::Set { key, value } => {
-            out.record(&config_record(&Config::edit(paths, &key, &value)?));
+            let before = settled(paths, &key)?;
+            let entry = Config::edit(paths, &key, &value)?;
+            if let Some(before) = before {
+                settle(paths, &before)?;
+            }
+            out.record(&config_record(&entry));
         }
         ConfigCommand::Unset { key } => {
-            out.record(&config_record(&Config::unset(paths, &key)?));
+            let before = settled(paths, &key)?;
+            let entry = Config::unset(paths, &key)?;
+            if let Some(before) = before {
+                settle(paths, &before)?;
+            }
+            out.record(&config_record(&entry));
         }
     }
     Ok(())
+}
+
+/// The setting `key` as it is before a change, when the change is put in place at once outside the
+/// Prefix, which no start waits for: start on login, which logging in reads. `None` for any other.
+fn settled(paths: &Paths, key: &str) -> Result<Option<crate::config::Entry>, Failure> {
+    if key != crate::desktop::SETTING {
+        return Ok(None);
+    }
+    Config::load(paths)?.get(key).map(Some)
+}
+
+/// Puts start on login in place as the settings say now. When that cannot be done, the setting goes
+/// back to what it was `before`, so that it never says what is not so, and the failure says why.
+fn settle(paths: &Paths, before: &crate::config::Entry) -> Result<(), Failure> {
+    let failure = match crate::desktop::settle(paths) {
+        Ok(()) => return Ok(()),
+        Err(failure) => failure,
+    };
+    let _ = if before.is_set {
+        Config::edit(paths, &before.key, &before.value)
+    } else {
+        Config::unset(paths, &before.key)
+    };
+    let _ = crate::desktop::settle(paths);
+    Err(failure)
 }
 
 /// The record `config get` and `config set` report for one setting.

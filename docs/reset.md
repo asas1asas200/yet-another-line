@@ -36,6 +36,7 @@ parts:
 | `logs` | yal's logs, the session logs among them |
 | `runtime-files` | the Supervisors' sockets and locks |
 | `window` | the Launcher window's own data and cache |
+| `desktop` | the menu entry, its icon and the file that starts the application on login (`docs/desktop.md`) |
 
 ## While the application runs
 
@@ -108,9 +109,12 @@ confirmed yet with LINE itself (`line.toml`).
 
 ## Wipe
 
-Everything yal put on the machine goes, in this order: the Environments, the Managed runtimes, the
-rest of yal's data folder, its cache and its logs, its runtime folder, the Launcher window's own
-data and cache beside yal's, and, with `--settings`, the configuration; then the folders in `/tmp`
+Everything yal put on the machine goes, in this order: the menu entry and the file that starts the
+application on login, from the desktop's folders, with each of those folders yal made for them that
+is empty then (`docs/desktop.md`); the Environments, the Managed runtimes, the rest of yal's data
+folder, its icon among it, its cache and its logs, its runtime folder, the Launcher window's own
+data and cache beside yal's, with `YAL_ROOT` the root's `desktop` folder, and, with `--settings`,
+the configuration; then the folders in `/tmp`
 in which Wine kept the Prefixes' servers. Links among them, such as the Shared folders', are
 removed, never what they lead to. Each place is renamed aside before it is removed, so that a Wipe
 cut short leaves nothing under yal's names that claims to be ready, and the next Wipe removes what
@@ -139,7 +143,5 @@ What Wipe leaves:
   colour scheme (`docs/appimage.md`): it is the desktop's, and goes when the session ends.
 - The System runtime, or a Wine at a path, is not yal's: the signatures LINE's step put in its
   libraries stay.
-- A desktop entry and an autostart file: yal makes neither yet (ticket 27); Wipe will remove them
-  once it does.
 
 A yal command run while Wipe runs, such as a start from a terminal, may make its own places again.

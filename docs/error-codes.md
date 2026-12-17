@@ -370,6 +370,14 @@ No drive letter is free for another shared folder: every letter from D to Y is t
 
 **What to do:** Stop sharing a folder you no longer need in the Files settings or with `yal config unset folders.drive.<letter>`, then share this one.
 
+## desktop
+
+### `desktop/unwritable`
+
+The menu entry, its icon or the file that starts the application on login could not be written or removed.
+
+**What to do:** Check that the disk is not full and that your folders for menu entries and for what starts on login (`~/.local/share/applications`, `~/.config/autostart`) are yours and writable, then try again.
+
 ## host
 
 ### `host/architecture`
@@ -523,6 +531,12 @@ The installed application's version is known not to work with the selected Runti
 The Compatibility list could not be brought up to date.
 
 **What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.
+
+### `environment/desktop-entry`
+
+The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.
+
+**What to do:** Start yal once from the AppImage where it is now: it points the menu entry and start on login there.
 
 ## internal
 

@@ -66,6 +66,14 @@ pub const SETTINGS: &[Setting] = &[
         summary: "The Launcher window's language; system follows the Host's locale.",
     },
     Setting {
+        key: crate::desktop::SETTING,
+        kind: Kind::Bool,
+        default: "false",
+        restart: false,
+        summary: "Whether logging in to the desktop starts the application, hidden, with the \
+                  Launcher window closed (`docs/desktop.md`).",
+    },
+    Setting {
         key: crate::runtime::SETTING,
         kind: Kind::Runtime,
         default: crate::runtime::RECOMMENDED,

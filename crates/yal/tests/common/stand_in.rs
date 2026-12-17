@@ -73,10 +73,16 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 /// install lock, and what an update removes are then the root's own: removing a link leaves the
 /// store as it is, and no test changes what another runs on (ticket 29).
 pub fn runtimes_from_store(bench: &Bench, root: &Path) {
+    runtimes_into(bench, &root.join("data/runtimes"));
+}
+
+/// [`runtimes_from_store`] into the Runtimes' folder `own` of a layout of any kind, such as the
+/// desktop's own one, whose data folder is not below a root.
+pub fn runtimes_into(bench: &Bench, own: &Path) {
     managed_runtime(bench);
     let store = target_dir().join("test-runtime/data/runtimes");
-    let own = root.join("data/runtimes");
-    fs::create_dir_all(&own).expect("the root's Runtimes");
+    let own = own.to_owned();
+    fs::create_dir_all(&own).expect("the Runtimes' folder");
     for entry in fs::read_dir(&store)
         .expect("the store")
         .filter_map(Result::ok)

@@ -189,7 +189,8 @@ help, it does three things before it runs anything:
   directly has no file to note, and a question about yal (`--version`, `--help`) notes nothing.
   The image's `yal` notes it too when it starts a Supervisor, as the commands of the window do, so
   that a Wipe from the window, which removes the note with yal's data folder, does not leave the
-  tray without the window.
+  tray without the window. Each time it notes it, it points the menu entry and the file that starts
+  the application on login at it, when they are there (`docs/desktop.md`).
 - It passes the environment the AppImage was started with on in `YAL_LAUNCH_ENVIRONMENT`
   (`docs/session.md`), without the four variables of the runtime or any other whose value names
   the mounted image, which nothing could have set before the mount. Every program `yal` starts,

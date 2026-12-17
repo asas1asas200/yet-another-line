@@ -99,6 +99,36 @@ pub fn stamp(cx: &Context) -> Vec<Finding> {
     vec![finding.about("stamp", state)]
 }
 
+/// Whether the menu entry and the file that starts the application on login run an AppImage that
+/// is there, named by what they are: their paths can hold the user's name.
+pub fn desktop_entry(cx: &Context) -> Vec<Finding> {
+    let name = cx.environment;
+    let files = [
+        ("the menu entry", crate::desktop::entry_path(cx.paths, name)),
+        (
+            "the file that starts the application on login",
+            crate::desktop::autostart_path(cx.paths, name),
+        ),
+    ];
+    let mut found = false;
+    for (what, path) in files {
+        let Some(image) = crate::desktop::runs(&path, name) else {
+            continue;
+        };
+        found = true;
+        if !image.is_file() {
+            return vec![Finding::failed(format!(
+                "{what} runs an AppImage that is no longer there"
+            ))];
+        }
+    }
+    vec![if found {
+        Finding::passed("each file yal made there runs an AppImage that is there")
+    } else {
+        Finding::skipped("yal made no menu entry")
+    }]
+}
+
 pub fn steps(cx: &Context) -> Vec<Finding> {
     let survey = match cx.survey() {
         Ok(survey) => survey,

@@ -236,6 +236,9 @@ registry! {
     FOLDERS_NO_FREE_LETTER: "folders/no-free-letter" =>
         "No drive letter is free for another shared folder: every letter from D to Y is taken.",
         "Stop sharing a folder you no longer need in the Files settings or with `yal config unset folders.drive.<letter>`, then share this one.";
+    DESKTOP_UNWRITABLE: "desktop/unwritable" =>
+        "The menu entry, its icon or the file that starts the application on login could not be written or removed.",
+        "Check that the disk is not full and that your folders for menu entries and for what starts on login (`~/.local/share/applications`, `~/.config/autostart`) are yours and writable, then try again.";
     HOST_ARCHITECTURE: "host/architecture" =>
         "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "Use yal on a computer with a 64-bit x86 processor.";
@@ -311,6 +314,9 @@ registry! {
     ENVIRONMENT_COMPATIBILITY_LIST: "environment/compatibility-list" =>
         "The Compatibility list could not be brought up to date.",
         "Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.";
+    ENVIRONMENT_DESKTOP_ENTRY: "environment/desktop-entry" =>
+        "The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.",
+        "Start yal once from the AppImage where it is now: it points the menu entry and start on login there.";
     INTERNAL_UNEXPECTED: "internal/unexpected" =>
         "yal met a situation it does not handle.",
         "Report it, with the command you ran and its output.";

@@ -39,7 +39,7 @@ table may be written as `[name]` or inline.
 | `plugins.key_prefix` | What a record's key starts with; the rest of the key is the plug-in's name and its value the version (`executed_plugin_version_`). The section and the prefix are printable ASCII without blanks, `[`, `]`, `=`, `;` or `#`. |
 | `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
 | `entry.arguments` | Its arguments. |
-| `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). |
+| `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). The first is the main program: the menu entry names its windows' class, its image name in lower case, as Wine's X11 driver names it (`docs/desktop.md`). |
 | `show.method` | How the running application is asked to show itself. `start-again`: run the entry point again, which the application answers by showing its existing window. `tray-double-click`: double-click its tray icon, as a person does, for an application that a second start does not show (LINE); the icon is found among the icons the Prefix's programs docked in a tray, the desktop's or a Tray bridge's, and `session/show-failed` says when it is in none. |
 | `version.registry_key` | The registry key, below `HKEY_CURRENT_USER`, that holds the installed version. |
 | `version.registry_value` | The value in it. |

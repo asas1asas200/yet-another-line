@@ -98,6 +98,15 @@ impl Fixture {
         fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
         let root = bench.dir().join("yal-root");
         common::acknowledge_notice(&root);
+        // yal was started from an AppImage, which the menu entry runs (`docs/desktop.md`).
+        let image = bench.dir().join("yal.AppImage");
+        fs::write(&image, "").expect("the AppImage");
+        fs::create_dir_all(root.join("data")).expect("the data folder");
+        fs::write(
+            root.join("data/appimage.path"),
+            image.as_os_str().as_encoded_bytes(),
+        )
+        .expect("where the AppImage is");
         Self { bench, root }
     }
 
@@ -215,7 +224,7 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 9] = [
+const STEPS: [&str; 10] = [
     "runtime",
     "prefix",
     "graphics",
@@ -225,6 +234,7 @@ const STEPS: [&str; 9] = [
     "handoff",
     "folders",
     "application",
+    "desktop",
 ];
 
 /// The state of an Environment that Provisioning made ready, as `yal status` reports it.

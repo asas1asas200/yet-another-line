@@ -27,6 +27,25 @@ pub fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
 }
 
+/// Serves the pinned Runtime's archive and the Stand-in's installer from `bench`'s HTTP server, where
+/// yal's downloads go through the mirror the Bench names.
+pub fn serve_assets(bench: &Bench) {
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    let pin = manifest.recommended();
+    let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
+    assert!(
+        archive.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        archive.display()
+    );
+    let served = bench.www().join(pin.url.trim_start_matches("https://"));
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+    let installer = bench.www().join(INSTALLER);
+    fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
+    fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+}
+
 /// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.
 pub struct Fixture {
     pub bench: Bench,
@@ -42,20 +61,7 @@ impl Fixture {
     /// A Fixture on a Bench started with `options`.
     pub fn with_options(options: &Options) -> Self {
         let bench = Bench::start(options).expect("a Bench");
-        let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
-        let pin = manifest.recommended();
-        let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
-        assert!(
-            archive.is_file(),
-            "{} is missing: run scripts/fetch-test-assets",
-            archive.display()
-        );
-        let served = bench.www().join(pin.url.trim_start_matches("https://"));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
-        let installer = bench.www().join(INSTALLER);
-        fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
-        fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+        serve_assets(&bench);
         let root = bench.dir().join("yal-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
         super::stand_in::runtimes_from_store(&bench, &root);

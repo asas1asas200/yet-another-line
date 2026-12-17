@@ -14,6 +14,7 @@ pub mod compatibility;
 pub mod compositor;
 pub mod config;
 pub mod control;
+pub mod desktop;
 pub mod doctor;
 pub mod environment;
 pub mod folders;

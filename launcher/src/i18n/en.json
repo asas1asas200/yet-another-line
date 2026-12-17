@@ -87,7 +87,8 @@
     "handoff": "Links",
     "folders": "Shared folders",
     "application": "Application",
-    "line-runnable": "Signing"
+    "line-runnable": "Signing",
+    "desktop": "Menu entry"
   },
   "stepState": {
     "satisfied": "Ready",
@@ -339,6 +340,10 @@
         "message": "No drive letter is free for another shared folder: every letter from D to Y is taken.",
         "remedy": "Stop sharing a folder you no longer need, then share this one."
       },
+      "desktop/unwritable": {
+        "message": "The menu entry, its icon or the file that starts the application on login could not be written or removed.",
+        "remedy": "Check that the disk is not full and that your folders for menu entries and for what starts on login are yours and writable, then try again."
+      },
       "host/architecture": {
         "message": "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
         "remedy": "Use yal on a computer with a 64-bit x86 processor."
@@ -438,6 +443,10 @@
       "environment/compatibility-list": {
         "message": "The Compatibility list could not be brought up to date.",
         "remedy": "Check the network connection and any proxy settings; when the list is in a newer format, update yal. Meanwhile yal goes by the list it has."
+      },
+      "environment/desktop-entry": {
+        "message": "The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.",
+        "remedy": "Start yal once from the AppImage where it is now: it points the menu entry and start on login there."
       },
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",

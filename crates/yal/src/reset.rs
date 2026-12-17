@@ -48,23 +48,23 @@ impl Level {
     /// program files and data, which have names of their own.
     pub fn plan(self, settings: bool) -> (&'static str, &'static str) {
         const WIPED: &str = "environments,application,app-data,stale-plugins,installer,downloads,\
-                             runtimes,yal-files,logs,runtime-files,window";
+                             runtimes,yal-files,logs,runtime-files,window,desktop";
         match (self, settings) {
             (Level::Repair, _) => (
                 "environments,application,app-data,installer,downloads,runtimes,yal-files,\
-                 settings,logs,runtime-files,window",
+                 settings,logs,runtime-files,window,desktop",
                 "stale-plugins",
             ),
             (Level::Reinstall, _) => (
                 "environments,app-data,stale-plugins,downloads,runtimes,yal-files,settings,logs,\
-                 runtime-files,window",
+                 runtime-files,window,desktop",
                 "application,installer",
             ),
             (Level::Wipe, false) => ("settings", WIPED),
             (Level::Wipe, true) => (
                 "",
                 "environments,application,app-data,stale-plugins,installer,downloads,runtimes,\
-                 yal-files,logs,runtime-files,window,settings",
+                 yal-files,logs,runtime-files,window,desktop,settings",
             ),
         }
     }
@@ -183,6 +183,11 @@ fn places(paths: &Paths, settings: bool) -> Vec<Place> {
         place("logs", paths.state.clone()),
         place("runtime folder", paths.runtime.clone()),
     ];
+    // Under a root, the desktop's folders are yal's own too; in the XDG layout they are the
+    // desktop's, and only yal's files go from them ([`crate::desktop::wipe`]).
+    if let Some(root) = &paths.root {
+        all.push(place("desktop folders", root.join("desktop")));
+    }
     if paths.root.is_none() {
         let beside = |dir: &Path| dir.parent().map(|base| base.join(LAUNCHER_ID));
         all.extend(beside(&paths.data).map(|p| place("window's data", p)));
@@ -207,6 +212,7 @@ fn known(paths: &Paths, place: &Path, name: &str) -> Option<bool> {
             "bin",
             "appimage.path",
             "line-signing",
+            "desktop",
         ]
     } else if place == paths.cache {
         &["downloads", "compatibility"]
@@ -227,7 +233,7 @@ fn known(paths: &Paths, place: &Path, name: &str) -> Option<bool> {
 }
 
 /// The names yal puts directly in [`Paths::root`].
-const ROOT_NAMES: [&str; 5] = ["config", "data", "cache", "state", "run"];
+const ROOT_NAMES: [&str; 6] = ["config", "data", "cache", "state", "run", "desktop"];
 
 /// Whether `name` is one of `names`, a name starting with a dot (a lock or a record of yal's), or
 /// one of `names` with a further extension (a temporary file, or a place a Wipe set aside).
@@ -349,6 +355,9 @@ pub fn wipe(paths: &Paths, settings: bool, out: &mut Out) -> Result<(), Failure>
             format!("the {name} could not be removed: {}", e.kind()),
         )
     };
+    // yal's files in the desktop's folders, while yal's record of the folders it made for them is
+    // still in its data folder.
+    crate::desktop::wipe(paths)?;
     // What an earlier Wipe cut short left goes first, the settings' too: it is no one's now.
     for place in places(paths, true) {
         remove_set_aside(&place.path).map_err(|e| failed(place.name, e))?;
@@ -447,6 +456,26 @@ mod tests {
         assert!(!paths.config.exists());
         // Nothing to remove: nothing fails.
         wipe(&paths, true, &mut quiet()).unwrap();
+    }
+
+    #[test]
+    fn under_a_root_wipe_removes_the_desktop_folders_yal_made_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        fs::create_dir_all(&paths.applications).unwrap();
+        fs::create_dir_all(&paths.autostart).unwrap();
+        let entry = "[Desktop Entry]\nX-Yal-Environment=default\n";
+        fs::write(paths.applications.join("yal-default.desktop"), entry).unwrap();
+        fs::write(paths.autostart.join("yal-default.desktop"), entry).unwrap();
+        fs::create_dir_all(paths.data.join("desktop")).unwrap();
+        fs::write(paths.data.join("desktop/yal.png"), crate::desktop::ICON).unwrap();
+        wipe(&paths, true, &mut quiet()).unwrap();
+        let left: Vec<String> = fs::read_dir(dir.path().join("root"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[test]
@@ -582,7 +611,7 @@ mod tests {
         };
         let every = names(
             "environments,application,app-data,stale-plugins,installer,downloads,runtimes,\
-             yal-files,settings,logs,runtime-files,window",
+             yal-files,settings,logs,runtime-files,window,desktop",
         );
         for level in [Level::Repair, Level::Reinstall, Level::Wipe] {
             for settings in [false, true] {

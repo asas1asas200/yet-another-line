@@ -1505,7 +1505,48 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
     if profile.id == "line" {
         steps.push(Box::new(LineStep));
     }
+    steps.push(Box::new(DesktopStep));
     steps
+}
+
+/// The default Environment's menu entry, its icon and start on login, on the Host, as they are to
+/// be now (ticket 27, `docs/desktop.md`): the entry runs the AppImage yal was last started from and
+/// names the window class of the application's windows; the file that starts the application on
+/// login is there while the setting is on. Satisfied when no AppImage is known, as for a yal that
+/// was not started from one: there is nothing for an entry to run.
+#[derive(Debug)]
+pub struct DesktopStep;
+
+impl Step for DesktopStep {
+    fn id(&self) -> &'static str {
+        "desktop"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let Ok(config) = Config::load(cx.paths) else {
+            return Check::Unknown("the settings cannot be read".into());
+        };
+        let name = &cx.environment.name;
+        match crate::desktop::wanted(cx.paths, name, &cx.profile, &config) {
+            None => Check::Satisfied,
+            Some(wanted) => crate::desktop::differs(cx.paths, name, &wanted)
+                .map_or(Check::Satisfied, Check::Needed),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let config = Config::load(cx.paths)?;
+        let name = &cx.environment.name;
+        match crate::desktop::wanted(cx.paths, name, &cx.profile, &config) {
+            None => Ok(()),
+            Some(wanted) => crate::desktop::put(cx.paths, name, &wanted),
+        }
+    }
+
+    /// It writes on the Host only.
+    fn changes_prefix(&self) -> bool {
+        false
+    }
 }
 
 /// The file that records which installer installed the application, for the Diagnostic report:

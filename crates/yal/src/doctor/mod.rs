@@ -423,6 +423,13 @@ pub const CHECKS: &[Check] = &[
         run: environment::compatibility,
     },
     Check {
+        code: codes::ENVIRONMENT_DESKTOP_ENTRY,
+        severity: Severity::Warning,
+        about: "The menu entry yal made, and the file that starts the application on login while that is on: each runs an AppImage that is there (`docs/desktop.md`). Skipped while yal made neither.",
+        packages: &[],
+        run: environment::desktop_entry,
+    },
+    Check {
         code: codes::ENVIRONMENT_COMPATIBILITY_LIST,
         severity: Severity::Info,
         about: "The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether yal fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.",
