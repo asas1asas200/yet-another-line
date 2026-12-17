@@ -937,6 +937,91 @@ mod tests {
         }
     }
 
+    /// The windows of LINE's call plug-in, LineCall.exe, as X saw them in a Bench (LINE
+    /// 26.7.0.4043, 2026-12-17): managed windows that float, never a main window, and Shadow
+    /// windows 29 pixels thick around the Popup for a call coming in.
+    #[test]
+    fn linecalls_windows_float_and_its_shadow_windows_are_shadow_windows() {
+        let p = Profile::built_in("line").unwrap();
+        assert!(p.is_application_image(r"C:\users\user\AppData\Local\LINE\bin\LineCall.exe"));
+        let facts = |override_redirect, transient, width, height, image: &str| WindowFacts {
+            override_redirect,
+            transient,
+            width,
+            height,
+            image: Some(image.to_owned()),
+        };
+        let cases = [
+            // The Popup for a call coming in, 304 by 66 at the bottom right, and the window of a
+            // call, 954 by 568: managed and owned by nothing, as LINE's own main windows are.
+            (
+                facts(false, false, 304, 66, "LineCall.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            (
+                facts(false, false, 954, 568, "LineCall.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            // The same window of LINE.exe is its main window, and does not float.
+            (
+                facts(false, false, 954, 568, "LINE.exe"),
+                WindowClass::Main,
+                false,
+            ),
+            // The case of the name does not matter, as on Windows.
+            (
+                facts(false, false, 304, 66, "linecall.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            // The Popup's eight Shadow windows: 29 pixels thick, corners 29 by 29.
+            (
+                facts(true, true, 29, 29, "LineCall.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            (
+                facts(true, true, 304, 29, "LineCall.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            (
+                facts(true, true, 29, 66, "LineCall.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            // The call window's, 11 pixels thick, as LINE's own.
+            (
+                facts(true, true, 11, 568, "LineCall.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            // Anything else of LineCall's is Other, never a Popup that a Native notification
+            // would replace, nor a main window: its 1 by 1 helper windows among them.
+            (
+                facts(true, false, 124, 205, "LineCall.exe"),
+                WindowClass::Other,
+                false,
+            ),
+            (
+                facts(true, true, 1, 1, "LineCall.exe"),
+                WindowClass::Other,
+                false,
+            ),
+            (
+                facts(false, false, 1, 1, "LineCall.exe"),
+                WindowClass::Other,
+                false,
+            ),
+        ];
+        for (facts, class, floats) in cases {
+            assert_eq!(p.classify(&facts), class, "{facts:?}");
+            assert_eq!(p.floats(&facts), floats, "{facts:?}");
+        }
+    }
+
     #[test]
     fn a_rule_naming_programs_takes_only_their_windows_and_floats_only_managed_ones() {
         let good = BUILT_IN[0].1;

@@ -41,11 +41,13 @@ arguments = []
 program = ['%LOCALAPPDATA%\LINE\bin']
 data = ['%LOCALAPPDATA%\LINE\Data']
 
-# confirmed: LINE.exe and LineLauncher.exe run as the application. LineUpdater.exe and
-# LineConnector.exe ship beside them and may run; they are left out until ticket 15 confirms which
-# belong to a running Session.
+# confirmed: LINE.exe and LineLauncher.exe run as the application. confirmed 2026-12-17 (LINE
+# 26.7.0.4043): LineCall.exe, the call plug-in, runs from LINE's start and draws the windows of a
+# call, the Popup for a call coming in among them. LineUpdater.exe and LineConnector.exe ship beside
+# them and run, but show no window; they are left out until ticket 15 confirms which belong to a
+# running Session.
 [processes]
-images = ["LINE.exe", "LineLauncher.exe"]
+images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe"]
 
 # confirmed 2026-12-16 (LINE 26.7.0.4043): starting LineLauncher again does not show LINE's window
 # while it is in the tray; a double click on its tray icon does, and a single click does not.
@@ -67,6 +69,32 @@ registry_value = "DisplayVersion"
 # windows 20 pixels thick; LINE's tooltips, 30 pixels high, are owned by no window, so the rule,
 # which asks for an owner, never takes them, and its largest thickness is 20. unconfirmed: a chat
 # in a window of its own.
+#
+# LineCall.exe's windows come first, as they look like LINE's own (confirmed 2026-12-17, LINE
+# 26.7.0.4043 in a Bench): the Popup for a call coming in (304 by 66, at the bottom right) and the
+# window of a call are managed and owned by no window, as a Main window is, and i3 tiled the Popup
+# where it did not show; they float at the size and place LineCall gives them. The Popup's Shadow
+# windows are 29 pixels thick, the call window's 11. Anything else of LineCall's is Other, so that
+# no window of a call is taken for a main window or for a Popup a Native notification replaces.
+[[windows]]
+class = "shadow"
+images = ["LineCall.exe"]
+override_redirect = true
+transient = true
+max_thickness = 29
+min_thickness = 2
+
+[[windows]]
+class = "other"
+images = ["LineCall.exe"]
+override_redirect = false
+min_thickness = 2
+float = true
+
+[[windows]]
+class = "other"
+images = ["LineCall.exe"]
+
 [[windows]]
 class = "shadow"
 override_redirect = true
