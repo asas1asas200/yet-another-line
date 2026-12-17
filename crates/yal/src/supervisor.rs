@@ -814,6 +814,18 @@ struct Supervisor {
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
 /// when the compositor holds it where it does not show it.
+/// The moment before a request, as a look takes it: the workspace that had the focus, where the
+/// user asked from; the Session's processes, so that a program the request started, and every
+/// program that one started in turn, counts as started after it, however soon it came; and the
+/// main windows the compositor held, each with whether it was urgent. Noted after the request, a
+/// program started at once would count as one that was there, and the look would take a window
+/// that was there for the one asked for (seen with a program slow to tell the running one).
+struct Before {
+    from: Option<String>,
+    members: Vec<procs::Process>,
+    windows: HashMap<u32, bool>,
+}
+
 struct Look {
     /// Until when it looks.
     until: Instant,
@@ -1393,30 +1405,40 @@ impl Supervisor {
         self.compositor.as_ref().filter(|c| c.asked() && !quiet)
     }
 
-    /// Begins a look for the main window a start or a show request asks for, until `until`,
-    /// while `compositor.rules` is on: it notes the workspace that has the focus, where the user
-    /// asks from, and the main windows the compositor holds already. For a show request, `asking`
-    /// is the program it started to ask the application to show itself.
-    fn begin_look(&mut self, until: Instant, asking: Option<u32>) {
+    /// What a look notes of the moment before its request, while `compositor.rules` is on and
+    /// yal asks the compositor: none otherwise.
+    fn note_before(&mut self) -> Option<Before> {
         if !self.rules {
-            return;
+            return None;
         }
-        let Some(compositor) = self.compositor_to_ask() else {
-            return;
-        };
+        let compositor = self.compositor_to_ask()?;
         let from = compositor.focused_workspace().ok().flatten();
         let members = procs::members(&self.environment.prefix());
-        let before = self
+        let windows = self
             .held_main_windows(&members)
             .unwrap_or_default()
             .into_iter()
             .map(|held| (held.window, held.urgent))
             .collect();
+        Some(Before {
+            from,
+            members,
+            windows,
+        })
+    }
+
+    /// Begins a look for the main window a start or a show request asks for, until `until`,
+    /// from what was noted before the request (`before`), or, for a start, now. For a show
+    /// request, `asking` is the program it started to ask the application to show itself.
+    fn begin_look(&mut self, until: Instant, before: Option<Before>, asking: Option<u32>) {
+        let Some(before) = before.or_else(|| self.note_before()) else {
+            return;
+        };
         self.bringing = Some(Look {
             until,
-            from,
-            before,
-            settle: asking.map(|started| Settling::new(&members, started, Instant::now())),
+            from: before.from,
+            before: before.windows,
+            settle: asking.map(|started| Settling::new(&before.members, started, Instant::now())),
         });
     }
 
@@ -1646,6 +1668,7 @@ impl Supervisor {
             return;
         };
         self.log.write(&event(&self.name, "show"));
+        let before = self.note_before();
         let members: Vec<u32> = procs::members(&self.environment.prefix())
             .iter()
             .map(|p| p.pid)
@@ -1663,11 +1686,11 @@ impl Supervisor {
                 let asking = child.id();
                 self.children.push(child);
                 self.showing.push((Instant::now() + SHOW_TIME, waiter));
-                self.begin_look(Instant::now() + SHOW_TIME, Some(asking));
+                self.begin_look(Instant::now() + SHOW_TIME, before, Some(asking));
             }
             Ok(session::Asked::Clicked) => {
                 self.showing.push((Instant::now() + SHOW_TIME, waiter));
-                self.begin_look(Instant::now() + SHOW_TIME, None);
+                self.begin_look(Instant::now() + SHOW_TIME, before, None);
             }
             Err(failure) => {
                 let _ = waiter.send(failure.code.record(Some(&failure.reason)));
@@ -1709,7 +1732,7 @@ impl Supervisor {
                 self.ever_members = true;
                 // A start's first window, and the one a show request asks for: an adopted
                 // Session's other windows stay where their user left them.
-                self.begin_look(Instant::now() + self.timeout, None);
+                self.begin_look(Instant::now() + self.timeout, None, None);
                 self.starting = Some(Starting {
                     since: Instant::now(),
                     waiters: vec![waiter],
