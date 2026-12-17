@@ -602,5 +602,11 @@ mod tests {
                 .contains_key("https://github.com/linuxdeploy/linuxdeploy"),
             "{inputs}"
         );
+        assert!(
+            inputs
+                .places
+                .contains_key("https://dl.winehq.org/wine/source"),
+            "{inputs}"
+        );
     }
 }

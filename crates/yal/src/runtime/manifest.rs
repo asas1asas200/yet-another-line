@@ -348,6 +348,67 @@ root = "a"
         assert!(pin.url.starts_with("https://"));
         assert_eq!(pin.sha256.len(), 64);
         assert!(pin.size > 0 && pin.unpacked.is_some());
+        // The recommended one is the plain build's archive with yal's ntdll.so over it, built from
+        // that Wine release's source (ADR 0009).
+        let plain = manifest.get("kron4ek-11.21-wow64").unwrap();
+        assert_eq!(
+            (&pin.url, &pin.sha256, &pin.root),
+            (&plain.url, &plain.sha256, &plain.root)
+        );
+        assert_eq!(plain.overlay, None);
+        let overlay = pin.overlay.as_ref().unwrap();
+        assert_eq!(
+            overlay.source,
+            format!(
+                "https://dl.winehq.org/wine/source/11.x/wine-{}.tar.xz",
+                pin.wine
+            )
+        );
+        let files: Vec<&str> = overlay.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(files, ["lib/wine/x86_64-unix/ntdll.so"]);
+    }
+
+    /// A list fetched from the project names no overlay: its Runtime gets the built-in manifest's,
+    /// only when it is that Runtime, by identifier, address and checksum.
+    #[test]
+    fn a_listed_runtime_gets_the_overlay_of_the_one_the_built_in_manifest_patches() {
+        let list = crate::compatibility::List::built_in();
+        let manifest = Manifest::from_list(&list);
+        let patched = manifest.recommended();
+        assert!(patched.overlay.is_some(), "{patched:?}");
+        assert_eq!(manifest.get("kron4ek-11.21-wow64").unwrap().overlay, None);
+        // Another address for the same archive, a mirror's, keeps the overlay.
+        let mut mirrored = list.clone();
+        let entry = mirrored
+            .runtimes
+            .iter_mut()
+            .find(|r| r.id == patched.id)
+            .unwrap();
+        entry.url = "https://mirror.example/wine.tar.xz".into();
+        assert_eq!(
+            Manifest::from_list(&mirrored)
+                .get(&patched.id)
+                .unwrap()
+                .overlay,
+            patched.overlay
+        );
+        // Another archive under its identifier, or its archive under another, gets none; the list
+        // says each is patched, so neither is installed plain.
+        let changes: [fn(&mut crate::compatibility::Runtime); 2] =
+            [|r| r.sha256 = "0".repeat(64), |r| r.id = "another".into()];
+        for change in changes {
+            let mut list = list.clone();
+            let entry = list
+                .runtimes
+                .iter_mut()
+                .find(|r| r.id == patched.id)
+                .unwrap();
+            change(entry);
+            let id = entry.id.clone();
+            let got = Manifest::from_list(&list);
+            let got = got.get(&id).unwrap();
+            assert_eq!((got.overlay.is_none(), got.patched), (true, true), "{id}");
+        }
     }
 
     /// GOOD with an overlay of one file.

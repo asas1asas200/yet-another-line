@@ -30,7 +30,7 @@ const ADDRESS: &str = "https://compatibility.yal.invalid/compatibility-1.json";
 /// Where the Bench's server serves it, as yal asks for it through the mirror.
 const LIST_PATH: &str = "/compatibility.yal.invalid/compatibility-1.json";
 /// The identifier of the pinned Runtime, which the Stand-in runs on in these tests.
-const PINNED: &str = "kron4ek-11.21-wow64";
+const PINNED: &str = "kron4ek-11.21-wow64-yal1";
 /// How long a Supervisor with no Session takes to end by itself, with a margin.
 const IDLE_END: Duration = Duration::from_secs(40);
 

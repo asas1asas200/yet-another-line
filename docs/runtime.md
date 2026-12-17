@@ -123,6 +123,45 @@ releases on GitHub. It was chosen because:
 It starts a Windows program in both Bench kinds (`crates/yal/tests/runtime_pinned.rs`). The other
 options considered are in section 1.5 of the research document.
 
+### The patched pin: `kron4ek-11.21-wow64-yal1`
+
+The same archive, with one file of yal's in place of the archive's: Wine's `ntdll.so` built from
+Wine 11.21's source with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009).
+Wine 11.21 does
+not answer `NtQueryInformationProcess` with `ProcessImageFileMapping` (information class 44), with
+which LINE asks whether a helper that connects to it, its updater or its call plug-in, runs the
+program it should; without an answer it turns the helper away, and a call never starts
+(tickets 40 and 41). The patch answers it. yal carries it until Wine itself answers, and then moves
+the pin back to a plain build.
+
+- `scripts/build-runtime-overlay` builds each overlay the manifest names, into
+  `target/runtime-overlay/<id>/` by default, in a container of its own
+  (`packaging/runtime/overlay.Dockerfile`): Ubuntu 22.04, so that the file needs no glibc newer
+  than 2.35, pinned by digest, with its packages from Ubuntu's snapshot of one day, and Wine
+  configured as the pinned build was, with its prefix, so that the paths Wine keeps in the library
+  are the build's. Two builds give the same bytes; what was built is checked against the manifest,
+  and a file that is not the one it pins fails the build, which prints each file as the manifest
+  names it.
+- Both AppImages carry each overlay in `usr/share/yal/runtime-overlay/<id>/`, each file at its path
+  in the Runtime; their build builds it again and fails unless it is the one the manifest pins
+  (`docs/appimage.md`). `YAL_RUNTIME_OVERLAY` names another folder of the same layout: the tests
+  give yal `runtime-overlay` in the test-asset folder, which `scripts/fetch-test-assets` builds.
+- An install unpacks the archive, then puts each file of the overlay in place of the archive's: it
+  is copied beside its place, the copy is checked against the manifest's SHA-256 and given the
+  archive's permissions, and it is renamed into place, so that a link there is replaced, not
+  written through. Only then is the Runtime asked its version and recorded, file by file, so that
+  Repair takes the overlay's file for the Runtime's own. A yal that is neither the AppImage nor
+  given a folder fails with `runtime/overlay-missing`, and one whose file is not the one the
+  manifest names with `runtime/overlay-mismatch`; either leaves no Runtime.
+- A patched Runtime is never installed, or taken as installed, without its overlay. Its stamp
+  records the overlay's files with their SHA-256, and an install whose overlay is not this build's
+  is made again. The Compatibility list says which Runtimes are patched (`patched`), and takes no
+  overlay from the list itself: a yal that does not carry a patched Runtime's overlay refuses to
+  install it (`runtime/overlay-missing`) rather than install the plain archive under its
+  identifier, and keeps one an earlier yal installed with its overlay as it is.
+- The Stand-in asks the same question of its own helper at each start (`docs/stand-in.md`): the
+  Stand-in's test and the Fresh-install run of the AppImage fail unless the Runtime answers it.
+
 ### Moving the pin
 
 1. Choose the build and download its archive. Note its SHA-256, its size and the total size of
@@ -130,7 +169,12 @@ options considered are in section 1.5 of the research document.
 2. Add a `[[runtime]]` entry for it and point `recommended` at it. Keep the old entry while
    Environments may still use it.
 3. Keep Wine's licence texts of the new version in `packaging/appimage/licences/runtime/` and
-   its version in `wine-version` there, which the full AppImage's build checks.
+   its version in `wine-version` there, which the AppImage's build checks.
+   For a Runtime yal patches, name the release's source (`overlay_source` and its SHA-256), carry
+   the patches over to that release's folder in `packaging/runtime/patches/`, mark it `patched` in
+   the Compatibility list, and list the overlay's files with a checksum of zeros:
+   `scripts/fetch-test-assets` downloads the source and builds the overlay, which fails and prints
+   each file as the manifest names it. Write those values in, and run it again.
 4. Run `scripts/fetch-test-assets`, then `scripts/check`: the pinned-Runtime test installs the new
    pin from a Bench's local server and starts a Windows program with it in both Bench kinds.
 
