@@ -53,6 +53,10 @@ pub enum Command {
         /// Acknowledge the first-run notice (`yal notice`) and go on.
         #[arg(long)]
         acknowledge: bool,
+        /// Start it hidden, as start on login does: its window is closed as soon as it has shown,
+        /// as its close button would, and an application that runs already is left as it is.
+        #[arg(long)]
+        hidden: bool,
     },
     /// Show the first-run notice: what yal is, and that installing LINE means accepting LY
     /// Corporation's terms of use, with whether it is acknowledged.
@@ -445,12 +449,15 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             }
             Ok(())
         }
-        Command::Start { acknowledge } => {
+        Command::Start {
+            acknowledge,
+            hidden,
+        } => {
             let paths = Paths::from_env()?;
             if acknowledge {
                 crate::notice::acknowledge(&paths)?;
             }
-            control::start(&paths, DEFAULT, out)
+            control::start(&paths, DEFAULT, hidden, out)
         }
         Command::RestartSupervisor => {
             control::restart_supervisor(&Paths::from_env()?, DEFAULT, out)

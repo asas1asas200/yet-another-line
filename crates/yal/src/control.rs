@@ -298,15 +298,29 @@ fn request(
     limit: Duration,
     done: &dyn Fn(&Record) -> bool,
 ) -> Result<Option<Record>, Failure> {
+    let record = Record::new(REQUEST).field("action", action);
+    request_record(paths, name, &record, out, limit, done)
+}
+
+/// [`request`] with a request record of the caller's, such as a start's that asks for no window.
+fn request_record(
+    paths: &Paths,
+    name: &str,
+    record: &Record,
+    out: &mut Out,
+    limit: Duration,
+    done: &dyn Fn(&Record) -> bool,
+) -> Result<Option<Record>, Failure> {
     let environment = Environment::new(paths, name);
+    let start = record.get("action") == Some("start");
     for _ in 0..2 {
         let mut stream = match connect(paths, name) {
             Some(stream) => stream,
-            None if action == "start" || session_runs(&environment) => supervisor(paths, name)?,
+            None if start || session_runs(&environment) => supervisor(paths, name)?,
             None => return Ok(None),
         };
         // A request the ending Supervisor could not take goes again too.
-        if send(&mut stream, action).is_err() {
+        if send_record(&mut stream, record).is_err() {
             continue;
         }
         if let Some(last) = relay(stream, out, limit, done)? {
@@ -322,8 +336,10 @@ fn is_event(record: &Record, events: &[&str]) -> bool {
 
 /// `yal start`: makes the Environment ready unless the application runs, starts it under a new
 /// Supervisor, and returns once its first main window has been seen. An application that runs
-/// already is asked to show its window instead.
-pub fn start(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+/// already is asked to show its window instead. `hidden`, as start on login asks: the window is
+/// closed once it has shown, as its close button would, and an application that runs already is
+/// left as it is.
+pub fn start(paths: &Paths, name: &str, hidden: bool, out: &mut Out) -> Result<(), Failure> {
     let environment = Environment::new(paths, name);
     // A Provisioning that runs, such as another start's, is waited for by this one; one that
     // finds the application running by then, started by another start, leaves it be.
@@ -334,7 +350,11 @@ pub fn start(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     // The Supervisor stops a start that sees no window in time, and then answers; this waits
     // for that.
     let started = |r: &Record| is_event(r, &["started", "shown"]);
-    match request(paths, name, "start", out, timeout + STOP_TIME, &started)? {
+    let mut record = Record::new(REQUEST).field("action", "start");
+    if hidden {
+        record = record.field("hidden", "yes");
+    }
+    match request_record(paths, name, &record, out, timeout + STOP_TIME, &started)? {
         Some(record) if started(&record) || record.is(kind::ERROR) => Ok(()),
         // What the Supervisor left running is adopted by the next command.
         _ => Err(Failure::new(

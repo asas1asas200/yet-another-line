@@ -125,7 +125,8 @@ pub fn stop_record(name: &str, level: &str, state: &str) -> Record {
 /// A request from a client, with the way back to it, or from the Tray bridge.
 enum Request {
     Subscribe(Sender<Record>),
-    Start(Sender<Record>),
+    /// A start; `true` for one that asks for no window, as start on login does.
+    Start(Sender<Record>, bool),
     Show(Sender<Record>),
     Stop(Sender<Record>),
     /// A link the application opened, from yal's handler of links (`docs/handoff.md`).
@@ -688,7 +689,7 @@ fn serve(stream: UnixStream, requests: &Sender<Request>) {
     let request = match Record::parse(line.trim_end()) {
         Some(record) if record.is(REQUEST) => match record.get("action") {
             Some("subscribe") => Some(Request::Subscribe(answers)),
-            Some("start") => Some(Request::Start(answers)),
+            Some("start") => Some(Request::Start(answers, record.get("hidden") == Some("yes"))),
             Some("show") => Some(Request::Show(answers)),
             Some("stop") => Some(Request::Stop(answers)),
             Some("open-url") => record
@@ -725,6 +726,9 @@ struct Starting {
     /// Whether its main window was seen: it is answered once the application's version has been
     /// read through the wine server, and its time limit no longer counts.
     seen: bool,
+    /// Whether every start it answers asked for no window, as start on login does: its main
+    /// windows are closed when it is answered, as their close buttons would.
+    hidden: bool,
 }
 
 /// The installed application's version as the Supervisor knows it, read at every Session start and
@@ -1232,6 +1236,9 @@ impl Supervisor {
             && self.version.reading.is_none()
             && let Some(starting) = self.starting.take()
         {
+            if starting.hidden {
+                self.hide_after_start();
+            }
             self.log.write(&event(&self.name, "started"));
             for waiter in starting.waiters {
                 let _ = waiter.send(record.clone());
@@ -1330,7 +1337,7 @@ impl Supervisor {
                 self.subscribe(subscriber);
                 Flow::Continue
             }
-            Request::Start(waiter) => self.start(waiter),
+            Request::Start(waiter, hidden) => self.start(waiter, hidden),
             Request::Show(waiter) => {
                 self.show(waiter);
                 Flow::Continue
@@ -1632,6 +1639,26 @@ impl Supervisor {
         }
     }
 
+    /// Closes the main windows of a start that asked for none, as start on login does, once it has
+    /// shown them: as their close buttons do, which an application that lives in the tray takes as
+    /// hiding there. Those a compositor holds without showing them are closed too.
+    fn hide_after_start(&mut self) {
+        let Some(display) = &self.display else {
+            return;
+        };
+        let members = procs::members(&self.environment.prefix());
+        let windows = session::main_windows_mapped_or_not(display, &members, &self.profile)
+            .unwrap_or_default();
+        self.log.write(
+            &event(&self.name, "hide")
+                .field("start", "hidden")
+                .field("windows", windows.len().to_string()),
+        );
+        for window in windows {
+            let _ = display.close(window);
+        }
+    }
+
     /// Hides the application's main windows when any is shown, as their close buttons do, which
     /// an application that lives in the tray takes as hiding there; shows the application
     /// otherwise. On sway and i3 a main window on a workspace not shown is mapped, and out of
@@ -1805,13 +1832,24 @@ impl Supervisor {
         }
     }
 
-    fn start(&mut self, waiter: Sender<Record>) -> Flow {
-        // A start under way answers this one too: its window is the one asked for.
+    fn start(&mut self, waiter: Sender<Record>, hidden: bool) -> Flow {
+        // A start under way answers this one too: its window is the one asked for. One that asks
+        // for the window makes a start that was to close it show it instead.
         if let Some(starting) = &mut self.starting {
             starting.waiters.push(waiter);
+            let shows_now = starting.hidden && !hidden;
+            starting.hidden &= hidden;
+            if shows_now {
+                self.begin_look(Instant::now() + self.timeout, None, None);
+            }
             return Flow::Continue;
         }
         if !procs::members(&self.environment.prefix()).is_empty() {
+            if hidden {
+                // It runs: a start on login leaves it as it is.
+                let _ = waiter.send(event(&self.name, "started"));
+                return Flow::Continue;
+            }
             // It runs: starting it again shows it.
             self.ask_to_show(waiter);
             return Flow::Continue;
@@ -1838,12 +1876,16 @@ impl Supervisor {
                 self.log.write(&event(&self.name, "launched"));
                 self.ever_members = true;
                 // A start's first window, and the one a show request asks for: an adopted
-                // Session's other windows stay where their user left them.
-                self.begin_look(Instant::now() + self.timeout, None, None);
+                // Session's other windows stay where their user left them. A start that closes
+                // its window brings none into view.
+                if !hidden {
+                    self.begin_look(Instant::now() + self.timeout, None, None);
+                }
                 self.starting = Some(Starting {
                     since: Instant::now(),
                     waiters: vec![waiter],
                     seen: false,
+                    hidden,
                 });
                 self.version.read = false;
                 Flow::Continue
