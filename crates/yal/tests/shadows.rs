@@ -226,6 +226,18 @@ fn window(f: &Fixture, id: u32) -> XWindow {
         .expect("the window is there")
 }
 
+/// Whether `window` lies at least in part on a screen of `width` by `height` pixels.
+fn meets_screen(window: &XWindow, width: u32, height: u32) -> bool {
+    let (right, bottom) = (
+        i64::from(window.x) + i64::from(window.width),
+        i64::from(window.y) + i64::from(window.height),
+    );
+    i64::from(window.x) < i64::from(width)
+        && i64::from(window.y) < i64::from(height)
+        && right > 0
+        && bottom > 0
+}
+
 /// That the Shadow windows `ids` that mapped since `maps` last cleared were each unmapped within
 /// a moment, and that at least `least` maps were heard.
 fn hidden_at_once(kind: Kind, maps: &Maps, ids: &HashSet<u32>, least: usize, what: &str) {
@@ -706,7 +718,24 @@ fn shadow_windows_stay_hidden(kind: Kind) {
         .map(|w| w.id)
         .collect();
     assert_eq!(ids.len(), 12, "the Shadow windows are there, hidden");
-    hidden_at_once(kind, &maps, &ids, 12, "as they first showed");
+    // Wine maps no window that lies wholly off the screen. Where the window manager places a
+    // window at the screen's top left corner, as KWin does on an empty screen, the window's left and
+    // top Shadow windows lie there and never map, and so never show; each of the others maps and
+    // must be hidden at once.
+    let (width, height) = f.bench.screen_size().expect("the screen's size");
+    let off_screen: Vec<XWindow> = shadows(&f, |pid| members.contains(&pid))
+        .into_iter()
+        .filter(|w| !meets_screen(w, width, height))
+        .collect();
+    for w in &off_screen {
+        assert_eq!(
+            maps.shown_of(|x| x == w.id).1,
+            0,
+            "{w:?} mapped off the screen"
+        );
+    }
+    let on_screen = ids.len() - off_screen.len();
+    hidden_at_once(kind, &maps, &ids, on_screen, "as they first showed");
     let popups = f
         .bench
         .x11_windows()
@@ -744,4 +773,11 @@ fn shadow_windows_stay_hidden_in_a_gnome_bench() {
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
 fn shadow_windows_stay_hidden_in_an_xfce_bench() {
     shadow_windows_stay_hidden(Kind::Xfce);
+}
+
+/// In KDE Plasma. Runs in a desktop image: `scripts/check-desktop-suites kde`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn shadow_windows_stay_hidden_in_a_kde_bench() {
+    shadow_windows_stay_hidden(Kind::Kde);
 }

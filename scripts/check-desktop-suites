@@ -5,8 +5,8 @@
 # its tests for that desktop's Bench kind (`..._in_a_gnome_bench`), which the quick check leaves
 # out.
 #
-#   scripts/check-desktop-suites DESKTOP [TEST_FILE...]   DESKTOP: gnome or xfce; the files default
-#                                                         to every desktop suite
+#   scripts/check-desktop-suites DESKTOP [TEST_FILE...]   DESKTOP: gnome, xfce or kde; the files
+#                                                         default to every desktop suite
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,8 +21,12 @@ case "$desktop" in
         distribution=xubuntu-22.04
         tests=_in_an_xfce_bench
         ;;
+    kde)
+        distribution=kubuntu-22.04
+        tests=_in_a_kde_bench
+        ;;
     *)
-        echo "No desktop $desktop: there are gnome and xfce" >&2
+        echo "No desktop $desktop: there are gnome, xfce and kde" >&2
         exit 2
         ;;
 esac

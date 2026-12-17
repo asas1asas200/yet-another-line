@@ -527,3 +527,67 @@ fn the_icon_docks_in_the_desktops_own_tray_in_a_gnome_bench() {
 fn the_icon_docks_in_the_desktops_own_tray_in_an_xfce_bench() {
     docks_in_the_desktops_own_tray(Kind::Xfce);
 }
+
+/// In KDE Plasma, where xembedsniproxy holds the XEmbed tray selection: Wine docks the icon with
+/// it, as with any XEmbed tray of the Host's (`tray=xembed`), and xembedsniproxy registers it as a
+/// StatusNotifierItem, which Plasma's system tray shows. Runs in a desktop image:
+/// `scripts/check-desktop-suites kde`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn the_icon_docks_in_the_desktops_own_tray_in_a_kde_bench() {
+    let f = Fixture::new(Kind::Kde);
+    f.succeed(&["start"]);
+    let status = f.status_until("tray", "xembed");
+    let docked = eventually("the Stand-in's icon docked with xembedsniproxy", || {
+        let icons = docked_icons(&f);
+        icons.iter().any(|(_, held)| *held).then_some(icons)
+    });
+    let registered = eventually("xembedsniproxy to register the icon as an item", || {
+        let items = items_by_program(&f);
+        items
+            .iter()
+            .any(|(_, program)| program == "xembedsniproxy")
+            .then_some(items)
+    });
+    eprintln!("Kde: status {status:?}; icons {docked:?}; items {registered:?}");
+    f.shot("kde-tray-docked");
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// The items registered with the session's StatusNotifierItem watcher, each with the program whose
+/// connection registered it, as `/proc` names it.
+fn items_by_program(f: &Fixture) -> Vec<(String, String)> {
+    let Ok(connection) = zbus::blocking::connection::Builder::address(f.bench.bus())
+        .and_then(zbus::blocking::connection::Builder::build)
+    else {
+        return Vec::new();
+    };
+    let Ok(watcher) = zbus::blocking::Proxy::new(
+        &connection,
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+        "org.kde.StatusNotifierWatcher",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(&connection) else {
+        return Vec::new();
+    };
+    let items: Vec<String> = watcher
+        .get_property("RegisteredStatusNotifierItems")
+        .unwrap_or_default();
+    items
+        .into_iter()
+        .map(|item| {
+            let service = item.split('/').next().unwrap_or_default().to_owned();
+            let program = zbus::names::BusName::try_from(service.as_str())
+                .ok()
+                .and_then(|name| dbus.get_connection_unix_process_id(name).ok())
+                .and_then(|pid| fs::read_to_string(format!("/proc/{pid}/comm")).ok())
+                .map(|comm| comm.trim().to_owned())
+                .unwrap_or_default();
+            (item, program)
+        })
+        .collect()
+}

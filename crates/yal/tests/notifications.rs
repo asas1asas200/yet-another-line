@@ -503,3 +503,11 @@ fn notifications_reach_the_desktops_own_service_in_a_gnome_bench() {
 fn notifications_reach_the_desktops_own_service_in_an_xfce_bench() {
     notifications_reach_the_desktops_own_service(Kind::Xfce);
 }
+
+/// In KDE Plasma, whose notification service is Plasma's shell. Runs in a desktop image:
+/// `scripts/check-desktop-suites kde`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn notifications_reach_the_desktops_own_service_in_a_kde_bench() {
+    notifications_reach_the_desktops_own_service(Kind::Kde);
+}
