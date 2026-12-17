@@ -57,11 +57,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetCursor, SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW,
     ShowWindow, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
     TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NULL, WM_PAINT,
-    WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER,
-    WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP,
-    WS_VISIBLE,
+    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE,
+    WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE,
+    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+    WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -69,6 +69,7 @@ use crate::draw::Side;
 
 /// The Win32 classes of the other windows.
 const SECOND_CLASS: &str = "YalStandInSecond";
+const CALL_CLASS: &str = "YalStandInCall";
 const POPUP_CLASS: &str = "YalStandInPopup";
 const SHADOW_CLASS: &str = "YalStandInShadow";
 const STRIP_CLASS: &str = "YalStandInStrip";
@@ -123,6 +124,8 @@ struct State {
     link: HWND,
     chosen_label: HWND,
     second: HWND,
+    /// The call window, while it is open.
+    call: HWND,
     /// The Popups, each with its slot: its place counted up from the bottom right.
     popups: Vec<(HWND, i32)>,
     popup_serial: u32,
@@ -176,6 +179,7 @@ impl State {
             link: null_mut(),
             chosen_label: null_mut(),
             second: null_mut(),
+            call: null_mut(),
             popups: Vec::new(),
             popup_serial: 0,
             shadows: HashMap::new(),
@@ -241,6 +245,7 @@ fn main() {
         for (class, procedure) in [
             (MAIN_CLASS, main_proc as WindowProc),
             (SECOND_CLASS, second_proc),
+            (CALL_CLASS, call_proc),
             (POPUP_CLASS, popup_proc),
             (SHADOW_CLASS, shadow_proc),
             // The strip takes no activation either.
@@ -1004,6 +1009,73 @@ fn open_second() {
     }
 }
 
+// The call window: as a call plug-in's Popup for a call coming in, such as LINE's, is under Wine.
+// A popup with a system menu and a sizing frame it draws no part of, as Qt draws a frameless
+// window, which Wine has the window manager manage as resizable, owned by no window, as a main
+// window is, but thin: a topmost tool window shown without activation, at the place asked. A
+// window of a fixed size would float on sway and i3 by itself.
+
+/// The call window's size: that of LINE's Popup for a call coming in.
+const CALL_SIZE: (i32, i32) = (304, 66);
+
+fn open_call(x: i32, y: i32) -> Result<(), String> {
+    let (existing, instance) = with(|s| (s.call, s.instance));
+    if !existing.is_null() {
+        return Err("the call window is open already".into());
+    }
+    // SAFETY: the window belongs to this thread; strings outlive the call.
+    unsafe {
+        let call = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            wide(CALL_CLASS).as_ptr(),
+            wide("Stand-in: call").as_ptr(),
+            WS_POPUP | WS_SYSMENU | WS_THICKFRAME,
+            x,
+            y,
+            CALL_SIZE.0,
+            CALL_SIZE.1,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if call.is_null() {
+            return Err("the call window could not be created".into());
+        }
+        with(|s| s.call = call);
+        ShowWindow(call, SW_SHOWNOACTIVATE);
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn call_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window.
+    unsafe {
+        match message {
+            // The whole window is its client area: no frame shows.
+            WM_NCCALCSIZE if wparam != 0 => 0,
+            WM_PAINT => {
+                paint_text(window, "Call", true);
+                0
+            }
+            WM_DESTROY => {
+                with(|s| {
+                    if s.call == window {
+                        s.call = null_mut();
+                    }
+                });
+                0
+            }
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
 unsafe extern "system" fn second_proc(
     window: HWND,
     message: u32,
@@ -1471,6 +1543,27 @@ fn run(
             if with(|s| s.second.is_null()) {
                 return Err("the second window could not be created".into());
             }
+            done(Answer::new())
+        }
+        "call" => {
+            let place: Vec<i32> = word
+                .split_whitespace()
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .map_err(|_| "call takes a place: x and y".to_owned())?;
+            let [x, y] = place[..] else {
+                return Err("call takes a place: x and y".into());
+            };
+            open_call(x, y)?;
+            done(Answer::new())
+        }
+        "close-call" => {
+            let call = with(|s| s.call);
+            if call.is_null() {
+                return Err("there is no call window".into());
+            }
+            // SAFETY: the call window belongs to this thread.
+            unsafe { DestroyWindow(call) };
             done(Answer::new())
         }
         "close-second" => {

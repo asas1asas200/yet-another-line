@@ -129,6 +129,8 @@ thread.
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
+| `call X Y` | opens the call window at `X`, `Y`: a 304 by 66 popup with a system menu and a sizing frame it draws no part of, a topmost tool window shown without activation, owned by no window, as a call plug-in's Popup for a call coming in is under Wine; the window manager manages it as resizable | |
+| `close-call` | closes the call window | |
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
 | `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
