@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# The release check (ticket 35, docs/checks.md): every check that answers "can this be released?",
+# in order, from the Host, which needs Docker only. It stops at the first part that fails, naming
+# the part and its log, and ends with a summary that says of each part whether it is proven,
+# failed or not run, lists what only real LINE or a person can prove as pending with the ticket
+# that owns it, never as proven, and records what the result applies to: the commit, yal's version,
+# the Runtime, and each distribution's desktop image.
+#
+#   scripts/release-check            every part, in order
+#   scripts/release-check --list     the parts, in order, and what each runs
+#   scripts/release-check --from P   every part from part P on, the ones before it as not run
+#
+# Logs go to target/release-check/<UTC time>/, one file a part, with summary.md beside them.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+PLAIN=""
+FULL=""
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+PLAIN=target/appimage/yal-$version-x86_64.AppImage
+FULL=target/appimage/yal-$version-full-x86_64.AppImage
+
+# The parts, in order: name, then the command, run from the checkout's root.
+parts=(
+    "check" "scripts/check-in-container scripts/check"
+    "appimages" "scripts/build-appimage"
+    "appimage-tests-plain" "scripts/check-appimage $PLAIN"
+    "appimage-tests-full" "scripts/check-appimage $FULL"
+)
+for distribution in $(scripts/build-desktop-image --list); do
+    parts+=("fresh-install-$distribution-plain" "scripts/fresh-install-run $distribution $PLAIN")
+    parts+=("fresh-install-$distribution-full"
+        "scripts/fresh-install-run $distribution $FULL --no-runtime-route")
+done
+for desktop in gnome xfce; do
+    parts+=("desktop-bench-$desktop" "scripts/check-desktop-bench $desktop")
+    parts+=("desktop-suites-$desktop" "scripts/check-desktop-suites $desktop")
+done
+
+# What no part here can prove, each with the ticket that owns it.
+pending=(
+    "real LINE from a new Environment to its login window (scripts/check-line, which downloads LINE's installer)|13"
+    "real LINE in a Fresh-install run of the shipped AppImage|15"
+    "real LINE after a person logs in: tray, Popups, Shadow windows, typing, links and files|36"
+    "a call with real LINE, both ways, with sound|40, 41"
+    "KDE Plasma and Hyprland, which have no Bench yet|34"
+)
+
+if [ "${1:-}" = --list ]; then
+    for ((i = 0; i < ${#parts[@]}; i += 2)); do
+        printf '%-34s %s\n' "${parts[i]}" "${parts[i + 1]}"
+    done
+    exit 0
+fi
+from=""
+if [ "${1:-}" = --from ]; then
+    from=${2:?usage: scripts/release-check --from PART}
+    found=no
+    for ((i = 0; i < ${#parts[@]}; i += 2)); do
+        [ "${parts[i]}" = "$from" ] && found=yes
+    done
+    if [ "$found" = no ]; then
+        echo "No part $from: scripts/release-check --list names them" >&2
+        exit 2
+    fi
+elif [ -n "${1:-}" ]; then
+    echo "usage: scripts/release-check [--list | --from PART]" >&2
+    exit 2
+fi
+
+logs=target/release-check/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+# A second run within the same second gets a folder of its own.
+n=2
+base=$logs
+while [ -e "$logs" ]; do
+    logs=$base-$n
+    n=$((n + 1))
+done
+mkdir -p "$logs"
+declare -A result seconds
+started=no
+[ -z "$from" ] && started=yes
+failed=""
+for ((i = 0; i < ${#parts[@]}; i += 2)); do
+    name=${parts[i]}
+    command=${parts[i + 1]}
+    [ "$name" = "$from" ] && started=yes
+    if [ "$started" = no ] || [ -n "$failed" ]; then
+        result[$name]="not run"
+        continue
+    fi
+    echo "==> $name: $command"
+    begin=$(date +%s)
+    # The command's words are the checkout's own script and its arguments, none from outside.
+    # shellcheck disable=SC2086
+    $command > "$logs/$name.log" 2>&1
+    status=$?
+    seconds[$name]=$(($(date +%s) - begin))
+    if [ $status -eq 0 ]; then
+        result[$name]=proven
+    else
+        result[$name]=failed
+        failed=$name
+        echo "FAILED: $name (exit $status), after ${seconds[$name]} s; its log: $logs/$name.log" >&2
+    fi
+done
+
+# What the result applies to.
+commit=$(git rev-parse HEAD)
+dirty=""
+git diff --quiet HEAD -- 2>/dev/null || dirty=" (with changes not committed)"
+runtime=$(scripts/check-in-container cargo run --quiet --locked -p yal -- runtime manifest 2>/dev/null |
+    grep -m 1 'recommended=yes' | sed -n 's/.* id=\([^ ]*\).*/\1/p')
+{
+    echo "# Release check of ${commit:0:12}$dirty"
+    echo
+    echo "- yal: $version"
+    echo "- Runtime: ${runtime:-unknown}"
+    for distribution in $(scripts/build-desktop-image --list); do
+        image=$(docker image inspect -f '{{.Id}}' "yal-desktop:$distribution" 2>/dev/null)
+        echo "- $distribution: yal-desktop:$distribution ${image:-not built}"
+    done
+    echo
+    echo "| Part | Result | Seconds | Log |"
+    echo "|---|---|---|---|"
+    for ((i = 0; i < ${#parts[@]}; i += 2)); do
+        name=${parts[i]}
+        log="-"
+        [ -n "${seconds[$name]:-}" ] && log="$logs/$name.log"
+        echo "| $name | ${result[$name]} | ${seconds[$name]:--} | $log |"
+    done
+    echo
+    echo "Pending: what only real LINE or a person can prove, never counted as proven here."
+    echo
+    echo "| What | Ticket |"
+    echo "|---|---|"
+    for entry in "${pending[@]}"; do
+        echo "| ${entry%%|*} | ${entry##*|} |"
+    done
+} > "$logs/summary.md"
+cat "$logs/summary.md"
+[ -z "$failed" ]
