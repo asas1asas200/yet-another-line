@@ -6,8 +6,9 @@
 //! descriptor yal inherited beyond its standard streams ([`withhold_inherited_descriptors`]).
 
 use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::environment::WINDOWS_USER;
@@ -267,7 +268,8 @@ pub fn wine_command(program: impl AsRef<OsStr>, prefix: &Path, overrides: &str) 
 }
 
 /// A command for a Wine program that needs no Prefix, such as `wine --version`: the launch
-/// environment without the variables that would pick other Wine files, plus `extra`.
+/// environment without the variables that would pick other Wine files, plus `extra`, with `TZ`
+/// as [`wine_tz`] says.
 pub fn wine_tool_command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     program: impl AsRef<OsStr>,
     extra: impl IntoIterator<Item = (K, V)>,
@@ -276,7 +278,86 @@ pub fn wine_tool_command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     for name in NOT_PASSED_TO_WINE {
         command.env_remove(name);
     }
+    let launch = launch_environment();
+    let value = |wanted: &str| {
+        launch
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, value)| value.as_os_str())
+    };
+    let zoneinfo = value("TZDIR").map_or_else(|| PathBuf::from(ZONEINFO), PathBuf::from);
+    match wine_tz(value("TZ"), &zoneinfo, Path::new(LOCALTIME)) {
+        Tz::Keep => {}
+        Tz::Remove => {
+            command.env_remove("TZ");
+        }
+        Tz::Set(rule) => {
+            command.env("TZ", rule);
+        }
+    }
     command
+}
+
+/// The system's time zone, as the C library reads it when `TZ` is not set.
+const LOCALTIME: &str = "/etc/localtime";
+/// Where the C library looks for a zone `TZ` names, unless `TZDIR` says otherwise.
+const ZONEINFO: &str = "/usr/share/zoneinfo";
+
+/// What a Wine process gets for `TZ`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Tz {
+    /// What the launch environment has, or nothing.
+    Keep,
+    /// Nothing: the zone is the system's, which Wine finds in [`LOCALTIME`] by itself.
+    Remove,
+    /// This rule in place of the zone's name.
+    Set(OsString),
+}
+
+/// What Wine's processes get for `TZ` (ticket 45). Wine reads the zone through the C library of
+/// the Host, and also hands `TZ` to Windows programs as it is, where the Windows C library reads
+/// it in its own form, a name and an offset (`JST-9`): a zone named the Host's way (`Asia/Taipei`,
+/// `:Asia/Taipei`, a path) left a Windows program's local time at UTC, and LINE showed every time
+/// in UTC. As the Host's C library does, `TZ` counts as a zone when a zone file of that name is
+/// there, and as a rule otherwise, which both read alike. A zone that is the system's, the same
+/// file as [`LOCALTIME`], is left out, and Wine follows the system's zone with all its rules; any
+/// other is replaced by the rule its file ends with, which both read, though the Windows C library
+/// keeps its own dates for summer time; a zone whose file cannot be read is left out.
+fn wine_tz(tz: Option<&OsStr>, zoneinfo: &Path, localtime: &Path) -> Tz {
+    let Some(tz) = tz else { return Tz::Keep };
+    let name = tz.as_bytes();
+    let name = OsStr::from_bytes(name.strip_prefix(b":").unwrap_or(name));
+    let file = if name.as_bytes().starts_with(b"/") {
+        PathBuf::from(name)
+    } else {
+        zoneinfo.join(name)
+    };
+    let zone = match fs::read(&file) {
+        Ok(zone) if zone.starts_with(b"TZif") => zone,
+        // A rule, which both C libraries read: `CST-8`, `EST5EDT`, or an empty value. `:` alone, a
+        // name for the system's zone, is left out below.
+        _ if !tz.as_bytes().starts_with(b":") && !name.as_bytes().contains(&b'/') => {
+            return Tz::Keep;
+        }
+        _ => return Tz::Remove,
+    };
+    if fs::read(localtime).is_ok_and(|system| system == zone) {
+        return Tz::Remove;
+    }
+    posix_rule(&zone).map_or(Tz::Remove, Tz::Set)
+}
+
+/// The rule a zone file of version 2 or later ends with, between its last two newlines, for times
+/// after its table (RFC 8536): `JST-9`, `CET-1CEST,M3.5.0,M10.5.0/3`.
+fn posix_rule(zone: &[u8]) -> Option<OsString> {
+    if !zone.starts_with(b"TZif") || zone.get(4).is_none_or(|version| *version < b'2') {
+        return None;
+    }
+    let body = zone.strip_suffix(b"\n")?;
+    let start = body.iter().rposition(|b| *b == b'\n')? + 1;
+    let rule = &body[start..];
+    (!rule.is_empty() && rule.iter().all(u8::is_ascii_graphic))
+        .then(|| OsString::from_vec(rule.to_vec()))
 }
 
 #[cfg(test)]
@@ -447,6 +528,75 @@ mod tests {
             mesa_placed.contains(&(NVIDIA_CACHE, cache)),
             "{mesa_placed:?}"
         );
+    }
+
+    #[test]
+    fn a_zone_that_is_the_systems_is_left_out_another_becomes_its_rule_a_rule_stays() {
+        let dir = std::env::temp_dir().join(format!("yal-tz-{}", std::process::id()));
+        fs::create_dir_all(dir.join("zoneinfo/Asia")).unwrap();
+        // Zone files as far as `wine_tz` reads them: the magic, a version, a table, the rule.
+        let zone = |rule: &str| format!("TZif2\0\0table\n{rule}\n").into_bytes();
+        fs::write(dir.join("zoneinfo/Asia/Taipei"), zone("CST-8")).unwrap();
+        fs::write(dir.join("zoneinfo/Asia/Tokyo"), zone("JST-9")).unwrap();
+        fs::write(dir.join("zoneinfo/Japan"), zone("JST-9")).unwrap();
+        fs::write(dir.join("zoneinfo/Old"), b"TZif\0\0table only").unwrap();
+        fs::write(dir.join("zoneinfo/zone.tab"), b"# not a zone\n").unwrap();
+        fs::write(dir.join("localtime"), zone("CST-8")).unwrap();
+        let zoneinfo = dir.join("zoneinfo");
+        let localtime = dir.join("localtime");
+        let tz = |value: &str| wine_tz(Some(OsStr::new(value)), &zoneinfo, &localtime);
+        assert_eq!(wine_tz(None, &zoneinfo, &localtime), Tz::Keep);
+        // The system's zone, however it is named.
+        assert_eq!(tz("Asia/Taipei"), Tz::Remove);
+        assert_eq!(tz(":Asia/Taipei"), Tz::Remove);
+        let absolute = zoneinfo.join("Asia/Taipei");
+        assert_eq!(tz(absolute.to_str().unwrap()), Tz::Remove);
+        // Another zone: its rule, a name with no slash among them.
+        assert_eq!(tz("Asia/Tokyo"), Tz::Set("JST-9".into()));
+        assert_eq!(tz("Japan"), Tz::Set("JST-9".into()));
+        // A rule stays, and so does an empty value.
+        assert_eq!(tz("CST-8"), Tz::Keep);
+        assert_eq!(tz("EST5EDT"), Tz::Keep);
+        assert_eq!(tz(""), Tz::Keep);
+        // A file there that is no zone does not make its name one.
+        assert_eq!(tz("zone.tab"), Tz::Keep);
+        // `:` alone is the system's zone, which Wine follows by itself.
+        assert_eq!(tz(":"), Tz::Remove);
+        // A zone that is not there, or whose file has no rule: Wine follows the system's zone.
+        assert_eq!(tz("Asia/Nowhere"), Tz::Remove);
+        assert_eq!(tz(":Nowhere"), Tz::Remove);
+        assert_eq!(tz("Old"), Tz::Remove);
+        // Without a system zone to compare, a zone becomes its rule.
+        assert_eq!(
+            wine_tz(
+                Some(OsStr::new("Asia/Taipei")),
+                &zoneinfo,
+                &dir.join("none")
+            ),
+            Tz::Set("CST-8".into())
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_zone_files_rule_is_its_last_line_from_version_2_on() {
+        assert_eq!(
+            posix_rule(b"TZif2\0table\nCET-1CEST,M3.5.0,M10.5.0/3\n"),
+            Some("CET-1CEST,M3.5.0,M10.5.0/3".into())
+        );
+        assert_eq!(
+            posix_rule(b"TZif3\0table\n<+08>-8\n"),
+            Some("<+08>-8".into())
+        );
+        assert_eq!(
+            posix_rule(b"TZif\0\0table\nJST-9\n"),
+            None,
+            "version 1 has none"
+        );
+        assert_eq!(posix_rule(b"TZif2\0table\n\n"), None);
+        assert_eq!(posix_rule(b"TZif2\0table\nJST-9"), None);
+        assert_eq!(posix_rule(b"TZif2\0table\nJ S T\n"), None);
+        assert_eq!(posix_rule(b"not a zone\nJST-9\n"), None);
     }
 
     #[test]

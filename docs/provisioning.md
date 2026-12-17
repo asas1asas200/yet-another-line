@@ -85,6 +85,19 @@ every Wine process yal starts gets `winemenubuilder.exe=d` in `WINEDLLOVERRIDES`
 registry disables it, so that programs a Wine process starts on its own are covered as well. Wine
 therefore writes no menu entries, icons or file associations on the Host.
 
+Every Wine process follows the Host's time zone. Wine reads it through the Host's C library, from
+`TZ` or else `/etc/localtime`, and also hands `TZ` to Windows programs as it is, where the Windows
+C library reads it in its own form, a name and an offset (`JST-9`): a zone named the Host's way
+(`TZ=Asia/Taipei`) put a Windows program's local time at UTC, and LINE showed every time in UTC.
+So, as the Host's C library does, yal counts `TZ` as a zone when a zone file of that name is there
+(in `TZDIR`, or `/usr/share/zoneinfo`), and as a rule otherwise. A zone that is the system's, the
+same file as `/etc/localtime`, is left out of a Wine process's environment, and Wine follows the
+system's zone with all its rules; any other zone is replaced by the rule its file ends with
+(`TZ=Asia/Tokyo` becomes `JST-9`), which both read, though the Windows C library keeps its own
+dates for summer time; a rule stays as it is; a zone whose file cannot be read is left out. With
+`/etc/localtime` naming Asia/Taipei, LINE 26.7.0.4043 showed its times in Taipei's time without
+`TZ` and with `TZ=Asia/Taipei`, and in Tokyo's with `TZ=Asia/Tokyo` (ticket 45).
+
 Wine's shell shows a stand-alone tray window of its own when no XEmbed tray takes the application's
 tray icon, such as on a desktop without a tray, or while the Tray bridge is switched off. The
 Prefix's registry switches it off (`HKCU\Software\Wine\Explorer` `ShowSystray`, a `REG_DWORD`
