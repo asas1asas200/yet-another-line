@@ -50,6 +50,20 @@ What to do: install a monochrome emoji font, such as Symbola (`fonts-symbola` on
 or Noto Emoji, to see emoji at all; without one, emoji the application's other fonts lack show as
 boxes. The Display tab says which font shows them. (Ticket 23; `docs/fonts.md`.)
 
+## A call's windows stay under a full-screen main window on sway and i3
+
+On sway and i3, the windows of a call, such as LINE's Popup for a call coming in, float above the
+main window (`docs/session.md`), but not above a main window in full-screen mode: neither shows a
+floating window above a full-screen window it does not belong to, and a call's windows belong to
+none of LINE's. Wine puts a window that covers its whole monitor in full-screen mode, as LINE's
+main window does when the compositor tiles it alone on an output with no bar and no gaps. Seen
+with LINE 26.7.0.4043 in an i3 Bench: with the main window tiled over the whole output the Popup
+did not show, floating or not; with i3's outer gaps of 12 pixels the main window stayed tiled, the
+Popup floated at the bottom right, and the call was answered from it.
+
+What to do: keep a bar, or gaps, on the output the main window tiles on, so that it does not cover
+the whole monitor (i3: `gaps outer 12`); or answer from the chat with the caller. (Ticket 44.)
+
 ## Mail links and files the application opens
 
 A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an

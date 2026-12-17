@@ -121,23 +121,24 @@ fn classified(
     mapped: bool,
 ) -> Result<Vec<(u32, WindowClass)>, String> {
     let pids: HashSet<u32> = members.iter().map(|p| p.pid).collect();
-    let mut application: HashMap<u32, bool> = HashMap::new();
+    let mut application: HashMap<u32, Option<String>> = HashMap::new();
     let mut windows = Vec::new();
     for window in display.windows()? {
         if (mapped && !window.mapped) || !pids.contains(&window.pid) {
             continue;
         }
-        let ours = *application.entry(window.pid).or_insert_with(|| {
-            procs::image(window.pid).is_some_and(|image| profile.is_application_image(&image))
+        let image = application.entry(window.pid).or_insert_with(|| {
+            procs::image(window.pid).filter(|image| profile.is_application_image(image))
         });
-        if !ours {
+        let Some(image) = image.clone() else {
             continue;
-        }
+        };
         let facts = WindowFacts {
             override_redirect: window.override_redirect,
             transient: window.transient,
             width: window.width,
             height: window.height,
+            image: Some(image),
         };
         windows.push((window.id, profile.classify(&facts)));
     }

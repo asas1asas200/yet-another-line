@@ -117,6 +117,7 @@ fn shadows(f: &Fixture, pick: impl Fn(u32) -> bool) -> Vec<XWindow> {
                 transient: w.transient_for.is_some(),
                 width: w.width,
                 height: w.height,
+                image: None,
             }) == WindowClass::Shadow
         })
         .collect()
@@ -423,6 +424,7 @@ fn exercise(kind: Kind) {
                     transient: w.transient_for.is_some(),
                     width: w.width,
                     height: w.height,
+                    image: None,
                 }) == WindowClass::Popup
         })
         .count();

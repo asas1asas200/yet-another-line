@@ -142,6 +142,33 @@ fn about(f: &Fixture, main: u32) -> String {
     )
 }
 
+/// Where the Stand-in opens its call window.
+const CALL_AT: (i32, i32) = (700, 500);
+
+/// Opens the Stand-in's call window and waits for the compositor to take it: the window, as X
+/// shows it then, and its place in the tree.
+fn open_call(f: &Fixture) -> (XWindow, (String, bool)) {
+    let before: Vec<u32> = session_windows(f).into_iter().map(|w| w.id).collect();
+    f.ask(&format!("call {} {}", CALL_AT.0, CALL_AT.1));
+    // The Session's new managed window that the compositor takes: Wine's helper windows, which
+    // it makes at times, never map.
+    let (call, place) = eventually("the call window in the compositor's tree", || {
+        session_windows(f).into_iter().find_map(|w| {
+            if w.override_redirect || before.contains(&w.id) {
+                return None;
+            }
+            place_of(&f.bench, w.id).map(|place| (w, place))
+        })
+    });
+    // As X shows it once the compositor placed it.
+    std::thread::sleep(Duration::from_millis(500));
+    let call = session_windows(f)
+        .into_iter()
+        .find(|w| w.id == call.id)
+        .expect("the call window");
+    (call, place)
+}
+
 /// The names of the workspaces the compositor shows now.
 fn shown(bench: &Bench) -> Vec<String> {
     msg(bench, &["-t", "get_workspaces"])
@@ -285,6 +312,7 @@ fn class_of(f: &Fixture, window: &XWindow) -> WindowClass {
         transient: window.transient_for.is_some(),
         width: window.width,
         height: window.height,
+        image: None,
     })
 }
 
@@ -590,8 +618,35 @@ fn exercise(kind: Kind) {
         "{log}"
     );
     assert_eq!(asked(), (1, 0), "{log}");
+    assert!(log.contains("event=float windows=on"), "{log}");
     no_failure(&f);
     other.ask("exit");
+
+    // A call window, managed and owned by nothing as the main window is but thin, as a call
+    // plug-in's Popup for a call coming in: the Stand-in's profile floats it, and the compositor
+    // floats it at the size and place the Stand-in gives it, rather than tile it beside the main
+    // window, which keeps its place (ticket 44).
+    // i3 puts its frame at that place, the window inside its border and title; sway centres a
+    // floating window of X's on its output.
+    let (call, place) = open_call(&f);
+    assert_eq!(place, ("9".to_owned(), true), "{}", about(&f, call.id));
+    assert!(call.viewable, "{}", about(&f, call.id));
+    assert_eq!(
+        (call.width, call.height),
+        (304, 66),
+        "{}",
+        about(&f, call.id)
+    );
+    if kind == Kind::X11 {
+        let (dx, dy) = (call.x - CALL_AT.0, call.y - CALL_AT.1);
+        assert!(
+            (0..=8).contains(&dx) && (0..=32).contains(&dy),
+            "{}",
+            about(&f, call.id)
+        );
+    }
+    assert_eq!(place_of(bench, main), Some(("9".to_owned(), false)));
+    f.ask("close-call");
 
     // Popups take no place in the tree and no key, on the Stand-in's workspace and away from it.
     // The user moves away while the window they typed into has the focus, and it closes after:
@@ -785,8 +840,15 @@ fn exercise(kind: Kind) {
         log.contains(&format!("event=compositor kind={name} rules=off")),
         "{log}"
     );
+    assert!(log.contains("event=float windows=off"), "{log}");
     assert_eq!(asked(), (0, 0), "{log}");
     no_failure(&f);
+    // With the rules off, nothing floats the call window: the compositor tiles it.
+    show_workspace(&f, "9");
+    let (call, place) = open_call(&f);
+    assert_eq!(place, ("9".to_owned(), false), "{}", about(&f, call.id));
+    f.ask("close-call");
+    show_workspace(&f, "1");
     if kind == Kind::Sway {
         // A Popup the application showed while the rules were off has no type sway leaves
         // alone. Switched on, and taken over by a Supervisor that starts again, it has one before

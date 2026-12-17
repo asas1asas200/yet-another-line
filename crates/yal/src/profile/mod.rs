@@ -237,6 +237,9 @@ pub struct WindowFacts {
     pub width: u32,
     /// Its height in pixels.
     pub height: u32,
+    /// The image name of the program that made it, as `processes.images` names programs, such
+    /// as `LINE.exe`; `None` when it is not known.
+    pub image: Option<String>,
 }
 
 /// One window rule: a class and conditions that must all hold. A condition left out holds.
@@ -254,13 +257,25 @@ pub struct WindowRule {
     pub min_thickness: Option<u32>,
     /// The smallest its larger side may be.
     pub min_length: Option<u32>,
+    /// The programs whose windows it may take: one of these image names, without regard to case.
+    pub images: Option<Vec<String>>,
+    /// Whether a window it takes is to float at the size and place the application gives it, on
+    /// a compositor that would tile it (a Compositor rule): only for a window the window manager
+    /// manages.
+    pub float: bool,
 }
 
 impl WindowRule {
     fn matches(&self, facts: &WindowFacts) -> bool {
         let thickness = facts.width.min(facts.height);
         let length = facts.width.max(facts.height);
-        self.override_redirect
+        self.images.as_ref().is_none_or(|images| {
+            facts
+                .image
+                .as_deref()
+                .is_some_and(|image| images.iter().any(|i| i.eq_ignore_ascii_case(image)))
+        }) && self
+            .override_redirect
             .is_none_or(|v| v == facts.override_redirect)
             && self.transient.is_none_or(|v| v == facts.transient)
             && self.max_thickness.is_none_or(|v| thickness <= v)
@@ -423,6 +438,15 @@ impl Profile {
             .iter()
             .find(|rule| rule.matches(facts))
             .map_or(WindowClass::Other, |rule| rule.class)
+    }
+
+    /// Whether a window is to float at the size and place the application gives it: whether the
+    /// rule that classifies it says so.
+    pub fn floats(&self, facts: &WindowFacts) -> bool {
+        self.windows
+            .iter()
+            .find(|rule| rule.matches(facts))
+            .is_some_and(|rule| rule.float)
     }
 
     /// Reads a profile.
@@ -627,16 +651,40 @@ fn window_rules(root: &dyn TableLike) -> Result<Vec<WindowRule>, String> {
                     "max_thickness",
                     "min_thickness",
                     "min_length",
+                    "images",
+                    "float",
                 ],
             )?;
+            let images = match rule.get("images") {
+                None => None,
+                Some(_) => {
+                    let images = texts(rule, "images")?;
+                    if images.is_empty() || images.iter().any(|i| i.trim().is_empty()) {
+                        return Err(format!(
+                            "the {class} window rule's images must name at least one program"
+                        ));
+                    }
+                    Some(images)
+                }
+            };
+            let override_redirect = flag(rule, "override_redirect")?;
+            let float = flag(rule, "float")?.unwrap_or(false);
+            if float && override_redirect != Some(false) {
+                return Err(format!(
+                    "the {class} window rule floats windows, which needs override_redirect = false: \
+                     a window that bypasses the window manager is placed by the application"
+                ));
+            }
             Ok(WindowRule {
                 class: WindowClass::from_name(&class)
                     .ok_or_else(|| format!("window class {class:?} is not known"))?,
-                override_redirect: flag(rule, "override_redirect")?,
+                override_redirect,
                 transient: flag(rule, "transient")?,
                 max_thickness: pixels(rule, "max_thickness")?,
                 min_thickness: pixels(rule, "min_thickness")?,
                 min_length: pixels(rule, "min_length")?,
+                images,
+                float,
             })
         })
         .collect()
@@ -751,8 +799,15 @@ mod tests {
         let classes: Vec<WindowClass> = p.windows.iter().map(|r| r.class).collect();
         assert_eq!(
             classes,
-            [WindowClass::Shadow, WindowClass::Popup, WindowClass::Main]
+            [
+                WindowClass::Shadow,
+                WindowClass::Popup,
+                WindowClass::Other,
+                WindowClass::Main
+            ]
         );
+        let floats: Vec<bool> = p.windows.iter().map(|r| r.float).collect();
+        assert_eq!(floats, [false, false, true, false]);
         let states: Vec<(&str, Unread)> = p
             .tray
             .iter()
@@ -792,12 +847,17 @@ mod tests {
             transient,
             width,
             height,
+            image: None,
         };
         let cases = [
             (facts(true, true, 12, 812), WindowClass::Shadow),
             (facts(true, true, 668, 12), WindowClass::Shadow),
             (facts(true, false, 320, 84), WindowClass::Popup),
             (facts(false, false, 636, 780), WindowClass::Main),
+            // The second window, 360 by 240 with its frame.
+            (facts(false, false, 360, 240), WindowClass::Main),
+            // The call window: managed, owned by nothing and thin; it floats.
+            (facts(false, false, 304, 66), WindowClass::Other),
             // The tray menu: override-redirect, but transient for the main window.
             (facts(true, true, 159, 66), WindowClass::Other),
             // The file dialog: managed and transient.
@@ -809,6 +869,13 @@ mod tests {
         ];
         for (facts, class) in cases {
             assert_eq!(p.classify(&facts), class, "{facts:?}");
+            // Only the call window floats.
+            let call = (facts.width, facts.height, facts.transient) == (304, 66, false);
+            assert_eq!(
+                p.floats(&facts),
+                call && !facts.override_redirect,
+                "{facts:?}"
+            );
         }
     }
 
@@ -835,6 +902,7 @@ mod tests {
             transient,
             width,
             height,
+            image: None,
         };
         let cases = [
             // Each window's eight Shadow windows, 11 pixels thick: four edges and four corners.
@@ -865,6 +933,49 @@ mod tests {
         ];
         for (facts, class) in cases {
             assert_eq!(p.classify(&facts), class, "{facts:?}");
+            assert!(!p.floats(&facts), "{facts:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_naming_programs_takes_only_their_windows_and_floats_only_managed_ones() {
+        let good = BUILT_IN[0].1;
+        let named = good.replacen(
+            "[[windows]]",
+            "[[windows]]\nclass = \"other\"\nimages = [\"Helper.exe\"]\noverride_redirect = false\nfloat = true\n\n[[windows]]",
+            1,
+        );
+        let p = Profile::parse(&named).unwrap();
+        let window = |image: Option<&str>| WindowFacts {
+            override_redirect: false,
+            transient: false,
+            width: 636,
+            height: 780,
+            image: image.map(str::to_owned),
+        };
+        assert_eq!(p.classify(&window(Some("helper.EXE"))), WindowClass::Other);
+        assert!(p.floats(&window(Some("Helper.exe"))));
+        assert_eq!(p.classify(&window(Some("stand-in.exe"))), WindowClass::Main);
+        assert!(!p.floats(&window(Some("stand-in.exe"))));
+        assert_eq!(p.classify(&window(None)), WindowClass::Main);
+        for (rule, why) in [
+            ("images = []", "at least one program"),
+            ("images = [\"\"]", "at least one program"),
+            ("images = \"Helper.exe\"", "not a list"),
+            ("float = true", "override_redirect = false"),
+            (
+                "float = true\noverride_redirect = true",
+                "override_redirect = false",
+            ),
+            ("float = \"yes\"", "true or false"),
+        ] {
+            let text = good.replacen(
+                "[[windows]]",
+                &format!("[[windows]]\nclass = \"other\"\n{rule}\n\n[[windows]]"),
+                1,
+            );
+            let error = Profile::parse(&text).unwrap_err();
+            assert!(error.contains(why), "{rule}: {error}");
         }
     }
 

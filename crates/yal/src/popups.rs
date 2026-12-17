@@ -48,6 +48,16 @@
 //! the window is known to be of another program; and, as it begins, the application's windows at
 //! the top level and those the window manager lists as its clients. It keeps no record of what it
 //! hid, so that nothing keeps when messages arrived.
+//!
+//! On sway and i3, while its owner asks, it also has each managed window of the application's that
+//! the App profile floats float at the size and place the application gives it (ticket 44). Both
+//! tile a managed window owned by no window, which a window of a call plug-in, such as the Popup
+//! for a call coming in, is under Wine as a main window is, and i3 tiled such a Popup where it did
+//! not show. Both float a window of the utility type: the watch adds
+//! `_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, which Wine
+//! does well before it maps it, and again whenever Wine sets the window's types anew or the window
+//! grows into the rule; the window's own types stay first. A window there as the watch begins has
+//! the type added then, which counts from its next map.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -65,6 +75,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
@@ -105,6 +116,9 @@ pub struct Options {
     /// Whether to hide each main window of the application's that the application minimized and
     /// the window manager shows all the same, as sway and i3 do.
     pub hide_minimized: bool,
+    /// Whether to have each managed window of the application's that the App profile floats float
+    /// at the size and place the application gives it, as sway and i3 would tile it.
+    pub float: bool,
 }
 
 impl std::fmt::Debug for Options {
@@ -116,6 +130,7 @@ impl std::fmt::Debug for Options {
             .field("no_focus", &self.no_focus)
             .field("hide_shadows", &self.hide_shadows)
             .field("hide_minimized", &self.hide_minimized)
+            .field("float", &self.float)
             .finish_non_exhaustive()
     }
 }
@@ -165,6 +180,7 @@ impl Watch {
         let pid = atom(b"_NET_WM_PID")?;
         let window_type = atom(b"_NET_WM_WINDOW_TYPE")?;
         let notification = atom(b"_NET_WM_WINDOW_TYPE_NOTIFICATION")?;
+        let utility = atom(b"_NET_WM_WINDOW_TYPE_UTILITY")?;
         let wm_state = atom(b"WM_STATE")?;
         let protocols = atom(b"WM_PROTOCOLS")?;
         let delete = atom(b"WM_DELETE_WINDOW")?;
@@ -180,6 +196,7 @@ impl Watch {
                     pid,
                     window_type,
                     notification,
+                    utility,
                     wm_state,
                     protocols,
                     delete,
@@ -193,6 +210,8 @@ impl Watch {
                     managed: HashSet::new(),
                     closing: HashSet::new(),
                     awaiting: HashSet::new(),
+                    floating: HashSet::new(),
+                    floated: HashSet::new(),
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -255,6 +274,8 @@ struct Watching {
     window_type: u32,
     /// `_NET_WM_WINDOW_TYPE_NOTIFICATION`.
     notification: u32,
+    /// `_NET_WM_WINDOW_TYPE_UTILITY`.
+    utility: u32,
     /// `WM_STATE`.
     wm_state: u32,
     /// `WM_PROTOCOLS`.
@@ -285,6 +306,11 @@ struct Watching {
     /// The application's main windows that mapped minimized before their window manager set the
     /// state it keeps them in, until it does or they unmap.
     awaiting: HashSet<Window>,
+    /// The managed windows whose properties and size it follows, to have them float: those not
+    /// yet known to be of another program, while they last.
+    floating: HashSet<Window>,
+    /// Of those, the ones it gave the utility type at its last look.
+    floated: HashSet<Window>,
 }
 
 /// A Shadow window the watch hid: what it showed of itself then, and when.
@@ -319,6 +345,7 @@ impl Watching {
         self.follow_those_there();
         self.hide_shadows_there();
         self.follow_managed_there();
+        self.float_those_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.conn.poll_for_event() {
@@ -339,10 +366,31 @@ impl Watching {
     }
 
     fn handle(&mut self, event: &Event) {
+        // Before the duties below, which a window followed for both shares an event with.
+        match event {
+            Event::PropertyNotify(ev)
+                if self.floating.contains(&ev.window)
+                    && (ev.atom == self.pid || ev.atom == self.window_type) =>
+            {
+                self.float_if_ours(ev.window);
+            }
+            // A window that grows into the rule floats from its next map.
+            Event::ConfigureNotify(ev)
+                if ev.event == self.root
+                    && self.floating.contains(&ev.window)
+                    && !self.floated.contains(&ev.window) =>
+            {
+                self.float_if_ours(ev.window);
+            }
+            _ => {}
+        }
         match event {
             Event::CreateNotify(ev) if ev.parent == self.root => {
                 if self.options.no_focus && ev.override_redirect {
                     self.follow(ev.window);
+                }
+                if self.options.float && !ev.override_redirect {
+                    self.follow_float(ev.window);
                 }
                 if self.options.hide_minimized {
                     // Asked at once, so that a window that names another program is let go.
@@ -397,6 +445,8 @@ impl Watching {
                 self.managed.remove(&ev.window);
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
+                self.floating.remove(&ev.window);
+                self.floated.remove(&ev.window);
             }
             _ => {}
         }
@@ -449,6 +499,7 @@ impl Watching {
             transient: was.transient,
             width: u32::from(ev.width),
             height: u32::from(ev.height),
+            image: was.image.clone(),
         };
         if let Some(hidden) = self.hidden_shadows.get(&ev.window) {
             let now = now(&hidden.facts);
@@ -529,6 +580,7 @@ impl Watching {
                 transient: facts.owner.is_some(),
                 width: facts.width,
                 height: facts.height,
+                image: facts.pid.and_then(procs::image),
             };
             if self.options.profile.classify(&seen) == WindowClass::Shadow {
                 self.hide_shadow(window, seen);
@@ -550,10 +602,13 @@ impl Watching {
     }
 
     /// Asks of `window` the events its duties need, as the sets it is in say: its properties
-    /// while it is followed for either duty, and its own map while it is followed as managed.
+    /// while it is followed for any duty, and its own map while it is followed as managed.
     fn listen(&self, window: Window) -> bool {
         let mut mask = EventMask::NO_EVENT;
-        if self.followed.contains(&window) || self.managed.contains(&window) {
+        if self.followed.contains(&window)
+            || self.managed.contains(&window)
+            || self.floating.contains(&window)
+        {
             mask |= EventMask::PROPERTY_CHANGE;
         }
         if self.managed.contains(&window) {
@@ -604,6 +659,107 @@ impl Watching {
             &[self.notification],
         );
         let _ = self.conn.flush();
+    }
+
+    /// Follows `window`, made at the top level and managed, to have it float should the App
+    /// profile float it.
+    fn follow_float(&mut self, window: Window) {
+        self.floating.insert(window);
+        if self.listen(window) {
+            self.float_if_ours(window);
+        } else {
+            self.floating.remove(&window);
+        }
+    }
+
+    /// Adds the type sway and i3 float to a followed window's types, when it is of the
+    /// application's, the App profile floats it and its types lack it; stops following a window
+    /// of another program.
+    fn float_if_ours(&mut self, window: Window) {
+        let Some(facts) = self.facts(window) else {
+            return;
+        };
+        // A window that names no process yet may name one soon.
+        let Some(pid) = facts.pid else { return };
+        if !(self.options.accept)(pid) {
+            self.floating.remove(&window);
+            self.floated.remove(&window);
+            let _ = self.listen(window);
+            let _ = self.conn.flush();
+            return;
+        }
+        let seen = WindowFacts {
+            override_redirect: false,
+            transient: facts.owner.is_some(),
+            width: facts.width,
+            height: facts.height,
+            image: procs::image(pid),
+        };
+        if !self.options.profile.floats(&seen) {
+            self.floated.remove(&window);
+            return;
+        }
+        if !facts.types.contains(&self.utility) {
+            let _ = self.conn.change_property32(
+                PropMode::APPEND,
+                window,
+                self.window_type,
+                AtomEnum::ATOM,
+                &[self.utility],
+            );
+            let _ = self.conn.flush();
+        }
+        self.floated.insert(window);
+    }
+
+    /// Follows the application's managed windows at the top level and those the window manager
+    /// lists as its clients as the watch begins, as when a Supervisor started again takes the
+    /// Session over: one the App profile floats has the type from its next map.
+    fn float_those_there(&mut self) {
+        if !self.options.float {
+            return;
+        }
+        let tree = self
+            .conn
+            .query_tree(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let clients = self
+            .conn
+            .get_property(
+                false,
+                self.root,
+                self.client_list,
+                AtomEnum::WINDOW,
+                0,
+                4096,
+            )
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let mut windows: Vec<Window> = tree.map(|t| t.children).unwrap_or_default();
+        windows.extend(
+            clients
+                .and_then(|r| Some(r.value32()?.collect::<Vec<_>>()))
+                .unwrap_or_default(),
+        );
+        windows.sort_unstable();
+        windows.dedup();
+        for window in windows {
+            let managed = self
+                .conn
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|a| !a.override_redirect);
+            let ours = managed
+                && self
+                    .facts(window)
+                    .and_then(|facts| facts.pid)
+                    .is_some_and(|pid| (self.options.accept)(pid));
+            if ours {
+                self.follow_float(window);
+            }
+        }
     }
 
     /// Follows `window`, made at the top level, as a window the window manager may manage: its own
@@ -745,6 +901,7 @@ impl Watching {
                 transient: owner.is_some(),
                 width: u32::from(geometry.width),
                 height: u32::from(geometry.height),
+                image: pid.and_then(procs::image),
             },
             mapped: attributes.map_state != MapState::UNMAPPED,
             minimized: hints_iconic(&hints),
@@ -780,6 +937,7 @@ impl Watching {
             transient: facts.owner.is_some(),
             width: facts.width,
             height: facts.height,
+            image: facts.pid.and_then(procs::image),
         };
         let class = self.options.profile.classify(&seen);
         // Whether it is the application's, asked only of an override-redirect window a duty

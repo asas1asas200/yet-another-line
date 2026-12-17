@@ -287,6 +287,7 @@ fn exercise(kind: Kind) {
                     transient: w.transient_for.is_some(),
                     width: w.width,
                     height: w.height,
+                    image: None,
                 }) == yal::profile::WindowClass::Shadow
         })
         .map(|w| w.id)

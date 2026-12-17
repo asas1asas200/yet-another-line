@@ -394,6 +394,7 @@ impl<'a> StandIn<'a> {
             transient: window.transient_for.is_some(),
             width: window.width,
             height: window.height,
+            image: None,
         })
     }
 

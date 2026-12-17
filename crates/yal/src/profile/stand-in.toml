@@ -57,6 +57,16 @@ override_redirect = true
 transient = false
 min_thickness = 32
 
+# The call window: managed and owned by nothing, as the main window is, but thin, as a call
+# plug-in's Popup for a call coming in; it floats on sway and i3, which would tile it.
+[[windows]]
+class = "other"
+override_redirect = false
+transient = false
+min_thickness = 32
+max_thickness = 100
+float = true
+
 # The main window and the second window: managed and owned by nothing.
 [[windows]]
 class = "main"

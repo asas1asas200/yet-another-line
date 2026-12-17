@@ -377,6 +377,10 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .as_ref()
             .is_some_and(compositor::Compositor::asked);
     log.write(&event(name, "minimized").field("hide", if hide_minimized { "on" } else { "off" }));
+    // On sway and i3, which tile what they manage, the Popup watch has the windows the App profile
+    // floats float while the rules are on.
+    let float = hide_minimized;
+    log.write(&event(name, "float").field("windows", if float { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -387,6 +391,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             no_focus,
             hide_shadows,
             hide_minimized,
+            float,
         },
         &mut log,
     );
@@ -524,7 +529,12 @@ fn start_notifications(
             .field("mode", mode_name)
             .field("service", noted_service),
     );
-    if !mode.native() && !duties.no_focus && !duties.hide_shadows && !duties.hide_minimized {
+    if !mode.native()
+        && !duties.no_focus
+        && !duties.hide_shadows
+        && !duties.hide_minimized
+        && !duties.float
+    {
         return notifications;
     }
     if mode.native() {
@@ -566,6 +576,7 @@ fn start_notifications(
             no_focus: duties.no_focus,
             hide_shadows: duties.hide_shadows,
             hide_minimized: duties.hide_minimized,
+            float: duties.float,
         })
     };
     match start_watch() {
@@ -921,6 +932,8 @@ struct Duties {
     hide_shadows: bool,
     /// Hide a main window the application minimized, which sway and i3 show all the same.
     hide_minimized: bool,
+    /// Have the windows the App profile floats float, as sway and i3 would tile them.
+    float: bool,
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.

@@ -60,6 +60,12 @@ matches is `other`. A condition left out always holds.
 | `max_thickness` | its smaller side is at most this many pixels |
 | `min_thickness` | its smaller side is at least this many pixels, which keeps Wine's 1 by 1 helper windows out |
 | `min_length` | its larger side is at least this many pixels |
+| `images` | the program that made it is one of these image names, without regard to case, as `processes.images` names programs |
+
+A rule may also say `float = true`, with `override_redirect = false`: a window it takes floats at
+the size and place the application gives it on sway and i3, which would tile it, while the
+Compositor rules are on (`docs/session.md`). A window that bypasses the window manager is placed by
+the application already, and a rule that floats one is refused.
 
 Under Wine's X11 driver, a window that is not activated and has no caption, frame, system menu,
 `WS_EX_APPWINDOW` or owned windows is override-redirect; a window with an owner gets

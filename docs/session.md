@@ -284,6 +284,20 @@ left to the window manager, which minimizes it; the window manager's answer alon
 yal enough there, as GNOME's reports the normal state for a moment as it minimizes a window, by a
 remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21).
 
+On sway and i3, unless the setting is `false`, the Popup watch also has each managed window of the
+application's that the App profile floats (`float = true`, `docs/app-profile.md`) float at the size
+and place the application gives it. Both tile a managed window owned by no window, which a window
+of a call plug-in is under Wine, as a main window is: i3 tiled LINE's Popup for a call coming in,
+from LineCall.exe, where it did not show. Both float a window of the utility type, so the watch adds
+`_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, which Wine does
+well before it maps it, and again whenever Wine sets the window's types anew or the window grows
+into the rule; the window's own types stay first. i3 puts the floating window at the place the
+application gives it; sway centres a floating window of X's on its output, and takes the place the
+application moves it to after. A window of a fixed size floats on both without this, as i3 and sway
+float such windows of their own accord. The session log notes the duty as the Supervisor starts
+(`event=float windows=on|off`). A window that floats stays under a full-screen window
+(`docs/known-issues.md`).
+
 yal never writes a compositor's configuration and adds no rule: what it asks of a compositor is for
 one window of the Session's, and goes with the window. sway takes a command (`[id=N] focus`, `[id=N]
 urgent enable`); i3 takes the focus as a command and urgency, for which it has no command, as
