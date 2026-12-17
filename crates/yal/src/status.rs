@@ -439,7 +439,15 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
         .field("application.sha256", sha256.unwrap_or_default())
         .field("application.compatibility", judged)
         .field("application.advisory", advisory)
-        .field("yal.newest", newest.unwrap_or_default());
+        .field("yal.newest", newest.unwrap_or_default())
+        .field(
+            "notice",
+            match &config {
+                Some(config) if crate::notice::acknowledged(config) => "yes",
+                Some(_) => "no",
+                None => "unknown",
+            },
+        );
     for (key, value) in runtime {
         record = record.field(key, value);
     }

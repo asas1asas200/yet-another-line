@@ -22,6 +22,11 @@ _Avoid_: daemon, service, backend
 **Host**:
 The user's Linux system outside the Prefix: its desktop, files and programs.
 
+**First-run notice**:
+The four sentences yal shows before anything is installed: what yal is, and that installing LINE
+means accepting LY Corporation's terms of use. The user acknowledges it once (`docs/notice.md`).
+_Avoid_: disclaimer, EULA
+
 ### LINE and its stand-in
 
 **LINE**:

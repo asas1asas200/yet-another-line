@@ -59,6 +59,7 @@ impl Fixture {
         let root = bench.dir().join("yal-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
         super::stand_in::runtimes_from_store(&bench, &root);
+        super::acknowledge_notice(&root);
         Self {
             bench,
             root,

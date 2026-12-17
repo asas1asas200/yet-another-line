@@ -90,6 +90,7 @@ impl Server {
         let bench = Bench::start(&Options::new(Kind::X11).only(&[Fake::Http, Fake::Opener]))
             .expect("a Bench");
         let root = bench.dir().join("yal-root");
+        common::acknowledge_notice(&root);
         Self {
             bench,
             root,

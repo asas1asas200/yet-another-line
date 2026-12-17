@@ -45,6 +45,11 @@ application does not start while it works (`session/environment-busy`). In the L
 while a reset runs, the other levels, the main view's actions and the Runtime's changes wait, and
 say why; a reset goes on and is shown when the Settings are closed and opened again.
 
+Repair and Reinstall install, so before the first-run notice is acknowledged they print it and stop
+with `notice/unacknowledged`, as every Provisioning does; `--acknowledge` records the acknowledgement
+and goes on (`docs/notice.md`). A Wipe installs nothing and needs none; with `--settings` it removes
+the acknowledgement, and the notice comes back.
+
 ## Repair
 
 Provisioning, with every step applied, whatever its check says, then checked as always

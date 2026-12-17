@@ -22,6 +22,25 @@ pub fn yal_binary() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_yal")))
 }
 
+/// Records in the yal root `root` that its user has acknowledged the first-run notice, as a test
+/// that installs is not about the notice (`crates/yal/tests/notice.rs` is): `yal config set`, run
+/// with nothing but the root and a search path, so that it writes nowhere else.
+pub fn acknowledge_notice(root: &Path) {
+    let output = Command::new(yal_binary())
+        .args([
+            "config",
+            "set",
+            yal::notice::SETTING,
+            &yal::notice::VERSION.to_string(),
+        ])
+        .env_clear()
+        .env("YAL_ROOT", root)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("yal runs");
+    assert!(output.status.success(), "{output:?}");
+}
+
 /// Disposable directories for one test: a home with its own XDG directories, a temporary
 /// directory, a working directory and a yal root.
 pub struct TestDirs {

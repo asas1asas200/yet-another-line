@@ -427,6 +427,14 @@
       "internal/unexpected": {
         "message": "yal 遇到了無法處理的狀況。",
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"
+      },
+      "notice/unacknowledged": {
+        "message": "首次使用說明尚未確認，因此沒有安裝任何東西。",
+        "remedy": "請閱讀視窗中的說明，然後按「我了解」。"
+      },
+      "notice/open-failed": {
+        "message": "無法開啟服務條款。",
+        "remedy": "請在網頁瀏覽器中開啟詳細資訊裡的網址。安裝 xdg-utils 並選擇預設的網頁瀏覽器後，yal 就能開啟它。"
       }
     }
   },

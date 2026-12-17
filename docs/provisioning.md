@@ -23,6 +23,11 @@ places are `crates/yal/src/environment.rs`.
 yal provision
 ```
 
+Nothing happens before the user has acknowledged the first-run notice (`docs/notice.md`): until
+then the command prints the notice and fails with `notice/unacknowledged`, having installed nothing;
+`--acknowledge` records the acknowledgement and goes on. So does every Provisioning, a start's, a
+Repair's and a Reinstall's too.
+
 Doctor's blocker checks run first, once the command holds the Environment's lock
 (`docs/doctor.md`): a Host that cannot run the application, such as one without an X display, the
 libraries Wine needs or the disk space Provisioning still needs, stops the command before it

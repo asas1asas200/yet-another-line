@@ -71,7 +71,9 @@ impl Level {
 
 /// `yal reset LEVEL`: refuses while the application runs, unless `stop`, which stops it first;
 /// then does the level, and says what it keeps and removes before and that it is done after. A
-/// reset that fails part-way leaves what the next Repair or install continues from.
+/// reset that fails part-way leaves what the next Repair or install continues from. Repair and
+/// Reinstall install, so before the first-run notice is acknowledged they refuse before anything,
+/// the application's stop included.
 pub fn reset(
     paths: &Paths,
     name: &str,
@@ -80,6 +82,9 @@ pub fn reset(
     settings: bool,
     out: &mut Out,
 ) -> Result<(), Failure> {
+    if level != Level::Wipe {
+        crate::notice::require(paths, out)?;
+    }
     let (keeps, removes) = level.plan(settings);
     out.record(
         &Record::new(KIND)

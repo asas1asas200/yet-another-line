@@ -38,11 +38,32 @@ pub enum Command {
         watch: bool,
     },
     /// Bring the Environment to the state this yal expects: the Runtime, the Prefix and the
-    /// application, applying only the steps that need it. Safe to interrupt and run again.
-    Provision,
+    /// application, applying only the steps that need it. Safe to interrupt and run again. Before
+    /// the first-run notice is acknowledged, it prints the notice and goes on only with
+    /// `--acknowledge`.
+    Provision {
+        /// Acknowledge the first-run notice (`yal notice`) and go on.
+        #[arg(long)]
+        acknowledge: bool,
+    },
     /// Start the application, making the Environment ready first when it needs it; returns once
-    /// its window has been seen. When it runs already, show its window.
-    Start,
+    /// its window has been seen. When it runs already, show its window. Before the first-run
+    /// notice is acknowledged, it prints the notice and goes on only with `--acknowledge`.
+    Start {
+        /// Acknowledge the first-run notice (`yal notice`) and go on.
+        #[arg(long)]
+        acknowledge: bool,
+    },
+    /// Show the first-run notice: what yal is, and that installing LINE means accepting LY
+    /// Corporation's terms of use, with whether it is acknowledged.
+    Notice {
+        /// Acknowledge it.
+        #[arg(long)]
+        acknowledge: bool,
+        /// Open the terms of use in the desktop's web browser, in this language.
+        #[arg(long, value_name = "LANGUAGE", value_parser = ["en", "ja", "zh-TW"])]
+        open_terms: Option<String>,
+    },
     /// Show the window of the running application.
     Show,
     /// End the application and every program of its Environment: gently first, by force last.
@@ -115,6 +136,9 @@ pub enum Command {
         /// With wipe, remove the settings too.
         #[arg(long)]
         settings: bool,
+        /// Acknowledge the first-run notice (`yal notice`) and go on: Repair and Reinstall install.
+        #[arg(long)]
+        acknowledge: bool,
     },
     /// Print the Diagnostic report, a text to paste into a bug report: versions, the system, the
     /// desktop, the input method, the scale, the graphics driver, Doctor's findings, the settings
@@ -314,7 +338,17 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         }
         Command::Status { watch: false } => control::status(&Paths::from_env()?, DEFAULT, out),
         Command::Status { watch: true } => control::watch(&Paths::from_env()?, DEFAULT, out),
-        Command::Provision => provision::provision(&Paths::from_env()?, DEFAULT, out),
+        Command::Provision { acknowledge } => {
+            let paths = Paths::from_env()?;
+            if acknowledge {
+                crate::notice::acknowledge(&paths)?;
+            }
+            provision::provision(&paths, DEFAULT, out)
+        }
+        Command::Notice {
+            acknowledge,
+            open_terms,
+        } => crate::notice::command(&Paths::from_env()?, acknowledge, open_terms.as_deref(), out),
         Command::Paths => {
             places::report(&Paths::from_env()?, out);
             Ok(())
@@ -377,6 +411,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             level,
             stop,
             settings,
+            acknowledge,
         } => {
             let level = match level {
                 ResetLevel::Repair => crate::reset::Level::Repair,
@@ -389,7 +424,11 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                     "--settings goes with wipe only",
                 ));
             }
-            crate::reset::reset(&Paths::from_env()?, DEFAULT, level, stop, settings, out)
+            let paths = Paths::from_env()?;
+            if acknowledge {
+                crate::notice::acknowledge(&paths)?;
+            }
+            crate::reset::reset(&paths, DEFAULT, level, stop, settings, out)
         }
         Command::Folders { action: None } => {
             let paths = Paths::from_env()?;
@@ -401,7 +440,13 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             }
             Ok(())
         }
-        Command::Start => control::start(&Paths::from_env()?, DEFAULT, out),
+        Command::Start { acknowledge } => {
+            let paths = Paths::from_env()?;
+            if acknowledge {
+                crate::notice::acknowledge(&paths)?;
+            }
+            control::start(&paths, DEFAULT, out)
+        }
         Command::RestartSupervisor => {
             control::restart_supervisor(&Paths::from_env()?, DEFAULT, out)
         }

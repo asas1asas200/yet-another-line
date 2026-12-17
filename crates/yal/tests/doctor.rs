@@ -105,6 +105,7 @@ impl Fixture {
     fn new(options: &Options) -> Self {
         let bench = Bench::start(options).expect("a Bench");
         let root = bench.dir().join("yal-root");
+        common::acknowledge_notice(&root);
         Self { bench, root }
     }
 

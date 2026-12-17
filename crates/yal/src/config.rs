@@ -98,6 +98,14 @@ pub const SETTINGS: &[Setting] = &[
                   its Popups from the keyboard's focus on sway.",
     },
     Setting {
+        key: crate::notice::SETTING,
+        kind: Kind::Integer { min: 0, max: 1000 },
+        default: "0",
+        restart: false,
+        summary: "The version of the first-run notice the user acknowledged, 0 before they did: \
+                  yal installs nothing before it is the current notice's (`yal notice`).",
+    },
+    Setting {
         key: crate::popups::SHADOWS_SETTING,
         kind: Kind::Bool,
         default: "true",

@@ -194,6 +194,20 @@ Something yal keeps could not be removed, so the reset stopped part-way.
 
 **What to do:** Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left.
 
+## notice
+
+### `notice/unacknowledged`
+
+The first-run notice has not been acknowledged yet, so nothing is installed.
+
+**What to do:** Read the notice, printed above, then run the command again with --acknowledge; in the Launcher window, press the notice's button.
+
+### `notice/open-failed`
+
+The terms of use could not be opened.
+
+**What to do:** Open the address the notice gives in your web browser yourself. Installing xdg-utils, which provides xdg-open, and choosing a default web browser lets yal open it.
+
 ## logs
 
 ### `logs/none`

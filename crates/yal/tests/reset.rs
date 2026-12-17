@@ -407,8 +407,20 @@ fn wipe_removes_yals_places_and_an_install_starts_over() {
         .unwrap_or_default();
     assert!(left.is_empty(), "left in yal's root: {left:?}");
 
-    // An install starts over from nothing, the Runtime too.
-    let again = f.succeed(&["provision"]);
+    // An install starts over from nothing, the first-run notice and the Runtime too.
+    let refused = f.yal(&["provision"]);
+    assert_eq!(
+        refused.error_codes(),
+        ["notice/unacknowledged"],
+        "{}",
+        refused.stdout
+    );
+    assert!(
+        refused.stdout.lines().any(|line| line == yal::notice::TEXT),
+        "{}",
+        refused.stdout
+    );
+    let again = f.succeed(&["provision", "--acknowledge"]);
     assert!(
         steps(&again).contains(&"runtime applied".to_owned()),
         "{:?}",
@@ -434,7 +446,23 @@ fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
         assert_eq!(get(&f.status(), "state"), "running", "after {level}");
     }
     assert!(f.root.join("data/environments/default/prefix").is_dir());
-    let repaired = f.succeed(&["reset", "repair", "--stop"]);
+    // Before the first-run notice is acknowledged, as after a yal whose notice says something new,
+    // Repair and Reinstall refuse before they stop anything.
+    f.succeed(&["config", "set", yal::notice::SETTING, "0"]);
+    for level in ["repair", "reinstall"] {
+        let refused = f.yal(&["reset", level, "--stop"]);
+        assert_eq!(
+            refused.error_codes(),
+            ["notice/unacknowledged"],
+            "{level}: {}",
+            refused.stdout
+        );
+        assert!(refused.of_kind("reset").is_empty(), "{}", refused.stdout);
+        assert_eq!(get(&f.status(), "state"), "running", "after {level}");
+    }
+    assert_eq!(get(&f.status(), "notice"), "no");
+    let repaired = f.succeed(&["reset", "repair", "--stop", "--acknowledge"]);
+    assert_eq!(get(&f.status(), "notice"), "yes");
     assert_eq!(
         get(repaired.of_kind("reset").last().expect("done"), "state"),
         "done"

@@ -134,6 +134,7 @@ impl Fixture {
     fn new() -> Self {
         let bench = Bench::start(&Options::new(Kind::X11).only(&[Fake::Http])).unwrap();
         let root = bench.dir().join("yal-root");
+        common::acknowledge_notice(&root);
         let manifest = bench.dir().join("manifest.toml");
         Self {
             bench,

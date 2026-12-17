@@ -131,6 +131,7 @@ fn line_fixture(kind: Kind) -> Fixture {
     serve(&bench, &profile.installer.url);
     let root = bench.dir().join("yal-root");
     fs::create_dir_all(&root).expect("the yal root");
+    common::acknowledge_notice(&root);
     Fixture {
         bench,
         root,

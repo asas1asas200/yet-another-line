@@ -97,6 +97,7 @@ impl Fixture {
         fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
         fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
         let root = bench.dir().join("yal-root");
+        common::acknowledge_notice(&root);
         Self { bench, root }
     }
 
@@ -1088,12 +1089,16 @@ fn each_failure_names_its_step_and_carries_a_code() {
         Some(&("application".to_owned(), "failed".to_owned()))
     );
 
-    // A Runtime that is not there and cannot be installed by yal.
+    // A Runtime that is not there and cannot be installed by yal, in settings written whole, which
+    // keep the first-run notice's acknowledgement.
     let config = f.root.join("config/config.toml");
     fs::create_dir_all(config.parent().expect("a directory")).expect("the config directory");
     fs::write(
         &config,
-        "schema = 1\n[runtime]\nselected = \"/nowhere/wine\"\n",
+        format!(
+            "schema = 1\n[runtime]\nselected = \"/nowhere/wine\"\n[notice]\nacknowledged = {}\n",
+            yal::notice::VERSION
+        ),
     )
     .expect("config");
     let run = f.provision();
@@ -1102,7 +1107,15 @@ fn each_failure_names_its_step_and_carries_a_code() {
         steps(&run).last(),
         Some(&("runtime".to_owned(), "failed".to_owned()))
     );
-    fs::remove_file(&config).expect("the default Runtime again");
+    // The default Runtime again, the acknowledgement kept.
+    fs::write(
+        &config,
+        format!(
+            "schema = 1\n[notice]\nacknowledged = {}\n",
+            yal::notice::VERSION
+        ),
+    )
+    .expect("the default Runtime again");
 
     // A program that runs in the Prefix is the application, or one a person started there: the
     // Environment is not changed under it, and Provisioning says so at once.

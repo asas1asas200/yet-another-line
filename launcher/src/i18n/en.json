@@ -427,6 +427,14 @@
       "internal/unexpected": {
         "message": "yal met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."
+      },
+      "notice/unacknowledged": {
+        "message": "The first-run notice has not been confirmed yet, so nothing is installed.",
+        "remedy": "Read the notice in the window and press I understand."
+      },
+      "notice/open-failed": {
+        "message": "The terms of use could not be opened.",
+        "remedy": "Open the address in the details in your web browser. Installing xdg-utils and choosing a default web browser lets yal open it."
       }
     }
   },

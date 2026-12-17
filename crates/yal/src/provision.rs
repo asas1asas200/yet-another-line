@@ -1759,6 +1759,8 @@ fn provision_when(
     applies: Applies,
     prepare: Option<Prepare<'_>>,
 ) -> Result<(), Failure> {
+    // Nothing is installed before the user has read the first-run notice (ticket 32).
+    crate::notice::require(paths, out)?;
     let environment = Environment::new(paths, name);
     fs::create_dir_all(&environment.dir).map_err(|e| {
         Failure::new(

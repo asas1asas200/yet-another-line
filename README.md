@@ -6,7 +6,8 @@ desktops through Wine: one AppImage, one window, install and start.
 > **Unofficial.** Not affiliated with, endorsed by, or supported by LY Corporation. LINE is a
 > trademark of its owner. This project ships no LINE files: the launcher downloads the official
 > installer from LINE's own servers on your machine. LINE lists emulators and virtual environments
-> as unsupported, so you use this at your own risk.
+> as unsupported, so you use this at your own risk. Installing LINE means you accept LY
+> Corporation's terms of use; yal says so before it installs LINE (`docs/notice.md`).
 
 ## Status
 

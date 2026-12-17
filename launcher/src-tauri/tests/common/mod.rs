@@ -132,6 +132,15 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
         }
         std::os::unix::fs::symlink(&path, own.join(entry.file_name())).expect("a Runtime linked");
     }
+    // The first-run notice acknowledged, as a test that installs is not about the notice.
+    let acknowledged = bench
+        .command(yal)
+        .args(["notice", "--acknowledge"])
+        .env("YAL_ROOT", &root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("yal notice runs");
+    assert!(acknowledged.status.success(), "{acknowledged:?}");
     root
 }
 
