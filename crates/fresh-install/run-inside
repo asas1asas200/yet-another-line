@@ -4,12 +4,13 @@
 # notice, which stops an install until it is acknowledged, installs, starts, looks at the status,
 # opens the Launcher window and closes it, stops, wipes everything with the settings, and meets the
 # notice again, installs and starts again. yal-fresh-install runs this; it exits 0 only when the
-# notice stopped both first installs, when a Session ran, took nothing from the Host that the
-# default desktop lacks, and then stopped with nothing of Wine left, when the window opened and
-# closed, when Wipe left the home, the runtime folder and the user's files in /tmp as they were
-# before yal first ran, and when yal installed and started again after it. The records of every command and the logs of the run go to /evidence. The
-# steps are said on the standard output, which the run shows; the standard error is the Bench's log
-# (/evidence/bench.log).
+# notice stopped both first installs, when the install made a menu entry that runs the AppImage,
+# when a Session ran, took nothing from the Host that the default desktop lacks, and then stopped
+# with nothing of Wine left, when the window opened and closed, when Wipe left the home, the runtime
+# folder and the user's files in /tmp as they were before yal first ran, and when yal installed and
+# started again after it. The records of every command and the logs of the run go to /evidence.
+# The steps are said on the standard output, which the run shows; the standard error is the Bench's
+# log (/evidence/bench.log).
 #
 #   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP ROUTE
 #
@@ -262,6 +263,14 @@ unacknowledged() {
 unacknowledged unacknowledged
 say "Before the first-run notice was acknowledged, nothing was installed."
 run install provision --acknowledge || fail "Install failed: $(why install)"
+# The menu entry (docs/desktop.md): it runs the AppImage the user downloaded, and shows yal's icon.
+entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/yal-default.desktop"
+[ -f "$entry" ] || fail "Install left no menu entry"
+grep -qxF "TryExec=$app" "$entry" || fail "the menu entry does not run the AppImage: $(grep '^TryExec=' "$entry")"
+grep -qxF "Exec=\"$app\" start" "$entry" || fail "the menu entry does not start the application: $(grep -m1 '^Exec=' "$entry")"
+icon=$(sed -n 's/^Icon=//p' "$entry")
+[ -f "$icon" ] || fail "the menu entry's icon is not there"
+say "Install made a menu entry that runs the AppImage."
 run start start || fail "Start failed: $(why start)"
 run running status || fail "the status could not be read: $(why running)"
 has running state=running || fail "no Session runs after Start: $(record running status)"

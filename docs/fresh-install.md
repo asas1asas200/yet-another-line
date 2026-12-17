@@ -13,6 +13,9 @@ again, and installs and starts again. The run passes only when all of this holds
   both on the first run and after the Wipe;
 - with `--no-runtime-route`, the Runtime came from the archive the AppImage carries, and the
   Session runs on after the AppImage is deleted;
+- after the install, the menu entry is in the desktop's folder of menu entries, runs the downloaded
+  AppImage (`TryExec`, and `Exec` with `start`) and names an icon that is there
+  (`docs/desktop.md`); the Wipe is to remove it with everything else;
 - a Session runs after Start;
 - with the Stand-in's App profile, the Runtime answers the question LINE asks of the helpers that
   connect to it (information class 44, ADR 0009): the Stand-in asks it of its own helper at its
