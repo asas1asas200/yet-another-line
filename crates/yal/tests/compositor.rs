@@ -848,6 +848,10 @@ fn exercise(kind: Kind) {
     let (call, place) = open_call(&f);
     assert_eq!(place, ("9".to_owned(), false), "{}", about(&f, call.id));
     f.ask("close-call");
+    // As the call window goes, Wine gives the focus to the main window, and i3 follows that
+    // request even from another workspace (docs/session.md): given time to settle here first, it
+    // cannot take the test back to workspace 9.
+    std::thread::sleep(QUIET);
     show_workspace(&f, "1");
     if kind == Kind::Sway {
         // A Popup the application showed while the rules were off has no type sway leaves
