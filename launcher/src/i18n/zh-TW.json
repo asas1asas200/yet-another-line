@@ -673,6 +673,30 @@
         "fileName": "yal-report.txt",
         "building": "正在產生報告。"
       }
+    },
+    "about": {
+      "versions": "版本",
+      "yal": "yal",
+      "runtime": "執行環境",
+      "runtimeWithId": "{runtime}（{id}）",
+      "application": "應用程式",
+      "licence": "授權",
+      "licenceText": "yal 的授權條款",
+      "loading": "讀取中…",
+      "failed": "yal 無法說明它由哪些元件組成。",
+      "components": "元件",
+      "none": "這個版本沒有元件清單；AppImage 才有。",
+      "unreadable": "無法讀取元件清單：{reason}",
+      "listed": "共 {count} 個元件，各自附上授權。授權條款全文在 AppImage 內的 {texts} 與 usr/share/doc。",
+      "name": "名稱",
+      "version": "版本",
+      "groups": {
+        "yal": "yal 的程式（{count}）",
+        "window": "視窗的程式（{count}）",
+        "frontend": "視窗的頁面（{count}）",
+        "library": "函式庫（{count}）",
+        "image": "AppImage 本身的部分（{count}）"
+      }
     }
   }
 }

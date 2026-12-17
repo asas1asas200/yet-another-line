@@ -673,6 +673,30 @@
         "fileName": "yal-report.txt",
         "building": "The report is being built."
       }
+    },
+    "about": {
+      "versions": "Versions",
+      "yal": "yal",
+      "runtime": "Runtime",
+      "runtimeWithId": "{runtime} ({id})",
+      "application": "Application",
+      "licence": "Licence",
+      "licenceText": "yal's licence",
+      "loading": "Reading…",
+      "failed": "yal could not say what it is made of.",
+      "components": "Components",
+      "none": "This build carries no list of its components; the AppImage does.",
+      "unreadable": "The list of components could not be read: {reason}",
+      "listed": "{count} components, each with its licence. Their licence texts are in the AppImage, in {texts} and usr/share/doc.",
+      "name": "Name",
+      "version": "Version",
+      "groups": {
+        "yal": "yal's program ({count})",
+        "window": "The window's program ({count})",
+        "frontend": "The window's page ({count})",
+        "library": "Libraries ({count})",
+        "image": "The AppImage's own parts ({count})"
+      }
     }
   }
 }

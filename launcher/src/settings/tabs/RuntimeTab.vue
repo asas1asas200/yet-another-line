@@ -8,6 +8,7 @@ import { resetFor } from '../../composables/reset'
 import { runtimesFor, type RuntimeEntry } from '../../composables/runtime'
 import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
+import { selectedRuntime, wineText as wineWords } from '../../format/runtime'
 
 /**
  * Runtime: the Runtime the application runs on, as the status says; the update the Compatibility
@@ -28,20 +29,11 @@ const status = computed(() => props.status ?? {})
 
 /** A Runtime in words: which kind of Wine it is, with its version. */
 function wineText(source: string, version: string): string {
-  if (source === 'system') return t('status.summary.systemWine', { version })
-  if (source === 'path') return t('status.summary.pathWine', { version })
-  return t('status.summary.wine', { version })
+  return wineWords(t, source, version)
 }
 
 /** The selected Runtime, as the status says it: its kind and version, or why that is not known. */
-const inUse = computed(() => {
-  const s = status.value
-  const version = s['runtime.version']
-  if (s['runtime.state'] === 'ready' && version) return wineText(s['runtime.source'] ?? '', version)
-  if (s['runtime.state'] === 'missing') return t('status.summary.notInstalled')
-  if (s['runtime.state'] === 'broken') return t('status.summary.notWorking')
-  return t('settings.unknown')
-})
+const inUse = computed(() => selectedRuntime(t, status.value))
 
 /** Whether the selected Runtime is one the Compatibility list cannot know. */
 const unlisted = computed(() => ['system', 'path'].includes(status.value['runtime.source'] ?? ''))

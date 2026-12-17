@@ -673,6 +673,30 @@
         "fileName": "yal-report.txt",
         "building": "レポートを作成しています。"
       }
+    },
+    "about": {
+      "versions": "バージョン",
+      "yal": "yal",
+      "runtime": "ランタイム",
+      "runtimeWithId": "{runtime}（{id}）",
+      "application": "アプリケーション",
+      "licence": "ライセンス",
+      "licenceText": "yal のライセンス",
+      "loading": "読み込み中…",
+      "failed": "何でできているのか、yal には分かりませんでした。",
+      "components": "コンポーネント",
+      "none": "このビルドにはコンポーネントの一覧がありません。一覧は AppImage にあります。",
+      "unreadable": "コンポーネントの一覧を読めませんでした：{reason}",
+      "listed": "{count} 個のコンポーネントと、それぞれのライセンスです。ライセンス文は AppImage の中の {texts} と usr/share/doc にあります。",
+      "name": "名前",
+      "version": "バージョン",
+      "groups": {
+        "yal": "yal のプログラム（{count}）",
+        "window": "ウィンドウのプログラム（{count}）",
+        "frontend": "ウィンドウのページ（{count}）",
+        "library": "ライブラリ（{count}）",
+        "image": "AppImage 自体の部品（{count}）"
+      }
     }
   }
 }
