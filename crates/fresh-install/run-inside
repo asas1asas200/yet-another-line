@@ -85,6 +85,18 @@ fail() {
 # needs most.
 trap 'stopping=yes; fail "the run was ended from outside"' TERM INT HUP
 
+# The programs this run uses besides the shell's own: an image that lacks one fails here, naming
+# it, rather than at the step that needs it with a message that says nothing, as Arch Linux's
+# image did without diff.
+missing=""
+for tool in basename cat chmod cp diff dirname find grep head id mkdir readlink sed seq sort tail \
+    tee timeout tr uniq xargs; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+if [ -n "$missing" ]; then
+    fail "the desktop image lacks what this run uses:$missing (container/desktop/images)"
+fi
+
 # Runs the AppImage with ARGS; its records go to NAME.log, anything else it says to NAME.err.
 run() {
     name=$1
