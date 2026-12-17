@@ -121,7 +121,9 @@ options considered are in section 1.5 of the research document.
    its files (`tar -tvJf ARCHIVE | awk '{s+=$3} END {print s}'`).
 2. Add a `[[runtime]]` entry for it and point `recommended` at it. Keep the old entry while
    Environments may still use it.
-3. Run `scripts/fetch-test-assets`, then `scripts/check`: the pinned-Runtime test installs the new
+3. Keep Wine's licence texts of the new version in `packaging/appimage/licences/runtime/` and
+   its version in `wine-version` there, which the full AppImage's build checks.
+4. Run `scripts/fetch-test-assets`, then `scripts/check`: the pinned-Runtime test installs the new
    pin from a Bench's local server and starts a Windows program with it in both Bench kinds.
 
 To try a manifest before building it in, point `YAL_RUNTIME_MANIFEST` at a file in the same
@@ -146,6 +148,15 @@ pin is moved in `compatibility/list.json` too.
 `YAL_ROOT`.
 
 ## Downloads
+
+The full AppImage (`docs/appimage.md`) carries the recommended Runtime's archive in
+`usr/share/yal/runtimes/`, under the file name of its address. A `yal` that runs from that image,
+installing a Managed runtime whose archive the image carries by that name, checks it against the
+SHA-256 the Runtimes' list names, with the same progress as a download kept from before, and
+unpacks it from there into the data folder, as it would a download: nothing is downloaded, and the
+image keeps its archive. One that is not the archive named, or cannot be read, is no use, which a
+`carried` record says with the reason before the Runtime is downloaded (`docs/records.md`). A later Runtime, by an update or a list that recommends another, is downloaded as by
+the other variant.
 
 - Addresses in the manifest are HTTPS, and a redirect to plain HTTP is refused.
 - Certificates are checked against the Host's certificate authorities (`SSL_CERT_FILE` is

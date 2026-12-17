@@ -1253,3 +1253,216 @@ fn an_update_with_nothing_recorded_keeps_the_runtime_it_finds_and_a_gone_previou
     assert_eq!(get(&f.status(), "runtime.id"), "test-b");
     f.bench.stop().unwrap();
 }
+
+/// A copy of the yal under test in a tree laid out as the full AppImage is, carrying `archive` as
+/// Runtime `id`'s; returns the copy.
+fn full_image(f: &Fixture, id: &str, archive: &[u8]) -> PathBuf {
+    let tree = f.bench.dir().join("yal.AppDir");
+    let carried = tree.join(yal::runtime::CARRIED);
+    fs::create_dir_all(&carried).unwrap();
+    fs::create_dir_all(tree.join("usr/bin")).unwrap();
+    fs::write(carried.join(format!("{id}.tar.xz")), archive).unwrap();
+    let yal = tree.join("usr/bin/yal");
+    common::copy_program(&yal_binary(), &yal);
+    yal
+}
+
+#[test]
+fn the_full_image_installs_the_runtime_it_carries_and_downloads_later_ones() {
+    let f = Fixture::new();
+    let payload = noise(200_000);
+    f.publish("test-1", &good_items("test-1", payload.clone()), None);
+    // The archive is the image's, and the server has none: no route to its address.
+    let archive = fs::read(f.www_path("test-1")).unwrap();
+    fs::remove_file(f.www_path("test-1")).unwrap();
+    let yal = full_image(&f, "test-1", &archive);
+    let run = |args: &[&str]| {
+        let mut command = f.bench.command(&yal);
+        command
+            .args(args)
+            .env("YAL_ROOT", &f.root)
+            .env("YAL_RUNTIME_MANIFEST", &f.manifest);
+        let run = Run::from(command.output().unwrap());
+        run.assert_exit_matches_errors();
+        run
+    };
+    let installed = run(&["runtime", "update"]);
+    assert_eq!(installed.status, 0, "{}", installed.stdout);
+    let carried = installed.first("carried");
+    assert_eq!(
+        (get(carried, "runtime"), get(carried, "used")),
+        ("test-1", "yes")
+    );
+    assert!(
+        progress(&installed, "download").is_empty(),
+        "{}",
+        installed.stdout
+    );
+    assert_rising_to(
+        &progress(&installed, "verify"),
+        archive.len() as u64,
+        "verify",
+    );
+    assert_eq!(f.asked_for("test-1"), 0, "{:#?}", f.requests());
+    let done = installed.first("runtime");
+    assert_eq!(get(done, "id"), "test-1");
+    assert_eq!(get(done, "installed"), "yes");
+    // Unpacked into the data folder, where it runs from: the image keeps its archive, and nothing
+    // was kept in the downloads.
+    let dir = f.runtimes().join("test-1");
+    assert_eq!(fs::read(dir.join("share/data.bin")).unwrap(), payload);
+    assert!(
+        f.bench
+            .dir()
+            .join("yal.AppDir")
+            .join(yal::runtime::CARRIED)
+            .join("test-1.tar.xz")
+            .is_file()
+    );
+    assert!(
+        listing(&f.downloads()).is_empty(),
+        "{:?}",
+        listing(&f.downloads())
+    );
+    let listed: Vec<_> = run(&["runtime", "list"])
+        .of_kind("runtime")
+        .into_iter()
+        .filter(|r| get(r, "id") == "test-1")
+        .map(|r| get(r, "installed").to_owned())
+        .collect();
+    assert_eq!(listed, ["yes"]);
+
+    // A later Runtime the list recommends is downloaded, as by the image without one.
+    f.publish("test-2", &good_items("test-2", noise(1_000)), None);
+    let updated = run(&["runtime", "update"]);
+    assert_eq!(updated.status, 0, "{}", updated.stdout);
+    assert_eq!(get(updated.first("runtime"), "id"), "test-2");
+    assert_eq!(f.asked_for("test-2"), 1, "{:#?}", f.requests());
+    f.bench.stop().unwrap();
+}
+
+#[test]
+fn a_carried_archive_that_is_not_the_one_named_is_no_use() {
+    let f = Fixture::new();
+    f.publish("test-1", &good_items("test-1", noise(1_000)), None);
+    fs::remove_file(f.www_path("test-1")).unwrap();
+    // An archive of that name, but not the one the manifest names by its checksum.
+    let yal = full_image(&f, "test-1", b"not the archive the manifest names");
+    let mut command = f.bench.command(&yal);
+    command
+        .args(["runtime", "update"])
+        .env("YAL_ROOT", &f.root)
+        .env("YAL_RUNTIME_MANIFEST", &f.manifest);
+    let run = Run::from(command.output().unwrap());
+    run.assert_exit_matches_errors();
+    assert_ne!(run.status, 0, "{}", run.stdout);
+    // It says so, then goes to the server instead, which has nothing; nothing was installed.
+    let carried = run.first("carried");
+    assert_eq!(get(carried, "used"), "no", "{}", run.stdout);
+    assert_eq!(
+        get(carried, "reason"),
+        "it is not the archive the list names"
+    );
+    assert_eq!(f.asked_for("test-1"), 1, "{:#?}", f.requests());
+    assert!(!f.runtimes().join("test-1").exists());
+
+    // One that cannot be read says that.
+    let archive = f
+        .bench
+        .dir()
+        .join("yal.AppDir")
+        .join(yal::runtime::CARRIED)
+        .join("test-1.tar.xz");
+    fs::set_permissions(&archive, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut command = f.bench.command(&yal);
+    command
+        .args(["runtime", "update"])
+        .env("YAL_ROOT", &f.root)
+        .env("YAL_RUNTIME_MANIFEST", &f.manifest);
+    let unreadable = Run::from(command.output().unwrap());
+    let carried = unreadable.first("carried");
+    assert_eq!(get(carried, "used"), "no", "{}", unreadable.stdout);
+    assert_eq!(get(carried, "reason"), "it cannot be read");
+    f.bench.stop().unwrap();
+}
+
+/// `yal ARGS` run as the program at `yal`, with the fixture's root and manifest.
+fn run_as(f: &Fixture, yal: &Path, args: &[&str]) -> Run {
+    let mut command = f.bench.command(yal);
+    command
+        .args(args)
+        .env("YAL_ROOT", &f.root)
+        .env("YAL_RUNTIME_MANIFEST", &f.manifest);
+    let run = Run::from(command.output().unwrap());
+    run.assert_exit_matches_errors();
+    run
+}
+
+#[test]
+fn what_the_image_carries_is_no_download_for_an_update_or_for_doctor() {
+    let f = Fixture::new();
+    f.publish("test-0", &good_items("test-0", noise(1_000)), None);
+    assert_eq!(f.yal(&["runtime", "update"]).status, 0);
+    // The list recommends test-1, which is not installed and which the image carries.
+    let yal = full_image(&f, "test-1", b"an archive by that name");
+    f.keep_list("test-1", &[("test-1", &"a".repeat(64), 30)], 7200);
+    let offered = |run: &Run| {
+        let status = run.first("status");
+        (
+            get(status, "runtime.update").to_owned(),
+            get(status, "runtime.update.size").to_owned(),
+        )
+    };
+    assert_eq!(
+        offered(&f.yal(&["status"])),
+        ("test-1".to_owned(), "30".to_owned())
+    );
+    assert_eq!(
+        offered(&run_as(&f, &yal, &["status"])),
+        ("test-1".to_owned(), "0".to_owned())
+    );
+
+    // Doctor's disk check counts no download for a Runtime the image carries: with nothing
+    // installed, the plain yal needs the archive's size more.
+    fs::remove_dir_all(f.runtimes()).unwrap();
+    fs::remove_file(yal::compatibility::kept_path(&yal::paths::Paths::under(
+        &f.root,
+    )))
+    .unwrap();
+    f.publish("test-1", &good_items("test-1", noise(1_000)), None);
+    let manifest = fs::read_to_string(&f.manifest).unwrap();
+    let big = manifest
+        .lines()
+        .map(|line| {
+            if line.starts_with("size = ") {
+                "size = 900000000".to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&f.manifest, big + "\n").unwrap();
+    let needed = |run: &Run| -> f64 {
+        let finding = run
+            .of_kind("check")
+            .into_iter()
+            .find(|c| get(c, "code") == "host/disk-space")
+            .map(|c| get(c, "finding").to_owned())
+            .expect("the disk check");
+        // "... free in ..., N.N GB needed" or "N MB needed", the last on the data's file system.
+        let number = finding
+            .rsplit(", ")
+            .next()
+            .and_then(|tail| tail.strip_suffix(" needed"))
+            .unwrap_or_default()
+            .to_owned();
+        let (value, unit) = number.split_once(' ').expect("a size");
+        let value: f64 = value.parse().expect("a number");
+        if unit == "GB" { value * 1000.0 } else { value }
+    };
+    let plain = needed(&f.yal(&["doctor"]));
+    let full = needed(&run_as(&f, &yal, &["doctor"]));
+    assert!(plain - full >= 850.0, "plain {plain} MB, full {full} MB");
+    f.bench.stop().unwrap();
+}

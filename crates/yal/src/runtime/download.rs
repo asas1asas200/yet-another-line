@@ -214,6 +214,13 @@ fn transfer(
     Ok(Transfer::Done)
 }
 
+/// Whether the archive at `path`, such as the one the full AppImage carries, is the one `download`
+/// names: its SHA-256, read with the same progress as a download kept from before; an error when
+/// it cannot be read.
+pub fn verified(download: &Download<'_>, path: &Path, out: &mut Out) -> Result<bool, Failure> {
+    Ok(path.is_file() && digest_of(path, out)? == download.sha256)
+}
+
 /// The SHA-256 of a file, reporting progress as `verify`.
 fn digest_of(path: &Path, out: &mut Out) -> Result<String, Failure> {
     let mut file = File::open(path).map_err(|e| cache_failed(path, &e))?;

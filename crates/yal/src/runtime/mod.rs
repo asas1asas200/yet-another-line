@@ -833,24 +833,63 @@ fn install_with(
     {
         return Ok(dir);
     }
-    let archive = download::fetch(
-        &download::Download {
-            url: &entry.url,
-            sha256: &entry.sha256,
-            size: entry.size,
-        },
-        &paths.downloads(),
-        out,
-    )?;
+    let download = download::Download {
+        url: &entry.url,
+        sha256: &entry.sha256,
+        size: entry.size,
+    };
+    // The full AppImage carries an archive: one that is the archive the Runtimes' list names is
+    // unpacked from there, and nothing is downloaded; one that is not, or cannot be read, is no use,
+    // and says so before the download.
+    let carried = carried_archive(entry).and_then(|path| {
+        let (used, reason) = match download::verified(&download, &path, out) {
+            Ok(true) => (true, ""),
+            Ok(false) => (false, "it is not the archive the list names"),
+            Err(_) => (false, "it cannot be read"),
+        };
+        let mut record = Record::new(CARRIED_KIND)
+            .field("runtime", entry.id.as_str())
+            .field("used", if used { "yes" } else { "no" });
+        if !used {
+            record = record.field("reason", reason);
+        }
+        out.record(&record);
+        used.then_some(path)
+    });
+    let archive = match &carried {
+        Some(path) => path.clone(),
+        None => download::fetch(&download, &paths.downloads(), out)?,
+    };
     let partial = runtimes.join(format!("{PARTIAL}{}-{}", entry.id, std::process::id()));
     let result = unpack_into(&archive, entry, &partial, &dir, out);
     if result.is_err() {
         let _ = fs::remove_dir_all(&partial);
     }
     result?;
-    // The Runtime is complete; its archive is no longer needed.
-    let _ = fs::remove_file(&archive);
+    // The Runtime is complete; a downloaded archive is no longer needed. A carried one is the
+    // image's.
+    if carried.is_none() {
+        let _ = fs::remove_file(&archive);
+    }
     Ok(dir)
+}
+
+/// Where the full AppImage carries a Managed runtime's archive, from the root of its tree
+/// (`docs/appimage.md`): under the file name of its address.
+pub const CARRIED: &str = "usr/share/yal/runtimes";
+
+/// The record kind that tells whether the archive the full AppImage carries was used.
+pub const CARRIED_KIND: &str = "carried";
+
+/// The archive of `entry` that the tree this yal runs in carries, if it carries one by that name.
+pub fn carried_archive(entry: &Entry) -> Option<PathBuf> {
+    let name = entry
+        .url
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())?;
+    let path = crate::appimage::tree()?.join(CARRIED).join(name);
+    path.is_file().then_some(path)
 }
 
 fn unpack_into(
@@ -1039,13 +1078,14 @@ impl Probe {
                 "runtime.update.version",
                 offer.as_ref().map(|e| e.wine.clone()).unwrap_or_default(),
             ),
-            // What the update downloads: nothing when that Runtime is kept already.
+            // What the update downloads: nothing when that Runtime is kept already, or carried
+            // by the full AppImage this yal runs from.
             (
                 "runtime.update.size",
                 offer
                     .as_ref()
                     .map(|e| {
-                        if managed(paths, &e.id).wine.is_some() {
+                        if managed(paths, &e.id).wine.is_some() || carried_archive(e).is_some() {
                             "0".to_owned()
                         } else {
                             e.size.to_string()

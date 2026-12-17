@@ -26,6 +26,28 @@ const WINDOW: &str = "usr/libexec/yal/start-window";
 /// Arguments that ask about yal itself, for which nothing is set up.
 const QUESTIONS: [&str; 4] = ["--version", "-V", "--help", "-h"];
 
+/// The root of the tree the program at `exe` is in, when that tree is laid out as an AppImage is:
+/// the program is the image's entry point at its root, or in `usr/bin` below it. Files of the image
+/// beside the programs, such as the list of what it carries and the full variant's Runtime archive,
+/// are found from there.
+pub fn tree_of(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    if exe.file_name()? == ENTRY_POINT {
+        return Some(dir.to_owned());
+    }
+    let usr = dir.parent()?;
+    if dir.file_name()? == "bin" && usr.file_name()? == "usr" {
+        usr.parent().map(Path::to_owned)
+    } else {
+        None
+    }
+}
+
+/// [`tree_of`] for this program.
+pub fn tree() -> Option<PathBuf> {
+    tree_of(&std::env::current_exe().ok()?)
+}
+
 /// The image's root directory, when this program is the image's entry point.
 pub fn entry_point() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;

@@ -284,7 +284,10 @@ pub fn space_needed(cx: &Context) -> Result<Need, String> {
     let survey = cx.survey().as_ref().map_err(|f| f.reason.clone())?;
     let mut need = Need::default();
     if let Some(entry) = runtime_to_install(survey) {
-        need.downloads += entry.size;
+        // The full AppImage carries the archive: nothing is downloaded for it.
+        if crate::runtime::carried_archive(&entry).is_none() {
+            need.downloads += entry.size;
+        }
         // An archive whose unpacked size is not known is taken to unpack to ten times its size.
         need.data += entry.unpacked.unwrap_or(entry.size * 10);
     }
