@@ -4,6 +4,7 @@
 //! `AppRun`, it is the AppImage's entry point (see [`appimage`]). Every command reports through
 //! records (see [`records`]); the Launcher window only runs commands and renders what they report.
 
+pub mod about;
 pub mod appimage;
 pub mod bus;
 pub mod childenv;

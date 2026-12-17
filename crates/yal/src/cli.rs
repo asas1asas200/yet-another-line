@@ -145,6 +145,9 @@ pub enum Command {
     /// and the last lines of the logs, with the home folder, the user's name and the computer's
     /// name taken out. Nothing is sent anywhere.
     Report,
+    /// yal's version and licence, and the components the AppImage carries, each with its version
+    /// and licence, as the build listed them.
+    About,
     /// Say where the session logs and the Provisioning logs are; with `--open`, open their folder
     /// in the desktop's file manager.
     Logs {
@@ -407,6 +410,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             Ok(())
         }
         Command::Logs { open } => crate::report::logs(&Paths::from_env()?, DEFAULT, open, out),
+        Command::About => crate::about::about(out),
         Command::Reset {
             level,
             stop,
