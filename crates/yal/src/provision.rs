@@ -955,34 +955,91 @@ fn reg_file(sections: &[RegSection<'_>]) -> String {
     text
 }
 
+/// Where [`InPrefix`] puts files: a folder of yal's own in the Prefix's temporary folder, and the
+/// same folder as the Prefix's programs name it.
+const IN_PREFIX_DIR: &str = "drive_c/windows/temp/yal";
+const IN_PREFIX_WINDOWS: &str = r"C:\windows\temp\yal";
+
+/// A file put on the Prefix's drive C: for a Windows program that provisioning runs, which is
+/// given the file's path on that drive; the file is removed again when this is dropped. The Prefix
+/// has no drive for the Host's own tree (`docs/folders.md`), so a path outside the Prefix reaches a
+/// program only as a `\\?\unix\` path, and not every program can use one: LINE's installer ends
+/// at once with exit status 2 when it is started by one (D209).
+#[derive(Debug)]
+struct InPrefix {
+    file: PathBuf,
+    windows: String,
+}
+
+impl InPrefix {
+    /// `bytes` written to `name` in the folder.
+    fn write(prefix: &Path, name: &str, bytes: &[u8]) -> std::io::Result<Self> {
+        let placed = Self::at(prefix, name)?;
+        fs::write(&placed.file, bytes)?;
+        Ok(placed)
+    }
+
+    /// `from` as `name` in the folder: a link to it where both are on one filesystem, as an
+    /// installer is tens of megabytes, and a copy where they are not.
+    fn place(prefix: &Path, from: &Path, name: &str) -> std::io::Result<Self> {
+        let placed = Self::at(prefix, name)?;
+        if fs::hard_link(from, &placed.file).is_err() {
+            fs::copy(from, &placed.file)?;
+        }
+        Ok(placed)
+    }
+
+    fn at(prefix: &Path, name: &str) -> std::io::Result<Self> {
+        let dir = prefix.join(IN_PREFIX_DIR);
+        fs::create_dir_all(&dir)?;
+        let file = dir.join(name);
+        // One a killed run left behind is replaced.
+        match fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        Ok(Self {
+            file,
+            windows: format!("{IN_PREFIX_WINDOWS}\\{name}"),
+        })
+    }
+
+    /// The file's path as the Prefix's programs name it.
+    fn windows(&self) -> &str {
+        &self.windows
+    }
+}
+
+impl Drop for InPrefix {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
+    }
+}
+
 /// Sets, and removes where the data is `None`, values of keys named with their roots, through Wine
 /// in one `reg import`, and waits until they are written out.
 fn import_values(cx: &Context<'_>, sections: &[RegSection<'_>]) -> Result<(), Failure> {
     let prefix = cx.environment.prefix();
-    let dir = prefix.join("drive_c/windows/temp");
-    let file = dir.join("yal-import.reg");
     // UTF-16 with its byte order mark, as Windows' registry editor writes it.
     let mut bytes = vec![0xFF, 0xFE];
     for unit in reg_file(sections).encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    fs::create_dir_all(&dir)
-        .and_then(|()| fs::write(&file, bytes))
-        .map_err(|e| {
-            Failure::new(
-                codes::PROVISION_REGISTRY_FAILED,
-                format!("the values to import could not be written: {}", e.kind()),
-            )
-        })?;
+    let placed = InPrefix::write(&prefix, "import.reg", &bytes).map_err(|e| {
+        Failure::new(
+            codes::PROVISION_REGISTRY_FAILED,
+            format!("the values to import could not be written: {}", e.kind()),
+        )
+    })?;
     let mut command = cx.wine_command(&prefix, "")?;
-    command.args(["reg", "import", r"C:\windows\temp\yal-import.reg"]);
+    command.args(["reg", "import", placed.windows()]);
     let status = run(
         command,
         &prefix,
         REGISTRY_TIMEOUT,
         codes::PROVISION_REGISTRY_FAILED,
     );
-    let _ = fs::remove_file(&file);
+    drop(placed);
     let status = status?;
     if !status.success() {
         return Err(Failure::new(
@@ -1239,25 +1296,18 @@ impl Step for ApplicationStep {
             )
         };
         let detached = crate::folders::detach(&prefix).map_err(unwritable)?;
-        let mut command = cx.wine_command(&prefix, "")?;
-        command.arg(&fetched.path).args(&installer.arguments);
-        let result = run(
-            command,
-            &prefix,
-            installer.timeout,
-            codes::PROVISION_INSTALL_FAILED,
-        )
-        .and_then(|status| {
-            if status.success() {
-                Ok(())
-            } else {
-                Err(Failure::new(
-                    codes::PROVISION_INSTALL_FAILED,
-                    format!("the installer of {} ended with {status}", cx.profile.name),
-                ))
-            }
-        })
-        .and_then(|()| wait_until_written(&prefix, codes::PROVISION_INSTALL_FAILED));
+        let result = installer_status(cx, &prefix, &fetched.path)
+            .and_then(|status| {
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err(Failure::new(
+                        codes::PROVISION_INSTALL_FAILED,
+                        format!("the installer of {} ended with {status}", cx.profile.name),
+                    ))
+                }
+            })
+            .and_then(|()| wait_until_written(&prefix, codes::PROVISION_INSTALL_FAILED));
         let reattached = crate::folders::reattach(&prefix, &detached).map_err(unwritable);
         if let Err(failure) = result {
             // The kept download may be what failed; the next run fetches it again.
@@ -1276,6 +1326,38 @@ impl Step for ApplicationStep {
     }
 }
 
+/// Runs the installer at `installer`, given its path on the Prefix's drive C: (D209), with the App
+/// profile's arguments and time limit, and tells how it ended.
+fn installer_status(
+    cx: &Context<'_>,
+    prefix: &Path,
+    installer: &Path,
+) -> Result<ExitStatus, Failure> {
+    let name = installer
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("installer.exe");
+    let placed = InPrefix::place(prefix, installer, name).map_err(|e| {
+        Failure::new(
+            codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+            format!(
+                "the installer could not be put into the Prefix: {}",
+                e.kind()
+            ),
+        )
+    })?;
+    let mut command = cx.wine_command(prefix, "")?;
+    command
+        .arg(placed.windows())
+        .args(&cx.profile.installer.arguments);
+    run(
+        command,
+        prefix,
+        cx.profile.installer.timeout,
+        codes::PROVISION_INSTALL_FAILED,
+    )
+}
+
 /// LINE's maintainer-supplied step (ticket 14, ADR 0008): it makes LINE runnable under Wine, which
 /// the installed files alone do not, by signing the Runtime's Windows libraries with yal's
 /// certificate, putting the signed libraries in place of the Prefix's copies of them (made with
@@ -1286,7 +1368,7 @@ pub struct LineStep;
 
 /// LINE's data folder, which LineLauncher needs and does not create.
 const LINE_DATA: &str = r"%LOCALAPPDATA%\LINE\Data";
-/// The certificate, copied into the Prefix to import it and removed after.
+/// The certificate's name in the Prefix while it is imported.
 const LINE_CERT_IN_PREFIX: &str = "yal-line-root.der";
 
 impl LineStep {
@@ -1305,8 +1387,7 @@ impl LineStep {
     /// waits until the wine server has written the registry out.
     fn trust(cx: &Context<'_>, cert: &line_signing::Cert) -> Result<(), Failure> {
         let prefix = cx.environment.prefix();
-        let in_prefix = prefix.join("drive_c").join(LINE_CERT_IN_PREFIX);
-        fs::copy(&cert.der, &in_prefix).map_err(|e| {
+        let placed = InPrefix::place(&prefix, &cert.der, LINE_CERT_IN_PREFIX).map_err(|e| {
             Failure::new(
                 codes::PROVISION_LINE_FAILED,
                 format!("the certificate into the Prefix: {}", e.kind()),
@@ -1315,14 +1396,14 @@ impl LineStep {
         let mut command = cx.wine_command(&prefix, "")?;
         command
             .args(["certutil", "-user", "-addstore", "-f", "Root"])
-            .arg(format!("C:\\{LINE_CERT_IN_PREFIX}"));
+            .arg(placed.windows());
         let status = run(
             command,
             &prefix,
             Duration::from_secs(60),
             codes::PROVISION_LINE_FAILED,
         );
-        let _ = fs::remove_file(&in_prefix);
+        drop(placed);
         if !status?.success() {
             return Err(Failure::new(
                 codes::PROVISION_LINE_FAILED,
@@ -2022,6 +2103,86 @@ mod tests {
             scale_guess: std::cell::OnceCell::new(),
             repair: true,
         }
+    }
+
+    #[test]
+    fn a_file_for_a_windows_program_is_linked_onto_drive_c_and_gone_after() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let download = dir.path().join("downloads/setup.exe");
+        fs::create_dir_all(download.parent().unwrap()).unwrap();
+        fs::write(&download, b"installer").unwrap();
+        let placed = InPrefix::place(&prefix, &download, "setup.exe").unwrap();
+        assert_eq!(placed.windows(), r"C:\windows\temp\yal\setup.exe");
+        let file = prefix.join("drive_c/windows/temp/yal/setup.exe");
+        assert_eq!(fs::read(&file).unwrap(), b"installer");
+        // One filesystem: a link, not a copy of tens of megabytes.
+        assert_eq!(
+            fs::metadata(&file).unwrap().ino(),
+            fs::metadata(&download).unwrap().ino()
+        );
+        drop(placed);
+        assert!(!file.exists(), "the file is left in the Prefix");
+        assert_eq!(fs::read(&download).unwrap(), b"installer");
+    }
+
+    #[test]
+    fn a_file_a_killed_run_left_on_drive_c_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let stale = prefix.join("drive_c/windows/temp/yal/import.reg");
+        fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        fs::write(&stale, b"stale").unwrap();
+        let placed = InPrefix::write(&prefix, "import.reg", b"fresh").unwrap();
+        assert_eq!(placed.windows(), r"C:\windows\temp\yal\import.reg");
+        assert_eq!(fs::read(&stale).unwrap(), b"fresh");
+        drop(placed);
+        assert!(!stale.exists());
+    }
+
+    #[test]
+    fn the_installer_is_started_by_its_path_on_drive_c() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let bin = dir.path().join("own-wine/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let wine = bin.join("wine");
+        let seen = dir.path().join("seen");
+        // Writes down its arguments, and whether the installer is on drive C: while it runs.
+        fs::write(
+            &wine,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{seen}'\n\
+                 [ -f \"$WINEPREFIX/drive_c/windows/temp/yal/setup.exe\" ] && echo there >> '{seen}'\n\
+                 exit 3\n",
+                seen = seen.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+        let cx = repairing(
+            &paths,
+            Choice::Path(wine.clone()),
+            Runtime {
+                id: "own".into(),
+                source: runtime::Source::Path,
+                wine: Some(wine),
+            },
+        );
+        let download = dir.path().join("downloads/setup.exe");
+        fs::create_dir_all(download.parent().unwrap()).unwrap();
+        fs::write(&download, b"installer").unwrap();
+        let prefix = cx.environment.prefix();
+        let status = installer_status(&cx, &prefix, &download).unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(
+            fs::read_to_string(&seen).unwrap(),
+            "C:\\windows\\temp\\yal\\setup.exe\n/S\nthere\n"
+        );
+        assert!(!prefix.join("drive_c/windows/temp/yal/setup.exe").exists());
+        assert!(download.is_file(), "the kept download is gone");
     }
 
     #[test]

@@ -11,7 +11,8 @@ The `folders` Provisioning step (`docs/provisioning.md`), before every start, ma
 the settings say:
 
 - **No drive exposes the Host's root.** Making a Prefix, Wine gives drive Z: the Host's whole
-  filesystem, `/`; the step removes every drive whose link leads there. Wine's shell also lists `/`
+  filesystem, `/`; the step removes every drive whose link leads there. A program yal runs in the
+  Prefix is given its files on drive C: for that reason (`docs/provisioning.md`). Wine's shell also lists `/`
   among the places of its file dialogs, through a namespace key of its own, once for 64-bit
   programs and once for 32-bit ones, as LINE's installer is
   (`HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\Namespace\{9D20AAE8-0625-44B0-9CA7-71889C2254D9}`,

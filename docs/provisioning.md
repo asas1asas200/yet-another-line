@@ -72,7 +72,7 @@ not even a file's time.
 | `scale` | The Prefix's DPI is the scale `display.scale` names, or yal's guess at what the desktop wants, made once for the run (`docs/scale.md`). | Sets `HKCU\Control Panel\Desktop` `LogPixels` to 96 times the percentage over 100. |
 | `handoff` | Wine hands the links the application opens to yal's handler, `<data>/bin/yal-open-url`, as it is to be written now, and Wine's browser list names it alone (`docs/handoff.md`). | Writes the handler, then sets `Browsers` and `Mailers` under `HKCU\Software\Wine\WineBrowser` to its path. |
 | `folders` | The Prefix's Shared folders are as the settings say (`docs/folders.md`): no drive leads to the Host's root and Wine's shell lists no `/` among its places; Desktop, Documents, Downloads, Pictures and Videos of the Prefix's Windows user are links to the Host's user directories while shared and those are there, folders of the Prefix's own otherwise; each folder shared as a drive has its drive; and no drive yal made earlier is left that no setting names. | Removes the drives that lead to `/`; makes each personal folder a link or a folder of its own, renaming a folder of its own that holds files rather than emptying it, never touching what a link leads to; makes and removes the drives, recording the letters it made in `<environment>/shared-drives`; and removes Wine's `/` place with one `reg import`. |
-| `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
+| `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it from the Prefix's drive C: with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
 | `line-runnable` | LINE's profile only (ticket 14, ADR 0008): the Runtime's libraries are signed with yal's certificate, the Prefix's copy of a library LINE checks (`system32\crypt32.dll`) is the Runtime's signed file, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with `osslsigncode`; puts them in place of the Prefix's copies that differ, which Wine made when it made the Prefix, before the signing, leaving alone any file without Wine's builtin mark, such as a native library installed into the Prefix; imports the certificate into the Prefix's Root store with the Runtime's `certutil`; and creates LINE's data folder. Needs `osslsigncode` and `openssl`. |
 
 Later tickets add their steps (desktop entry) to the same list, in the order the spec gives.
@@ -104,6 +104,14 @@ shared with the Host is the `folders` step's to decide: it links those the setti
 (`docs/folders.md`). An installer's desktop shortcut stays in the Prefix all the same: the
 `application` step runs the installer with the personal folders made folders of the Prefix's own
 for the time it runs, removes the shortcuts it left there, and links them again.
+
+A Windows program Provisioning runs is given the files it needs on the Prefix's drive C:, in
+`C:\windows\temp\yal`, and they are removed when it has ended: the installer, linked there from the
+download where both are on one filesystem and copied otherwise (Doctor counts the copy), the
+values `reg import` reads, and LINE's certificate. The Prefix has no drive for the Host's own tree
+(`docs/folders.md`), so a path outside the Prefix would reach the program only by Wine's
+`\\?\unix\` name for it, and LINE's installer ends at once with exit status 2 when it is started by
+one (D209). The Stand-in's installer ends too, with 6, so that the tests see it.
 
 Every Wine process yal starts in a Prefix runs as one Windows user, `user` (`USER` and `LOGNAME`
 are set to it), whoever runs yal. Wine names the user's profile, `C:\users\NAME`, where the
