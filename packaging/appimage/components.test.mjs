@@ -14,7 +14,9 @@ import {
   licenceIds,
   licencesIn,
   ownerOf,
+  runtimesOf,
   sameFile,
+  sourceOf,
 } from './components.mjs'
 
 /** Writes each file of `files` (path: content) under `dir`. */
@@ -85,6 +87,16 @@ function setting(change = {}) {
     'packaging/appimage/licences/linuxdeploy-plugin-gtk/LICENSE.txt': 'MIT (plugin)\n',
     'packaging/appimage/licences/spdx/MIT.txt': 'MIT (standard)\n',
     'packaging/appimage/licences/spdx/Apache-2.0.txt': 'Apache-2.0 (standard)\n',
+    'packaging/appimage/licences/runtime/LICENSE': 'Wine is free software\n',
+    'packaging/appimage/licences/runtime/COPYING.LIB': 'LGPL 2.1\n',
+    'packaging/appimage/licences/runtime/wine-version': '11.21\n',
+    'packaging/appimage/licences/runtime/libs/zlib/LICENSE': 'zlib (Wine)\n',
+    'packaging/appimage/licences/runtime/libs/png/LICENSE': 'libpng (Wine)\n',
+    'crates/yal/src/runtime/manifest.toml':
+      '# The Runtimes.\nschema = 1\nrecommended = "kron4ek-11.21-wow64"\n\n[[runtime]]\n' +
+      'id = "kron4ek-11.21-wow64"\nwine = "11.21"\n' +
+      'url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"\n' +
+      'sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"\nsize = 3\n',
   })
   lay(host, {
     'var/lib/dpkg/info/libgtk-3-0:amd64.list':
@@ -343,4 +355,82 @@ test('an SPDX expression names its licences, in either of the forms crates use, 
   assert.deepEqual(licenceIds('MIT/Apache-2.0'), ['MIT', 'Apache-2.0'])
   assert.deepEqual(licenceIds('(MIT OR Apache-2.0) AND Unicode-3.0'), ['MIT', 'Apache-2.0', 'Unicode-3.0'])
   assert.deepEqual(licenceIds('Apache-2.0 WITH LLVM-exception OR MIT'), ['Apache-2.0', 'MIT'])
+})
+
+test('the full variant lists the Runtime it carries, with its texts and the source of its build', () => {
+  const options = setting({
+    apply({ appdir }) {
+      lay(appdir, { 'usr/share/yal/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
+    },
+  })
+  const { problems } = components(options)
+  assert.deepEqual(problems, [])
+  const rows = list(options.appdir)
+  assert.deepEqual(rows.at(-1), [
+    'runtime',
+    'Wine',
+    '11.21',
+    'LGPL-2.1-or-later, with the libraries its source bundles under their own terms',
+    'https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, built by https://github.com/Kron4ek/Wine-Builds/releases/tag/11.21',
+  ])
+  // Every other row has its four fields alone.
+  assert.ok(rows.slice(0, -1).every((row) => row.length === 4))
+  const licences = path.join(options.appdir, 'usr/share/yal/licences/runtime/wine-11.21')
+  assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
+  assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')
+  assert.equal(fs.readFileSync(path.join(licences, 'libs/zlib/LICENSE'), 'utf8'), 'zlib (Wine)\n')
+  assert.equal(fs.readFileSync(path.join(licences, 'libs/png/LICENSE'), 'utf8'), 'libpng (Wine)\n')
+})
+
+test('a carried archive the manifest does not name, or texts of another Wine, fail it', () => {
+  const unnamed = setting({
+    apply({ appdir }) {
+      lay(appdir, { 'usr/share/yal/runtimes/wine-9.0-amd64.tar.xz': 'another archive' })
+    },
+  })
+  assert.deepEqual(components(unnamed).problems, [
+    'usr/share/yal/runtimes/wine-9.0-amd64.tar.xz: no Runtime of the manifest has this archive',
+    'no component of runtime is listed',
+  ])
+  const older = setting({
+    apply({ appdir, checkout }) {
+      lay(appdir, { 'usr/share/yal/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
+      lay(checkout, { 'packaging/appimage/licences/runtime/wine-version': '11.20\n' })
+    },
+  })
+  assert.deepEqual(components(older).problems, [
+    "Wine: the texts kept are Wine 11.20's, the image carries 11.21",
+  ])
+})
+
+test("the manifest names its Runtimes, and each build's source is found from its release", () => {
+  const runtimes = runtimesOf(
+    'recommended = "b"\n[[runtime]]\nid = "a"\nwine = "11.0"\nurl = "https://example.org/a.tar.xz"\n' +
+      '# a comment = no field\n[[runtime]]\nid = "b"\nwine = "11.21"\n' +
+      'url = "https://github.com/someone/builds/releases/download/v11.21/b.tar.xz"\n[[runtime]]\nid = "c"\n',
+  )
+  assert.deepEqual(
+    runtimes.map((e) => e.id),
+    ['a', 'b'],
+  )
+  // A comment is no field, even with an equals sign in it.
+  assert.deepEqual(runtimes[0], { id: 'a', wine: '11.0', url: 'https://example.org/a.tar.xz' })
+  assert.equal(
+    sourceOf(runtimes[0]),
+    'https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz, from https://example.org/a.tar.xz',
+  )
+  // Release candidates and maintenance releases are in the stable folder.
+  const at = (wine) => sourceOf({ id: 'x', wine, url: 'https://example.org/x.tar.xz' }).split(',')[0]
+  assert.equal(at('10.0-rc1'), 'https://dl.winehq.org/wine/source/10.0/wine-10.0-rc1.tar.xz')
+  assert.equal(at('10.0.2'), 'https://dl.winehq.org/wine/source/10.0/wine-10.0.2.tar.xz')
+  assert.equal(at('10.13'), 'https://dl.winehq.org/wine/source/10.x/wine-10.13.tar.xz')
+  // A build of patched Wine has no source this list can name.
+  assert.equal(
+    sourceOf({ id: 'k', wine: '11.21', url: 'https://example.org/wine-11.21-staging-tkg-amd64.tar.xz' }),
+    '',
+  )
+  assert.equal(
+    sourceOf(runtimes[1]),
+    'https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, built by https://github.com/someone/builds/releases/tag/v11.21',
+  )
 })

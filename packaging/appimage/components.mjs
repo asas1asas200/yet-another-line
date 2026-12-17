@@ -2,15 +2,16 @@
 // Lists what yal's AppImage carries, each component with its version and licence, and puts their
 // licence texts beside the list (docs/appimage.md). It works from the build's own data: Cargo's
 // dependency graph of the two programs, the frontend build's list of the packages its bundle holds,
-// the Ubuntu packages dpkg names as owners of the files linuxdeploy gathered, and the versions the
-// build container pins of the tools whose output the image holds.
+// the Ubuntu packages dpkg names as owners of the files linuxdeploy gathered, the versions the
+// build container pins of the tools whose output the image holds, and for the full variant the
+// manifest's entry for the Runtime archive it carries, with where the source of that build is.
 //
 //   node packaging/appimage/components.mjs APPDIR CHECKOUT YAL_METADATA WINDOW_METADATA FRONTEND
 //
 // YAL_METADATA and WINDOW_METADATA are `cargo metadata` for the platforms of yal (musl) and of the
 // window (glibc); FRONTEND is the `dist-packages.json` the frontend's build writes. It writes
 // usr/share/yal/components.tsv in APPDIR, one component a line: group, name, version and licence,
-// separated by tabs; the texts go to usr/share/yal/licences, and to usr/share/doc for Ubuntu's
+// and where its source is for a component that says, separated by tabs; the texts go to usr/share/yal/licences, and to usr/share/doc for Ubuntu's
 // packages, where linuxdeploy puts theirs. A crate or package whose source has no licence text gets
 // the standard text of each licence it names, from packaging/appimage/licences/spdx. It fails, with
 // every reason, when a component names no licence or has no text, when a file of the AppDir belongs
@@ -25,8 +26,10 @@ import path from 'node:path'
 
 /** Where the list and the texts go, inside the AppDir. */
 export const OUT = 'usr/share/yal'
-/** The groups, in the order the list names them. */
-export const GROUPS = ['yal', 'window', 'frontend', 'library', 'image']
+/** Where the full variant carries the Runtime's archive, inside the AppDir. */
+export const CARRIED = 'usr/share/yal/runtimes'
+/** The groups, in the order the list names them; `runtime` is the full variant's alone. */
+export const GROUPS = ['yal', 'window', 'frontend', 'library', 'image', 'runtime']
 
 /** yal's own files in the AppDir, which the build puts there itself. */
 const OWN = new Set([
@@ -74,12 +77,13 @@ export function components({
   const listed = []
   const out = path.join(appdir, OUT)
 
-  const add = (group, name, version, licence) => {
+  const add = (group, name, version, licence, source = '') => {
     for (const [what, value] of Object.entries({ name, version, licence })) {
       if (!value || /[\t\r\n]/.test(value))
         problems.push(`${group} ${name || '?'}: no ${what} to list (${JSON.stringify(value)})`)
     }
-    listed.push({ group, name, version, licence })
+    if (/[\t\r\n]/.test(source)) problems.push(`${group} ${name}: a source that cannot be listed`)
+    listed.push({ group, name, version, licence, source })
   }
   /** Copies the licence texts of the source at `from` to `to`: those of its top folder, and its
    * REUSE folder's; returns how many. */
@@ -219,16 +223,98 @@ export function components({
     )
   }
 
-  for (const group of GROUPS) {
+  // The Runtime the full variant carries: Wine, as the manifest names the archive, with its
+  // licence texts, kept for the version pinned, and where the source of that build is.
+  let carried = []
+  try {
+    carried = fs.readdirSync(path.join(appdir, CARRIED))
+  } catch {
+    carried = []
+  }
+  const runtimes = runtimesOf(fs.readFileSync(path.join(checkout, MANIFEST), 'utf8'))
+  const kept = path.join(notices, 'runtime')
+  for (const file of carried) {
+    const entry = runtimes.find((e) => e.url.split('/').pop() === file)
+    if (!entry) {
+      problems.push(`${CARRIED}/${file}: no Runtime of the manifest has this archive`)
+      continue
+    }
+    const source = sourceOf(entry)
+    if (!source) {
+      problems.push(`${file}: a build of patched Wine, whose source this list cannot name`)
+      continue
+    }
+    add(
+      'runtime',
+      'Wine',
+      entry.wine,
+      'LGPL-2.1-or-later, with the libraries its source bundles under their own terms',
+      source,
+    )
+    const version = path.join(kept, 'wine-version')
+    const keptFor = fs.existsSync(version) ? fs.readFileSync(version, 'utf8').trim() : ''
+    if (keptFor !== entry.wine)
+      problems.push(`Wine: the texts kept are Wine ${keptFor || '?'}'s, the image carries ${entry.wine}`)
+    const to = path.join(out, 'licences/runtime', `wine-${entry.wine}`)
+    for (const name of ['LICENSE', 'COPYING.LIB']) needed('Wine', path.join(kept, name), path.join(to, name))
+    // The licence texts of the libraries Wine's source bundles (`libs/` of that release), which
+    // its programs are built with.
+    const libs = path.join(kept, 'libs')
+    if (!fs.existsSync(libs)) problems.push(`Wine: no texts kept of the libraries its source bundles`)
+    else for (const file of filesOf(libs)) put(path.join(to, 'libs', file), fs.readFileSync(path.join(libs, file)))
+  }
+
+  const required = GROUPS.filter((group) => group !== 'runtime' || carried.length > 0)
+  for (const group of required) {
     if (!listed.some((c) => c.group === group)) problems.push(`no component of ${group} is listed`)
   }
   const order = (c) => GROUPS.indexOf(c.group)
   listed.sort((a, b) => order(a) - order(b))
-  put(
-    path.join(out, 'components.tsv'),
-    listed.map((c) => `${c.group}\t${c.name}\t${c.version}\t${c.licence}\n`).join(''),
-  )
+  const line = (c) =>
+    [c.group, c.name, c.version, c.licence, ...(c.source ? [c.source] : [])].join('\t')
+  put(path.join(out, 'components.tsv'), listed.map((c) => `${line(c)}\n`).join(''))
   return { problems, listed }
+}
+
+/** The manifest of the Runtimes yal can install, from the checkout. */
+export const MANIFEST = 'crates/yal/src/runtime/manifest.toml'
+
+/**
+ * The Runtimes a manifest names, each with its identifier, Wine version and address, read line by
+ * line as its layout has them: `key = value`, a `[[runtime]]` line before each Runtime's.
+ */
+export function runtimesOf(text) {
+  const entries = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (line === '[[runtime]]') entries.push({})
+    else if (entries.length > 0 && !line.startsWith('#') && line.includes('=')) {
+      const [key, ...rest] = line.split('=')
+      entries[entries.length - 1][key.trim()] = rest.join('=').trim().replace(/^"|"$/g, '')
+    }
+  }
+  return entries.filter((e) => e.id && e.wine && e.url)
+}
+
+/**
+ * Where the source of a Runtime's build is: Wine's release at WineHQ (a stable release, its
+ * release candidates and its maintenance releases in the stable folder, development releases in
+ * their series'), and where the archive was published, a release on GitHub by its page. Empty for
+ * a build of patched Wine (Staging, TkG, Proton), whose source is not WineHQ's release alone.
+ */
+export function sourceOf(entry) {
+  const file = entry.url.split('/').pop() ?? ''
+  if (/staging|tkg|proton/i.test(`${entry.id} ${file}`)) return ''
+  const [major, minor = ''] = entry.wine.split('.')
+  // 11.0, 11.0.2 and 11.0-rc3 are the stable line's; 11.21 is a development release.
+  const stable = /^0\b/.test(minor)
+  const folder = stable ? `${major}.0` : `${major}.x`
+  const wine = `https://dl.winehq.org/wine/source/${folder}/wine-${entry.wine}.tar.xz`
+  const release = entry.url.match(
+    /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/releases\/download\/([^/]+)\//,
+  )
+  const build = release ? `built by ${release[1]}/releases/tag/${release[2]}` : `from ${entry.url}`
+  return `${wine}, ${build}`
 }
 
 /**

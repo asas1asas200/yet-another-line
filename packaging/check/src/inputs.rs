@@ -1,7 +1,8 @@
 //! Where the AppImage's build fetches from, read from what it is made of (spec, Packaging: the
 //! build fetches nothing of LINE's). The build fetches in one step and builds in another that has
 //! no network at all, so what it fetches is what these name: the crates of `Cargo.lock` and the
-//! packages of `launcher/package-lock.json`, from their registries; the addresses the build
+//! packages of `launcher/package-lock.json`, from their registries; the archive of the Runtime the
+//! manifest recommends, which the full AppImage carries; the addresses the build
 //! container's Dockerfile and the script that makes its base image download from; the image that
 //! script pulls; and what the tools they run fetch without naming it, Ubuntu's archive for
 //! `apt-get` and Rust's downloads for rustup. Files that would send Cargo or npm elsewhere are read
@@ -14,9 +15,10 @@ use std::io;
 use std::path::Path;
 
 /// The files that name what the build fetches, relative to the checkout.
-pub const SOURCES: [&str; 4] = [
+pub const SOURCES: [&str; 5] = [
     "Cargo.lock",
     "launcher/package-lock.json",
+    crate::runtime::MANIFEST,
     "container/Dockerfile",
     "scripts/build-container",
 ];
@@ -31,8 +33,8 @@ pub const REDIRECTS: [&str; 4] = [
 ];
 
 /// The places the build may fetch from, each the start of every address fetched there: Ubuntu's
-/// archive and image, Rust's and Node.js's downloads, the repositories of the AppImage tools, and
-/// the crate and npm registries.
+/// archive and image, Rust's and Node.js's downloads, the repositories of the AppImage tools, the
+/// releases of the Runtime builds yal pins (ADR 0005), and the crate and npm registries.
 pub const ALLOWED: &[&str] = &[
     "http://archive.ubuntu.com/ubuntu",
     "http://security.ubuntu.com/ubuntu",
@@ -44,6 +46,7 @@ pub const ALLOWED: &[&str] = &[
     "https://raw.githubusercontent.com/tauri-apps/linuxdeploy-plugin-gtk",
     "https://github.com/AppImage/appimagetool",
     "https://github.com/AppImage/type2-runtime",
+    "https://github.com/Kron4ek/Wine-Builds/releases/download",
     "https://index.crates.io",
     "https://static.crates.io",
     "https://registry.npmjs.org",
@@ -278,6 +281,11 @@ pub fn read(checkout: &Path) -> io::Result<Inputs> {
         match source {
             "Cargo.lock" => cargo_lock(&text, &mut inputs),
             "launcher/package-lock.json" => package_lock(&text, &mut inputs),
+            crate::runtime::MANIFEST => {
+                let pin = crate::runtime::recommended(&text)
+                    .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+                inputs.add(&pin.url, crate::runtime::MANIFEST);
+            }
             _ => script(&text, source, &mut inputs),
         }
     }
@@ -369,6 +377,7 @@ mod tests {
         for (path, text) in [
             ("Cargo.lock", cargo),
             ("launcher/package-lock.json", npm),
+            (crate::runtime::MANIFEST, MANIFEST),
             ("container/Dockerfile", docker),
             (
                 "scripts/build-container",
@@ -387,6 +396,9 @@ mod tests {
     const NPM: &str = "{\n  \"packages\": {\n    \"node_modules/vue\": {\n      \
         \"resolved\": \"https://registry.npmjs.org/vue/-/vue-3.5.0.tgz\",\n    }\n  }\n}\n";
     const DOCKER: &str = "RUN curl -fsSL https://nodejs.org/dist/v1/node.tar.xz\n";
+    const MANIFEST: &str = "schema = 1\nrecommended = \"r\"\n[[runtime]]\nid = \"r\"\n\
+        wine = \"1\"\nurl = \"https://github.com/Kron4ek/Wine-Builds/releases/download/1/r.tar.xz\"\n\
+        sha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nsize = 1\n";
 
     #[test]
     fn what_is_fetched_is_counted_by_place() {
@@ -399,6 +411,7 @@ mod tests {
             [
                 "http://archive.ubuntu.com/ubuntu",
                 "http://security.ubuntu.com/ubuntu",
+                "https://github.com/Kron4ek/Wine-Builds/releases/download",
                 "https://index.crates.io",
                 "https://nodejs.org/dist",
                 "https://registry.npmjs.org",
@@ -407,6 +420,13 @@ mod tests {
         );
         assert_eq!(inputs.refused(), Vec::<&str>::new());
         let report = inputs.to_string();
+        assert!(
+            report.contains(&format!(
+                "https://github.com/Kron4ek/Wine-Builds/releases/download: 1 from {} (allowed)",
+                crate::runtime::MANIFEST
+            )),
+            "{report}"
+        );
         assert!(
             report.contains(
                 "https://registry.npmjs.org: 1 from launcher/package-lock.json (allowed)"

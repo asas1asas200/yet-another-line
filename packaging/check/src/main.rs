@@ -12,6 +12,9 @@
 //!                               linuxdeploy's --exclude-library
 //! yal-package host-libraries APPDIR
 //!                               prints the libraries the AppDir takes from the Host, one a line
+//! yal-package runtime CHECKOUT  prints the Runtime the manifest recommends, which the full
+//!                               AppImage carries: its identifier, Wine version, address, SHA-256,
+//!                               size and file name, separated by tabs
 //! ```
 //!
 //! Exit status 1 means a check failed, 2 that it could not run.
@@ -19,10 +22,10 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use package::{appdir, inputs};
+use package::{appdir, inputs, runtime};
 
 const USAGE: &str = "usage: yal-package inputs CHECKOUT | appdir APPDIR [--forbid PATH]... \
-                     | excludes | host-libraries APPDIR";
+                     | excludes | host-libraries APPDIR | runtime CHECKOUT";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +51,30 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        ["runtime", checkout] => {
+            let path = Path::new(checkout).join(runtime::MANIFEST);
+            match std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))
+                .and_then(|text| runtime::recommended(&text))
+            {
+                Ok(pin) => {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}\t{}",
+                        pin.id,
+                        pin.wine,
+                        pin.url,
+                        pin.sha256,
+                        pin.size,
+                        pin.file_name()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(why) => {
+                    eprintln!("yal-package: {why}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         ["excludes"] => {
             for pattern in appdir::GRAPHICS_STACK {
                 println!("{pattern}");

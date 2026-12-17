@@ -4,6 +4,7 @@
 pub mod appdir;
 pub mod elf;
 pub mod inputs;
+pub mod runtime;
 
 /// A directory for a test, removed when it is dropped.
 #[cfg(test)]
