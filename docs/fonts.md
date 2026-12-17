@@ -74,8 +74,16 @@ language, the next font that fontconfig gives for serif text in it and that cove
 name written is the family's English name that Wine knows the font by: fontconfig lists a font's
 typographic family before its family proper, and orders the names by the locale. A language no font covers gets no replacement. Windows'
 emoji fonts, `Segoe UI Emoji` and `Segoe UI Symbol`, get the monochrome emoji font when one has all
-of 😀, 👍, 🎉, 🔥 and ❤; a text font with a few emoticons is not taken for one. Wine uses a replacement
-only while it has no font of the Windows font's name itself.
+of 😀, 👍, 🎉, 🔥 and ❤; a text font with a few emoticons is not taken for one. Windows' fonts for
+the Latin text of user interfaces, the Segoe UI family (`Segoe UI`, `Segoe UI Semibold`,
+`Segoe UI Semilight`, `Segoe UI Light`, `Segoe UI Black`, `Segoe UI Variable`), get Noto Sans when it
+is among the fonts Wine is shown. The application names Segoe UI for its own Latin text, and for a
+face it lacks Wine takes the first it has of Arial, Liberation Sans and Bitstream Vera Sans, and only
+without them the family fontconfig prefers: Liberation Sans set the application's text tight and
+DejaVu Sans wide and unevenly, Noto Sans evenly, seen side by side. Without Noto Sans, Wine's own
+choice stands, as following fontconfig would turn Liberation Sans into DejaVu Sans where that is
+the user's default. Another family joins only after such a comparison. Wine uses a replacement only
+while it has no font of the Windows font's name itself.
 
 The choice follows the fonts as they are each time Provisioning runs, which is before every start
 of the application: a font installed or removed on the Host changes the replacements at the next

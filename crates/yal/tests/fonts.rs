@@ -271,6 +271,8 @@ fn fonts_in_an_x11_bench() {
         assert_eq!(values["Meiryo"], "Noto Sans CJK JP");
         assert_eq!(values["Malgun Gothic"], "Noto Sans CJK KR");
         assert_eq!(values["Segoe UI Emoji"], "Symbola");
+        // No family that may stand in for Segoe UI is shown in the Bench: Wine's own choice stands.
+        assert!(!values.contains_key("Segoe UI"), "{values:?}");
         assert!(!values.contains_key("Leelawadee UI"), "{values:?}");
         let families = names(&f.ask("fonts")["families"]);
         assert!(

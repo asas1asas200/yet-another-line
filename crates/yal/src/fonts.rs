@@ -98,6 +98,27 @@ pub fn language(id: &str) -> Option<&'static Language> {
 /// Windows' emoji and symbol fonts: a monochrome emoji font stands in for both.
 pub const EMOJI_FONTS: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
 
+/// Windows' fonts for the Latin text of user interfaces: the Segoe UI family, which Wine has none
+/// of. For a face it lacks, Wine takes the first it has of Arial, Liberation Sans and Bitstream Vera
+/// Sans, and only without them the family fontconfig prefers; at the sizes of a user interface those
+/// set the application's Latin text far tighter or far wider than Segoe UI.
+pub const LATIN_UI_FONTS: &[&str] = &[
+    "Segoe UI",
+    "Segoe UI Semibold",
+    "Segoe UI Semilight",
+    "Segoe UI Light",
+    "Segoe UI Black",
+    "Segoe UI Variable",
+];
+
+/// The families that may replace [`LATIN_UI_FONTS`], best first: each set the application's
+/// Latin text evenly where Wine's own choices did not, seen with the application itself. A family
+/// joins only after such a comparison; without one of them Wine's own choice stands.
+pub const LATIN_UI_REPLACEMENTS: &[&str] = &["Noto Sans"];
+
+/// The language a replacement for [`LATIN_UI_FONTS`] must cover.
+const LATIN_UI_LANGUAGE: &str = "en";
+
 /// The code points a font needs to count as an emoji font: a face, a hand, a party popper, a
 /// fire and a heart, from four blocks. A text font with a few emoticons has not all of them.
 pub const EMOJI_CODE_POINTS: [u32; 5] = [0x1F600, 0x1F44D, 0x1F389, 0x1F525, 0x2764];
@@ -590,6 +611,15 @@ impl Seen {
         self.chosen(&serif_pattern(language), |f| self.covers(f, language))
     }
 
+    /// The family that stands in for Windows' fonts of user-interface Latin text: the first of
+    /// [`LATIN_UI_REPLACEMENTS`] among the fonts shown, when one covers English.
+    pub fn latin_ui(&self) -> Option<&'static str> {
+        LATIN_UI_REPLACEMENTS
+            .iter()
+            .copied()
+            .find(|family| self.covers(family, LATIN_UI_LANGUAGE))
+    }
+
     /// The monochrome emoji font that stands in for Windows' emoji fonts.
     pub fn emoji_font(&self) -> Option<&str> {
         let preferred = self
@@ -609,14 +639,16 @@ pub fn managed() -> Vec<&'static str> {
     LANGUAGES
         .iter()
         .flat_map(|l| l.sans.iter().chain(l.serif))
+        .chain(LATIN_UI_FONTS)
         .chain(EMOJI_FONTS)
         .copied()
         .collect()
 }
 
 /// The replacements yal names: for each Windows font of a language some font covers, the family
-/// that stands in for it, and for Windows' emoji fonts the monochrome emoji font, when there is
-/// one. Wine uses a replacement only while it has no font of the Windows font's name itself.
+/// that stands in for it; for Windows' fonts of user-interface Latin text, the first of
+/// [`LATIN_UI_REPLACEMENTS`] shown; and for Windows' emoji fonts the monochrome emoji font, when there
+/// is one. Wine uses a replacement only while it has no font of the Windows font's name itself.
 pub fn replacements(seen: &Seen) -> BTreeMap<&'static str, String> {
     let mut map = BTreeMap::new();
     for language in LANGUAGES {
@@ -629,6 +661,11 @@ pub fn replacements(seen: &Seen) -> BTreeMap<&'static str, String> {
             for name in language.serif {
                 map.insert(*name, family.to_owned());
             }
+        }
+    }
+    if let Some(family) = seen.latin_ui() {
+        for name in LATIN_UI_FONTS {
+            map.insert(*name, family.to_owned());
         }
     }
     if let Some(family) = seen.emoji_font() {
@@ -1369,6 +1406,53 @@ mod tests {
         assert_eq!(
             replacements(&seen(&[("DejaVu Sans", &["en"])], &[], &[])).len(),
             0
+        );
+    }
+
+    #[test]
+    fn the_segoe_ui_family_gets_a_listed_replacement_shown_to_wine_or_none() {
+        let s = seen(
+            &[
+                ("DejaVu Sans", &["en"]),
+                ("Liberation Sans", &["en"]),
+                ("Noto Sans", &["en"]),
+                ("Noto Sans CJK TC", &["en", "zh-tw"]),
+            ],
+            &[(
+                "sans-serif:lang=en",
+                &["DejaVu Sans", "Liberation Sans", "Noto Sans"],
+            )],
+            &[],
+        );
+        assert_eq!(
+            s.latin_ui(),
+            Some("Noto Sans"),
+            "whatever fontconfig prefers"
+        );
+        let map = replacements(&s);
+        for name in LATIN_UI_FONTS {
+            assert_eq!(map[name], "Noto Sans", "{name}");
+        }
+        assert_eq!(map["Microsoft JhengHei UI"], "Noto Sans CJK TC");
+        // No listed family shown: Wine's own choice stands.
+        let map = replacements(&seen(
+            &[("DejaVu Sans", &["en"]), ("Liberation Sans", &["en"])],
+            &[],
+            &[],
+        ));
+        assert!(LATIN_UI_FONTS.iter().all(|name| !map.contains_key(name)));
+        // A listed family that does not cover English is not taken.
+        assert_eq!(seen(&[("Noto Sans", &["el"])], &[], &[]).latin_ui(), None);
+    }
+
+    #[test]
+    fn the_segoe_ui_family_is_managed_and_its_replacements_are_no_windows_fonts() {
+        let managed = managed();
+        assert!(LATIN_UI_FONTS.iter().all(|name| managed.contains(name)));
+        assert!(
+            LATIN_UI_REPLACEMENTS
+                .iter()
+                .all(|family| !managed.contains(family))
         );
     }
 
