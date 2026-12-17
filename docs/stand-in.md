@@ -50,6 +50,11 @@ With `YAL_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the insta
 long before it writes anything, so that a test can act while it runs: without it, an install takes
 well under a second, and a test that looks for the installer's process every so often can miss it.
 
+The Stand-in downloads no plug-ins. Its App profile still says where it would keep them and record
+their versions, as LINE does (`[plugins]`: `data\plugin` and `data\stand-in.ini`), so that tests
+plant what a plug-in download that did not finish leaves and see Repair clear it
+(`docs/reset.md`).
+
 ## What it shows
 
 - **A main window** with a text field, a link (`https://example.com/yal-stand-in`) that opens

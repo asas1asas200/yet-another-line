@@ -32,6 +32,14 @@ arguments = []
 program = ['%LOCALAPPDATA%\YalStandIn\bin']
 data = ['%LOCALAPPDATA%\YalStandIn\data']
 
+# Plug-ins laid out as LINE lays out its own, so that Repair's clearing of a download that did not
+# finish is tested with the Stand-in: it downloads none, and the tests plant them (docs/stand-in.md).
+[plugins]
+folder = '%LOCALAPPDATA%\YalStandIn\data\plugin'
+settings = '%LOCALAPPDATA%\YalStandIn\data\stand-in.ini'
+section = "global"
+key_prefix = "executed_plugin_version_"
+
 [processes]
 images = ["stand-in.exe", "stand-in-launcher.exe"]
 

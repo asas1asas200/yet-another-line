@@ -54,6 +54,29 @@ pub struct Profile {
     /// The application's folders in the Prefix, by their Windows paths: what Reinstall replaces and
     /// what it keeps.
     pub files: Files,
+    /// Where the application keeps the plug-ins it downloads by itself and records their versions,
+    /// for an application that has such plug-ins: what Repair clears of a download that did not
+    /// finish.
+    pub plugins: Option<Plugins>,
+}
+
+/// The plug-ins an application downloads by itself (ticket 40), as LINE does its call and media
+/// plug-ins: each in a folder of its own named after it, with a folder for each version in it, and
+/// the version it last ran of each recorded in a settings file in the INI format, as a key of one
+/// section made of a prefix and the plug-in's name. A download that did not finish leaves the
+/// version recorded with a folder that holds no file, and LINE then never fetches that plug-in
+/// again: Repair removes the record and the empty folder (`crate::plugins`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugins {
+    /// The folder of the plug-ins' folders, a Windows path inside one of the data folders.
+    pub folder: String,
+    /// The settings file that records their versions, a Windows path inside one of the data
+    /// folders.
+    pub settings: String,
+    /// The section of the settings file that holds the records.
+    pub section: String,
+    /// What each record's key starts with; the rest of the key is the plug-in's name.
+    pub key_prefix: String,
 }
 
 /// The application's folders in the Prefix, by their Windows paths (ticket 30): each starts with
@@ -138,6 +161,49 @@ fn check_files(files: &Files) -> Result<(), String> {
                 "files.data names {data:?}, which holds a program folder, which Reinstall removes"
             ));
         }
+    }
+    Ok(())
+}
+
+/// Checks the `[plugins]` section: its folder and its settings file lie inside a data folder, so that
+/// Repair never removes anything of the application's programs or outside its data, and its section
+/// and key prefix can be told apart in an INI file.
+fn check_plugins(plugins: &Plugins, files: &Files) -> Result<(), String> {
+    let data: Vec<String> = files
+        .data
+        .iter()
+        .filter_map(|data| normalized(data).map(|(path, _)| path))
+        .collect();
+    for (key, path) in [
+        ("plugins.folder", &plugins.folder),
+        ("plugins.settings", &plugins.settings),
+    ] {
+        let Some((path, _)) = normalized(path) else {
+            return Err(format!("{key} names {path:?}, {NOT_A_FOLDER}"));
+        };
+        if !data.iter().any(|data| path != *data && within(&path, data)) {
+            return Err(format!(
+                "{key} names {path:?}, which lies inside no data folder (files.data)"
+            ));
+        }
+    }
+    let plain = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, '[' | ']' | '=' | ';' | '#'))
+    };
+    if !plain(&plugins.section) {
+        return Err(format!(
+            "plugins.section {:?} is no section name",
+            plugins.section
+        ));
+    }
+    if !plain(&plugins.key_prefix) {
+        return Err(format!(
+            "plugins.key_prefix {:?} is no beginning of a key",
+            plugins.key_prefix
+        ));
     }
     Ok(())
 }
@@ -476,6 +542,7 @@ impl Profile {
                 "tray",
                 "space",
                 "files",
+                "plugins",
             ],
         )?;
         let id = text_of(root, "id")?;
@@ -536,6 +603,25 @@ impl Profile {
             return Err("files.program names no folder".into());
         }
         check_files(&files)?;
+        let plugins = match root.get("plugins") {
+            None => None,
+            Some(_) => {
+                let plugins = table(root, "plugins")?;
+                only(
+                    plugins,
+                    "[plugins]",
+                    &["folder", "settings", "section", "key_prefix"],
+                )?;
+                let plugins = Plugins {
+                    folder: text_of(plugins, "folder")?,
+                    settings: text_of(plugins, "settings")?,
+                    section: text_of(plugins, "section")?,
+                    key_prefix: text_of(plugins, "key_prefix")?,
+                };
+                check_plugins(&plugins, &files)?;
+                Some(plugins)
+            }
+        };
         let processes = table(root, "processes")?;
         only(processes, "[processes]", &["images"])?;
         let processes = texts(processes, "images")?;
@@ -564,6 +650,7 @@ impl Profile {
             tray: tray_states(root)?,
             space,
             files,
+            plugins,
             id,
         })
     }
@@ -1222,6 +1309,31 @@ mod tests {
     }
 
     #[test]
+    fn the_plugins_are_described_for_line_and_the_stand_in_and_may_be_left_out() {
+        let line = Profile::built_in("line").expect("LINE's profile");
+        assert_eq!(
+            line.plugins,
+            Some(Plugins {
+                folder: r"%LOCALAPPDATA%\LINE\Data\plugin".into(),
+                settings: r"%LOCALAPPDATA%\LINE\Data\LINE.ini".into(),
+                section: "global".into(),
+                key_prefix: "executed_plugin_version_".into(),
+            })
+        );
+        assert!(stand_in().plugins.is_some());
+        let start = BUILT_IN[0]
+            .1
+            .find("[plugins]")
+            .expect("the Stand-in's plug-ins");
+        let end = start
+            + BUILT_IN[0].1[start..]
+                .find("\n\n")
+                .expect("the table's end");
+        let without = format!("{}{}", &BUILT_IN[0].1[..start], &BUILT_IN[0].1[end + 2..]);
+        assert_eq!(Profile::parse(&without).expect("a profile").plugins, None);
+    }
+
+    #[test]
     fn bad_profiles_are_refused_with_a_reason() {
         let good = BUILT_IN[0].1;
         let cases = [
@@ -1332,6 +1444,51 @@ mod tests {
             (
                 good.replace("max_thickness = 16", "max_thickness = -1"),
                 "pixels",
+            ),
+            // The plug-ins lie inside a data folder, not in the programs, nor are they a whole
+            // data folder; their section and key prefix can be told apart in an INI file.
+            (
+                good.replace(
+                    "folder = '%LOCALAPPDATA%\\YalStandIn\\data\\plugin'",
+                    "folder = '%LOCALAPPDATA%\\YalStandIn\\bin\\plugin'",
+                ),
+                "plugins.folder",
+            ),
+            (
+                good.replace(
+                    "folder = '%LOCALAPPDATA%\\YalStandIn\\data\\plugin'",
+                    "folder = '%LOCALAPPDATA%\\YalStandIn\\data'",
+                ),
+                "inside no data folder",
+            ),
+            (
+                good.replace(
+                    "settings = '%LOCALAPPDATA%\\YalStandIn\\data\\stand-in.ini'",
+                    "settings = '%LOCALAPPDATA%\\YalStandIn\\data\\..\\x.ini'",
+                ),
+                "no folder of the Prefix",
+            ),
+            (
+                good.replace("section = \"global\"", "section = \"glo]bal\""),
+                "plugins.section",
+            ),
+            (
+                good.replace(
+                    "key_prefix = \"executed_plugin_version_\"",
+                    "key_prefix = \"a=b\"",
+                ),
+                "plugins.key_prefix",
+            ),
+            (
+                good.replace(
+                    "key_prefix = \"executed_plugin_version_\"",
+                    "key_prefix = \"\"",
+                ),
+                "plugins.key_prefix",
+            ),
+            (
+                good.replace("section = \"global\"", "section = \"global\"\nsize = 1"),
+                "no field \"size\"",
             ),
         ];
         for (text, want) in cases {

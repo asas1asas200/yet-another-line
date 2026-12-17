@@ -41,6 +41,18 @@ arguments = []
 program = ['%LOCALAPPDATA%\LINE\bin']
 data = ['%LOCALAPPDATA%\LINE\Data']
 
+# What Repair clears of a plug-in download that did not finish (docs/reset.md). confirmed
+# 2026-12-17 (LINE 26.7.0.4043): LINE downloads its call and media plug-ins by itself into
+# Data\plugin\<name>\<version>, and records the version it last ran of each in LINE.ini's [global]
+# section, as executed_plugin_version_<name>; a download that did not finish left the versions
+# recorded with folders that held no file, and LINE never fetched those plug-ins again, until the
+# folders and the records were removed (ticket 40).
+[plugins]
+folder = '%LOCALAPPDATA%\LINE\Data\plugin'
+settings = '%LOCALAPPDATA%\LINE\Data\LINE.ini'
+section = "global"
+key_prefix = "executed_plugin_version_"
+
 # confirmed: LINE.exe and LineLauncher.exe run as the application. confirmed 2026-12-17 (LINE
 # 26.7.0.4043): LineCall.exe, the call plug-in, runs from LINE's start and draws the windows of a
 # call, the Popup for a call coming in among them. LineUpdater.exe and LineConnector.exe ship beside
