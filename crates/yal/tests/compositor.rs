@@ -571,7 +571,9 @@ fn exercise(kind: Kind) {
     let name = match kind {
         Kind::X11 => "i3",
         Kind::Sway => "sway",
-        Kind::Gnome => unreachable!("yal gives GNOME Shell no Compositor rules"),
+        Kind::Gnome | Kind::Xfce => {
+            unreachable!("yal gives GNOME Shell and Xfce no Compositor rules")
+        }
     };
     // What yal asked of the compositor in the Session's log, which a new Session begins anew.
     let asked = || {

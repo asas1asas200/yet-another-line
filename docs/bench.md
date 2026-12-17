@@ -11,13 +11,14 @@ own session.
 | `x11` | `Xvfb` (`Xvnc` with VNC) | i3 | X11 clients run directly. |
 | `sway` | sway's XWayland | headless sway (`WLR_BACKENDS=headless`, pixman renderer) | `wayvnc` with VNC. |
 | `gnome` | GNOME Shell's Xwayland | headless GNOME Shell (`--headless --virtual-monitor`), in the distribution's own session | The desktop's own notification service and tray, not the fakes; no VNC (see below). |
+| `xfce` | `Xvfb` (`Xvnc` with VNC) | xfwm4, with Xfce's settings daemon and panel | The desktop's own notification service and tray, not the fakes (see below). |
 
 Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm sway xwayland wayvnc
 dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
 `xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
 `tauri-driver` (`cargo install tauri-driver --locked`); typing through input methods
-(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME Bench needs
-GNOME Shell as a desktop installation brings it, so it runs in a desktop image
+(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME or Xfce
+Bench needs its desktop as a desktop installation brings it, so it runs in a desktop image
 (`docs/fresh-install.md`) rather than in the check container.
 
 ## Fakes
@@ -166,7 +167,27 @@ builds them as a static program in the check container and runs them in a new co
 AppIndicator extension:
 
 ```bash
-scripts/check-gnome-bench
+scripts/check-gnome-bench        # the same as scripts/check-desktop-bench gnome
+```
+
+## The Xfce Bench
+
+An Xfce Bench plays an Xfce session on X, as xfce4-session starts one: `Xvfb` (`Xvnc` with VNC),
+then xfwm4, Xfce's settings daemon (`xfsettingsd --no-daemon`) and its panel, with
+`XDG_CURRENT_DESKTOP=XFCE` and `XDG_SESSION_DESKTOP` and `DESKTOP_SESSION` set to `xfce`. Its bus
+starts the services the system installs, as a desktop session's does: the configuration daemon
+(`xfconfd`) and the notification service, `xfce4-notifyd`, which the bus starts when it is first
+asked. The panel's configuration is written before it starts, as its first start would write it
+once a person chose: one panel along the top edge, with the status tray alone, which holds the
+display's tray selection and is the session's StatusNotifierItem host. The Bench is ready once the
+window manager says it runs (`_NET_SUPPORTING_WM_CHECK`), the tray and the settings daemon hold
+their selections, and the StatusNotifierItem host owns its name. It refuses the fakes of the
+desktop's own services and configuration lines, as the GNOME Bench does.
+
+Its tests (`crates/bench/tests/xfce.rs`) run in a new container of Xubuntu 22.04's desktop image:
+
+```bash
+scripts/check-desktop-bench xfce
 ```
 
 ## Languages

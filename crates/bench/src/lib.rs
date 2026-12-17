@@ -68,11 +68,15 @@ pub enum Kind {
     /// the desktop's own notification service and, where the session has one, its own
     /// StatusNotifierItem host and XEmbed tray.
     Gnome,
+    /// An X server (`Xvfb`) with Xfce's window manager, settings daemon and panel, whose status
+    /// tray is the session's XEmbed tray and StatusNotifierItem host, and Xfce's notification
+    /// service, which the bus starts.
+    Xfce,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 3] = [Kind::X11, Kind::Sway, Kind::Gnome];
+    pub const ALL: [Kind; 4] = [Kind::X11, Kind::Sway, Kind::Gnome, Kind::Xfce];
 
     /// The kind's name on the command line.
     pub fn name(self) -> &'static str {
@@ -80,6 +84,7 @@ impl Kind {
             Kind::X11 => "x11",
             Kind::Sway => "sway",
             Kind::Gnome => "gnome",
+            Kind::Xfce => "xfce",
         }
     }
 
@@ -90,11 +95,12 @@ impl Kind {
 
     /// The fakes a Bench of this kind leaves out, because its desktop has the real service: a
     /// GNOME Bench's notifications go to GNOME Shell, and its tray is the one of the session's
-    /// AppIndicator extension, or none.
+    /// AppIndicator extension, or none; an Xfce Bench's go to Xfce's notification service, and its
+    /// tray is the panel's.
     pub fn desktop_services(self) -> &'static [Fake] {
         match self {
             Kind::X11 | Kind::Sway => &[],
-            Kind::Gnome => &[Fake::Notifications, Fake::Sni, Fake::XEmbed],
+            Kind::Gnome | Kind::Xfce => &[Fake::Notifications, Fake::Sni, Fake::XEmbed],
         }
     }
 
@@ -102,7 +108,7 @@ impl Kind {
     /// [`Bench::ended_programs`] reports it.
     fn display_program(self) -> &'static str {
         match self {
-            Kind::X11 => "x",
+            Kind::X11 | Kind::Xfce => "x",
             Kind::Sway => "sway",
             Kind::Gnome => "gnome-shell",
         }
@@ -272,6 +278,9 @@ impl Options {
         if self.kind == Kind::Gnome && !self.compositor.is_empty() {
             return Some("GNOME Shell has no configuration to add lines to".to_owned());
         }
+        if self.kind == Kind::Xfce && !self.compositor.is_empty() {
+            return Some("Xfce's window manager has no configuration to add lines to".to_owned());
+        }
         if self.kind != Kind::Gnome && self.gnome_own_session {
             return Some("GNOME's own session is for a GNOME Bench".to_owned());
         }
@@ -370,6 +379,29 @@ fn connectable_unix(path: &Path) -> bool {
 }
 
 /// The Wayland display of a GNOME Bench's shell, in the Bench's own runtime directory.
+/// An Xfce panel's configuration: one panel along the top edge, with the status tray alone, which
+/// holds the session's XEmbed tray and serves as its StatusNotifierItem host.
+const XFCE_PANEL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configver" type="int" value="2"/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="length" type="uint" value="100"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="28"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="systray"/>
+  </property>
+</channel>
+"#;
+
 const GNOME_WAYLAND_DISPLAY: &str = "wayland-0";
 /// Where distributions install GNOME's settings daemon of the X display.
 const XSETTINGS_DAEMON: [&str; 2] = ["/usr/libexec/gsd-xsettings", "/usr/lib/gsd-xsettings"];
@@ -556,7 +588,7 @@ impl Bench {
         }
         self.base_env();
         // First, so that the services the session bus starts reach it as well.
-        if self.kind == Kind::Gnome {
+        if matches!(self.kind, Kind::Gnome | Kind::Xfce) {
             self.start_system_bus()?;
         }
         self.start_bus()?;
@@ -564,6 +596,7 @@ impl Bench {
             Kind::X11 => self.start_x11(options)?,
             Kind::Sway => self.start_sway(options)?,
             Kind::Gnome => self.start_gnome(options)?,
+            Kind::Xfce => self.start_xfce(options)?,
         }
         if let Some(port) = self.vnc_port {
             fs::write(self.dir.join(VNC_PORT_FILE), port.to_string())?;
@@ -661,11 +694,12 @@ impl Bench {
     fn start_bus(&mut self) -> Result<()> {
         let services = self.dir.join("dbus-services");
         fs::create_dir_all(&services)?;
-        // A GNOME session's bus starts the services the system installs, as a desktop session's
-        // does: GNOME Shell's notification service among them, which the shell asks the bus to
-        // start (`docs/bench.md`). The other kinds' buses start only the Bench's own.
+        // A GNOME or Xfce session's bus starts the services the system installs, as a desktop
+        // session's does: the desktop's notification service among them, which the bus starts
+        // when it is first asked (`docs/bench.md`). The other kinds' buses start only the Bench's
+        // own.
         let system_services = match self.kind {
-            Kind::Gnome => "\n  <standard_session_servicedirs/>",
+            Kind::Gnome | Kind::Xfce => "\n  <standard_session_servicedirs/>",
             Kind::X11 | Kind::Sway => "",
         };
         // Its socket is where a program looks for the session bus without being told:
@@ -782,6 +816,12 @@ impl Bench {
     }
 
     fn start_x11(&mut self, options: &Options) -> Result<()> {
+        self.start_x_server(options)?;
+        self.start_i3(options)
+    }
+
+    /// The X server, `Xvfb`, or `Xvnc` for a person to attach: `DISPLAY` names it once it answers.
+    fn start_x_server(&mut self, options: &Options) -> Result<()> {
         let program = if options.with_vnc() { "Xvnc" } else { "Xvfb" };
         // Xvnc listens on a port that is free when it is chosen, but another program can take it
         // before Xvnc binds it, and Xvnc then ends at once: it is started again on another port.
@@ -830,8 +870,11 @@ impl Bench {
         self.set_env("XDG_SESSION_TYPE", "x11");
         wait_for("the X server", START_TIMEOUT, || {
             connectable_unix(&x_socket(&self.display))
-        })?;
-        // The window manager.
+        })
+    }
+
+    /// i3, the X11 Bench's window manager, with the lines `options` add to its configuration.
+    fn start_i3(&mut self, options: &Options) -> Result<()> {
         let ipc = self.dir.join(layout::RUN).join("i3.sock");
         let config = self.dir.join("i3.conf");
         fs::write(
@@ -1033,6 +1076,59 @@ impl Bench {
                 x11::screen_selection_owned(&self.display, "_XSETTINGS_S").unwrap_or(false)
             })?;
         }
+        Ok(())
+    }
+
+    /// Xfce on the X server: its window manager, its settings daemon and its panel, whose one
+    /// plugin is the status tray, the session's XEmbed tray and StatusNotifierItem host, as
+    /// xfce4-session starts them; its notification service the bus starts when it is first asked.
+    fn start_xfce(&mut self, options: &Options) -> Result<()> {
+        // As the display manager sets them for an Xfce session.
+        let names = [
+            ("XDG_CURRENT_DESKTOP", "XFCE"),
+            ("XDG_SESSION_DESKTOP", "xfce"),
+            ("DESKTOP_SESSION", "xfce"),
+        ];
+        for (name, value) in names {
+            self.set_env(name, value);
+        }
+        self.start_x_server(options)?;
+        let bus = zbus::blocking::connection::Builder::address(self.bus.as_str())?.build()?;
+        let bus = zbus::blocking::fdo::DBusProxy::new(&bus)?;
+        let mut shared: Vec<&str> = names.map(|(name, _)| name).to_vec();
+        shared.extend(["DISPLAY", "XDG_SESSION_TYPE"]);
+        self.update_activation_environment(&bus, &shared)?;
+        // The panel as its first start would make it once a person chose: one panel at the top,
+        // with the status tray alone, so that no dialog asks.
+        let channel = self
+            .dir
+            .join(layout::HOME)
+            .join(".config/xfce4/xfconf/xfce-perchannel-xml");
+        fs::create_dir_all(&channel)?;
+        fs::write(channel.join("xfce4-panel.xml"), XFCE_PANEL)?;
+        self.spawn("xfwm4", "xfwm4", &[], Stdio::null())?;
+        self.spawn(
+            "xfsettingsd",
+            "xfsettingsd",
+            &[OsStr::new("--no-daemon")],
+            Stdio::null(),
+        )?;
+        self.spawn("xfce4-panel", "xfce4-panel", &[], Stdio::null())?;
+        wait_for("Xfce's window manager", START_TIMEOUT, || {
+            x11::window_manager_runs(&self.display).unwrap_or(false)
+        })?;
+        wait_for("the panel's XEmbed tray", START_TIMEOUT, || {
+            x11::screen_selection_owned(&self.display, "_NET_SYSTEM_TRAY_S").unwrap_or(false)
+        })?;
+        wait_for("XSETTINGS on the display", START_TIMEOUT, || {
+            x11::screen_selection_owned(&self.display, "_XSETTINGS_S").unwrap_or(false)
+        })?;
+        wait_for("the panel's StatusNotifierItem host", START_TIMEOUT, || {
+            zbus::names::BusName::try_from(fakes::sni::WATCHER)
+                .ok()
+                .and_then(|name| bus.name_has_owner(name).ok())
+                .unwrap_or(false)
+        })?;
         Ok(())
     }
 
@@ -1278,6 +1374,7 @@ impl Bench {
             Kind::X11 => "i3-msg",
             Kind::Sway => "swaymsg",
             Kind::Gnome => return err("GNOME Shell has no message tool"),
+            Kind::Xfce => return err("Xfce's window manager has no message tool"),
         };
         Ok(self
             .command(tool)

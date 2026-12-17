@@ -274,7 +274,11 @@ fn screen(bench: &Bench, kind: Kind, x: i32, y: i32) -> (u8, u8, u8) {
             let data = &out.stdout[out.stdout.len() - 3..];
             (data[0], data[1], data[2])
         }
-        Kind::Gnome => unreachable!("the Shadow window suite starts no GNOME Bench yet"),
+        Kind::Gnome | Kind::Xfce => {
+            unreachable!(
+                "a desktop's own Bench is asked no pixel: its compositor's are no X window's"
+            )
+        }
     }
 }
 

@@ -133,6 +133,30 @@ pub fn screen_selection_owned(display: &str, prefix: &str) -> Result<bool> {
     Ok(conn.get_selection_owner(selection)?.reply()?.owner != x11rb::NONE)
 }
 
+/// Whether a window manager runs on the display, as EWMH tells it: the root window names a window
+/// (`_NET_SUPPORTING_WM_CHECK`) that names itself in turn.
+pub fn window_manager_runs(display: &str) -> Result<bool> {
+    let (conn, screen) = x11rb::connect(Some(display))?;
+    let root = conn.setup().roots[screen].root;
+    let check = conn
+        .intern_atom(true, b"_NET_SUPPORTING_WM_CHECK")?
+        .reply()?
+        .atom;
+    if check == x11rb::NONE {
+        return Ok(false);
+    }
+    let named = |window| -> Result<Option<u32>> {
+        let reply = conn
+            .get_property(false, window, check, AtomEnum::WINDOW, 0, 1)?
+            .reply()?;
+        Ok(reply.value32().and_then(|mut v| v.next()))
+    };
+    let Some(wm) = named(root)? else {
+        return Ok(false);
+    };
+    Ok(named(wm).ok().flatten() == Some(wm))
+}
+
 /// The size of the display's first screen.
 pub fn screen_size(display: &str) -> Result<(u32, u32)> {
     let conn = connect(display)?;

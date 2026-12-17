@@ -184,7 +184,7 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
         let f = Fixture::new(&Options::new(kind));
         let run = f.doctor();
         let skipped = match kind {
-            Kind::X11 => "host/xwayland",
+            Kind::X11 | Kind::Xfce => "host/xwayland",
             Kind::Sway | Kind::Gnome => "host/display",
         };
         for code in HOST {
@@ -272,7 +272,9 @@ fn every_host_check_passes_in_a_bench_that_has_what_it_looks_for() {
             );
         }
         match kind {
-            Kind::X11 => assert_result(&run, "host/xwayland", "skipped", "not a Wayland session"),
+            Kind::X11 | Kind::Xfce => {
+                assert_result(&run, "host/xwayland", "skipped", "not a Wayland session");
+            }
             Kind::Sway | Kind::Gnome => {
                 assert_result(&run, "host/xwayland", "passed", "XWayland answers");
             }
