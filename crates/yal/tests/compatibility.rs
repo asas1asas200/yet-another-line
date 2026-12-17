@@ -711,10 +711,14 @@ fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
     );
     assert_eq!(get(&list_check, "source"), "fetched");
     assert_eq!(get(&list_check, "published"), after_built_in(3600));
-    let age = List::built_in()
+    // The age of the list in use, the one published an hour after the built-in one: in the hour
+    // after a day of the built-in one's ends, the two are a day apart.
+    let published = List::built_in()
         .published
-        .days_until(Time::now())
-        .to_string();
+        .0
+        .checked_add_signed(3600)
+        .expect("a time");
+    let age = Time(published).days_until(Time::now()).to_string();
     assert_eq!(get(&list_check, "age"), age);
 
     // A version known not to work fails Doctor's check with the list's advice.
