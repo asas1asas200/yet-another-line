@@ -69,8 +69,11 @@ did not show, floating or not; with i3's outer gaps of 12 pixels the main window
 Popup floated at the bottom right, and the call was answered from it.
 
 What to do: keep a bar, or gaps, on the output the main window tiles on, so that it does not cover
-the whole monitor (i3: `gaps outer 12`); or answer from the chat with the caller, and keep chats in
-the main window (LINE's "Show here"). (Tickets 44 and 48.)
+the whole monitor (i3: `gaps outer 12`); or give LINE's windows a frame of one pixel, which keeps
+them from covering it as well (i3: `for_window [class="^line\.exe$"] border pixel 1`, tried with
+LINE: the main window stayed out of full-screen mode and a popped-out chat showed beside it; sway
+takes the same command, not tried); or answer from the chat with the caller, and keep chats in the
+main window (LINE's "Show here"). (Tickets 44 and 48.)
 
 ## A `:Zone.Identifier` file beside each file LINE saves
 
