@@ -1,8 +1,10 @@
 //! Where yal keeps things on the Host.
 //!
 //! Configuration, data, cache, state (logs) and runtime (control socket and lock) follow the XDG
-//! base directory specification, each in a `yal` directory of its own. Setting [`ROOT_VAR`] moves
-//! all five under one directory; tests rely on it.
+//! base directory specification, each in a `yal` directory of its own. The desktop's own folders
+//! for menu entries and for what starts on login are shared with every other program: yal puts
+//! only its own files there (`docs/desktop.md`). Setting [`ROOT_VAR`] moves all of them under one
+//! directory; tests rely on it.
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +30,12 @@ pub struct Paths {
     pub state: PathBuf,
     /// Holds the control sockets and the Supervisors' locks.
     pub runtime: PathBuf,
+    /// The desktop's folder of user-level menu entries, shared with other programs:
+    /// `$XDG_DATA_HOME/applications`.
+    pub applications: PathBuf,
+    /// The desktop's folder of what starts on login, shared with other programs:
+    /// `$XDG_CONFIG_HOME/autostart`.
+    pub autostart: PathBuf,
     /// The one directory every location lies under, when [`ROOT_VAR`] names one; `None` in the
     /// XDG layout, where each location is a directory of yal's own name.
     pub root: Option<PathBuf>,
@@ -60,11 +68,9 @@ impl Paths {
                 "HOME is unset or not an absolute path",
             )
         })?;
-        let base = |name: &str, fallback: &str| {
-            absolute(name)
-                .unwrap_or_else(|| home.join(fallback))
-                .join(APP_DIR)
-        };
+        let xdg =
+            |name: &str, fallback: &str| absolute(name).unwrap_or_else(|| home.join(fallback));
+        let base = |name: &str, fallback: &str| xdg(name, fallback).join(APP_DIR);
         let state = base("XDG_STATE_HOME", ".local/state");
         let runtime =
             absolute("XDG_RUNTIME_DIR").map_or_else(|| state.join("run"), |dir| dir.join(APP_DIR));
@@ -74,11 +80,13 @@ impl Paths {
             cache: base("XDG_CACHE_HOME", ".cache"),
             state,
             runtime,
+            applications: xdg("XDG_DATA_HOME", ".local/share").join("applications"),
+            autostart: xdg("XDG_CONFIG_HOME", ".config").join("autostart"),
             root: None,
         })
     }
 
-    /// Every location under one root.
+    /// Every location under one root, the desktop's folders in `desktop`.
     pub fn under(root: &Path) -> Self {
         Self {
             config: root.join("config"),
@@ -86,6 +94,8 @@ impl Paths {
             cache: root.join("cache"),
             state: root.join("state"),
             runtime: root.join("run"),
+            applications: root.join("desktop/applications"),
+            autostart: root.join("desktop/autostart"),
             root: Some(root.to_owned()),
         }
     }
@@ -138,7 +148,15 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(p, Paths::under(Path::new("/r")));
-        for dir in [&p.config, &p.data, &p.cache, &p.state, &p.runtime] {
+        for dir in [
+            &p.config,
+            &p.data,
+            &p.cache,
+            &p.state,
+            &p.runtime,
+            &p.applications,
+            &p.autostart,
+        ] {
             assert!(dir.starts_with("/r"));
         }
     }
@@ -159,6 +177,9 @@ mod tests {
         assert_eq!(p.cache, Path::new("/k/yal"));
         assert_eq!(p.state, Path::new("/s/yal"));
         assert_eq!(p.runtime, Path::new("/run/user/1/yal"));
+        // The desktop's own folders, which are not yal's.
+        assert_eq!(p.applications, Path::new("/d/applications"));
+        assert_eq!(p.autostart, Path::new("/c/autostart"));
     }
 
     #[test]
@@ -169,6 +190,11 @@ mod tests {
         assert_eq!(p.cache, Path::new("/home/u/.cache/yal"));
         assert_eq!(p.state, Path::new("/home/u/.local/state/yal"));
         assert_eq!(p.runtime, Path::new("/home/u/.local/state/yal/run"));
+        assert_eq!(
+            p.applications,
+            Path::new("/home/u/.local/share/applications")
+        );
+        assert_eq!(p.autostart, Path::new("/home/u/.config/autostart"));
     }
 
     #[test]
