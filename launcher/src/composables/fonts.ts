@@ -17,7 +17,7 @@ export interface LanguageFont {
   covered: string
   /** The family that stands in, when one covers it. */
   family: string | undefined
-  /** The offer that covers it, for a language. */
+  /** The offer that covers it. */
   offer: string | undefined
 }
 

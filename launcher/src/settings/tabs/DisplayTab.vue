@@ -13,8 +13,8 @@ import { formatBytes } from '../../format/bytes'
 /**
  * Display: the scale the application draws at (`display.scale`), Automatic naming yal's guess as
  * `yal scale` reports it; and the font that shows each language the application shows, and emoji,
- * as `yal fonts` reports it, with, for a language no font covers, the open-licence font yal offers
- * to download into the Environment, with its size and licence. Either reaches a running
+ * as `yal fonts` reports it, with, for a language no font covers and for emoji, the open-licence
+ * font yal offers to download into the Environment, with its size and licence. Either reaches a running
  * application when it restarts.
  */
 // `status` is the dialog's for every tab; Display does not read it.
@@ -90,11 +90,11 @@ const rows = computed(() => [
   ...(fonts.state.emoji === undefined ? [] : [fonts.state.emoji]),
 ])
 
-/** The offers for the languages no font covers, each once, with those languages. */
+/** The offers for what no font covers, languages and emoji, each once, with what it covers. */
 const needed = computed(() => {
   const byId = new Map(fonts.state.offers.map((offer) => [offer.id, offer]))
   const wanted = new Map<string, { offer: FontOffer; languages: string[] }>()
-  for (const font of fonts.state.languages) {
+  for (const font of rows.value) {
     if (font.covered !== 'no' || font.offer === undefined) continue
     const offer = byId.get(font.offer)
     if (offer === undefined) continue

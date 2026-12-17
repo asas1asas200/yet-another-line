@@ -83,6 +83,16 @@ const fonts = (
 const fontsWithThai = (): string[] =>
   fonts([fontLine('th', 'yes', 'Noto Sans Thai', 'noto-sans-thai')], 'yes')
 
+/** The fonts of a computer whose one emoji font is in colour, which yal keeps from Wine: emoji are
+ * covered by none, and yal offers Noto Emoji; or, once it is downloaded, covered by it. */
+const fontsWithoutEmoji = (downloaded = false): string[] => [
+  ...fonts().filter((line) => !line.includes('language=emoji')),
+  downloaded
+    ? fontLine('emoji', 'yes', 'Noto Emoji', 'noto-emoji')
+    : fontLine('emoji', 'no', '', 'noto-emoji'),
+  offerLine('noto-emoji', 'Noto Emoji', 'emoji', 1982596, downloaded ? 'yes' : 'no'),
+]
+
 const compatibilityFetch = (value: string): string =>
   `@@config key=compatibility.fetch value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} restart=no`
 
@@ -878,6 +888,42 @@ for (const lang of LANGUAGES) {
       // The languages that have a font are offered nothing.
       await expect(page.getByTestId('offer-noto-sans-cjk')).toHaveCount(0)
       await expect(page.getByTestId('fonts-restart')).toHaveCount(0)
+      // Nor emoji, which a font in one colour covers.
+      await expect(page.getByTestId('offer-noto-emoji')).toHaveCount(0)
+    })
+
+    test('Display offers Noto Emoji when no emoji font in one colour covers emoji, and shows it once downloaded', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          fonts: { lines: fontsWithoutEmoji() },
+          'fonts download noto-emoji': {
+            lines: ['@@font-downloaded id=noto-emoji restart=yes', ...fontsWithoutEmoji(true)],
+          },
+        }),
+      })
+      await openDisplay(page)
+      await expect(page.getByTestId('font-emoji')).toContainText(t('settings.display.noEmojiFont'))
+      const offer = page.getByTestId('offer-noto-emoji')
+      await expect(offer).toContainText(
+        t('settings.display.offer', {
+          languages: t('settings.display.languages.emoji'),
+          name: 'Noto Emoji',
+        }),
+      )
+      await expect(offer.getByTestId('offer-details')).toHaveText(
+        t('settings.display.offerDetails', {
+          size: formatBytes(1982596, lang.locale),
+          licence: 'SIL Open Font License 1.1',
+        }),
+      )
+      await offer.getByTestId('offer-download').click()
+      await expect(page.getByTestId('font-emoji')).toContainText(
+        t('settings.display.emojiFont', { family: 'Noto Emoji' }),
+      )
+      await expect(page.getByTestId('offer-noto-emoji')).toHaveCount(0)
+      expect(await count(page, 'fonts download noto-emoji')).toBe(1)
     })
 
     test('a font downloaded while the application runs shows its progress, then the font, and says it takes effect at a restart', async ({

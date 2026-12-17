@@ -177,8 +177,8 @@ nothing told yal the desktop's scale, it says so, Automatic being 100 percent. A
 the application runs says it takes effect when the application restarts. Below it, Display lists,
 as `yal fonts` reports it (`docs/fonts.md`), each language the application shows
 and emoji, with the font that shows it, or that none does, with a warning sign, or unknown. For a
-language no font covers it offers the font yal can download for the application, with its size and
-licence, and a button that runs `yal fonts download`, its progress shown as it comes; a download
+language no font covers, and for emoji when no emoji font in one colour does, it offers the font
+yal can download for the application, with its size and licence, and a button that runs `yal fonts download`, its progress shown as it comes; a download
 that fails says why below the offer. A font downloaded while the application runs says it takes
 effect when the application restarts. While `yal fonts` runs, the tab says it is loading.
 
