@@ -55,19 +55,41 @@ boxes. Download Noto Emoji from the Display tab of the Launcher window, or with
 such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font shows them.
 (Ticket 23; `docs/fonts.md`.)
 
-## A call's windows stay under a full-screen main window on sway and i3
+## Windows stay under a full-screen main window on sway and i3
 
 On sway and i3, the windows of a call, such as LINE's Popup for a call coming in, float above the
 main window (`docs/session.md`), but not above a main window in full-screen mode: neither shows a
 floating window above a full-screen window it does not belong to, and a call's windows belong to
-none of LINE's. Wine puts a window that covers its whole monitor in full-screen mode, as LINE's
+none of LINE's. The same holds for a chat popped out into a window of its own, which the
+compositor tiles behind the main window, and for Wine's file browser, which LINE's "Open folder"
+opens: neither showed (ticket 48). Wine puts a window that covers its whole monitor in full-screen mode, as LINE's
 main window does when the compositor tiles it alone on an output with no bar and no gaps. Seen
 with LINE 26.7.0.4043 in an i3 Bench: with the main window tiled over the whole output the Popup
 did not show, floating or not; with i3's outer gaps of 12 pixels the main window stayed tiled, the
 Popup floated at the bottom right, and the call was answered from it.
 
 What to do: keep a bar, or gaps, on the output the main window tiles on, so that it does not cover
-the whole monitor (i3: `gaps outer 12`); or answer from the chat with the caller. (Ticket 44.)
+the whole monitor (i3: `gaps outer 12`); or answer from the chat with the caller, and keep chats in
+the main window (LINE's "Show here"). (Tickets 44 and 48.)
+
+## A `:Zone.Identifier` file beside each file LINE saves
+
+LINE marks each file it saves with Windows' zone information, a hidden part of the file on
+Windows. Wine has no such hidden parts and makes it a small file of its own beside the saved one,
+`NAME:Zone.Identifier`, which shows in the Host's own Downloads folder when it is shared
+(`docs/folders.md`). Seen with LINE 26.7.0.4043; Windows' policy against keeping zone information
+did not stop it.
+
+What to do: delete the `:Zone.Identifier` files; they hold nothing but the mark. (Ticket 46.)
+
+## "Open folder" does not open the Host's file manager
+
+Under a file it saved, LINE offers "Open folder", which opens Wine's own file browser rather than
+the Host's file manager, and on sway and i3 that browser stays under a full-screen main window
+(above). yal hands the Host only web links (`docs/handoff.md`).
+
+What to do: open the folder from the Host's file manager: LINE saves into Downloads, or the folder
+chosen with "Save as". (Ticket 47.)
 
 ## A call ends in "Unable to download plug in"
 
