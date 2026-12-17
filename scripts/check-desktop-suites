@@ -32,7 +32,7 @@ case "$desktop" in
 esac
 files=("$@")
 if [ ${#files[@]} -eq 0 ]; then
-    files=(session tray tray_double_click notifications shadows)
+    files=(session tray tray_double_click notifications shadows focus)
 fi
 
 if [ "${YAL_DESKTOP_HERE:-}" = 1 ]; then
