@@ -10,10 +10,10 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 |---|---|---|---|---|---|---|
 | i3 4.23 (X11) | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
 | sway 1.9 | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
-| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | not verified | none: yal gives GNOME no rules |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives GNOME no rules |
 | GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `yal show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: yal gives GNOME no rules |
-| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | not verified | none: yal gives KDE Plasma no rules |
-| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | not verified | none: yal gives Xfce no rules |
+| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives KDE Plasma no rules |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives Xfce no rules |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
 
 "Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in
@@ -37,6 +37,11 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 - Shadow windows (`crates/yal/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.
+
+Popups take no focus (`crates/yal/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
+managers yal gives no rules: a window of the test's own, made active as a pager asks
+(`_NET_ACTIVE_WINDOW`), gets every key typed while the Stand-in raises six Popups, three of which
+close on their own meanwhile, and the desktop still names it active afterwards.
 
 GNOME's own session, as Fedora's and Arch Linux's GNOME run it, has no tray at all. Its Bench runs
 GNOME's own session in Ubuntu's image (`Options::gnome_own_session`): there, a show request has the
