@@ -7,8 +7,8 @@
 //! for Wine's processes (`<environment>/fonts.conf`) keeps the Host's rules and preferences but
 //! names one directory only, `<environment>/wine-fonts/`: links to each font file of the Host's
 //! and of the Environment's own folder that has no colour face and no face without outlines. For a
-//! language no font covers, yal offers an open-licence font to download into the Environment. See
-//! `docs/fonts.md`.
+//! language no font covers, and for emoji, yal offers an open-licence font to download into the
+//! Environment. See `docs/fonts.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -98,6 +98,13 @@ pub fn language(id: &str) -> Option<&'static Language> {
 /// Windows' emoji and symbol fonts: a monochrome emoji font stands in for both.
 pub const EMOJI_FONTS: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
 
+/// What emoji are called beside the languages: in `yal fonts`, and among what an offer covers.
+pub const EMOJI: &str = "emoji";
+
+/// The font yal offers for emoji when no monochrome emoji font is seen: a monochrome one, the only
+/// kind the application draws under Wine (`docs/fonts.md`).
+pub const EMOJI_OFFER: &str = "noto-emoji";
+
 /// Windows' fonts for the Latin text of user interfaces: the Segoe UI family, which Wine has none
 /// of. For a face it lacks, Wine takes the first it has of Arial, Liberation Sans and Bitstream Vera
 /// Sans, and only without them the family fontconfig prefers; at the sizes of a user interface those
@@ -154,6 +161,14 @@ impl Offer {
     pub fn languages(&self) -> impl Iterator<Item = &'static Language> + '_ {
         LANGUAGES.iter().filter(move |l| l.offer == self.id)
     }
+
+    /// What it covers, as `yal fonts` names it: the tags of its languages, and [`EMOJI`] for the
+    /// emoji font.
+    pub fn covers(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.languages()
+            .map(|l| l.id)
+            .chain((self.id == EMOJI_OFFER).then_some(EMOJI))
+    }
 }
 
 /// The fonts yal offers.
@@ -173,6 +188,17 @@ pub const OFFERS: &[Offer] = &[
         url: "https://raw.githubusercontent.com/notofonts/notofonts.github.io/0e03236297f1d4827976821753e93efc2bce365a/fonts/NotoSansThai/hinted/ttf/NotoSansThai-Regular.ttf",
         sha256: "61cf814eec46b294d6ea4401ac295d0cecd5207bd2331dcc5a15e7301d30ee44",
         size: 37_780,
+        licence: "SIL Open Font License 1.1",
+        licence_url: "https://openfontlicense.org/open-font-license-official-text/",
+    },
+    // Monochrome, with outlines: a colour emoji font draws nothing in the application under Wine,
+    // or crashes it (`docs/fonts.md`).
+    Offer {
+        id: EMOJI_OFFER,
+        name: "Noto Emoji",
+        url: "https://raw.githubusercontent.com/google/fonts/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf",
+        sha256: "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551",
+        size: 1_982_596,
         licence: "SIL Open Font License 1.1",
         licence_url: "https://openfontlicense.org/open-font-license-official-text/",
     },
@@ -969,15 +995,15 @@ pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<
         }
         records.push(record.field("offer", language.offer));
     }
-    let mut emoji = Record::new("font").field("language", "emoji");
+    let mut emoji = Record::new("font").field("language", EMOJI);
     match seen.map(Seen::emoji_font) {
         Some(Some(family)) => emoji = emoji.field("covered", "yes").field("family", family),
         Some(None) => emoji = emoji.field("covered", "no"),
         None => emoji = emoji.field("covered", "unknown"),
     }
-    records.push(emoji);
+    records.push(emoji.field("offer", EMOJI_OFFER));
     for offer in OFFERS {
-        let languages: Vec<&str> = offer.languages().map(|l| l.id).collect();
+        let languages: Vec<&str> = offer.covers().collect();
         records.push(
             Record::new("font-offer")
                 .field("id", offer.id)
@@ -1480,10 +1506,21 @@ mod tests {
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
             );
             assert!(offer.size > 0);
-            assert!(offer.languages().count() > 0, "{} covers nothing", offer.id);
+            assert!(offer.covers().count() > 0, "{} covers nothing", offer.id);
         }
         assert_eq!(OFFERS[0].file_name(), "noto-sans-cjk.ttc");
         assert_eq!(OFFERS[1].file_name(), "noto-sans-thai.ttf");
+        // Emoji have an offer of their own, which covers them and no language.
+        let emoji = offer(EMOJI_OFFER).expect("the emoji offer");
+        assert_eq!(emoji.file_name(), "noto-emoji.ttf");
+        assert_eq!(emoji.covers().collect::<Vec<_>>(), [EMOJI]);
+        assert_eq!(emoji.languages().count(), 0);
+        assert!(
+            OFFERS
+                .iter()
+                .filter(|o| o.id != EMOJI_OFFER)
+                .all(|o| !o.covers().any(|c| c == EMOJI))
+        );
     }
 
     #[test]
@@ -1506,11 +1543,25 @@ mod tests {
         assert_eq!(font("th").get("family"), None);
         assert_eq!(font("th").get("offer"), Some("noto-sans-thai"));
         assert_eq!(font("emoji").get("covered"), Some("no"));
+        assert_eq!(font("emoji").get("offer"), Some("noto-emoji"));
         let offers: Vec<_> = records.iter().filter(|r| r.is("font-offer")).collect();
         assert_eq!(offers.len(), OFFERS.len());
         assert_eq!(offers[0].get("languages"), Some("zh-tw,zh-cn,ja,ko"));
         assert_eq!(offers[0].get("downloaded"), Some("no"));
         assert_eq!(offers[1].get("downloaded"), Some("yes"));
+        assert_eq!(offers[2].get("id"), Some("noto-emoji"));
+        assert_eq!(offers[2].get("languages"), Some("emoji"));
+        assert_eq!(offers[2].get("downloaded"), Some("no"));
+        // A monochrome emoji font seen covers emoji, and the offer is still named.
+        let with_emoji = seen(&[("Noto Emoji", &[])], &[], &["Noto Emoji"]);
+        let records = super::records(Some(&with_emoji), |_| false);
+        let emoji = records
+            .iter()
+            .find(|r| r.is("font") && r.get("language") == Some("emoji"))
+            .expect("the emoji record");
+        assert_eq!(emoji.get("covered"), Some("yes"));
+        assert_eq!(emoji.get("family"), Some("Noto Emoji"));
+        assert_eq!(emoji.get("offer"), Some("noto-emoji"));
         let unknown = super::records(None, |_| false);
         assert!(
             unknown

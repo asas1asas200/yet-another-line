@@ -46,9 +46,14 @@ application, as LINE is, no outline metrics for a colour emoji font made of bitm
 application crashes when it draws an emoji (Wine bug 53795). yal hides every colour font, those made
 of layers over outlines too.
 
-What to do: install a monochrome emoji font, such as Symbola (`fonts-symbola` on Debian and Ubuntu)
-or Noto Emoji, to see emoji at all; without one, emoji the application's other fonts lack show as
-boxes. The Display tab says which font shows them. (Ticket 23; `docs/fonts.md`.)
+A colour font of layers over outlines does not crash it, but draws nothing: no colour font shows
+emoji under Wine 11.21.
+
+What to do: without an emoji font in one colour, emoji the application's other fonts lack show as
+boxes. Download Noto Emoji from the Display tab of the Launcher window, or with
+`yal fonts download noto-emoji`, and start the application again; or install one on the computer,
+such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font shows them.
+(Ticket 23; `docs/fonts.md`.)
 
 ## A call's windows stay under a full-screen main window on sway and i3
 

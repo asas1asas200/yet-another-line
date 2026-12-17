@@ -19,6 +19,13 @@ on it ([Wine bug 53795], reported with LINE; the fix is a draft, unmerged). Most
 distributions install one, so yal assumes it is there, and keeps every colour font and every font
 without outlines from Wine: emoji are monochrome (`docs/known-issues.md`).
 
+A colour font made of layers over outlines (COLR) does not crash the application, but it draws
+nothing either. Seen with LINE 26.7.0.4043 on Wine 11.21: Mozilla's Twemoji, named as `Segoe UI
+Emoji` in the Prefix, left every emoji blank, with Qt's default font engine (GDI) and with its
+DirectWrite engine (`QT_QPA_PLATFORM=windows:fontengine=directwrite` in the Prefix's environment)
+alike. So colour is out of reach, and an emoji font in one colour is what shows emoji: one of the
+Host's, or the one yal offers (below).
+
 A rule of fontconfig's cannot do that. Wine asks fontconfig for its directories and then reads
 fontconfig's cache of each, every font in it, with none of fontconfig's rules applied: a
 `<rejectfont>` hides a font from the Host's programs, not from Wine. So Wine is shown one directory
@@ -94,15 +101,20 @@ stands in for any more is removed.
 
 Doctor reports each language, passed with the font that shows it or failed with a remedy
 (`host/fonts`, a warning; `docs/doctor.md`). `yal fonts` reports the same (`docs/records.md`), and
-for a language no font covers, the font yal offers to download into the Environment:
+for a language no font covers, and for emoji, the font yal offers to download into the
+Environment:
 
 | Offer | Covers | Size | Licence |
 |---|---|---|---|
 | `noto-sans-cjk`, Noto Sans CJK, Regular | Chinese (both), Japanese, Korean | 19.5 MB | SIL Open Font License 1.1 |
 | `noto-sans-thai`, Noto Sans Thai, Regular | Thai | 37.8 kB | SIL Open Font License 1.1 |
+| `noto-emoji`, Noto Emoji, in one colour, variable weight | Emoji | 2.0 MB | SIL Open Font License 1.1 |
 
-Each is pinned by its address, a file at a fixed commit of the Noto project's repositories, and its
-SHA-256. `yal fonts download ID` fetches it as Runtimes are fetched (resumed, checked against the
+Each is pinned by its address, a file at a fixed commit of the Noto project's repositories or, for
+Noto Emoji, of Google Fonts', and its SHA-256. Noto Emoji is offered while no emoji font in one
+colour is among the fonts Wine is shown, as on a desktop whose one emoji font is in colour; the
+Host's own, such as Symbola, is taken as it was before. With it, LINE 26.7.0.4043 showed faces,
+hands, hearts, flags as their letters and families in one colour, where it had shown boxes. `yal fonts download ID` fetches it as Runtimes are fetched (resumed, checked against the
 checksum, `YAL_DOWNLOAD_MIRROR` honoured; `docs/runtime.md`) into the download cache, then moves it
 into `<environment>/fonts/`. Nothing is installed on the Host. The application uses it from its
 next start, when Provisioning writes the replacements anew; Wipe removes it with the Environment

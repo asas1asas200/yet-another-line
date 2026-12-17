@@ -17,9 +17,13 @@
 //!   Session draws Thai with it.
 //! - Without yal's configuration, Wine sees the colour emoji font, and Windows gives no outline
 //!   metrics for it: what crashes a Qt application.
+//! - With Symbola hidden by the user's own settings, the colour emoji font is the Host's only emoji
+//!   font, and yal keeps it from Wine: emoji are covered by none, and yal offers Noto Emoji.
+//!   Downloaded from the Bench's server, it stands in for Windows' emoji and symbol fonts, and the
+//!   Stand-in draws its emoji with it.
 //!
-//! Needs the built Stand-in, the pinned Runtime's archive and Noto Sans Thai among the test assets
-//! (`scripts/fetch-test-assets`), and the check container's fonts.
+//! Needs the built Stand-in, the pinned Runtime's archive, and Noto Sans Thai and Noto Emoji among
+//! the test assets (`scripts/fetch-test-assets`), and the check container's fonts.
 
 mod common;
 
@@ -471,5 +475,87 @@ fn fonts_in_an_x11_bench() {
         failures.iter().any(|n| n == "Noto Color Emoji"),
         "{failures:?}"
     );
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// The user's own fontconfig settings, hiding Symbola: the check container's only emoji font in one
+/// colour, as most desktops have none.
+const WITHOUT_SYMBOLA: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <selectfont>
+    <rejectfont>
+      <pattern><patelt name="family"><string>Symbola</string></patelt></pattern>
+    </rejectfont>
+  </selectfont>
+</fontconfig>
+"#;
+
+#[test]
+fn the_offered_emoji_font_shows_emoji_in_an_x11_bench() {
+    let f = Fixture::new(Kind::X11);
+    let user_config = f.bench.home().join(".config/fontconfig/fonts.conf");
+    fs::create_dir_all(user_config.parent().expect("a folder")).expect("the user's folder");
+    fs::write(&user_config, WITHOUT_SYMBOLA).expect("the user's settings");
+
+    // The colour emoji font is kept from Wine, and no other covers emoji: yal offers Noto Emoji.
+    let report = f.succeed(&["fonts"]);
+    let emoji = report
+        .of_kind("font")
+        .into_iter()
+        .find(|r| get(r, "language") == "emoji")
+        .expect("the emoji record");
+    assert_eq!(get(emoji, "covered"), "no", "{}", report.stdout);
+    assert_eq!(get(emoji, "offer"), yal::fonts::EMOJI_OFFER);
+    let offered = report
+        .of_kind("font-offer")
+        .into_iter()
+        .find(|r| get(r, "id") == yal::fonts::EMOJI_OFFER)
+        .expect("the emoji offer");
+    assert_eq!(get(offered, "languages"), "emoji");
+    assert_eq!(get(offered, "downloaded"), "no");
+
+    // The download, from the Bench's server, which serves the path it is asked for decoded.
+    let offer = yal::fonts::offer(yal::fonts::EMOJI_OFFER).expect("the emoji offer");
+    let asset = assets().join(offer.url.rsplit('/').next().expect("a file name"));
+    assert!(
+        asset.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        asset.display()
+    );
+    let path = offer
+        .url
+        .trim_start_matches("https://")
+        .replace("%5B", "[")
+        .replace("%5D", "]");
+    let served = f.bench.www().join(path);
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    fs::copy(&asset, &served).expect("served");
+    let run = f.succeed(&["fonts", "download", yal::fonts::EMOJI_OFFER]);
+    assert_eq!(
+        get(run.first("font-downloaded"), "id"),
+        yal::fonts::EMOJI_OFFER
+    );
+    let placed = environment(&f).join("fonts/noto-emoji.ttf");
+    assert_eq!(sha256_of(&placed), offer.sha256);
+    assert_eq!(fonts(&f)["emoji"], ("yes".into(), "Noto Emoji".into()));
+
+    // It stands in for Windows' emoji and symbol fonts, and the Stand-in draws its emoji with it.
+    f.succeed(&["provision"]);
+    let values = replacements(&f);
+    assert_eq!(values["Segoe UI Emoji"], "Noto Emoji", "{values:?}");
+    assert_eq!(values["Segoe UI Symbol"], "Noto Emoji", "{values:?}");
+    in_a_session(&f, || {
+        let missing = missing(&f);
+        assert_eq!(missing["emoji"], 0, "{missing:?}");
+        let glyphs = f.ask("glyphs");
+        let face = glyphs["languages"]["emoji"]["face"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            face == "Segoe UI Emoji" || face == "Noto Emoji",
+            "Windows gave {face:?} for emoji"
+        );
+    });
     f.bench.stop().expect("the Bench stops");
 }
