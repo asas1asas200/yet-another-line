@@ -42,7 +42,9 @@ desktop, the way installers do: a shell link object saved to a file. Under Wine,
 into one of those folders starts Wine's menu builder, which writes a menu entry on the Host unless
 it is switched off; the shortcuts are there so that a test can tell. Exit status: 0 installed,
 1 cancelled, 2 a file could not be written, 3 the registry could not be written, 4 the installer
-was built without its programs, 5 a shortcut could not be made.
+was built without its programs, 5 a shortcut could not be made, 6 it was started by a path on no
+drive, such as Wine's `\\?\unix\` name for a file outside the Prefix's drives, which LINE's
+installer does not run from either (it ends with 2).
 
 With `YAL_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the installer waits that
 long before it writes anything, so that a test can act while it runs: without it, an install takes
@@ -172,6 +174,7 @@ it against LINE itself:
 | LINE does | The Stand-in |
 |---|---|
 | installs per user into the local application data with its own unattended installer, and records its version in the registry | the same, with `/S` |
+| its installer ends at once, with exit status 2, when it is started by a path on no drive | the same, with exit status 6 |
 | starts through a small launcher program that starts the main program | the same |
 | puts shortcuts in the Start menu and on the desktop, as Windows installers do (not yet checked against LINE's installer) | the same, as shell links |
 | keeps one instance: starting it again shows the running one's window | the same, by a named mutex and a registered window message |

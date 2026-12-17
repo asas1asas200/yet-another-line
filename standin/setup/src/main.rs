@@ -3,7 +3,7 @@
 //! does for LINE. `/S` installs without asking, as an unattended install needs; without it, the
 //! installer asks first. Exit status: 0 installed, 1 cancelled, 2 a file could not be written,
 //! 3 the registry could not be written, 4 the installer was built without the programs it
-//! carries, 5 a shortcut could not be made.
+//! carries, 5 a shortcut could not be made, 6 it was started by a path on no drive.
 
 #![windows_subsystem = "windows"]
 
@@ -29,6 +29,12 @@ const LAUNCHER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in-launc
 fn main() -> ExitCode {
     if cfg!(payload_missing) {
         return ExitCode::from(4);
+    }
+    // LINE's installer ends at once, with exit status 2, when it is started by a path on no
+    // drive, the `\\?\unix\` path Wine gives a file outside the Prefix's drives; the Stand-in's
+    // ends too, so that yal's tests see an installer given such a path (D209).
+    if !std::env::current_exe().is_ok_and(|exe| on_a_drive(&exe)) {
+        return ExitCode::from(6);
     }
     let silent = std::env::args()
         .skip(1)
@@ -69,6 +75,13 @@ fn main() -> ExitCode {
         return ExitCode::from(5);
     }
     ExitCode::SUCCESS
+}
+
+/// Whether `path` is on a drive: `C:\...`, or `\\?\C:\...` as Windows writes a long one.
+fn on_a_drive(path: &std::path::Path) -> bool {
+    let full = path.as_os_str().to_string_lossy();
+    let text = full.strip_prefix(r"\\?\").unwrap_or(&full).as_bytes();
+    text.len() >= 3 && text[0].is_ascii_alphabetic() && text[1] == b':' && text[2] == b'\\'
 }
 
 /// A running Stand-in keeps its program file open for a moment after it was asked to end.
