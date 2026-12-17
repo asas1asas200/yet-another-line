@@ -695,8 +695,10 @@
         "window": "The window's program ({count})",
         "frontend": "The window's page ({count})",
         "library": "Libraries ({count})",
-        "image": "The AppImage's own parts ({count})"
-      }
+        "image": "The AppImage's own parts ({count})",
+        "runtime": "The Runtime inside the AppImage ({count})"
+      },
+      "source": "Source: {source}"
     }
   }
 }

@@ -240,7 +240,8 @@ why.
 About carries the first-run notice's statement, with the button that opens the terms of use; yal's
 version, the selected Runtime with its version and, for one of yal's own, its identifier, and the
 application's version; yal's licence, with its text; and the components the AppImage carries, by
-group, each with its version and licence, as `yal about` reports them from the list the AppImage's
+group, each with its version and licence, and, for one that says, where the source of its build
+is, as the full variant's Runtime does, as `yal about` reports them from the list the AppImage's
 build made (`docs/appimage.md`). A yal that runs from no image, as a development build does, says it
 carries no list.
 

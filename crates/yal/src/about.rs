@@ -3,7 +3,7 @@
 //! (`packaging/appimage/components.mjs`, `docs/appimage.md`). The list is a file of the image, beside
 //! the programs; a yal that runs from no image, such as a development build, has none and says so.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::out::{Failure, Out};
 use crate::records::Record;
@@ -29,6 +29,9 @@ pub struct Component {
     pub name: String,
     pub version: String,
     pub licence: String,
+    /// Where the source of the build is, for a component that says (the Runtime the full variant
+    /// carries); empty for others.
+    pub source: String,
 }
 
 /// What became of the list.
@@ -42,24 +45,9 @@ pub enum List {
     Unreadable(String),
 }
 
-/// The root of the tree this program is in, when it is in one laid out as an AppImage is: the
-/// image's entry point at its root, or `usr/bin` below it.
-fn tree_of(exe: &Path) -> Option<PathBuf> {
-    let dir = exe.parent()?;
-    if exe.file_name()? == "AppRun" {
-        return Some(dir.to_owned());
-    }
-    let usr = dir.parent()?;
-    if dir.file_name()? == "bin" && usr.file_name()? == "usr" {
-        usr.parent().map(Path::to_owned)
-    } else {
-        None
-    }
-}
-
 /// The list of the tree the program at `exe` is in.
 pub fn list_for(exe: &Path) -> List {
-    let Some(file) = tree_of(exe).map(|root| root.join(LIST)) else {
+    let Some(file) = crate::appimage::tree_of(exe).map(|root| root.join(LIST)) else {
         return List::None;
     };
     match std::fs::read_to_string(&file) {
@@ -70,20 +58,20 @@ pub fn list_for(exe: &Path) -> List {
 }
 
 /// The components of a list: one a line, its group, name, version and licence separated by tabs,
-/// none of them empty.
+/// and where its source is when it says, none of them empty.
 pub fn parse(text: &str) -> Result<Vec<Component>, String> {
     let mut list = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let fields: Vec<&str> = line.split('\t').collect();
+        let whole = fields.iter().all(|field| !field.trim().is_empty());
         match fields.as_slice() {
-            [group, name, version, licence]
-                if fields.iter().all(|field| !field.trim().is_empty()) =>
-            {
+            [group, name, version, licence, rest @ ..] if whole && rest.len() <= 1 => {
                 list.push(Component {
                     group: (*group).to_owned(),
                     name: (*name).to_owned(),
                     version: (*version).to_owned(),
                     licence: (*licence).to_owned(),
+                    source: rest.first().map(|s| (*s).to_owned()).unwrap_or_default(),
                 });
             }
             _ => return Err(format!("{LIST}, line {}: no component", number + 1)),
@@ -112,13 +100,15 @@ pub fn about(out: &mut Out) -> Result<(), Failure> {
     out.record(&record);
     if let List::Read(components) = &list {
         for component in components {
-            out.record(
-                &Record::new(COMPONENT)
-                    .field("group", component.group.as_str())
-                    .field("name", component.name.as_str())
-                    .field("version", component.version.as_str())
-                    .field("licence", component.licence.as_str()),
-            );
+            let mut record = Record::new(COMPONENT)
+                .field("group", component.group.as_str())
+                .field("name", component.name.as_str())
+                .field("version", component.version.as_str())
+                .field("licence", component.licence.as_str());
+            if !component.source.is_empty() {
+                record = record.field("source", component.source.as_str());
+            }
+            out.record(&record);
         }
     }
     out.text(LICENCE_TEXT.trim_end());
@@ -152,6 +142,12 @@ mod tests {
             assert_eq!(list_for(&root.join(exe)), List::None, "{exe}");
         }
         assert_eq!(list_for(Path::new("/yal")), List::None);
+        // A program in a `bin` folder that is not under `usr` is in no image's tree, whatever lies
+        // above it.
+        let other = dir.path().join("other");
+        std::fs::create_dir_all(other.join("usr/share/yal")).unwrap();
+        std::fs::write(other.join(LIST), "yal\tyal\t0.1.0\tMIT\n").unwrap();
+        assert_eq!(list_for(&other.join("x/bin/yal")), List::None);
         // A tree laid out so, without a list, has none.
         let bare = dir.path().join("bare.AppDir");
         std::fs::create_dir_all(bare.join("usr/bin")).unwrap();
@@ -163,9 +159,14 @@ mod tests {
         assert!(parse("").unwrap().is_empty());
         let one = parse("frontend\tvue\t3.5.47\tMIT\n").unwrap();
         assert_eq!(one[0].group, "frontend");
+        assert_eq!(one[0].source, "");
+        let sourced =
+            parse("runtime\tWine\t11.21\tLGPL-2.1-or-later\thttps://example.org/wine\n").unwrap();
+        assert_eq!(sourced[0].source, "https://example.org/wine");
         for bad in [
             "yal\tyal\t0.1.0\n",
-            "yal\tyal\t0.1.0\tMIT\textra\n",
+            "yal\tyal\t0.1.0\tMIT\tsource\textra\n",
+            "yal\tyal\t0.1.0\tMIT\t\n",
             "yal\t\t0.1.0\tMIT\n",
             "yal\tyal\t0.1.0\t \n",
             "yal\tyal\t0.1.0\tMIT\n\n",

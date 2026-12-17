@@ -19,11 +19,12 @@ const STOPPED = statusLine({
 })
 
 const ABOUT = [
-  '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=4 texts=usr/share/yal/licences',
+  '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=5 texts=usr/share/yal/licences',
   '@@component group=yal name=yal version=0.1.0 licence=MIT',
   '@@component group=window name=tauri version=2.11.6 licence="Apache-2.0 OR MIT"',
   '@@component group=frontend name=vue version=3.5.47 licence=MIT',
   '@@component group=library name=libgtk-3-0 version=3.24.33-1ubuntu2.2 licence="LGPL-2+, LGPL-2.1+"',
+  '@@component group=runtime name=Wine version=11.21 licence=LGPL-2.1-or-later source="https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, built by https://github.com/Kron4ek/Wine-Builds/releases/tag/11.21"',
   'MIT License',
   '',
   'Copyright (c) 2026 yet-another-line contributors',
@@ -67,7 +68,7 @@ for (const language of LANGUAGES) {
         'Copyright (c) 2026 yet-another-line contributors',
       )
       await expect(about.getByTestId('about-components-text')).toHaveText(
-        t('settings.about.listed', { count: '4', texts: 'usr/share/yal/licences' }),
+        t('settings.about.listed', { count: '5', texts: 'usr/share/yal/licences' }),
       )
       for (const [group, size] of [
         ['yal', '1'],
@@ -80,6 +81,19 @@ for (const language of LANGUAGES) {
         )
       }
       await expect(about.getByTestId('about-group-image')).toHaveCount(0)
+      // The full variant's Runtime, with where the source of its build is.
+      await expect(about.getByTestId('about-group-runtime')).toContainText(
+        t('settings.about.groups.runtime', { count: '1' }),
+      )
+      await about.getByTestId('about-group-runtime').click()
+      await expect(
+        about.getByTestId('about-group-runtime').getByTestId('about-component-source'),
+      ).toHaveText(
+        t('settings.about.source', {
+          source:
+            'https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, built by https://github.com/Kron4ek/Wine-Builds/releases/tag/11.21',
+        }),
+      )
       await about.getByTestId('about-group-library').click()
       const row = about.getByTestId('about-group-library').getByTestId('about-component')
       await expect(row).toHaveCount(1)

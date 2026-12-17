@@ -695,8 +695,10 @@
         "window": "ウィンドウのプログラム（{count}）",
         "frontend": "ウィンドウのページ（{count}）",
         "library": "ライブラリ（{count}）",
-        "image": "AppImage 自体の部品（{count}）"
-      }
+        "image": "AppImage 自体の部品（{count}）",
+        "runtime": "AppImage に入っているランタイム（{count}）"
+      },
+      "source": "ソース：{source}"
     }
   }
 }

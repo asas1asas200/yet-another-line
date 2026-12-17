@@ -21,13 +21,15 @@ const notice = noticeFor(props.adapter)
 const status = computed(() => props.status ?? {})
 
 /** The groups of the list, in its order. */
-const GROUPS = ['yal', 'window', 'frontend', 'library', 'image'] as const
+const GROUPS = ['yal', 'window', 'frontend', 'library', 'image', 'runtime'] as const
 
 interface Component {
   group: string
   name: string
   version: string
   licence: string
+  /** Where the source of its build is, when the list says. */
+  source: string
 }
 
 const about = reactive({
@@ -64,6 +66,7 @@ onMounted(async () => {
             name: get(record, 'name') ?? '',
             version: get(record, 'version') ?? '',
             licence: get(record, 'licence') ?? '',
+            source: get(record, 'source') ?? '',
           })
         }
       },
@@ -220,7 +223,16 @@ const groups = computed(() =>
               >
                 <td>{{ component.name }}</td>
                 <td>{{ component.version }}</td>
-                <td>{{ component.licence }}</td>
+                <td>
+                  {{ component.licence }}
+                  <div
+                    v-if="component.source"
+                    class="text-body-small"
+                    data-testid="about-component-source"
+                  >
+                    {{ t('settings.about.source', { source: component.source }) }}
+                  </div>
+                </td>
               </tr>
             </tbody>
           </v-table>
