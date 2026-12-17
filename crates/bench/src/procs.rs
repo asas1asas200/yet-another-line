@@ -5,7 +5,10 @@
 //! parent belongs, or when this process adopted it (it is a child subreaper, see
 //! [`adopt_orphans`]) and its working directory or one of its open files lies inside the Bench's
 //! directory. The last rule finds a process that cleared its environment and left its parent, as
-//! `env -i setsid sleep 300 &` does.
+//! `env -i setsid sleep 300 &` does. A child that still runs this process's own program is no
+//! member by that rule: forked and not yet running a program of its own, it holds this process's
+//! open files, and those may lie inside another Bench's directory, as a test's thread that starts
+//! a program while another's Bench ends would otherwise see it ended (its `install` was).
 //!
 //! Before a process is signalled it is pinned with a pidfd and its membership is checked again, so
 //! a process id that was reused in between is never signalled.
@@ -13,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::fd::OwnedFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -81,6 +84,17 @@ fn works_in(pid: u32, dir: &Path) -> bool {
     })
 }
 
+/// This process's own program, which a child it forks runs until it starts a program of its own.
+fn own_program() -> Option<PathBuf> {
+    fs::read_link("/proc/self/exe").ok()
+}
+
+/// Whether a process runs `own`, this process's program: a child that has not started a program
+/// of its own yet.
+fn runs_own_program(pid: u32, own: Option<&Path>) -> bool {
+    own.is_some_and(|own| fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == own))
+}
+
 fn all_processes() -> HashMap<u32, (u32, char)> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return HashMap::new();
@@ -95,13 +109,17 @@ fn all_processes() -> HashMap<u32, (u32, char)> {
 /// The live processes that belong to the Bench, other than this process.
 pub fn members(scope: Scope<'_>) -> Vec<u32> {
     let me = std::process::id();
+    let own = own_program();
     let table = all_processes();
     let live = |pid: &u32| *pid != me && table.get(pid).is_some_and(|(_, s)| running(*s));
     let mut found: HashSet<u32> = table
         .iter()
         .filter(|(pid, _)| live(pid))
         .filter(|(pid, (ppid, _))| {
-            carries(**pid, scope.marker) || (*ppid == me && works_in(**pid, scope.dir))
+            carries(**pid, scope.marker)
+                || (*ppid == me
+                    && !runs_own_program(**pid, own.as_deref())
+                    && works_in(**pid, scope.dir))
         })
         .map(|(pid, _)| *pid)
         .collect();
@@ -193,6 +211,66 @@ mod tests {
         assert_eq!(stop(&[pid], || vec![pid], GRACE), [pid]);
         child.wait().unwrap();
         assert!(!alive(pid));
+    }
+
+    #[test]
+    fn a_child_that_runs_this_program_still_is_no_member_by_where_it_works() {
+        let dir = std::env::temp_dir().join(format!("yb-procs-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let own = own_program();
+        assert!(runs_own_program(std::process::id(), own.as_deref()));
+        // A child that works inside the directory is a member once it runs a program of its own.
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .current_dir(&dir)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(!runs_own_program(pid, own.as_deref()));
+        let scope = Scope {
+            marker: b"YAL_BENCH_TEST=none",
+            dir: &dir,
+        };
+        assert!(members(scope).contains(&pid));
+        // This program run again, as a child that has only forked still runs it: working in the
+        // directory makes it no member.
+        let mut copy = Command::new(own.as_deref().unwrap())
+            .args([
+                "--exact",
+                "procs::tests::sleeps_when_asked",
+                "--test-threads",
+                "1",
+            ])
+            .env(SLEEP_ASKED, "1")
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let copy_pid = copy.id();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !runs_own_program(copy_pid, own.as_deref()) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let seen = members(scope);
+        let copy_alive = alive(copy_pid);
+        for process in [&mut child, &mut copy] {
+            let _ = process.kill();
+            process.wait().unwrap();
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(copy_alive);
+        assert!(!seen.contains(&copy_pid), "{seen:?}");
+    }
+
+    /// Set for the run of this program that the test above starts.
+    const SLEEP_ASKED: &str = "YAL_BENCH_PROCS_SLEEP";
+
+    /// Sleeps when the test above runs this program again, and does nothing otherwise.
+    #[test]
+    fn sleeps_when_asked() {
+        if std::env::var_os(SLEEP_ASKED).is_some() {
+            std::thread::sleep(Duration::from_secs(30));
+        }
     }
 
     #[test]
