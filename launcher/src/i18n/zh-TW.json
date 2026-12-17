@@ -704,7 +704,7 @@
         "frontend": "視窗的頁面（{count}）",
         "library": "函式庫（{count}）",
         "image": "AppImage 本身的部分（{count}）",
-        "runtime": "AppImage 內附的執行環境（{count}）"
+        "runtime": "AppImage 內附的 Wine（{count}）"
       },
       "source": "原始碼：{source}"
     }

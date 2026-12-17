@@ -1,0 +1,103 @@
+Implement NtQueryInformationProcess(ProcessImageFileMapping), information class 44: the caller
+passes a file handle, and the call succeeds only when that file is the target process's main image
+(the same file on disk, by device and inode), else it fails with STATUS_UNSUCCESSFUL.
+
+LINE authenticates the helper processes that connect to its named pipes (its updater, its call
+plug-in) with this query; without it Wine turns them away and a call never starts (ADR 0009,
+tickets 40 and 41). yal builds only ntdll.so from this patch (its unix side). A 32-bit caller in
+Wine's new WoW64 mode would also need the class in wow64's thunks, which this patch leaves out:
+LINE's calls did not need it (ticket 40).
+
+Against Wine 11.21 (dlls/ntdll/unix/process.c).
+
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -34,6 +34,7 @@
+ #include <string.h>
+ #include <time.h>
+ #include <sys/socket.h>
++#include <sys/stat.h>
+ #include <sys/time.h>
+ #ifdef HAVE_SYS_TIMES_H
+ # include <sys/times.h>
+@@ -1082,6 +1083,67 @@
+         ret = STATUS_INVALID_INFO_CLASS; \
+         break
+ 
++/***********************************************************************
++ *           is_process_image_file
++ *
++ * Check whether a file handle refers to the main image file of a process.
++ */
++static NTSTATUS is_process_image_file( HANDLE process, HANDLE file )
++{
++    UNICODE_STRING nt_name, true_nt_name = { 0 };
++    OBJECT_ATTRIBUTES attr;
++    struct stat image_st, file_st;
++    char *unix_name = NULL;
++    WCHAR *buffer;
++    ULONG size = 1024 * sizeof(WCHAR);
++    int fd, needs_close;
++    NTSTATUS status;
++
++    for (;;)
++    {
++        if (!(buffer = malloc( size ))) return STATUS_NO_MEMORY;
++        SERVER_START_REQ( get_process_image_name )
++        {
++            req->handle = wine_server_obj_handle( process );
++            wine_server_set_reply( req, buffer, size );
++            status = wine_server_call( req );
++            size = reply->len;
++        }
++        SERVER_END_REQ;
++        if (status != STATUS_BUFFER_TOO_SMALL) break;
++        free( buffer );
++    }
++    if (status)
++    {
++        free( buffer );
++        return status;
++    }
++
++    if ((status = server_get_unix_fd( file, 0, &fd, &needs_close, NULL, NULL )))
++    {
++        free( buffer );
++        return status;
++    }
++    if (fstat( fd, &file_st )) status = errno_to_status( errno );
++    if (needs_close) close( fd );
++
++    if (!status)
++    {
++        nt_name.Buffer = buffer;
++        nt_name.Length = nt_name.MaximumLength = size;
++        InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++        if (get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ) ||
++            stat( unix_name, &image_st ) ||
++            image_st.st_dev != file_st.st_dev || image_st.st_ino != file_st.st_ino)
++            status = STATUS_UNSUCCESSFUL;
++        free( unix_name );
++        free( true_nt_name.Buffer );
++    }
++    free( buffer );
++    return status;
++}
++
++
+ /**********************************************************************
+  *           NtQueryInformationProcess  (NTDLL.@)
+  */
+@@ -1470,6 +1532,12 @@
+         SERVER_END_REQ;
+         break;
+ 
++    case ProcessImageFileMapping:
++        if (size != sizeof(HANDLE)) ret = STATUS_INFO_LENGTH_MISMATCH;
++        else if (!info) ret = STATUS_ACCESS_VIOLATION;
++        else ret = is_process_image_file( handle, *(HANDLE *)info );
++        break;
++
+     case ProcessExecuteFlags:
+         len = sizeof(ULONG);
+         if (size != len)

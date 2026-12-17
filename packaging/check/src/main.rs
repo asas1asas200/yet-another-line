@@ -25,7 +25,7 @@ use std::process::ExitCode;
 use package::{appdir, inputs, runtime};
 
 const USAGE: &str = "usage: yal-package inputs CHECKOUT | appdir APPDIR [--forbid PATH]... \
-                     | excludes | host-libraries APPDIR | runtime CHECKOUT";
+                     | excludes | host-libraries APPDIR | runtime CHECKOUT | overlay CHECKOUT";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,6 +67,37 @@ fn main() -> ExitCode {
                         pin.size,
                         pin.file_name()
                     );
+                    ExitCode::SUCCESS
+                }
+                Err(why) => {
+                    eprintln!("yal-package: {why}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        ["overlay", checkout] => {
+            // The overlay of each Runtime the manifest names that yal patches (ADR 0009), for the
+            // build to fetch its source and check what each image carries: `source ID URL SHA256`,
+            // then `file ID PATH SHA256 SIZE` for each of its files.
+            let path = Path::new(checkout).join(runtime::MANIFEST);
+            match std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))
+                .and_then(|text| runtime::runtimes(&text))
+            {
+                Ok((_, pins)) => {
+                    for pin in pins {
+                        let Some(overlay) = pin.overlay else {
+                            continue;
+                        };
+                        let id = pin.id;
+                        println!(
+                            "source\t{id}\t{}\t{}",
+                            overlay.source, overlay.source_sha256
+                        );
+                        for (file, sha256, size) in overlay.files {
+                            println!("file\t{id}\t{file}\t{sha256}\t{size}");
+                        }
+                    }
                     ExitCode::SUCCESS
                 }
                 Err(why) => {

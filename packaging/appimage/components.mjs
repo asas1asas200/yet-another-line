@@ -28,6 +28,10 @@ import path from 'node:path'
 export const OUT = 'usr/share/yal'
 /** Where the full variant carries the Runtime's archive, inside the AppDir. */
 export const CARRIED = 'usr/share/yal/runtimes'
+/** Where each image carries yal's overlay of a Runtime, under the Runtime's id (ADR 0009). */
+export const OVERLAY = 'usr/share/yal/runtime-overlay'
+/** Where yal's source keeps the patches its overlays are built with. */
+export const PATCHES = 'packaging/runtime/patches'
 /** The groups, in the order the list names them; `runtime` is the full variant's alone. */
 export const GROUPS = ['yal', 'window', 'frontend', 'library', 'image', 'runtime']
 
@@ -264,7 +268,45 @@ export function components({
     else for (const file of filesOf(libs)) put(path.join(to, 'libs', file), fs.readFileSync(path.join(libs, file)))
   }
 
-  const required = GROUPS.filter((group) => group !== 'runtime' || carried.length > 0)
+  // yal's overlay of a Runtime (ADR 0009), which both variants carry: Wine's files built from that
+  // release's source with yal's patches, under Wine's licence and with Wine's texts.
+  let overlaid = []
+  try {
+    overlaid = fs.readdirSync(path.join(appdir, OVERLAY))
+  } catch {
+    overlaid = []
+  }
+  for (const id of overlaid) {
+    const entry = runtimes.find((e) => e.id === id)
+    if (!entry?.overlay_source) {
+      problems.push(`${OVERLAY}/${id}: no Runtime of the manifest has this overlay`)
+      continue
+    }
+    // Each Wine release's patches are its own, kept in a folder named for the release.
+    const patchDir = `${PATCHES}/${entry.wine}`
+    const patches = path.join(checkout, patchDir)
+    if (!fs.existsSync(patches) || !fs.readdirSync(patches).some((f) => f.endsWith('.patch'))) {
+      problems.push(`${id}: an overlay whose patches yal's source does not keep in ${patchDir}`)
+      continue
+    }
+    add(
+      'runtime',
+      'Wine (ntdll, patched by yal)',
+      entry.wine,
+      'LGPL-2.1-or-later',
+      `${entry.overlay_source}, with the patches in ${patchDir} of yal's source`,
+    )
+    const version = path.join(kept, 'wine-version')
+    const keptFor = fs.existsSync(version) ? fs.readFileSync(version, 'utf8').trim() : ''
+    if (keptFor !== entry.wine)
+      problems.push(`Wine: the texts kept are Wine ${keptFor || '?'}'s, the overlay is ${entry.wine}'s`)
+    const to = path.join(out, 'licences/runtime', `wine-${entry.wine}`)
+    for (const name of ['LICENSE', 'COPYING.LIB']) needed('Wine', path.join(kept, name), path.join(to, name))
+  }
+
+  const required = GROUPS.filter(
+    (group) => group !== 'runtime' || carried.length > 0 || overlaid.length > 0,
+  )
   for (const group of required) {
     if (!listed.some((c) => c.group === group)) problems.push(`no component of ${group} is listed`)
   }
@@ -285,10 +327,16 @@ export const MANIFEST = 'crates/yal/src/runtime/manifest.toml'
  */
 export function runtimesOf(text) {
   const entries = []
+  // A `[[runtime.overlay]]` line begins a file of the Runtime's overlay, whose fields are not the
+  // Runtime's own.
+  let inOverlay = false
   for (const raw of text.split('\n')) {
     const line = raw.trim()
-    if (line === '[[runtime]]') entries.push({})
-    else if (entries.length > 0 && !line.startsWith('#') && line.includes('=')) {
+    if (line === '[[runtime]]') {
+      entries.push({})
+      inOverlay = false
+    } else if (line === '[[runtime.overlay]]') inOverlay = true
+    else if (entries.length > 0 && !inOverlay && !line.startsWith('#') && line.includes('=')) {
       const [key, ...rest] = line.split('=')
       entries[entries.length - 1][key.trim()] = rest.join('=').trim().replace(/^"|"$/g, '')
     }

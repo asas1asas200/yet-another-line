@@ -704,7 +704,7 @@
         "frontend": "ウィンドウのページ（{count}）",
         "library": "ライブラリ（{count}）",
         "image": "AppImage 自体の部品（{count}）",
-        "runtime": "AppImage に入っているランタイム（{count}）"
+        "runtime": "AppImage に入っている Wine（{count}）"
       },
       "source": "ソース：{source}"
     }

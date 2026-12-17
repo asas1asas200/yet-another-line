@@ -2,11 +2,12 @@
 //! build fetches nothing of LINE's). The build fetches in one step and builds in another that has
 //! no network at all, so what it fetches is what these name: the crates of `Cargo.lock` and the
 //! packages of `launcher/package-lock.json`, from their registries; the archive of the Runtime the
-//! manifest recommends, which the full AppImage carries; the addresses the build
-//! container's Dockerfile and the script that makes its base image download from; the image that
-//! script pulls; and what the tools they run fetch without naming it, Ubuntu's archive for
-//! `apt-get` and Rust's downloads for rustup. Files that would send Cargo or npm elsewhere are read
-//! as well when the checkout has them.
+//! manifest recommends, which the full AppImage carries, and the Wine source each overlay of yal's
+//! is built from (ADR 0009); the addresses the build container's Dockerfile, the overlay's and
+//! the scripts that make them download from; the images those scripts pull and those Dockerfiles
+//! build on; and what the tools they run fetch without naming it, Ubuntu's archive for `apt-get`
+//! and Rust's downloads for rustup. Files that would send Cargo or npm elsewhere are read as well
+//! when the checkout has them.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -15,12 +16,14 @@ use std::io;
 use std::path::Path;
 
 /// The files that name what the build fetches, relative to the checkout.
-pub const SOURCES: [&str; 5] = [
+pub const SOURCES: [&str; 7] = [
     "Cargo.lock",
     "launcher/package-lock.json",
     crate::runtime::MANIFEST,
     "container/Dockerfile",
     "scripts/build-container",
+    "packaging/runtime/overlay.Dockerfile",
+    "scripts/build-runtime-overlay",
 ];
 
 /// Files that would make Cargo or npm fetch from another place, such as another registry, read
@@ -33,11 +36,14 @@ pub const REDIRECTS: [&str; 4] = [
 ];
 
 /// The places the build may fetch from, each the start of every address fetched there: Ubuntu's
-/// archive and image, Rust's and Node.js's downloads, the repositories of the AppImage tools, the
-/// releases of the Runtime builds yal pins (ADR 0005), and the crate and npm registries.
+/// archive, its snapshots, which the overlay's container installs from, and its image, Rust's and
+/// Node.js's downloads, the repositories of the AppImage tools, the releases of the Runtime builds
+/// yal pins (ADR 0005), Wine's source releases, which yal's overlay is built from (ADR 0009), and
+/// the crate and npm registries.
 pub const ALLOWED: &[&str] = &[
     "http://archive.ubuntu.com/ubuntu",
     "http://security.ubuntu.com/ubuntu",
+    "https://snapshot.ubuntu.com/ubuntu",
     "docker.io/library/ubuntu",
     "https://sh.rustup.rs",
     "https://static.rust-lang.org",
@@ -47,6 +53,7 @@ pub const ALLOWED: &[&str] = &[
     "https://github.com/AppImage/appimagetool",
     "https://github.com/AppImage/type2-runtime",
     "https://github.com/Kron4ek/Wine-Builds/releases/download",
+    "https://dl.winehq.org/wine/source",
     "https://index.crates.io",
     "https://static.crates.io",
     "https://registry.npmjs.org",
@@ -206,20 +213,33 @@ fn addresses(text: &str) -> Vec<&str> {
     found
 }
 
-/// The images `docker pull` lines in `text` pull, as `docker.io/library/NAME:TAG` for Docker's
-/// official images.
+/// An image's name as Docker Hub places it: `docker.io/library/NAME:TAG` for Docker's official
+/// images, `docker.io/OWNER/NAME:TAG` for others.
+fn on_docker_hub(image: &str) -> String {
+    if image.contains('/') {
+        format!("docker.io/{image}")
+    } else {
+        format!("docker.io/library/{image}")
+    }
+}
+
+/// The images `docker pull` lines in `text` pull.
 fn pulled_images(text: &str) -> Vec<String> {
     text.split("docker pull ")
         .skip(1)
         .filter_map(|rest| rest.split_whitespace().next())
-        .map(|image| {
-            let image = image.trim_end_matches([';', ')']);
-            if image.contains('/') {
-                format!("docker.io/{image}")
-            } else {
-                format!("docker.io/library/{image}")
-            }
-        })
+        .map(|image| on_docker_hub(image.trim_end_matches([';', ')'])))
+        .collect()
+}
+
+/// The images the `FROM` lines of a Dockerfile `text` build on, which `docker build` pulls; but
+/// the build's own images, whose names start with `yal-`, which its scripts make and nothing pulls.
+fn base_images(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("FROM "))
+        .filter_map(|rest| rest.split_whitespace().find(|word| !word.starts_with("--")))
+        .filter(|image| !image.starts_with("yal-"))
+        .map(on_docker_hub)
         .collect()
 }
 
@@ -259,12 +279,13 @@ fn script(text: &str, source: &'static str, inputs: &mut Inputs) {
     for url in addresses(text) {
         inputs.add(url, source);
     }
-    for image in pulled_images(text) {
+    for image in pulled_images(text).into_iter().chain(base_images(text)) {
         inputs.add(&image, source);
     }
     // What the tools fetch without the file naming it: apt-get from the archive and its
-    // security updates the Ubuntu image's sources name, and rustup its toolchains.
-    if text.contains("apt-get install") {
+    // security updates the Ubuntu image's sources name, unless the file names a snapshot of the
+    // archive for it, and rustup its toolchains.
+    if text.contains("apt-get install") && !text.contains("snapshot.ubuntu.com") {
         inputs.add("http://archive.ubuntu.com/ubuntu", source);
         inputs.add("http://security.ubuntu.com/ubuntu", source);
     }
@@ -282,9 +303,14 @@ pub fn read(checkout: &Path) -> io::Result<Inputs> {
             "Cargo.lock" => cargo_lock(&text, &mut inputs),
             "launcher/package-lock.json" => package_lock(&text, &mut inputs),
             crate::runtime::MANIFEST => {
+                let (_, pins) = crate::runtime::runtimes(&text)
+                    .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
                 let pin = crate::runtime::recommended(&text)
                     .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
                 inputs.add(&pin.url, crate::runtime::MANIFEST);
+                for overlay in pins.iter().filter_map(|pin| pin.overlay.as_ref()) {
+                    inputs.add(&overlay.source, crate::runtime::MANIFEST);
+                }
             }
             _ => script(&text, source, &mut inputs),
         }
@@ -382,6 +408,11 @@ mod tests {
             (
                 "scripts/build-container",
                 "MIRROR=${UBUNTU_MIRROR:-http://archive.ubuntu.com/ubuntu}",
+            ),
+            ("packaging/runtime/overlay.Dockerfile", "# no image yet\n"),
+            (
+                "scripts/build-runtime-overlay",
+                "docker build -f overlay.Dockerfile .\n",
             ),
         ] {
             let path = dir.path().join(path);
@@ -494,6 +525,61 @@ mod tests {
         assert!(inputs.to_string().contains(
             "https://desktop.line-scdn.net/x: 1 from container/Dockerfile (LINE's: refused)"
         ));
+    }
+
+    /// The overlay's container is built on the image its Dockerfile names and installs from
+    /// Ubuntu's archive, and its source comes from Wine's releases; the build's own images are not
+    /// fetched, and another base image is refused.
+    #[test]
+    fn the_overlays_image_and_source_are_counted() {
+        let dir = checkout(CARGO, NPM, DOCKER);
+        let sha = "a".repeat(64);
+        fs::write(
+            dir.path().join(crate::runtime::MANIFEST),
+            format!(
+                "{MANIFEST}overlay_source = \"https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz\"\n\
+                 overlay_source_sha256 = \"{sha}\"\n\n[[runtime.overlay]]\npath = \"lib/x.so\"\n\
+                 sha256 = \"{sha}\"\nsize = 1\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("packaging/runtime/overlay.Dockerfile"),
+            "FROM ubuntu:22.04@sha256:0123\n\
+             RUN echo deb https://snapshot.ubuntu.com/ubuntu/20261215T000000Z jammy main \
+             >/etc/apt/sources.list && apt-get install -y gcc\n",
+        )
+        .unwrap();
+        let inputs = read(dir.path()).unwrap();
+        assert_eq!(inputs.refused(), Vec::<&str>::new(), "{inputs}");
+        for place in [
+            "docker.io/library/ubuntu",
+            "https://dl.winehq.org/wine/source",
+            "https://snapshot.ubuntu.com/ubuntu",
+        ] {
+            assert!(inputs.places.contains_key(place), "{place}: {inputs}");
+        }
+        // apt-get installs from the snapshot that file names, not from the archive.
+        let archive = &inputs.places["http://archive.ubuntu.com/ubuntu"];
+        assert!(
+            !archive
+                .counts
+                .contains_key("packaging/runtime/overlay.Dockerfile"),
+            "{inputs}"
+        );
+        assert_eq!(
+            base_images("FROM yal-base:22.04\nFROM --platform=linux/amd64 someone/image:1\n"),
+            ["docker.io/someone/image:1"]
+        );
+        fs::write(
+            dir.path().join("packaging/runtime/overlay.Dockerfile"),
+            "FROM someone/toolchain:1\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read(dir.path()).unwrap().refused(),
+            ["docker.io/someone/toolchain:1"]
+        );
     }
 
     /// The checkout's own build: what it fetches is allowed, and none of it is LINE's.

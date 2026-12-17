@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Builds the overlays yal puts on the Runtimes it patches (ADR 0009, docs/runtime.md). For each
+# Runtime of the manifest that names an overlay: Wine's ntdll.so from that Wine release's source,
+# with that release's patches in packaging/runtime/patches/<release>/, in a container with the
+# oldest supported
+# distribution's C library (packaging/runtime/overlay.Dockerfile), stripped, into OUT/<id>/ at the
+# path the manifest names, the layout YAL_RUNTIME_OVERLAY and the AppImage's
+# usr/share/yal/runtime-overlay have. An overlay whose files in OUT are already the ones the
+# manifest pins is kept. What was built is checked against the manifest: a file that is not the one
+# it pins fails the build. Each file is printed as the manifest names it, `path= sha256= size=`, so
+# that a new overlay's entry is written from what this prints.
+#
+#   scripts/build-runtime-overlay [OUT]    OUT is target/runtime-overlay unless named
+#
+# The source comes from YAL_TEST_ASSETS, else test-assets in Cargo's target directory, where
+# scripts/fetch-test-assets puts it. Docker is all the Host needs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+IMAGE=yal-runtime-overlay:22.04
+
+if [ "${1:-}" = --here ]; then
+    # Inside the container: the source at /assets, the checkout at /src, the overlay to /out.
+    : "${WINE:?the Wine release}" "${SOURCE_FILE:?the file of the source}"
+    # One fixed path, so that two builds compile the same names.
+    work=/tmp/overlay
+    rm -rf "$work"
+    mkdir -p "$work"
+    tar -xJf "/assets/$SOURCE_FILE" -C "$work"
+    cd "$work/wine-$WINE"
+    patches=(/src/packaging/runtime/patches/"$WINE"/*.patch)
+    if [ ! -f "${patches[0]}" ]; then
+        echo "no patches for Wine $WINE in packaging/runtime/patches/$WINE" >&2
+        exit 1
+    fi
+    for patch in "${patches[@]}"; do
+        patch -p1 --quiet --forward <"$patch"
+    done
+    # The pinned build's own prefix, so that the paths Wine keeps in the library are its.
+    if ! ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
+        --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
+        --without-x --without-freetype --without-wayland --without-alsa --without-pulse \
+        --without-gstreamer --without-vulkan --without-opengl --without-cups --without-dbus \
+        --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
+        --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
+        --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1; then
+        tail -n 40 "$work/configure.log" >&2
+        exit 1
+    fi
+    if ! make -j"$(nproc)" dlls/ntdll/ntdll.so >"$work/make.log" 2>&1; then
+        tail -n 40 "$work/make.log" >&2
+        exit 1
+    fi
+    mkdir -p /out/lib/wine/x86_64-unix
+    strip --strip-unneeded -o /out/lib/wine/x86_64-unix/ntdll.so dlls/ntdll/ntdll.so
+    exit 0
+fi
+
+ROOT=$PWD
+OUT=$(realpath -m "${1:-target/runtime-overlay}")
+ASSETS=${YAL_TEST_ASSETS:-${CARGO_TARGET_DIR:-$ROOT/target}/test-assets}
+# One line for each Runtime with an overlay, `runtime ID WINE SOURCE SHA256`, and one for each file
+# of its overlay, `file ID PATH SHA256 SIZE`, from the manifest's `key = value` lines.
+listing=$(awk '
+    function flush(  i) {
+        if (id != "" && src != "") print "runtime", id, wine, src, sum
+        for (i = 1; i <= n; i++) print "file", id, path[i], sha[i], size[i]
+        id = wine = src = sum = ""; n = 0; inside = 0
+    }
+    /^\[\[runtime\]\]/ { flush(); next }
+    /^\[\[runtime\.overlay\]\]/ { inside = 1; n++; next }
+    match($0, /^[a-z0-9_]+ = /) {
+        key = substr($0, 1, RLENGTH - 3); value = substr($0, RLENGTH + 1); gsub(/"/, "", value)
+        if (inside) {
+            if (key == "path") path[n] = value
+            else if (key == "sha256") sha[n] = value
+            else if (key == "size") size[n] = value
+        }
+        else if (key == "id") id = value
+        else if (key == "wine") wine = value
+        else if (key == "overlay_source") src = value
+        else if (key == "overlay_source_sha256") sum = value
+    }
+    END { flush() }' crates/yal/src/runtime/manifest.toml)
+
+# Whether every file the manifest pins for ID is in DIR as it pins it.
+pinned_files_there() {
+    local id=$1 dir=$2 kind file_id path sha size
+    while read -r kind file_id path sha size; do
+        [ "$kind" = file ] && [ "$file_id" = "$id" ] || continue
+        [ -f "$dir/$path" ] && [ "$(stat -c %s "$dir/$path")" = "$size" ] &&
+            echo "$sha  $dir/$path" | sha256sum -c --status || return 1
+    done <<<"$listing"
+}
+
+failed=0
+while read -r kind id wine source sum; do
+    [ "$kind" = runtime ] || continue
+    dir=$OUT/$id
+    if pinned_files_there "$id" "$dir"; then
+        echo "The overlay of $id in $dir is the one the manifest pins."
+        continue
+    fi
+    tarball=$ASSETS/${source##*/}
+    if ! echo "$sum  $tarball" | sha256sum -c --status 2>/dev/null; then
+        echo "$tarball is missing or not the source the manifest pins: run" \
+            "scripts/fetch-test-assets" >&2
+        exit 1
+    fi
+    recipe=$(sha256sum packaging/runtime/overlay.Dockerfile | cut -d' ' -f1)
+    have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" 2>/dev/null ||
+        true)
+    if [ "$have" != "$recipe" ]; then
+        docker build -q --label "yal.recipe=$recipe" -t "$IMAGE" \
+            -f packaging/runtime/overlay.Dockerfile packaging/runtime >/dev/null
+    fi
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    echo "Building the overlay of $id from ${source##*/}"
+    # The compile has no network: what it uses was fetched and checked before.
+    docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e WINE="$wine" \
+        -e SOURCE_FILE="${source##*/}" -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" -v "$dir:/out" \
+        -w /src "$IMAGE" bash scripts/build-runtime-overlay --here </dev/null
+    # What was built, as the manifest names it, and whether it is what the manifest pins.
+    (cd "$dir" && find . -type f | LC_ALL=C sort) | while read -r file; do
+        file=${file#./}
+        echo "path=$file sha256=$(sha256sum "$dir/$file" | cut -d' ' -f1)" \
+            "size=$(stat -c %s "$dir/$file")"
+    done
+    if ! pinned_files_there "$id" "$dir"; then
+        echo "The overlay of $id built here is not the one the manifest pins." >&2
+        failed=1
+    fi
+    pinned=$(awk -v id="$id" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | LC_ALL=C sort)
+    built=$(cd "$dir" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+    if [ "$pinned" != "$built" ]; then
+        echo "The overlay of $id has other files than the manifest names." >&2
+        failed=1
+    fi
+done <<<"$listing"
+exit "$failed"

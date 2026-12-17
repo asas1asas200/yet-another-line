@@ -1,8 +1,8 @@
 # The AppImage
 
 yal ships as an AppImage for x86_64 in two variants, built together from one checkout. Both carry
-`yal`, built statically with musl, and the Launcher window with the GTK and WebKit libraries it
-needs. `yal-VERSION-x86_64.AppImage` downloads the Runtime the first time a user installs
+`yal`, built statically with musl, the Launcher window with the GTK and WebKit libraries it
+needs, and yal's overlay of each Runtime it patches (`docs/runtime.md`, ADR 0009). `yal-VERSION-x86_64.AppImage` downloads the Runtime the first time a user installs
 (`docs/runtime.md`); the full variant, `yal-VERSION-full-x86_64.AppImage`, for slow or metered
 connections, carries the recommended Runtime's archive as well, and unpacks it from itself into the
 data folder instead. Everything else is the same.
@@ -29,22 +29,30 @@ The build runs in two containers.
 1. **Fetching.** `packaging/check` (`yal-package inputs`) reads where the build fetches from: the
    crates of `Cargo.lock`, the npm packages of `launcher/package-lock.json`, the archive of the
    Runtime the manifest recommends (`crates/yal/src/runtime/manifest.toml`), which the full
-   variant carries, the addresses, the pulled image and the tools' own downloads of
-   `container/Dockerfile` and `scripts/build-container`, and any file that would send Cargo or npm
-   elsewhere (`.cargo/config`, `.npmrc`). Every address must be at a place it allows: Ubuntu's
-   archive and image, Rust's and Node.js's downloads, the repositories of the four AppImage tools
-   and the releases of Kron4ek's Wine builds on GitHub, and the crate and npm registries. None may
-   be LINE's. The check needs the build container to run, so the
+   variant carries, and the Wine source of each overlay, the addresses, the pulled images, the
+   images built on and the tools' own downloads of `container/Dockerfile`,
+   `scripts/build-container`, `packaging/runtime/overlay.Dockerfile` and
+   `scripts/build-runtime-overlay`, and any file that would send Cargo or npm elsewhere
+   (`.cargo/config`, `.npmrc`). Every address must be at a place it allows: Ubuntu's archive, its
+   snapshots and its image, Rust's and Node.js's downloads, the repositories of the four AppImage
+   tools, the releases of Kron4ek's Wine builds on GitHub and Wine's source releases at WineHQ, and
+   the crate and npm registries. None may be LINE's. The check needs the build container to run, so the
    container's own downloads come first; they are pinned, each checked against its checksum, and
    named in the files the check reads, and a refused place fails the build before any crate or
    package is fetched and before any image is made. Then the crates and packages are fetched,
-   npm's without running any package's scripts, and the Runtime's archive, kept in
-   `target/appimage-cache/runtime/` between builds and checked against the manifest's SHA-256
-   whether it was downloaded or kept. The places and what each gave are written beside
-   the image (`*.inputs.txt`): the build fetches nothing of LINE's.
+   npm's without running any package's scripts, and the Runtime's archive and each overlay's
+   source, kept in `target/appimage-cache/runtime/` between builds and checked against the
+   manifest's SHA-256 whether they were downloaded or kept. The places and what each gave are
+   written beside the image (`*.inputs.txt`): the build fetches nothing of LINE's.
+
+   Between the two containers, the commit's own `scripts/build-runtime-overlay` builds each overlay
+   again from the source just fetched, in its own container, which installs its toolchain from
+   Ubuntu's snapshot of one day; the build fails unless every file is the one the manifest pins.
 2. **Building**, in a container without any network, which the script checks: the frontend, `yal`
    and the Launcher window are compiled, linuxdeploy gathers the window's libraries into an
-   AppDir, the full variant's AppDir is the same with the Runtime's archive in
+   AppDir, each overlay's files go into `usr/share/yal/runtime-overlay/<id>/` at their paths in
+   the Runtime, checked against the manifest, the full variant's AppDir is the same with the
+   Runtime's archive in
    `usr/share/yal/runtimes/`, checked against the manifest's SHA-256 again, the list of what each
    AppDir carries is made with its licence texts (below), and for each variant `yal-package
    appdir` checks the AppDir, appimagetool makes the image, and the image must report the version
@@ -82,7 +90,7 @@ tabs. `packaging/appimage/components.mjs` makes it from the build's own data:
 | `frontend` | The npm packages whose code the window's page holds | The frontend's build, which lists the packages of the modules its bundle was made of, and of the helpers Vite puts in it, into `dist-packages.json` (`launcher/bundled-packages.ts`); a module of no known package stops the build |
 | `library` | Ubuntu's packages whose files linuxdeploy and the GTK plugin gathered | dpkg's records in the build container: of the files a package installed under the name of a file of the AppDir, those that are that file, by its bytes, or by its build ID for a program or library, whose library path linuxdeploy changes; then the one at the same path, else the one that shares the most of its path. Its version, and the licences its copyright file names, or a pointer to the file when it is not machine-readable |
 | `image` | The AppImage runtime appimagetool puts in front of the image, and the GTK plugin's hook | The versions `container/Dockerfile` pins |
-| `runtime` | The full variant's alone: Wine, as the Runtime it carries | The manifest's entry for the archive, by its file name; its licence (LGPL-2.1-or-later, with the libraries its source bundles under their own terms), and where the source of that build is: Wine's release at WineHQ and the release of the build on GitHub (a fifth field of its line). A build of patched Wine (Staging, TkG, Proton), whose source the list cannot name, fails the build |
+| `runtime` | Wine: in both variants, `Wine (ntdll, patched by yal)` for each overlay; in the full variant, also the Runtime it carries | For an overlay, the manifest's entry of its Runtime, by the folder's name; its licence (LGPL-2.1-or-later), and its source: the Wine release's at WineHQ, with that release's patches in `packaging/runtime/patches/<release>/` of yal's source, which must be there. For the carried archive, the manifest's entry, by its file name; its licence (LGPL-2.1-or-later, with the libraries its source bundles under their own terms), and where the source of that build is: Wine's release at WineHQ and the release of the build on GitHub. Either source is a fifth field of its line. A build of patched Wine (Staging, TkG, Proton), whose source the list cannot name, fails the build |
 
 The licence texts go into the image too, in `usr/share/yal/licences`: each crate's and package's
 licence files from its source, those of its REUSE folder included, or, for one whose source has
@@ -90,8 +98,9 @@ none, the standard text of each licence it names, kept in `packaging/appimage/li
 Rust's own for what a program built with it contains (`COPYRIGHT-library.html` and the standard
 library's licences); the AppImage runtime's, with the texts of the libraries linked into it, and the
 GTK plugin's, kept in `packaging/appimage/licences/` with where each came from; musl's, from the
-build container; and for the full variant Wine's and those of the libraries its source bundles,
-kept for the version the manifest pins, which the build checks
+build container; Wine's, for an overlay in both variants; and for the full variant those of the
+libraries Wine's source bundles too, all kept for the version the manifest pins, which the build
+checks
 (`packaging/appimage/licences/runtime/wine-version`). Every Ubuntu package's copyright file goes in `usr/share/doc`, where linuxdeploy
 puts those of the libraries it gathers. The build fails when a component names no licence or has no
 text, when a file of the AppDir is no package's file and not one of yal's own or a cache the GTK

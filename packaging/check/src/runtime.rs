@@ -1,7 +1,8 @@
 //! The Runtime the full AppImage carries (docs/appimage.md): the one the manifest recommends, read
 //! from `crates/yal/src/runtime/manifest.toml` line by line, as these checks have no dependency to
 //! read TOML with. The manifest's layout is yal's own: `key = value` lines, a `[[runtime]]` line
-//! before each Runtime's.
+//! before each Runtime's, and a `[[runtime.overlay]]` line before each file of its overlay
+//! (ADR 0009).
 
 /// The manifest, from the checkout.
 pub const MANIFEST: &str = "crates/yal/src/runtime/manifest.toml";
@@ -14,6 +15,21 @@ pub struct Pin {
     pub url: String,
     pub sha256: String,
     pub size: u64,
+    /// The files yal puts over the archive's, and the source they are built from.
+    pub overlay: Option<Overlay>,
+}
+
+/// A Runtime's overlay, as the build checks what it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overlay {
+    pub source: String,
+    pub source_sha256: String,
+    /// Each file: its path in the Runtime, its SHA-256 and its size.
+    pub files: Vec<(String, String, u64)>,
+}
+
+fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 impl Pin {
@@ -25,15 +41,38 @@ impl Pin {
 
 /// The Runtime the manifest `text` recommends.
 pub fn recommended(text: &str) -> Result<Pin, String> {
+    let (id, pins) = runtimes(text)?;
+    pins.into_iter()
+        .find(|pin| pin.id == id)
+        .ok_or_else(|| format!("the manifest names no Runtime {id}"))
+}
+
+/// Each line's key and value.
+type Fields = Vec<(String, String)>;
+
+/// Every Runtime the manifest `text` names, in its order, each checked, and the identifier of the
+/// one it recommends.
+pub fn runtimes(text: &str) -> Result<(String, Vec<Pin>), String> {
     let mut recommended = None;
-    let mut entries: Vec<Vec<(String, String)>> = Vec::new();
+    // Each Runtime's own fields, and those of each file of its overlay.
+    let mut entries: Vec<(Fields, Vec<Fields>)> = Vec::new();
+    let mut in_overlay = false;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         if line == "[[runtime]]" {
-            entries.push(Vec::new());
+            entries.push((Vec::new(), Vec::new()));
+            in_overlay = false;
+            continue;
+        }
+        if line == "[[runtime.overlay]]" {
+            let entry = entries
+                .last_mut()
+                .ok_or("an overlay file comes before any Runtime")?;
+            entry.1.push(Vec::new());
+            in_overlay = true;
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
@@ -44,16 +83,32 @@ pub fn recommended(text: &str) -> Result<Pin, String> {
             value.trim().trim_matches('"').to_owned(),
         );
         match entries.last_mut() {
-            Some(entry) => entry.push((key, value)),
+            Some((_, files)) if in_overlay => {
+                if let Some(file) = files.last_mut() {
+                    file.push((key, value));
+                }
+            }
+            Some((fields, _)) => fields.push((key, value)),
             None if key == "recommended" => recommended = Some(value),
             None => {}
         }
     }
     let id = recommended.ok_or("the manifest recommends no Runtime")?;
-    let entry = entries
+    let pins = entries
         .iter()
-        .find(|entry| entry.iter().any(|(k, v)| k == "id" && *v == id))
-        .ok_or_else(|| format!("the manifest names no Runtime {id}"))?;
+        .map(|(entry, files)| pin(entry, files))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, pins))
+}
+
+/// One Runtime, from its own fields and those of each file of its overlay.
+fn pin(entry: &[(String, String)], files: &[Fields]) -> Result<Pin, String> {
+    let id = entry
+        .iter()
+        .find(|(k, _)| k == "id")
+        .map(|(_, v)| v.clone())
+        .filter(|v| !v.is_empty())
+        .ok_or("a Runtime of the manifest has no id")?;
     let field = |name: &str| {
         entry
             .iter()
@@ -61,6 +116,52 @@ pub fn recommended(text: &str) -> Result<Pin, String> {
             .map(|(_, v)| v.clone())
             .filter(|v| !v.is_empty())
             .ok_or_else(|| format!("Runtime {id} has no {name}"))
+    };
+    let overlay = if files.is_empty() {
+        if entry.iter().any(|(k, _)| k.starts_with("overlay_source")) {
+            return Err(format!(
+                "Runtime {id}: an overlay source with no overlay file"
+            ));
+        }
+        None
+    } else {
+        let source = field("overlay_source")?;
+        let source_sha256 = field("overlay_source_sha256")?;
+        if !source.starts_with("https://") || !is_sha256(&source_sha256) {
+            return Err(format!(
+                "Runtime {id}: its overlay's source is no address and SHA-256"
+            ));
+        }
+        let mut list = Vec::new();
+        for file in files {
+            let value = |name: &str| {
+                file.iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone())
+                    .filter(|v| !v.is_empty())
+                    .ok_or_else(|| format!("Runtime {id}: an overlay file has no {name}"))
+            };
+            let (path, sha256) = (value("path")?, value("sha256")?);
+            let size = value("size")?.parse().map_err(|_| {
+                format!("Runtime {id}: the overlay's {path} has no number for a size")
+            })?;
+            // An absolute path's first part is empty.
+            if path
+                .split('/')
+                .any(|p| p.is_empty() || p == "." || p == "..")
+                || !is_sha256(&sha256)
+            {
+                return Err(format!(
+                    "Runtime {id}: the overlay's {path} is no path inside it and SHA-256"
+                ));
+            }
+            list.push((path, sha256, size));
+        }
+        Some(Overlay {
+            source,
+            source_sha256,
+            files: list,
+        })
     };
     let pin = Pin {
         wine: field("wine")?,
@@ -70,6 +171,7 @@ pub fn recommended(text: &str) -> Result<Pin, String> {
             .parse()
             .map_err(|_| format!("Runtime {id}: its size is no number"))?,
         id: id.clone(),
+        overlay,
     };
     if !pin.url.starts_with("https://") || pin.file_name().is_empty() {
         return Err(format!("Runtime {id}: {} is no archive's address", pin.url));
@@ -122,5 +224,44 @@ mod tests {
         assert!(
             recommended(&two.replace("https://example.org/x/", "http://example.org/x/")).is_err()
         );
+        assert_eq!(pin.overlay, None);
+    }
+
+    #[test]
+    fn an_overlay_is_read_with_its_source_and_checked() {
+        let (sha, src, file) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+        let text = format!(
+            "schema = 1\nrecommended = \"p\"\n\n[[runtime]]\nid = \"p\"\nwine = \"11.21\"\n\
+             url = \"https://example.org/w.tar.xz\"\nsha256 = \"{sha}\"\nsize = 5\n\
+             overlay_source = \"https://example.org/wine-11.21.tar.xz\"\noverlay_source_sha256 = \"{src}\"\n\n\
+             [[runtime.overlay]]\npath = \"lib/wine/x86_64-unix/ntdll.so\"\nsha256 = \"{file}\"\nsize = 9\n"
+        );
+        let pin = recommended(&text).unwrap();
+        assert_eq!(
+            (pin.sha256.as_str(), pin.size),
+            (sha.as_str(), 5),
+            "the overlay's fields are the Runtime's"
+        );
+        assert_eq!(
+            pin.overlay,
+            Some(Overlay {
+                source: "https://example.org/wine-11.21.tar.xz".into(),
+                source_sha256: src.clone(),
+                files: vec![("lib/wine/x86_64-unix/ntdll.so".into(), file.clone(), 9)],
+            })
+        );
+        for broken in [
+            text.replace("lib/wine/x86_64-unix/ntdll.so", "../ntdll.so"),
+            text.replace("lib/wine/x86_64-unix/ntdll.so", "/lib/ntdll.so"),
+            text.replace("lib/wine/x86_64-unix/ntdll.so", "lib/./ntdll.so"),
+            text.replace("size = 9", "size = nine"),
+            text.replace(&file, "short"),
+            text.replace("overlay_source = \"https://", "overlay_source = \"http://"),
+            text.replace(&format!("overlay_source_sha256 = \"{src}\"\n"), ""),
+            text.replace("[[runtime.overlay]]\n", "")
+                .replace("path = ", "x = "),
+        ] {
+            assert!(recommended(&broken).is_err(), "taken: {broken}");
+        }
     }
 }

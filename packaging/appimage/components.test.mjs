@@ -403,6 +403,61 @@ test('a carried archive the manifest does not name, or texts of another Wine, fa
   ])
 })
 
+test("an overlay of yal's is listed in either variant as Wine, with its texts and its source", () => {
+  // The manifest names a patched Runtime with its overlay, and yal's source keeps the patches.
+  const patched = (extra = {}) =>
+    setting({
+      apply({ appdir, checkout }) {
+        lay(appdir, { 'usr/share/yal/runtime-overlay/patched/lib/wine/x86_64-unix/ntdll.so': 'built' })
+        lay(checkout, {
+          'packaging/runtime/patches/11.21/0001-a.patch': 'a patch\n',
+          'crates/yal/src/runtime/manifest.toml':
+            'schema = 1\nrecommended = "patched"\n\n[[runtime]]\nid = "patched"\nwine = "11.21"\n' +
+            'url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"\n' +
+            'sha256 = "archive"\nsize = 3\n' +
+            'overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"\n' +
+            'overlay_source_sha256 = "source"\n\n[[runtime.overlay]]\n' +
+            'path = "lib/wine/x86_64-unix/ntdll.so"\nsha256 = "file"\nsize = 5\n',
+          ...extra,
+        })
+      },
+    })
+  const options = patched()
+  assert.deepEqual(components(options).problems, [])
+  assert.deepEqual(list(options.appdir).at(-1), [
+    'runtime',
+    'Wine (ntdll, patched by yal)',
+    '11.21',
+    'LGPL-2.1-or-later',
+    "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, with the patches in packaging/runtime/patches/11.21 of yal's source",
+  ])
+  const licences = path.join(options.appdir, 'usr/share/yal/licences/runtime/wine-11.21')
+  assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
+  assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')
+
+  // An overlay of no Runtime the manifest patches, one whose patches are not kept, and texts of
+  // another Wine each fail it.
+  const unnamed = setting({
+    apply({ appdir }) {
+      lay(appdir, { 'usr/share/yal/runtime-overlay/other/lib/x.so': 'built' })
+    },
+  })
+  assert.deepEqual(components(unnamed).problems, [
+    'usr/share/yal/runtime-overlay/other: no Runtime of the manifest has this overlay',
+    'no component of runtime is listed',
+  ])
+  const unkept = patched()
+  fs.rmSync(path.join(unkept.checkout, 'packaging/runtime/patches'), { recursive: true })
+  assert.deepEqual(components(unkept).problems, [
+    'patched: an overlay whose patches yal\'s source does not keep in packaging/runtime/patches/11.21',
+    'no component of runtime is listed',
+  ])
+  const older = patched({ 'packaging/appimage/licences/runtime/wine-version': '11.20\n' })
+  assert.deepEqual(components(older).problems, [
+    "Wine: the texts kept are Wine 11.20's, the overlay is 11.21's",
+  ])
+})
+
 test("the manifest names its Runtimes, and each build's source is found from its release", () => {
   const runtimes = runtimesOf(
     'recommended = "b"\n[[runtime]]\nid = "a"\nwine = "11.0"\nurl = "https://example.org/a.tar.xz"\n' +
@@ -415,6 +470,15 @@ test("the manifest names its Runtimes, and each build's source is found from its
   )
   // A comment is no field, even with an equals sign in it.
   assert.deepEqual(runtimes[0], { id: 'a', wine: '11.0', url: 'https://example.org/a.tar.xz' })
+  // An overlay's files are not the Runtime's fields; its source is.
+  const [patched] = runtimesOf(
+    'recommended = "p"\n[[runtime]]\nid = "p"\nwine = "11.21"\nurl = "https://example.org/p.tar.xz"\n' +
+      'sha256 = "archive"\noverlay_source = "https://example.org/wine-11.21.tar.xz"\n' +
+      '[[runtime.overlay]]\npath = "lib/x.so"\nsha256 = "file"\n',
+  )
+  assert.equal(patched.sha256, 'archive')
+  assert.equal(patched.path, undefined)
+  assert.equal(patched.overlay_source, 'https://example.org/wine-11.21.tar.xz')
   assert.equal(
     sourceOf(runtimes[0]),
     'https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz, from https://example.org/a.tar.xz',

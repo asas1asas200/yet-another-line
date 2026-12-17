@@ -70,6 +70,11 @@ Pulls from Docker Hub fail with `429 Too Many Requests`, and a public mirror ans
 exceeded`. Build an Ubuntu image locally with `debootstrap` and `docker import`; Ubuntu's archive
 is reachable. For other distributions, try another registry once per image and move on.
 
+The overlay of the pinned Runtime (ADR 0009) is built from an image pinned by digest, which no
+local import can be. Its files are the same wherever they are built: copy them from an AppImage
+(`usr/share/yal/runtime-overlay/`) into `runtime-overlay` in the test-asset folder, and
+`scripts/fetch-test-assets` keeps them, as they are the files the manifest pins.
+
 Builds inside a container download through the session's proxy, which re-signs TLS with its own
 certificate authority. Set `YAL_BUILD_EXTRA_CA` to the bundle that `SSL_CERT_FILE` names before
 `scripts/build-container` or `scripts/build-stand-in`; without it Cargo in the container fails with

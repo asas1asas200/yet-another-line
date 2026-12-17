@@ -16,10 +16,14 @@
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
 # allowed ones, none of LINE's), the build container's own downloads included, before it fetches
-# the crates and npm packages the lock files name. The second has no network at all: it builds
+# the crates and npm packages the lock files name, the recommended Runtime's archive and the Wine
+# source of each overlay yal puts on a Runtime it patches (ADR 0009). Between the two, the commit's
+# own scripts/build-runtime-overlay builds each overlay again from that source in its own container,
+# and fails unless it is the one the manifest pins. The second has no network at all: it builds
 # the frontend, yal (static, with musl) and the Launcher window, gathers the window's libraries
-# with linuxdeploy, makes the full variant's AppDir the same with the recommended Runtime's archive
-# (fetched in the first container and checked against the manifest's checksum in both), lists every
+# with linuxdeploy, puts the overlays in, checked against the manifest, makes the full variant's
+# AppDir the same with the recommended Runtime's archive (checked against the manifest's checksum
+# in both containers), lists every
 # component each image carries with its version and licence and puts their licence texts in it
 # (packaging/appimage/components.mjs), checks what each image carries (no glibc newer than 2.35,
 # nothing of the Host's graphics stack, no path of the machine that built it, no link out of it, all
@@ -46,21 +50,32 @@ case "${1:-}" in
     "$ROOT/checker/release/yal-package" inputs . | tee "$ROOT/inputs.txt"
     cargo fetch --locked
     npm ci --prefix launcher --ignore-scripts --no-audit --no-fund
-    # The archive of the Runtime the full variant carries, the one the manifest recommends: kept in
-    # the cache between builds, downloaded when it is not there, and checked against the manifest's
-    # checksum either way.
-    IFS=$'\t' read -r _ _ rt_url rt_sha _ rt_file < <("$ROOT/checker/release/yal-package" runtime .)
-    archive="$ROOT/runtime-cache/$rt_file"
-    if ! echo "$rt_sha  $archive" | sha256sum --check --status 2>/dev/null; then
-        rm -f "$archive"
-        curl -fsSL --retry 3 -o "$archive.part" "$rt_url"
-        if ! echo "$rt_sha  $archive.part" | sha256sum --check --status; then
-            rm -f "$archive.part"
-            echo "The Runtime's archive is not the one the manifest names" >&2
-            exit 1
+    # A file the manifest names, by its address and checksum: kept in the cache between builds,
+    # downloaded when it is not there, and checked against the manifest's checksum either way.
+    cached() {
+        local url=$1 sum=$2 file=$ROOT/runtime-cache/${1##*/}
+        if ! echo "$sum  $file" | sha256sum --check --status 2>/dev/null; then
+            rm -f "$file"
+            curl -fsSL --retry 3 -o "$file.part" "$url"
+            if ! echo "$sum  $file.part" | sha256sum --check --status; then
+                rm -f "$file.part"
+                echo "${url##*/} is not the file the manifest names" >&2
+                exit 1
+            fi
+            mv "$file.part" "$file"
         fi
-        mv "$archive.part" "$archive"
-    fi
+    }
+    # The archive of the Runtime the full variant carries, the one the manifest recommends.
+    pin=$("$ROOT/checker/release/yal-package" runtime .)
+    IFS=$'\t' read -r _ _ rt_url rt_sha _ _ <<<"$pin"
+    cached "$rt_url" "$rt_sha"
+    # The Wine source of each overlay yal puts on a Runtime it patches (ADR 0009).
+    overlays=$("$ROOT/checker/release/yal-package" overlay .)
+    while IFS=$'\t' read -r kind _ url sum _; do
+        if [ "$kind" = source ]; then
+            cached "$url" "$sum"
+        fi
+    done <<<"$overlays"
     exit 0
     ;;
 --build)
@@ -113,6 +128,19 @@ case "${1:-}" in
     rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
     install -m 755 "$yal" "$appdir/AppRun"
     install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/yal/start-window"
+    # yal's overlay of each Runtime it patches (ADR 0009), in both variants, where yal finds it:
+    # under the Runtime's identifier, each file at its path in the Runtime, checked against the
+    # manifest as yal checks it before it puts it in.
+    overlays=$("$checker" overlay .)
+    while IFS=$'\t' read -r kind id path sum size; do
+        [ "$kind" = file ] || continue
+        to="$appdir/usr/share/yal/runtime-overlay/$id/$path"
+        install -D -m 644 "$ROOT/overlay/$id/$path" "$to"
+        if ! echo "$sum  $to" | sha256sum --check --status || [ "$(stat -c %s "$to")" != "$size" ]; then
+            echo "The overlay's $path for $id is not the one the manifest names" >&2
+            exit 1
+        fi
+    done <<<"$overlays"
     # The full variant (ticket 33): the same AppDir, and the archive of the Runtime the manifest
     # recommends, checked against the manifest's checksum here again, as yal checks it before it
     # unpacks it.
@@ -195,7 +223,12 @@ case "${1:-}" in
         done
         echo "It lists $(grep -c '^@@component ' <<<"$about") components"
     }
-    make_image "$appdir" "$name" yal window frontend library image
+    # Both variants list the Wine of each overlay; the full variant, the Wine it carries as well.
+    groups=(yal window frontend library image)
+    if grep -q '^file' <<<"$overlays"; then
+        groups+=(runtime)
+    fi
+    make_image "$appdir" "$name" "${groups[@]}"
     make_image "$fullappdir" "$fullname" yal window frontend library image runtime
     # The sizes of both variants.
     for image in "$ROOT/out/$name" "$ROOT/out/$fullname"; do
@@ -233,6 +266,8 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     fi
 done
 docker run "${args[@]}" "${proxies[@]}" --network host "$IMAGE" scripts/build-appimage --fetch
+# Each overlay, from the source just fetched (ADR 0009), built again and checked against the pins.
+YAL_TEST_ASSETS="$PWD/$CACHE/runtime" "$WORK/src/scripts/build-runtime-overlay" "$PWD/$WORK/overlay"
 docker run "${args[@]}" --network none -e YAL_BUILD_ID="$commit" \
     -e YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}" \
     -e YAL_HOST_HOME="$HOME" -e YAL_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage --build
