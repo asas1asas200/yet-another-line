@@ -17,8 +17,8 @@ distribution arch archlinux:latest pacman gnome
 distribution xubuntu-22.04 ubuntu:22.04 apt xubuntu-core
 distribution kubuntu-22.04 ubuntu:22.04 apt kubuntu-desktop
 
-bench apt xvfb i3-wm sway xwayland tigervnc-standalone-server wayvnc
-bench pacman xorg-server-xvfb i3-wm sway xorg-xwayland tigervnc wayvnc diffutils
+bench apt xvfb i3-wm sway xwayland tigervnc-standalone-server wayvnc xdotool
+bench pacman xorg-server-xvfb i3-wm sway xorg-xwayland tigervnc wayvnc diffutils xdotool
 
 yal apt
 yal pacman
