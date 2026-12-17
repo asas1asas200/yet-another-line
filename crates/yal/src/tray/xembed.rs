@@ -224,6 +224,8 @@ struct Tray<'a> {
     watcher: Option<String>,
     /// Whether a StatusNotifierItem host is registered with it, as last told.
     host: bool,
+    /// Whether it was asked to keep the icons with no host too ([`super::Bridge::keep`]).
+    kept: bool,
     /// Tells the bridge about the watcher while it runs.
     observer: Option<Observer>,
 }
@@ -386,6 +388,7 @@ impl<'a> Tray<'a> {
             waker,
             watcher: None,
             host: false,
+            kept: false,
             observer: None,
         })
     }
@@ -418,10 +421,11 @@ impl<'a> Tray<'a> {
 
     /// Takes the selection at the server's next time if the bridge may now: it is free, the
     /// selection a tray of the Host's let go has been left to it long enough, and a
-    /// StatusNotifierItem host shows items. Without a host, the icon would show nowhere, and the
-    /// selection held would only keep a panel's tray from it.
+    /// StatusNotifierItem host shows items, or the bridge was asked to keep the icons. Without
+    /// either, the icon would show nowhere, and the selection held would only keep a panel's tray
+    /// from it.
     fn may_take(&mut self) {
-        if self.holds || self.taking || !self.host {
+        if self.holds || self.taking || !(self.host || self.kept) {
             return;
         }
         if self.left_until.is_some_and(|until| Instant::now() < until) {
@@ -572,6 +576,14 @@ impl<'a> Tray<'a> {
                         }
                     }
                     Command::Watcher(watching) => self.follow_watcher(watching),
+                    Command::Keep => {
+                        if !self.kept {
+                            self.kept = true;
+                            self.note("keeps the icons with no StatusNotifierItem host too");
+                        }
+                        self.may_take();
+                        self.publish();
+                    }
                 }
             }
             self.read_due();
@@ -644,7 +656,7 @@ impl<'a> Tray<'a> {
                 for icon in std::mem::take(&mut self.clicks) {
                     self.click(icon, ev.time);
                 }
-                if std::mem::take(&mut self.taking) && !self.holds && self.host {
+                if std::mem::take(&mut self.taking) && !self.holds && (self.host || self.kept) {
                     self.take(ev.time);
                     self.publish();
                 }

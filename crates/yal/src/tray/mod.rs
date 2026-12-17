@@ -140,6 +140,8 @@ enum Command {
     Abandon,
     /// The StatusNotifierItem watcher is now as told.
     Watcher(sni::Watching),
+    /// Keep the icons from now on, with no StatusNotifierItem host too.
+    Keep,
 }
 
 /// Wakes the bridge's thread with a command, from any thread.
@@ -205,6 +207,15 @@ impl Bridge {
     /// Clicks the icon in this X window, as a left click does, if the bridge holds it.
     pub fn click(&self, window: u32) {
         self.waker.send(Command::Activate(window));
+    }
+
+    /// Has the bridge keep the icons from now on where it would not: it then takes a free
+    /// selection with no StatusNotifierItem host as well, as when it shows items, so that Wine
+    /// docks the icons with it and they can be clicked. Where no tray holds the selection, Wine
+    /// docks the application's icon nowhere, and a double click on it is how some applications are
+    /// shown (ADR 0007).
+    pub fn keep(&self) {
+        self.waker.send(Command::Keep);
     }
 
     /// What the bridge does now.
