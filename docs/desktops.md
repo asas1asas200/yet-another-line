@@ -13,11 +13,14 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 | GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | not verified | none: yal gives GNOME no rules |
 | GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `yal show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: yal gives GNOME no rules |
 | KDE Plasma | not verified | not verified | not verified | not verified | not verified | none |
-| Xfce | not verified | not verified | not verified | not verified | not verified | none |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | not verified | none: yal gives Xfce no rules |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
 
 "Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in
-`scripts/check`, on GNOME in `scripts/check-desktop-suites gnome`. The GNOME tests that are proven:
+`scripts/check`, on GNOME in `scripts/check-desktop-suites gnome`, on Xfce in
+`scripts/check-desktop-suites xfce`. The Xfce tests hold what the GNOME ones hold, each against
+Xfce's own service: the icon embedded in a socket of the panel's status tray, the notification at
+xfce4-notifyd, and the Shadow windows hidden under xfwm4. The GNOME tests that are proven:
 
 - Session (`crates/yal/tests/session.rs`): start, show, stop and Adoption, as on i3 and sway.
 - Tray (`crates/yal/tests/tray.rs`): `yal status` says `tray=xembed`, and the Stand-in's icon is
