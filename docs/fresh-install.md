@@ -2,12 +2,15 @@
 
 A Fresh-install run plays a new user on a clean machine. A new container of a distribution's
 default desktop installation, with an empty home and no Wine, gets the built AppImage as if just
-downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, installs
-(`yal provision`), starts (`yal start`), sees that a Session runs (`yal status`), opens the
-Launcher window and closes it, and stops the Session (`yal stop`); then wipes everything yal put
-there, the settings too (`yal reset wipe --settings`, `docs/reset.md`), and installs and starts
-again. The run passes only when all of this holds:
+downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, meets the first-run
+notice (`docs/notice.md`) when an install stops for it, installs with its acknowledgement
+(`yal provision --acknowledge`), starts (`yal start`), sees that a Session runs (`yal status`),
+opens the Launcher window and closes it, and stops the Session (`yal stop`); then wipes everything
+yal put there, the settings too (`yal reset wipe --settings`, `docs/reset.md`), meets the notice
+again, and installs and starts again. The run passes only when all of this holds:
 
+- before the notice is acknowledged, an install prints it and stops with `notice/unacknowledged`,
+  both on the first run and after the Wipe;
 - a Session runs after Start;
 - every library of the Host that the Session's Wine programs map comes from a package of the
   default desktop, or from the list of what the image adds for yal (see below);

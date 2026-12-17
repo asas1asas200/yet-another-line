@@ -1,12 +1,13 @@
 #!/bin/sh
 # Plays a new user inside a Fresh-install run (docs/fresh-install.md): in a Bench of the run's
-# container, the user has just downloaded yal's AppImage, makes it executable, installs, starts,
-# looks at the status, opens the Launcher window and closes it, stops, wipes everything with the
-# settings, and installs and starts again. yal-fresh-install runs this; it exits 0 only when a
-# Session ran, took nothing from the Host that the default desktop lacks, and then stopped with
-# nothing of Wine left, when the window opened and closed, when Wipe left the home, the runtime
-# folder and the user's files in /tmp as they were before yal first ran, and when yal installed and
-# started again after it. The records of every command and the logs of the run go to /evidence. The
+# container, the user has just downloaded yal's AppImage, makes it executable, meets the first-run
+# notice, which stops an install until it is acknowledged, installs, starts, looks at the status,
+# opens the Launcher window and closes it, stops, wipes everything with the settings, and meets the
+# notice again, installs and starts again. yal-fresh-install runs this; it exits 0 only when the
+# notice stopped both first installs, when a Session ran, took nothing from the Host that the
+# default desktop lacks, and then stopped with nothing of Wine left, when the window opened and
+# closed, when Wipe left the home, the runtime folder and the user's files in /tmp as they were
+# before yal first ran, and when yal installed and started again after it. The records of every command and the logs of the run go to /evidence. The
 # steps are said on the standard output, which the run shows; the standard error is the Bench's log
 # (/evidence/bench.log).
 #
@@ -232,7 +233,28 @@ if [ -n "$profile" ]; then
     run profile config set environment.default.profile "$profile" ||
         fail "the App profile $profile could not be chosen: $(why profile)"
 fi
-run install provision || fail "Install failed: $(why install)"
+# The first-run notice (docs/notice.md): before it is acknowledged, an install prints it and
+# stops, and nothing is installed; the acknowledgement lets it go on.
+unacknowledged() {
+    run "$1" provision && fail "Install went on before the first-run notice was acknowledged"
+    case "$(record "$1" error) " in
+    *" code=notice/unacknowledged "*) ;;
+    *) fail "Install before the first-run notice did not stop for it: $(why "$1")" ;;
+    esac
+    grep -q 'terms\.line\.me' "$evidence/$1.log" ||
+        fail "Install before the first-run notice did not print it"
+    # Nothing was installed: no Environment, no Runtime, no download.
+    for place in "${XDG_DATA_HOME:-$HOME/.local/share}/yal/environments" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/yal/runtimes" \
+        "${XDG_CACHE_HOME:-$HOME/.cache}/yal/downloads"; do
+        if [ -e "$place" ]; then
+            fail "Install before the first-run notice left $(basename "$place")"
+        fi
+    done
+}
+unacknowledged unacknowledged
+say "Before the first-run notice was acknowledged, nothing was installed."
+run install provision --acknowledge || fail "Install failed: $(why install)"
 run start start || fail "Start failed: $(why start)"
 run running status || fail "the status could not be read: $(why running)"
 has running state=running || fail "no Session runs after Start: $(record running status)"
@@ -349,7 +371,9 @@ if [ -n "$profile" ]; then
     run profile-again config set environment.default.profile "$profile" ||
         fail "the App profile $profile could not be chosen again: $(why profile-again)"
 fi
-run install-again provision || fail "Install after Wipe failed: $(why install-again)"
+unacknowledged unacknowledged-again
+say "After Wipe with the settings, the first-run notice is back."
+run install-again provision --acknowledge || fail "Install after Wipe failed: $(why install-again)"
 run start-again start || fail "Start after Wipe failed: $(why start-again)"
 run running-again status || fail "the status could not be read: $(why running-again)"
 has running-again state=running ||
