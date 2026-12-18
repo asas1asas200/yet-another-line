@@ -435,8 +435,10 @@ case $MODE in
 test) SELECTED=("${NAMED[@]}") ;;
 changed)
     base=$(git merge-base HEAD "$CHANGED_FROM")
-    mapfile -t SELECTED < <({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
+    # Taken whole first, so that a git that fails stops the check rather than selecting nothing.
+    selected=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
         scripts/check-select)
+    mapfile -t SELECTED <<<"$selected"
     if [ "${SELECTED[*]}" = ALL ]; then
         mapfile -t SELECTED < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
     fi
