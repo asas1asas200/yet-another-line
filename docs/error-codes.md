@@ -184,7 +184,7 @@ The application's installer did not finish successfully.
 
 LINE could not be made ready to run under Wine.
 
-**What to do:** Install osslsigncode and openssl, which this step needs, then run `yal provision` again. The reason says what failed.
+**What to do:** Check that the disk is not full, then run `yal provision` again. If it fails again, run Repair (`yal reset repair`). The reason says what failed.
 
 ### `provision/step-unsatisfied`
 
