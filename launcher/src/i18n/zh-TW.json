@@ -112,6 +112,7 @@
     "of": "{done} / {total}"
   },
   "stop": {
+    "close": "正在關閉通話視窗",
     "end-session": "正在請應用程式關閉",
     "wineserver": "正在結束 Wine",
     "force": "正在強制結束應用程式"

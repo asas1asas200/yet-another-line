@@ -112,6 +112,7 @@
     "of": "{done} of {total}"
   },
   "stop": {
+    "close": "Closing call windows",
     "end-session": "Asking the application to close",
     "wineserver": "Ending Wine",
     "force": "Forcing the application to end"

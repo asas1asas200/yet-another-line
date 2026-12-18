@@ -107,8 +107,8 @@ nothing in the copy, no file's bytes and no link's target, names the Bench the t
 in.
 
 These start from it: `tray`, `tray_double_click`, `notifications`, `shadows`, `compositor`,
-`input`, `open_folder`, `viewer`, `minimized`, `handoff`, `zone`, `runtime_update`, `desktop` and
-`focus`. The tests of Provisioning and of an installation cut short, of Session recovery and of the
+`input`, `open_folder`, `viewer`, `stop`, `minimized`, `handoff`, `zone`, `runtime_update`,
+`desktop` and `focus`. The tests of Provisioning and of an installation cut short, of Session recovery and of the
 Runtime, those that read what a first install leaves (the installer's and the fonts' downloads,
 `stamp=fresh`, the provisioning log, and the Diagnostic report, which quotes it),
 `scripts/check-line` and the Fresh-install runs install from nothing.

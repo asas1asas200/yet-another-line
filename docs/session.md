@@ -66,9 +66,23 @@ nothing ran):
 
 | Level | What happens | Time |
 |---|---|---|
+| `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the stop waits for those programs to end by themselves: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended (ticket 61). | 5 s |
 | `end-session` | `wineboot --end-session`: every program is asked to end, as when Windows shuts down. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
+
+`close` asks those programs' windows that the window manager manages and that the application shows:
+mapped, also on a workspace that is not shown, or minimized, which the window manager keeps iconic
+(`WM_STATE`), and may unmap; a window the application hid is neither. It tells them by Structural
+signals only. A window that bypasses the window manager, as a Shadow window or a menu does, has no
+close button and is not asked, and neither is one of Wine's 1-by-1 helper windows, which no one
+sees. What a program does then is its own to choose: once it has ended, as the Stand-in's call
+program does when it has hung up, the stop goes on; one that goes on running, or asks something
+first, is waited for until the level's time is up. Either way the stop goes on to `end-session`,
+unless nothing of the Session is left. `close` is skipped, and nothing is waited for, when the App
+profile names no such program, none of their windows shows, no wine server runs to carry the
+programs' requests, or no X display can be reached: a stop out of a call takes no longer than
+before.
 
 A stop that ends the Session also ends a `ya-line start` or `ya-line show` still waiting for the
 application's window: each fails with `session/stopped`, and nothing starts the application again.

@@ -192,6 +192,19 @@ pub fn bytes(path: &OsStr) -> &[u8] {
     path.as_bytes()
 }
 
+/// A copy of `sleep` in `dir` whose file name is that of one of Wine's executables, for tests that
+/// need processes the process table takes for a Session's.
+#[cfg(test)]
+pub(crate) fn wine_named_sleep(dir: &Path) -> std::path::PathBuf {
+    let sleep = ["/usr/bin/sleep", "/bin/sleep"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+        .expect("sleep");
+    let copy = dir.join("wine-preloader");
+    fs::copy(sleep, &copy).unwrap();
+    copy
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,17 +222,6 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    /// A copy of `sleep` whose file name is that of one of Wine's executables.
-    fn wine_named_sleep(dir: &Path) -> std::path::PathBuf {
-        let sleep = ["/usr/bin/sleep", "/bin/sleep"]
-            .into_iter()
-            .find(|p| Path::new(p).is_file())
-            .expect("sleep");
-        let copy = dir.join("wine-preloader");
-        fs::copy(sleep, &copy).unwrap();
-        copy
     }
 
     #[test]
