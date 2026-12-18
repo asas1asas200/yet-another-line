@@ -91,14 +91,19 @@ gives a quicker development build that links the C library dynamically. The Laun
 its built frontend, so build that first (`npm --prefix launcher run build`); a Rust build of the
 Launcher refuses a built frontend older than its sources.
 
-Run every check (formatting, lints, type checks, all tests and the static build) with one
-command. It stops at the first part that fails and exits non-zero, and says how long each part
-took. ya-line's test files run once each, those that test the program the AppImage ships against the
-static binary, and a few at a time, each with two tests at once (`YA_LINE_CHECK_LANES` sets how
-many), so that their Benches do not crowd the machine:
+Run the checks with one command. It stops at the first part that fails and exits non-zero, and
+says how long each part took. With no argument it is the quick check, for each change: formatting,
+lints, type checks, the unit tests, the browser tests and every test that starts no real Wine.
+`--test FILE...` runs ya-line's named test files whole, those that start real Wine among them, with
+what they need; `--whole` runs every part and every test file, the static build too, before a
+release; `--plan` before any of them says what it would run, and what each test file leaves out
+(`docs/checks.md`). ya-line's test files run a few at a time (`YA_LINE_CHECK_LANES` sets how many),
+so that their Benches do not crowd the machine:
 
 ```bash
 scripts/check
+scripts/check --test tray
+scripts/check --whole
 ```
 
 Build the AppImage, as it ships, from the last commit, in an Ubuntu 22.04 container that needs only

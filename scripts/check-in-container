@@ -3,7 +3,7 @@
 # Ubuntu 24.04 with every tool the check uses, for a Host that lacks some of them. The Host needs
 # Docker only. The image is built when it is missing or was made from another Dockerfile.
 #
-#   scripts/check-in-container                    runs scripts/check
+#   scripts/check-in-container                    runs scripts/check, the quick check
 #   scripts/check-in-container COMMAND [ARG...]   runs COMMAND in the checkout instead
 #
 # With YA_LINE_CHECK_VNC set to a port (or ADDRESS:PORT), the run can be watched: every Bench starts

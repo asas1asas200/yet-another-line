@@ -125,7 +125,7 @@ A development build (Cargo's `debug` profile) given none fetches from
 network resolves, so that only a mirror on the same machine answers it, as a Bench's local server
 does for the tests. Without one, its fetch fails at once and asks no resolver for the name
 (`docs/runtime.md`). The tests of a build without an address run on the static release build
-(`crates/ya-line/tests/compatibility.rs`, run by `scripts/check`).
+(`crates/ya-line/tests/compatibility.rs`, run by `scripts/check --whole`).
 
 ## The application's version
 

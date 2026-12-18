@@ -24,7 +24,7 @@ FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
 # run on the plain variant: the full one holds the same programs, and what it has of its own, the
 # Runtime's archive, is its Fresh-install run's to prove.
 parts=(
-    "check" "scripts/check-in-container scripts/check"
+    "check" "scripts/check-in-container scripts/check --whole"
     "appimages" "scripts/build-appimage"
     "appimage-tests-plain" "scripts/check-appimage $PLAIN"
 )

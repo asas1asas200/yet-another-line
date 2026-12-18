@@ -176,8 +176,9 @@ moves the pin back to a plain build.
    `patched` in the Compatibility list, and list the overlay's files with a checksum of zeros:
    `scripts/fetch-test-assets` downloads the source and builds the overlay, which fails and prints
    each file as the manifest names it. Write those values in, and run it again.
-4. Run `scripts/fetch-test-assets`, then `scripts/check`: the pinned-Runtime test installs the new
-   pin from a Bench's local server and starts a Windows program with it in both Bench kinds.
+4. Run `scripts/fetch-test-assets`, then `scripts/check --test runtime_pinned`: the pinned-Runtime
+   test installs the new pin from a Bench's local server and starts a Windows program with it in
+   both Bench kinds. The whole check (`scripts/check --whole`) runs it with every other test file.
 
 To try a manifest before building it in, point `YA_LINE_RUNTIME_MANIFEST` at a file in the same
 format. Tests use the same variable.

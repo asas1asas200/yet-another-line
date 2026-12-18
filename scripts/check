@@ -1,35 +1,67 @@
 #!/usr/bin/env bash
-# The local check: formatting, lints and every test. It stops at the first part that fails and
-# exits non-zero; it exits zero only when every part passed.
+# The local check: formatting, lints and tests. It stops at the first part that fails and exits
+# non-zero; it exits zero only when every part passed (docs/checks.md).
 #
-#   scripts/check                   the whole check, before a push and a release
-#   scripts/check --changed [BASE]  every part but ya-line's test files whole: of those, the ones
-#                                   the changes since BASE can affect (scripts/check-map), BASE
-#                                   being the branch's upstream unless named (docs/checks.md)
+#   scripts/check                   the quick check: every part that starts no real Wine, for each
+#                                   ticket and before a push
+#   scripts/check --whole           every part and every test file whole, before a release
+#   scripts/check --test FILE...    what the named test files of ya-line (crates/ya-line/tests/
+#                                   FILE.rs) need, then those files whole
+#   scripts/check --changed [BASE]  the quick check, then the test files the changes since BASE can
+#                                   affect (scripts/check-map) as --test runs them, BASE being the
+#                                   branch's upstream unless named
+#   scripts/check --plan MODE...    the parts MODE would run, and the test files with what each
+#                                   leaves out, printed; nothing is run
 #
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing instead (docs/checks.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The test files of crates/ya-line/tests to run: every one, unless --changed names fewer.
-SELECTED=ALL
+usage() {
+    echo "usage: scripts/check [--plan] [--whole | --test FILE... | --changed [BASE]]" >&2
+    exit 2
+}
+
+PLAN=""
+if [ "${1:-}" = --plan ]; then
+    PLAN=yes
+    shift
+fi
+# The mode, and the test files --test names.
+MODE=quick
+NAMED=()
 CHANGED_FROM=""
-if [ "${1:-}" = --changed ]; then
+case "${1:-}" in
+"") ;;
+--whole)
+    [ $# -eq 1 ] || usage
+    MODE=whole
+    ;;
+--test)
+    shift
+    [ $# -gt 0 ] || usage
+    MODE="test"
+    for name in "$@"; do
+        if [ ! -f "crates/ya-line/tests/$name.rs" ]; then
+            printf 'scripts/check --test: %s is no test file of ya-line (crates/ya-line/tests/%s.rs)\n' \
+                "$name" "$name" >&2
+            exit 2
+        fi
+    done
+    NAMED=("$@")
+    ;;
+--changed)
+    [ $# -le 2 ] || usage
+    MODE=changed
     CHANGED_FROM=${2:-$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)}
     if [ -z "$CHANGED_FROM" ]; then
         echo "scripts/check --changed: name the base, as the branch has no upstream" >&2
         exit 2
     fi
-    base=$(git merge-base HEAD "$CHANGED_FROM")
-    SELECTED=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
-        scripts/check-select | tr '\n' ' ')
-    SELECTED=${SELECTED% }
-    printf 'Changes since %s select: %s\n' "$CHANGED_FROM" "${SELECTED:-no test file of ya-line}"
-elif [ -n "${1:-}" ]; then
-    echo "usage: scripts/check [--changed [BASE]]" >&2
-    exit 2
-fi
+    ;;
+*) usage ;;
+esac
 # How many of ya-line's test files run at once (LANES below), when the caller says: anything but a
 # positive whole number would start every file at once, so it is refused before any work.
 if [ -n "${YA_LINE_CHECK_LANES:-}" ] && ! [[ $YA_LINE_CHECK_LANES =~ ^[1-9][0-9]*$ ]]; then
@@ -52,8 +84,9 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YA_LINE="$CARGO_TARGET_DIR/$MUSL_TARGET/release/ya-line"
 # The prepared Environments the tests copy (docs/checks.md): the whole check makes its own, once,
 # in a store it empties first and removes as it ends, so that it never uses a template an earlier
-# run made. `--changed` uses the one in the target directory, as `cargo test` does, which persists.
-if [ "$SELECTED" = ALL ]; then
+# run made. The other modes use the one in the target directory, as `cargo test` does, which
+# persists.
+if [ "$MODE" = whole ] && [ -z "$PLAN" ]; then
     export YA_LINE_TEST_ENVIRONMENTS="$CARGO_TARGET_DIR/test-environments-check"
     rm -rf "$YA_LINE_TEST_ENVIRONMENTS"
     trap 'rm -rf "$YA_LINE_TEST_ENVIRONMENTS"' EXIT
@@ -65,6 +98,19 @@ times=()
 part() {
     local name=$1
     shift
+    if [ -n "$PLAN" ]; then
+        printf '  %s\n' "$name"
+        # What a part of tests takes and leaves out.
+        case ${1:-} in
+        ya_line_test_files) "$@" ;;
+        quick_development_tests)
+            local left="${LAUNCHER_WINE_TESTS[*]}"
+            printf '    every crate'"'"'s, but the Launcher crate'"'"'s %s, which install the Stand-in\n' \
+                "${left// / and }"
+            ;;
+        esac
+        return
+    fi
     printf '\n==> %s\n' "$name"
     local started=$SECONDS
     if ! "$@"; then
@@ -89,39 +135,52 @@ launcher_deps() {
     (cd launcher && npx playwright install --only-shell chromium)
 }
 
-part "launcher packages" launcher_deps
-part "launcher formatting" npm --prefix launcher run --silent format:check
-part "launcher lints" npm --prefix launcher run --silent lint
-part "launcher types" npm --prefix launcher run --silent typecheck
-part "launcher unit tests" npm --prefix launcher run --silent test:unit
-# The Launcher window's Rust crate embeds the built frontend, so it is built before the Rust parts.
-# The Rust tests include the real window, driven through WebDriver in a Bench of each kind.
-part "launcher build" npm --prefix launcher run --silent build
-part "launcher browser tests" npm --prefix launcher run --silent test:e2e
-part "rust formatting" cargo fmt --all -- --check
-part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
-# The Stand-in is a Windows program in a workspace of its own; its tests below need it built.
-part "stand-in formatting" cargo fmt --manifest-path standin/Cargo.toml --all -- --check
-part "stand-in lints" cargo clippy --manifest-path standin/Cargo.toml --locked \
-    --target x86_64-pc-windows-gnu --all-targets -- -D warnings
-part "stand-in build" scripts/build-stand-in --here
-# The checks of the AppImage's build are a workspace of their own, without any dependency.
-CHECKER=packaging/check/Cargo.toml
-part "packaging checks formatting" cargo fmt --manifest-path "$CHECKER" --all -- --check
-part "packaging checks lints" cargo clippy --manifest-path "$CHECKER" --locked --all-targets \
-    -- -D warnings
-part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
-part "packaging list tests" node --test packaging/appimage/components.test.mjs
-part "test selection map" scripts/check-select --self-test
-# The Runtime tests serve archives from a local server; the first run downloads them once.
-part "test assets" scripts/fetch-test-assets
 # ya-line's test files run each once: those that run the ya-line the AppImage ships, the static
 # binary, against it alone and not also against the development build, as the same tests twice took
 # a third of the check; the others against the development build, which some need, as it fetches the
 # Compatibility list from a Bench's server. A test file is in one list or the other, never in
-# neither, as the second is what the first leaves.
+# neither, as the second is what the first leaves. The quick check makes no static build: its test
+# files run against the development build.
 STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session tray notifications appimage report
     notice about)
+# The test files the quick check runs: those that start no real Wine (no install, Session, Prefix
+# or Stand-in), and of a file that also has tests that do, the others (LEAVE_OUT). static_binary's
+# and doctor_containers' tests are all ignored here and run in parts of their own.
+QUICK_TESTS=(about appimage cli compatibility desktop doctor doctor_containers launcher_words line_signing notice
+    paths provision records_vectors runtime static_binary)
+# The test files that start real Wine, or real LINE: the quick check leaves them out. Every test
+# file is in one of the two lists, never in neither (guarded below).
+WINE_TESTS=(compositor focus folders fonts handoff input line minimized notifications open_folder prepared
+    report reset runtime_pinned runtime_update scale session shadows stand_in tray tray_bridge
+    tray_double_click viewer zone)
+# What the quick check leaves out of a quick file, by the test's exact name: the tests that start
+# real Wine, and one that waits 40 seconds for a Supervisor to end by itself. Each name must be a
+# test of its file (guarded below).
+declare -A LEAVE_OUT=(
+    [compatibility]="the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench
+        with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches_once_a_day"
+    [desktop]="the_entry_runs_the_appimage_its_windows_match_and_it_shows_the_running_application
+        start_on_login_starts_the_application_hidden_and_opens_no_window
+        wipe_leaves_the_desktops_folders_as_they_were_before_the_installation"
+    [doctor]="the_environment_checks_follow_provisioning
+        the_blockers_look_once_the_provisioning_lock_is_held"
+    [line_signing]="every_library_the_step_signs_passes_osslsigncode_and_the_authenticode_crate"
+    [provision]="provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing
+        an_override_the_profile_no_longer_names_goes_and_the_users_own_stays
+        a_runtime_with_wines_menu_builder_writes_nothing_on_the_host
+        a_run_killed_while_creating_the_prefix_is_finished_by_the_next
+        a_run_killed_while_naming_the_fonts_is_finished_by_the_next
+        a_run_killed_while_downloading_the_installer_is_finished_by_the_next
+        a_run_killed_while_the_installer_runs_is_finished_by_the_next
+        a_run_killed_after_the_installer_finished_is_finished_by_the_next
+        an_installer_download_cut_short_starts_again_from_the_beginning
+        a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run
+        the_stamp_tells_how_the_environment_was_last_provisioned
+        a_directory_in_the_prefixs_place_is_left_alone
+        each_failure_names_its_step_and_carries_a_code"
+)
+# The Launcher crate's test programs that install the Stand-in: the quick check leaves them out.
+LAUNCHER_WINE_TESTS=(flow guide)
 # Each test file starts Benches, each an X server or sway, a window manager and Wine. cargo runs one
 # test file at a time, so a file of a few long tests left the machine idle, while as many tests at
 # once as the machine has cores made their 30-second waits fail under load, and a failure costs the
@@ -129,11 +188,14 @@ STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session
 # at once, and the files whose tests are long and many with more of them at once (THREADS_OF), so
 # that no one file sets the check's length. The tests mostly wait: with three lanes of two, the
 # machine was 17 percent busy in the median and 23 percent at the 90th percentile (16 cores,
-# 2026-12-17), so the lanes are half the cores' worth. Unit tests keep every core.
+# 2026-12-17), so the lanes are half the cores' worth. Unit tests keep every core. The quick files
+# start no Wine and wait little: they run QUICK_LANES at a time with QUICK_THREADS tests each.
 THREADS=2
 declare -A THREADS_OF=([reset]=4 [provision]=4 [session]=3 [notifications]=2)
 HALF=$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))
 LANES=${YA_LINE_CHECK_LANES:-$(( (HALF + THREADS - 1) / THREADS ))}
+QUICK_LANES=${YA_LINE_CHECK_LANES:-$HALF}
+QUICK_THREADS=4
 # How long each test file took in a whole check (seconds, 2026-12-17, two tests at once), to start
 # the longest first; a file not listed counts as long, so that a new one is not left to the end.
 declare -A WEIGHT=(
@@ -144,78 +206,193 @@ declare -A WEIGHT=(
     [about]=1 [paths]=1 [records_vectors]=1 [launcher_words]=1 [line]=1 [static_binary]=1
     [doctor_containers]=1
 )
-development_tests() {
-    cargo test --workspace --locked --exclude ya-line &&
-        cargo test --locked -p ya-line --lib --bins &&
-        cargo test --locked -p ya-line --doc
+# A quick file that takes longer than this is named at the end, as a warning.
+QUICK_LIMIT=60
+
+# The tests LEAVE_OUT names for a file, a name a line.
+left_out() {
+    tr -s ' \n' '\n' <<<"${LEAVE_OUT[$1]:-}" | sed '/^$/d'
 }
+
+in_list() {
+    local wanted=$1
+    shift
+    [[ " $* " == *" $wanted "* ]]
+}
+
+# The test programs of the workspace's packages that `wanted` keeps (`ya-line`, or `others`), as
+# Cargo has them, `NAME SOURCE` a line, without building them.
+test_programs() {
+    # shellcheck disable=SC2016 # JavaScript, whose template string is not the shell's.
+    cargo metadata --locked --no-deps --format-version 1 | node -e '
+        const wanted = process.argv[1];
+        let text = "";
+        process.stdin.on("data", (chunk) => (text += chunk));
+        process.stdin.on("end", () => {
+            for (const p of JSON.parse(text).packages) {
+                if ((p.name === "ya-line") !== (wanted === "ya-line")) continue;
+                for (const t of p.targets.filter((t) => t.kind.includes("test"))) {
+                    console.log(`${t.name} ${t.src_path}`);
+                }
+            }
+        });' "${1:-ya-line}"
+}
+
+# The guard on the lists: every test program Cargo builds is tests/NAME.rs, NAME of small letters,
+# digits and underscores, and in QUICK_TESTS or WINE_TESTS, not in both; every name the lists and
+# STATIC_TESTS give is a test program. Otherwise a test file could be left out of the quick check,
+# or out of every check, with nothing said.
+check_lists() {
+    local programs name source status=0
+    programs=$(test_programs)
+    while read -r name source; do
+        if [ "$source" != "$PWD/crates/ya-line/tests/$name.rs" ] || ! [[ $name =~ ^[a-z0-9_]+$ ]]; then
+            printf 'A test program the check would not run, as its source is not tests/NAME.rs: %s\n' \
+                "$source" >&2
+            status=1
+        elif in_list "$name" "${QUICK_TESTS[@]}" && in_list "$name" "${WINE_TESTS[@]}"; then
+            printf 'tests/%s.rs is in both QUICK_TESTS and WINE_TESTS\n' "$name" >&2
+            status=1
+        elif ! in_list "$name" "${QUICK_TESTS[@]}" "${WINE_TESTS[@]}"; then
+            printf 'tests/%s.rs is in neither QUICK_TESTS nor WINE_TESTS: say whether it starts real Wine\n' \
+                "$name" >&2
+            status=1
+        fi
+    done <<<"$programs"
+    local names
+    names=" $(cut -d' ' -f1 <<<"$programs" | tr '\n' ' ') "
+    for name in "${QUICK_TESTS[@]}" "${WINE_TESTS[@]}" "${STATIC_TESTS[@]}" "${!LEAVE_OUT[@]}"; do
+        if [[ $names != *" $name "* ]]; then
+            printf 'scripts/check names %s, which is no test file of ya-line\n' "$name" >&2
+            status=1
+        fi
+    done
+    for name in "${!LEAVE_OUT[@]}"; do
+        in_list "$name" "${QUICK_TESTS[@]}" || {
+            printf 'LEAVE_OUT names %s, which is no quick file\n' "$name" >&2
+            status=1
+        }
+    done
+    return "$status"
+}
+
+# The test files a run takes, `NAME` a line, longest first.
+by_weight() {
+    local name
+    for name in "$@"; do
+        printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
+    done | sort -rn | cut -d' ' -f2
+}
+
+# Runs ya-line's test files LABEL names: `quick`, the quick files without what LEAVE_OUT names, or
+# `whole` with FILES, each whole. Builds their test programs alone, checks LEAVE_OUT against them,
+# and runs them, a lane each, longest first; a file in STATIC_TESTS runs against the static binary
+# but in the quick check. Logs go to check-logs in the target directory (check-logs/quick for the
+# quick files).
 ya_line_test_files() {
-    local logs="$CARGO_TARGET_DIR/check-logs"
+    local label=$1
+    shift
+    local -a files=("$@")
+    local logs="$CARGO_TARGET_DIR/check-logs" lanes=$LANES
+    if [ "$label" = quick ]; then
+        logs+=/quick
+        lanes=$QUICK_LANES
+    fi
+    local -a order
+    mapfile -t order < <(by_weight "${files[@]}")
+    if [ -n "$PLAN" ]; then
+        local name skips
+        for name in "${order[@]}"; do
+            skips=""
+            if [ "$label" = quick ]; then
+                skips=$(left_out "$name" | paste -sd, - | sed 's/,/, /g')
+            fi
+            printf '    %s%s%s\n' "$name" \
+                "$([ "$label" != quick ] && in_list "$name" "${STATIC_TESTS[@]}" &&
+                    echo ', against the static binary')" \
+                "${skips:+, leaving out: $skips}"
+        done
+        return
+    fi
     rm -rf "$logs"
     mkdir -p "$logs"
-    # Built once; each program then runs as cargo would run it, from the package's directory.
-    local built
-    built=$(cargo test --locked -p ya-line --no-run 2>&1) || {
+    # Built once, the ones this run takes alone; each program then runs as cargo would run it,
+    # from the package's directory.
+    local built name path
+    local -a targets=()
+    for name in "${files[@]}"; do
+        targets+=(--test "$name")
+    done
+    built=$(cargo test --locked -p ya-line --no-run "${targets[@]}" 2>&1) || {
         printf '%s\n' "$built"
         return 1
     }
     local -A program=()
-    local name path
     while read -r name path; do
         program[$name]="$PWD/$path"
     done < <(printf '%s\n' "$built" |
         sed -n 's/^ *Executable tests\/\([a-z0-9_]*\)\.rs (\(.*\))$/\1 \2/p')
-    # Every test program Cargo built runs here, but the unit tests' (`development_tests`): one whose
-    # source is not tests/NAME.rs, NAME of small letters, digits and underscores, such as a test in
-    # a folder (tests/NAME/main.rs), would be left out with nothing said.
-    local left
-    left=$(printf '%s\n' "$built" | grep '^ *Executable ' | grep -v '^ *Executable unittests ' |
-        grep -v '^ *Executable tests/[a-z0-9_]*\.rs (' || true)
-    if [ -n "$left" ]; then
-        printf 'Test programs the check would not run, as their source is not tests/NAME.rs:\n' >&2
-        printf '%s\n' "$left" >&2
-        return 1
-    fi
-    # A name in the static list that no test file has would leave its file to the development
-    # build unseen: a renamed file must be renamed there too.
-    for name in "${STATIC_TESTS[@]}"; do
+    for name in "${files[@]}"; do
         if [ -z "${program[$name]:-}" ]; then
-            printf 'STATIC_TESTS names %s, which is no test file of ya-line\n' "$name" >&2
+            printf 'cargo built no test program for tests/%s.rs\n' "$name" >&2
             return 1
         fi
     done
-    local -a order
-    mapfile -t order < <(for name in "${!program[@]}"; do
-        if [ "$SELECTED" = ALL ] || [[ " $SELECTED " == *" $name "* ]]; then
-            printf '%s %s\n' "${WEIGHT[$name]:-999}" "$name"
-        fi
-    done | sort -rn | cut -d' ' -f2)
+    # A name LEAVE_OUT gives that is no test of its file would leave out nothing, and the test it
+    # meant would run in the quick check unseen.
+    local test listed
+    if [ "$label" = quick ]; then
+        for name in "${files[@]}"; do
+            [ -n "${LEAVE_OUT[$name]:-}" ] || continue
+            listed=$(cd crates/ya-line && "${program[$name]}" --list 2>/dev/null)
+            while read -r test; do
+                if ! grep -qx "$test: test" <<<"$listed"; then
+                    printf 'LEAVE_OUT names %s, which is no test of tests/%s.rs\n' "$test" "$name" >&2
+                    return 1
+                fi
+            done < <(left_out "$name")
+        done
+    fi
     local running=0 failed=()
     for name in "${order[@]}"; do
-        if [ "$running" -ge "$LANES" ]; then
+        if [ "$running" -ge "$lanes" ]; then
             wait -n || true
             running=$((running - 1))
         fi
         (
-            if [[ " ${STATIC_TESTS[*]} " == *" $name "* ]]; then
+            local -a args=(--test-threads "${THREADS_OF[$name]:-$THREADS}")
+            if [ "$label" = quick ]; then
+                args=(--test-threads "$QUICK_THREADS")
+                if [ -n "${LEAVE_OUT[$name]:-}" ]; then
+                    args+=(--exact)
+                    while read -r test; do
+                        args+=(--skip "$test")
+                    done < <(left_out "$name")
+                fi
+            elif in_list "$name" "${STATIC_TESTS[@]}"; then
                 export YA_LINE_TEST_BINARY="$STATIC_YA_LINE"
             fi
             status=0
+            started=$SECONDS
             cd crates/ya-line &&
-                "${program[$name]}" --test-threads "${THREADS_OF[$name]:-$THREADS}" \
-                    >"$logs/$name.log" 2>&1 ||
+                "${program[$name]}" "${args[@]}" >"$logs/$name.log" 2>&1 ||
                 status=$?
-            echo "$status" >"$logs/$name.status"
+            echo "$status $((SECONDS - started))" >"$logs/$name.status"
         ) &
         running=$((running + 1))
     done
     wait
+    local result seconds
     for name in $(printf '%s\n' "${order[@]}" | sort); do
         printf '\n---- tests/%s.rs%s\n' "$name" \
-            "$([[ " ${STATIC_TESTS[*]} " == *" $name "* ]] && echo ', against the static binary')"
+            "$([ "$label" != quick ] && in_list "$name" "${STATIC_TESTS[@]}" &&
+                echo ', against the static binary')"
         cat "$logs/$name.log"
-        if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
+        read -r result seconds <"$logs/$name.status" 2>/dev/null || result=missing
+        if [ "$result" != 0 ]; then
             failed+=("$name")
+        elif [ "$label" = quick ] && [ "${seconds:-0}" -gt "$QUICK_LIMIT" ]; then
+            slow+=("$(printf 'tests/%s.rs took %ds' "$name" "$seconds")")
         fi
     done
     if [ "${#failed[@]}" -gt 0 ]; then
@@ -223,30 +400,161 @@ ya_line_test_files() {
         return 1
     fi
 }
-part "rust tests" development_tests
-part "static build of ya-line" cargo build --release --locked -p ya-line --target "$MUSL_TARGET"
-part "static binary" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
-    cargo test --locked -p ya-line --test static_binary --test compatibility -- --ignored
-part "ya-line's test files" ya_line_test_files
+# The quick files that took longer than QUICK_LIMIT, for the warning at the end.
+slow=()
+
+# The unit tests of every crate, and the test programs of every crate but ya-line, whose test files
+# run as their own part.
+development_tests() {
+    cargo test --workspace --locked --exclude ya-line &&
+        cargo test --locked -p ya-line --lib --bins &&
+        cargo test --locked -p ya-line --doc
+}
+# The same but for the Launcher crate's test programs that install (LAUNCHER_WINE_TESTS). The
+# other packages' test programs are named one by one, but built as a whole: the Launcher built by
+# itself (`-p`) gets other features of its dependencies than with the workspace's other packages,
+# and its settings test, which passes so, failed twice built alone (2026-12-18).
+quick_development_tests() {
+    local -a targets=()
+    local name source
+    while read -r name source; do
+        in_list "$name" "${LAUNCHER_WINE_TESTS[@]}" || targets+=(--test "$name")
+    done < <(test_programs others)
+    cargo test --workspace --locked --exclude ya-line --lib --bins "${targets[@]}" &&
+        cargo test --workspace --locked --exclude ya-line --doc &&
+        cargo test --locked -p ya-line --lib --bins &&
+        cargo test --locked -p ya-line --doc
+}
+
+check_lists
+
+# The test files --test names, or the changes since BASE select, and whether one runs against the
+# static binary.
+SELECTED=()
+case $MODE in
+test) SELECTED=("${NAMED[@]}") ;;
+changed)
+    base=$(git merge-base HEAD "$CHANGED_FROM")
+    mapfile -t SELECTED < <({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
+        scripts/check-select)
+    if [ "${SELECTED[*]}" = ALL ]; then
+        mapfile -t SELECTED < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
+    fi
+    # What the quick check runs whole needs no second run.
+    kept=()
+    for name in "${SELECTED[@]}"; do
+        if [ -n "$name" ] && { ! in_list "$name" "${QUICK_TESTS[@]}" || [ -n "${LEAVE_OUT[$name]:-}" ]; }; then
+            kept+=("$name")
+        fi
+    done
+    SELECTED=("${kept[@]}")
+    printf 'Changes since %s select: %s\n' "$CHANGED_FROM" "${SELECTED[*]:-no test file of ya-line but the quick ones}"
+    ;;
+esac
+static_needed=""
+for name in "${SELECTED[@]}"; do
+    if in_list "$name" "${STATIC_TESTS[@]}"; then
+        static_needed=yes
+    fi
+done
+
+if [ -n "$PLAN" ]; then
+    case $MODE in
+    quick) echo "scripts/check, the quick check, would run:" ;;
+    whole) echo "scripts/check --whole would run:" ;;
+    test) echo "scripts/check --test ${NAMED[*]} would run:" ;;
+    changed) echo "scripts/check --changed $CHANGED_FROM would run:" ;;
+    esac
+fi
+
+if [ "$MODE" != test ]; then
+    part "launcher packages" launcher_deps
+    part "launcher formatting" npm --prefix launcher run --silent format:check
+    part "launcher lints" npm --prefix launcher run --silent lint
+    part "launcher types" npm --prefix launcher run --silent typecheck
+    part "launcher unit tests" npm --prefix launcher run --silent test:unit
+    # The Launcher window's Rust crate embeds the built frontend, so it is built before the Rust
+    # parts. The Rust tests include the real window, driven through WebDriver in a Bench of each kind.
+    part "launcher build" npm --prefix launcher run --silent build
+    part "launcher browser tests" npm --prefix launcher run --silent test:e2e
+    part "rust formatting" cargo fmt --all -- --check
+    part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
+    # The Stand-in is a Windows program in a workspace of its own; its tests below need it built.
+    part "stand-in formatting" cargo fmt --manifest-path standin/Cargo.toml --all -- --check
+    part "stand-in lints" cargo clippy --manifest-path standin/Cargo.toml --locked \
+        --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+fi
+# The quick check builds it too: provision's quick tests serve its installer from a Bench.
+part "stand-in build" scripts/build-stand-in --here
+if [ "$MODE" != test ]; then
+    # The checks of the AppImage's build are a workspace of their own, without any dependency.
+    CHECKER=packaging/check/Cargo.toml
+    part "packaging checks formatting" cargo fmt --manifest-path "$CHECKER" --all -- --check
+    part "packaging checks lints" cargo clippy --manifest-path "$CHECKER" --locked --all-targets \
+        -- -D warnings
+    part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
+    part "packaging list tests" node --test packaging/appimage/components.test.mjs
+    part "test selection map" scripts/check-select --self-test
+fi
+# The Runtime tests serve archives from a local server; the first run downloads them once. Of the
+# quick tests, provision's serve the pinned Runtime's archive and line_signing's unpacks its
+# libraries.
+part "test assets" scripts/fetch-test-assets
+case $MODE in
+whole) part "rust tests" development_tests ;;
+quick | changed) part "rust tests" quick_development_tests ;;
+esac
+if [ "$MODE" = whole ] || [ -n "$static_needed" ]; then
+    part "static build of ya-line" cargo build --release --locked -p ya-line --target "$MUSL_TARGET"
+fi
+if [ "$MODE" = whole ]; then
+    part "static binary" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+        cargo test --locked -p ya-line --test static_binary --test compatibility -- --ignored
+fi
+case $MODE in
+whole)
+    mapfile -t SELECTED < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
+    part "ya-line's test files" ya_line_test_files whole "${SELECTED[@]}"
+    ;;
+quick) part "ya-line's quick test files" ya_line_test_files quick "${QUICK_TESTS[@]}" ;;
+test) part "ya-line's test files" ya_line_test_files whole "${SELECTED[@]}" ;;
+changed)
+    part "ya-line's quick test files" ya_line_test_files quick "${QUICK_TESTS[@]}"
+    if [ "${#SELECTED[@]}" -gt 0 ]; then
+        part "ya-line's test files the changes select" ya_line_test_files whole "${SELECTED[@]}"
+    fi
+    ;;
+esac
 # Doctor's checks on other distributions' files run in their containers, when Docker answers.
 # Without Docker they are skipped, and the last line says so.
 skipped=""
-if [ "$SELECTED" != ALL ] && [[ " $SELECTED " != *" doctor_containers "* ]]; then
-    printf '\n==> container tests\nnot selected by the changes\n'
-elif docker info >/dev/null 2>&1; then
-    part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
-        cargo test --locked -p ya-line --test doctor_containers -- --ignored
-else
-    printf '\n==> container tests\nskipped: Docker does not answer\n'
-    skipped=", except the container tests, skipped because Docker does not answer"
+if [ "$MODE" = whole ]; then
+    if [ -n "$PLAN" ]; then
+        part "container tests, when Docker answers"
+    elif docker info >/dev/null 2>&1; then
+        part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+            cargo test --locked -p ya-line --test doctor_containers -- --ignored
+    else
+        printf '\n==> container tests\nskipped: Docker does not answer\n'
+        skipped=", except the container tests, skipped because Docker does not answer"
+    fi
 fi
+[ -z "$PLAN" ] || exit 0
 
 printf '\nHow long each part took:\n'
 printf '%s\n' "${times[@]}"
 printf 'In all: %ds\n' "$SECONDS"
-if [ "$SELECTED" = ALL ]; then
-    printf '\nAll checks passed%s.\n' "$skipped"
-else
-    printf '\nThe checks the changes since %s select passed%s; the whole check runs every test file.\n' \
-        "$CHANGED_FROM" "$skipped"
+if [ "${#slow[@]}" -gt 0 ]; then
+    printf '\nWarning: quick test files that took longer than %ds, which the quick check is not for:\n' \
+        "$QUICK_LIMIT"
+    printf '  %s\n' "${slow[@]}"
 fi
+case $MODE in
+whole) printf '\nAll checks passed%s.\n' "$skipped" ;;
+quick) printf '\nThe quick check passed: every part that starts no real Wine.\n' ;;
+test) printf '\nThe test files %s passed, whole.\n' "${NAMED[*]}" ;;
+changed)
+    printf '\nThe quick check and the test files the changes since %s select passed; the whole check runs every test file.\n' \
+        "$CHANGED_FROM"
+    ;;
+esac
