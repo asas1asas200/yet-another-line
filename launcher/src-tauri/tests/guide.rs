@@ -27,6 +27,35 @@ fn page_of(window: &Window) -> Option<String> {
     attribute_of(window, "[data-testid=guide]", "data-page")
 }
 
+/// Presses `css` on the page `from` until the guide shows `to`. On a busy machine a page's content
+/// can arrive after the button looked steady and move it, and the press then lands beside the
+/// button and presses nothing, as in ticket 49. These buttons change the page at once, so the
+/// button is pressed again only while the page is still `from` some seconds after a press.
+fn press_to(window: &Window, css: &str, from: &str, to: &str) {
+    let what = format!("the page after {from}");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        click(window, css);
+        let again = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < again {
+            let page = page_of(window);
+            if page.as_deref() == Some(to) {
+                return;
+            }
+            if page.as_deref() != Some(from) {
+                wait_until(window, &what, to, page_of);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if Instant::now() > deadline {
+            wait_within(window, Duration::from_secs(1), &what, to, page_of);
+            return;
+        }
+        eprintln!("{what}: still {from} after a press; pressing again");
+    }
+}
+
 /// Waits until `ya-line config get KEY` under `root` reports `want`: the window shows a page as
 /// it asks for the step to be written, so the write may land a moment after the page shows.
 fn wait_setting(bench: &Bench, root: &std::path::Path, key: &str, want: &str) {
@@ -94,8 +123,7 @@ fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_
     click(&window, "[data-testid=notice-acknowledge]");
     wait_until(&window, "Your computer", "computer", page_of);
     for (from, to) in [("computer", "languages"), ("languages", "typing")] {
-        click(&window, "[data-testid=guide-next]");
-        wait_until(&window, &format!("the page after {from}"), to, page_of);
+        press_to(&window, "[data-testid=guide-next]", from, to);
     }
     wait_setting(&bench, &root, "guide.step", "typing");
 
@@ -116,11 +144,9 @@ fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_
         ("display", "folders"),
         ("folders", "login"),
     ] {
-        click(&window, "[data-testid=guide-next]");
-        wait_until(&window, &format!("the page after {from}"), to, page_of);
+        press_to(&window, "[data-testid=guide-next]", from, to);
     }
-    click(&window, "[data-testid=guide-install]");
-    wait_until(&window, "Installing", "install", page_of);
+    press_to(&window, "[data-testid=guide-install]", "login", "install");
     // The font the Host lacks is downloaded as a step of its own.
     wait_for(
         &window,
