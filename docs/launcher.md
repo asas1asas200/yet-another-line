@@ -304,8 +304,11 @@ carries no list.
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that
 the three files have the same keys, and a Rust test checks that every error code in the registry
 has a message and a remedy in all three, every check of Doctor's a name, and every page of the
-installation guide a title. The language follows the `general.language` setting, and the system's
-preferred languages when it is `system`.
+installation guide a title. A Chinese or Japanese message puts no space between a value that may be
+in its script, as a list of languages or a path, and the text beside it: each translation places
+its own spacing, and a unit test fills such values with Chinese text to find a stray space. The
+language follows the `general.language` setting, and the system's preferred languages when it is
+`system`.
 
 ## Running it
 
