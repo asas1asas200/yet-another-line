@@ -1,5 +1,6 @@
-//! A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside,
-//! for tests that run Sessions of the Stand-in through yal's commands and talk to it.
+//! A Bench that serves the pinned Runtime, the Stand-in's installer and the fonts yal offers, with a
+//! yal root inside, for tests that run Sessions of the Stand-in through yal's commands and talk to
+//! it.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -27,8 +28,40 @@ pub fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
 }
 
-/// Serves the pinned Runtime's archive and the Stand-in's installer from `bench`'s HTTP server, where
-/// yal's downloads go through the mirror the Bench names.
+/// Serves each font yal offers from `bench`'s HTTP server, as installing downloads those that cover
+/// what no font of the Host covers (`fonts.download`, `docs/fonts.md`). The server serves the path it
+/// is asked for decoded. The small fonts are copies, which a test may replace with a file of its
+/// own; the large one is a link to the test asset, which no test writes.
+pub fn serve_fonts(bench: &Bench) {
+    for offer in yal::fonts::OFFERS {
+        let name = offer.url.rsplit('/').next().expect("a file name");
+        let asset = assets().join(name);
+        assert!(
+            asset.is_file(),
+            "{} is missing: run scripts/fetch-test-assets",
+            asset.display()
+        );
+        let path = offer
+            .url
+            .trim_start_matches("https://")
+            .replace("%5B", "[")
+            .replace("%5D", "]");
+        assert!(
+            !path.contains('%'),
+            "{path}: an escape this does not decode"
+        );
+        let served = bench.www().join(path);
+        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+        if offer.size > 4_000_000 {
+            std::os::unix::fs::symlink(&asset, &served).expect("the font is served");
+        } else {
+            fs::copy(&asset, &served).expect("the font is served");
+        }
+    }
+}
+
+/// Serves the pinned Runtime's archive, the Stand-in's installer and the fonts yal offers from
+/// `bench`'s HTTP server, where yal's downloads go through the mirror the Bench names.
 pub fn serve_assets(bench: &Bench) {
     let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
     let pin = manifest.recommended();
@@ -44,6 +77,7 @@ pub fn serve_assets(bench: &Bench) {
     let installer = bench.www().join(INSTALLER);
     fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
     fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+    serve_fonts(bench);
 }
 
 /// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.

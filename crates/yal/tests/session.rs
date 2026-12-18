@@ -254,6 +254,7 @@ impl Fixture {
         let installer = bench.www().join(INSTALLER);
         fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
         fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+        common::fixture::serve_fonts(&bench);
         let root = bench.dir().join("yal-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
         common::stand_in::runtimes_from_store(&bench, &root);

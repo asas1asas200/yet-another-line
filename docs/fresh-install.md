@@ -78,8 +78,10 @@ the caller's user ID, with an entry in the user database that only root can chan
 ### Downloads
 
 Without `--network`, every download goes to the Bench's local server (`YAL_DOWNLOAD_MIRROR`),
-which serves the pinned Runtime's archive and the Stand-in's installer at the paths of their
-addresses, and the container has no network at all: the run needs none. With `--network` the
+which serves the pinned Runtime's archive, the Stand-in's installer and the fonts yal offers
+(`docs/fonts.md`) at the paths of their addresses, and the container has no network at all: the
+run needs none. Installing downloads the fonts the distribution's own leave uncovered, as on a
+user's computer. With `--network` the
 container has Docker's network and yal downloads from the real addresses. The Stand-in's
 installer has no real address (`stand-in.yal.invalid`), so a run with `--network` needs another
 App profile; the local server has no installer but the Stand-in's, so a run with another profile

@@ -166,6 +166,7 @@ impl Fixture {
         let installer = self.bench.www().join(INSTALLER);
         fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
         fs::copy(&built, &installer).expect("the installer is served");
+        common::fixture::serve_fonts(&self.bench);
         common::stand_in::runtimes_from_store(&self.bench, &self.root);
         let update = self.run(self.command(&["runtime", "update"]));
         assert_eq!(update.status, 0, "{}", update.stdout);

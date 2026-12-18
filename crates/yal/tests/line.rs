@@ -157,14 +157,15 @@ fn installer_asset(url: &str) -> std::path::PathBuf {
     assets().join(url.rsplit('/').next().expect("a file name"))
 }
 
-/// A Bench that serves the pinned Runtime and LINE's installer, with a yal root inside that has
-/// no Runtime yet.
+/// A Bench that serves the pinned Runtime, LINE's installer and the fonts yal offers, with a yal
+/// root inside that has no Runtime yet.
 fn line_fixture(kind: Kind) -> Fixture {
     let bench = Bench::start(&Options::new(kind).compositor(&[FLOAT])).expect("a Bench");
     let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
     serve(&bench, &manifest.recommended().url);
     let profile = Profile::built_in("line").expect("LINE's profile");
     serve(&bench, &profile.installer.url);
+    common::fixture::serve_fonts(&bench);
     let root = bench.dir().join("yal-root");
     fs::create_dir_all(&root).expect("the yal root");
     common::acknowledge_notice(&root);
