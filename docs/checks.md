@@ -7,7 +7,7 @@ bug, for settling what is uncertain and for a release, not for every run.
 
 | When | Command | What it runs | Time |
 |---|---|---|---|
-| For each ticket | `scripts/check`, then `scripts/check --test FILE...` with the ticket's own test files | the quick check (below); then the named test files of ya-line whole, those that start real Wine among them, with what they need | under ten minutes together |
+| For each ticket | `scripts/check`; and `scripts/check --test FILE...` only when the ticket changes what nothing but a test on real Wine shows | the quick check (below); for a ticket that fixes a fault such a test reproduces, or that changes how ya-line meets Wine or a desktop, also the test file that shows it, whole, with what it needs | 2 to 3 minutes; with a test file, under ten |
 | Before a push | `scripts/check` | the quick check | 120 seconds with a warm build; 178 seconds after an edit in `crates/ya-line/src` |
 | While working on a change | `scripts/check --changed [BASE]` | the quick check, then the test files the changes since BASE can affect, as `--test` runs them | the quick check, plus the selected files |
 | Before a release, and when a batch changed broadly how ya-line meets Wine or a desktop | `scripts/check --whole` | everything: every part, every test file whole, the static build and the container tests; what `scripts/check` ran until 2026-12-18 | about 19 minutes on 2026-12-17; not measured on a quiet machine since |
