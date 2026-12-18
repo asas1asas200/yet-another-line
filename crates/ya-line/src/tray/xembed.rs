@@ -49,6 +49,10 @@ const LARGEST: u16 = 256;
 /// How long after a change of an icon its picture is read: Wine may draw it in more than one
 /// step.
 const SETTLE: Duration = Duration::from_millis(30);
+/// How long after a read of an icon's picture that gave nothing it is read again, while it was
+/// never shown, and how many times.
+const RETRY: Duration = Duration::from_millis(250);
+const RETRIES: u8 = 40;
 /// How long the server may take to tell its time at the start.
 const TIME_LIMIT: Duration = Duration::from_secs(5);
 /// The most events handled before the bridge looks at its commands and icons again.
@@ -185,6 +189,8 @@ struct Icon {
     attention: bool,
     /// Whether it is unmapped, as its `_XEMBED_INFO` asks.
     hidden: bool,
+    /// How many reads gave no picture since it was docked, while none was shown.
+    retries: u8,
 }
 
 struct Tray<'a> {
@@ -876,6 +882,7 @@ impl<'a> Tray<'a> {
                 looks: None,
                 attention: false,
                 hidden: false,
+                retries: 0,
             },
         );
         self.embed(icon, slot);
@@ -907,6 +914,10 @@ impl<'a> Tray<'a> {
         if flags.is_none_or(|f| f & XEMBED_MAPPED != 0) {
             let _ = self.conn.map_window(icon);
             if let Some(held) = self.icons.get_mut(&icon) {
+                // Shown again, it is read as a new icon is.
+                if held.hidden {
+                    held.retries = 0;
+                }
                 held.hidden = false;
                 held.due.get_or_insert_with(|| Instant::now() + SETTLE);
             }
@@ -983,6 +994,30 @@ impl<'a> Tray<'a> {
         }
     }
 
+    /// Has the icon of `window` read again a little later, its size taken anew, while it is shown
+    /// and nothing of it was: a read that gave nothing would otherwise wait for a change that may
+    /// never come, as under load, where a docked icon was never presented (ticket 57). An icon
+    /// shown once is read at its changes alone.
+    fn again(&mut self, window: Window) {
+        let geometry = self
+            .conn
+            .get_geometry(window)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let Some(icon) = self.icons.get_mut(&window) else {
+            return;
+        };
+        if let Some(geometry) = geometry {
+            icon.width = geometry.width.clamp(1, LARGEST);
+            icon.height = geometry.height.clamp(1, LARGEST);
+        }
+        if icon.hidden || icon.picture.is_some() || icon.retries >= RETRIES {
+            return;
+        }
+        icon.retries += 1;
+        icon.due.get_or_insert_with(|| Instant::now() + RETRY);
+    }
+
     fn read(&mut self, window: Window) {
         let Some(icon) = self.icons.get_mut(&window) else {
             return;
@@ -995,7 +1030,10 @@ impl<'a> Tray<'a> {
             .ok()
             .and_then(|c| c.reply().ok())
         else {
-            // Not shown, or gone: there is nothing to read.
+            // Not shown, gone, or no longer the size it had when it was docked: a change of size
+            // can reach the icon's old parent while Wine docks it, and the bridge never hears of
+            // it. Tried again a little later, its size read anew.
+            self.again(window);
             return;
         };
         if image.data.len() != usize::from(width) * usize::from(height) * 4 {
@@ -1003,6 +1041,7 @@ impl<'a> Tray<'a> {
         }
         // A picture with nothing on it is a moment of Wine's drawing, not the icon.
         let Some(picture) = argb(&image.data, image.depth, self.lsb_first) else {
+            self.again(window);
             return;
         };
         let (side, picture) = what_shows(&picture, width, height);
