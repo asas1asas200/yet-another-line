@@ -45,10 +45,11 @@ key_prefix = "executed_plugin_version_"
 [processes]
 images = ["stand-in.exe", "stand-in-launcher.exe", "stand-in-viewer.exe", "stand-in-call.exe"]
 
-# A stop asks the call program's windows to close first and gives it a moment to end by itself, as
-# LINE's profile has a stop do with LineCall's (ticket 61).
+# A stop asks the call program's windows to close first and confirms the confirmation it asks for,
+# as LINE's profile has a stop do with LineCall's (ticket 61).
 [stop]
 close_first = ["stand-in-call.exe"]
+confirm = true
 
 # Wine loads no copy of msvcp140_2 for the viewer, so that the tests see Wine apply what ya-line
 # writes for one program to that program alone: the Stand-in itself loads the library as usual.

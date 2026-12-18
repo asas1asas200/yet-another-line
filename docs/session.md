@@ -61,12 +61,12 @@ ya-line stop
 
 Ends the Session by the gentlest level that works, each with a time limit, and says which was
 needed: a `stop` record with `state=trying` as each level begins, with `processes`, how many the
-Session had then, and one with `state=done` and the `level` that ended it (`level=none` when
-nothing ran):
+Session had then, one with `state=asked` as `close` ends (below), and one with `state=done` and the
+`level` that ended it (`level=none` when nothing ran):
 
 | Level | What happens | Time |
 |---|---|---|
-| `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the stop waits for those programs to end by themselves: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended (ticket 61). | 5 s |
+| `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the confirmation such a program asks for, when the profile says it asks for one (`stop.confirm`), gets Return, its default button. The stop then waits for the windows asked to go, and a moment more: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended (ticket 61). | 5 s |
 | `end-session` | `wineboot --end-session`: every program is asked to end, as when Windows shuts down. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
@@ -76,13 +76,33 @@ mapped, also on a workspace that is not shown, or minimized, which the window ma
 (`WM_STATE`), and may unmap; a window the application hid is neither. It tells them by Structural
 signals only. A window that bypasses the window manager, as a Shadow window or a menu does, has no
 close button and is not asked, and neither is one of Wine's 1-by-1 helper windows, which no one
-sees. What a program does then is its own to choose: once it has ended, as the Stand-in's call
-program does when it has hung up, the stop goes on; one that goes on running, or asks something
-first, is waited for until the level's time is up. Either way the stop goes on to `end-session`,
-unless nothing of the Session is left. `close` is skipped, and nothing is waited for, when the App
-profile names no such program, none of their windows shows, no wine server runs to carry the
-programs' requests, or no X display can be reached: a stop out of a call takes no longer than
-before.
+sees.
+
+Asked so, LineCall keeps its call window and asks "End this call?" first, in a dialog whose default
+button ends the call; Return in it ended the call on both sides within about a second (2026-12-19).
+A confirmation, for the stop, is a window that such a program makes within two seconds of the
+request, managed and shown, that belongs to a window asked (`WM_TRANSIENT_FOR`) and is of the same
+process. The stop presses Return in it as the keyboard does (XTest), and only while the keyboard's
+focus is in it: a program takes such a key for the user's, as it may not take one sent to its
+window, and the key goes where the focus is. So a confirmation without the focus is first activated
+through the window manager, as a pager asks for its user (`_NET_ACTIVE_WINDOW`): the focus is the
+window manager's to give, on sway as on X11, and one a client set behind its back it may take back.
+And the stop holds the X server (`GrabServer`) from its look at the focus to the key's release, so
+that no other client, the window manager or one the user types into, can move the focus in between:
+Return never reaches a window it was not meant for. A confirmation that does not get the focus is
+not answered.
+
+Once no window asked shows, gone or hidden, the stop waits two seconds more, for what the program
+does then to leave, as a call's hang-up leaves for the other side; not when the program has ended,
+which leaves nothing of it to finish. It does not wait for the program to end: LineCall runs from
+LINE's start to its end. Windows that do not go, as when the program goes on with what it was doing
+or its confirmation is not answered, are waited for until the level's time is up. Either way the
+stop goes on to `end-session` then, unless nothing of the Session is left, and says what came of its
+requests: `level=close state=asked`, with `windows`, how many it asked, `confirmed`, how many
+confirmations it pressed Return in, and `left`, how many of the windows asked still showed. `close`
+is skipped, and nothing is waited for, when the App profile names no such program, none of their
+windows shows, no wine server runs to carry the programs' requests, or no X display can be reached:
+a stop out of a call takes no longer than before.
 
 A stop that ends the Session also ends a `ya-line start` or `ya-line show` still waiting for the
 application's window: each fails with `session/stopped`, and nothing starts the application again.

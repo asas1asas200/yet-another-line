@@ -429,11 +429,8 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
         .map(|config| environment.profile(config).stop)
         .unwrap_or_default();
     let prefix = environment.prefix();
-    let level = session::stop(wine.as_deref(), &prefix, &rules, &mut |level, processes| {
-        out.record(
-            &supervisor::stop_record(name, level.name(), "trying")
-                .field("processes", processes.to_string()),
-        );
+    let level = session::stop(wine.as_deref(), &prefix, &rules, &mut |report| {
+        out.record(&supervisor::report_record(name, report));
     })?;
     out.record(&supervisor::stop_record(
         name,
