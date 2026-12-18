@@ -119,7 +119,7 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 |---|---|---|
 | `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
 | `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
-| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, and `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made (`docs/provisioning.md`). |
+| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, and `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has all three, and the plain build none. The classes
@@ -142,7 +142,8 @@ What ya-line says of it:
   system's Wine and a Wine at a path.
 - The colour emoji font is shown to Wine only on a Runtime with `colour-emoji` (`docs/fonts.md`).
 - The classes of video messages are registered in the Prefix only on a Runtime with
-  `video-messages`; on another, the registrations ya-line made go (`docs/provisioning.md`).
+  `video-messages`; on another, no registration of theirs is left, whoever made it
+  (`docs/provisioning.md`).
 
 ### The first pin: `kron4ek-11.21-wow64`
 
@@ -188,8 +189,10 @@ as a stream with its content type, `image/jpeg`. The decoder decodes an image wi
 `BitmapTransform` asks, as B G R A or R G B A, with a `SoftwareBitmap`'s buffer; the patch serves
 `BitmapTransform` and `SoftwareBitmap` too. What else these classes have answers `E_NOTIMPL` and
 says so in Wine's log (`FIXME`). Wine registers a library's classes when it makes a Prefix or brings
-one up to another Wine, which a change between ya-line's Runtimes, sharing one `wine.inf`, does not
-do: the `winrt-classes` Provisioning step registers them (`docs/provisioning.md`).
+one up to another Wine, which a change between ya-line's Runtimes does not always do, as Wine
+updates a Prefix only for a `wine.inf` of another time, and a Rollback leaves the registrations of
+the classes the Runtime it goes back to lacks: the `winrt-classes` Provisioning step registers them
+on a Runtime that has them and removes them on another (`docs/provisioning.md`).
 
 The `ntdll.so` patch:
 Wine 11.21 does

@@ -60,10 +60,13 @@ Its capability is `video-messages`.
 
 It brings one rule the first two did not need. A patch that adds Windows Runtime classes adds them
 to the library's registration, which Wine applies when it makes a Prefix or brings one up to another
-Wine; ya-line's Runtimes share one archive and so one `wine.inf`, and moving between them updates no
-Prefix. So a Provisioning step registers the classes while the selected Runtime has them, and takes
-away only the registrations it wrote otherwise, which carry its mark (`winrt-classes`,
-`docs/provisioning.md`).
+Wine, and only then: Wine updates a Prefix for a `wine.inf` of another time, and ya-line's Runtimes
+share one archive. So a Provisioning step registers the classes while the selected Runtime has them,
+and removes every registration of theirs otherwise, whoever wrote it (`winrt-classes`,
+`docs/provisioning.md`). Wine writes them itself as it brings a Prefix up to the patched Runtime,
+and a Rollback leaves them, as the plain library neither writes nor removes them; LINE then finds
+the classes registered and the library refusing them. Wine 11.21 registers none of these classes, so
+the step takes nothing of a plain Runtime's.
 
 Amended in place on 2026-12-19, before the revision was published: LINE, traced on `ya-line3`, read
 the video's file, its clip, its duration and its picture, then asked for
