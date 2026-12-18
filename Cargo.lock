@@ -5442,11 +5442,20 @@ dependencies = [
 name = "ya-line-launcher"
 version = "0.1.0"
 dependencies = [
+ "bitflags 2.13.2",
+ "cc",
+ "futures-core",
  "gtk",
  "serde",
  "serde_json",
+ "slab",
+ "syn 3.0.10",
  "tauri",
  "tauri-build",
+ "toml_datetime 1.1.3+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 1.0.5",
  "ya-line",
  "ya-line-bench",
 ]

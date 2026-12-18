@@ -62,7 +62,9 @@ The build runs in two containers.
    into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
    which breaks the static `ya-line`, and it puts an `AppRun` of its own in front of any other once
    the GTK plugin has added its hook, which would change the environment before `ya-line` records
-   it.
+   it. The Launcher window is built by itself (`cargo build -p ya-line-launcher`); its manifest asks
+   for the features the workspace's other packages turn on in the crates it is made of, so that it
+   is the window the checks build and test, which the quick check compares (`docs/checks.md`).
 
 Both containers work in `/ya-line-build`, a directory no other build uses, so that the image can be
 checked for any path of its build (below). Downloads are kept in `target/appimage-cache/` between

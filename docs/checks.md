@@ -37,6 +37,14 @@ It builds the Stand-in and fetches the test assets only because quick tests need
 `provision.rs`'s serve the Stand-in's installer and the pinned Runtime's archive from a Bench, and
 `line_signing.rs`'s unpacks the archive's libraries. It builds the test programs it runs, no others.
 
+It also checks that the Launcher window it tests is the one the AppImage ships. The AppImage builds
+the window by itself (`cargo build -p ya-line-launcher`), the checks with the workspace's other
+packages and the development dependencies (`cargo test --workspace`), and Cargo gives a crate the
+features of every package built with it: until ticket 56, some crates the window is made of had
+fewer features in the AppImage. The Launcher's manifest asks for the features ya-line's and the
+Bench's dependencies turn on in them, and the check compares the crates and features of the two
+builds (`cargo tree`, 3 seconds), naming any crate they would build differently.
+
 A test that starts real Wine, an install, a Session, a Prefix or the Stand-in, is not quick. The
 script keeps two lists, the quick files (`QUICK_TESTS`) and the files that start real Wine
 (`WINE_TESTS`), and a table of what a quick file leaves out by the test's exact name (`LEAVE_OUT`):

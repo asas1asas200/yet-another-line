@@ -135,6 +135,39 @@ launcher_deps() {
     (cd launcher && npx playwright install --only-shell chromium)
 }
 
+# The crates the Launcher window is built from, its normal and build dependencies and theirs, each
+# with its features, `NAME vVERSION | FEATURES` a line, as Cargo resolves them for a build of the
+# packages the arguments select. Host and target are told apart as Cargo builds them only when the
+# target is named.
+launcher_crates() {
+    local host
+    host=$(rustc -vV | sed -n 's/^host: //p')
+    cargo tree --locked --no-dedupe --charset ascii --target "$host" -f '{p} | {f}' "$@" |
+        awk '/^ya-line-launcher /{p=1; next} /^\[dev-dependencies\]/ || /^$/ || /^[^ |`[]/{p=0} p' |
+        sed 's/^[|` -]*//' | grep -v '^\[' | sort -u
+}
+
+# The window the checks test is the one the AppImage ships: built by itself, as
+# scripts/build-appimage builds it (`cargo build -p ya-line-launcher`), and with the workspace's
+# other packages and the development dependencies, as the checks build it (`cargo test --workspace
+# --exclude ya-line`), Cargo resolves every crate the window is built from with the same features.
+# Cargo gives a crate the features of every package built with it; the Launcher's manifest asks for
+# those the other packages turn on.
+launcher_built_alike() {
+    local alone checked
+    alone=$(launcher_crates -p ya-line-launcher -e normal,build) &&
+        checked=$(launcher_crates --workspace --exclude ya-line -e normal,build,dev) || {
+        echo "cargo tree named no crate the Launcher is built from" >&2
+        return 1
+    }
+    [ "$alone" != "$checked" ] || return 0
+    diff <(printf '%s\n' "$alone") <(printf '%s\n' "$checked") |
+        sed -n 's/^< /  built alone:    /p; s/^> /  in the checks:  /p' >&2
+    echo "The Launcher the AppImage builds is not the one the checks test: in" \
+        "launcher/src-tauri/Cargo.toml, ask for the features the checks' build has (ticket 56)" >&2
+    return 1
+}
+
 # ya-line's test files run each once: those that run the ya-line the AppImage ships, the static
 # binary, against it alone and not also against the development build, as the same tests twice took
 # a third of the check; the others against the development build, which some need, as it fetches the
@@ -411,9 +444,10 @@ development_tests() {
         cargo test --locked -p ya-line --doc
 }
 # The same but for the Launcher crate's test programs that install (LAUNCHER_WINE_TESTS). The
-# other packages' test programs are named one by one, but built as a whole: the Launcher built by
-# itself (`-p`) gets other features of its dependencies than with the workspace's other packages,
-# and its settings test, which passes so, failed twice built alone (2026-12-18).
+# other packages' test programs are named one by one, but built as a whole, as the whole check
+# builds them: a package built by itself (`-p`) can get other features of its dependencies than
+# with the workspace's other packages. The Launcher window gets the same either way
+# (launcher_built_alike).
 quick_development_tests() {
     local -a targets=()
     local name source
@@ -481,6 +515,7 @@ if [ "$MODE" != test ]; then
     part "launcher browser tests" npm --prefix launcher run --silent test:e2e
     part "rust formatting" cargo fmt --all -- --check
     part "rust lints" cargo clippy --workspace --all-targets --locked -- -D warnings
+    part "launcher built alike for the AppImage and the checks" launcher_built_alike
     # The Stand-in is a Windows program in a workspace of its own; its tests below need it built.
     part "stand-in formatting" cargo fmt --manifest-path standin/Cargo.toml --all -- --check
     part "stand-in lints" cargo clippy --manifest-path standin/Cargo.toml --locked \

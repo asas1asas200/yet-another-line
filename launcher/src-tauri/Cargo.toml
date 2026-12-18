@@ -17,12 +17,31 @@ path = "src/lib.rs"
 
 [build-dependencies]
 tauri-build = { version = "2.6", features = [] }
+# What the window's build runs, with the features the workspace's other packages turn on in it, for
+# the reason below.
+cc = { version = "1", features = ["parallel"] }
+syn = { version = "3", features = ["visit-mut"] }
+toml_datetime = "1"
+toml_parser = "1"
+winnow = "1"
 
 [dependencies]
 # The window's own GTK, which Tauri brings: its clipboard and its file chooser.
 gtk = "0.18"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.11", features = [] }
+# Crates the window is made of, with the features ya-line's and the Bench's dependencies turn on in
+# them. The AppImage builds the window by itself (`cargo build -p ya-line-launcher`), the checks
+# with the workspace's other packages (`cargo test --workspace`), and Cargo gives a crate the
+# features of every package built with it: without these, the window the checks test would not be
+# the one the AppImage ships (ticket 56). `scripts/check` compares the two and names what differs.
+bitflags = { version = "2", features = ["std"] }
+futures-core = "0.3"
+slab = "0.4"
+toml_datetime = "1"
+toml_parser = "1"
+toml_writer = "1"
+winnow = "1"
 
 [dev-dependencies]
 serde_json = "1"
