@@ -19,8 +19,10 @@
 //!   metrics for it: what crashes a Qt application.
 //! - Installing downloads Noto Sans Thai, the one font the Host's fonts leave to download, from
 //!   the Bench's server, checked against its checksum, and the fonts step names it in the same run;
-//!   an Environment made ready before asks for nothing again; with `fonts.download` off, nothing is
-//!   downloaded. The tests of the Host's fonts and of `ya-line fonts download` switch it off.
+//!   an Environment made ready before asks for nothing again. With `fonts.download` off, nothing is
+//!   asked of a server, which a unit test of `src/provision.rs` proves. The tests of the Host's
+//!   fonts and of `ya-line fonts download` switch it off; the first finds Thai drawn with no font
+//!   after the first Provisioning, as it would not be had the setting been passed over.
 //! - With Symbola hidden by the user's own settings, the colour emoji font is the Host's only emoji
 //!   font, and ya-line keeps it from Wine: emoji are covered by none, and ya-line offers Noto
 //!   Emoji. Downloaded from the Bench's server, it stands in for Windows' emoji and symbol fonts,
@@ -643,21 +645,4 @@ fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
         again.stdout
     );
     assert_eq!(font_requests(&f), [thai]);
-}
-
-#[test]
-fn installing_downloads_no_font_with_the_setting_off() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["config", "set", ya_line::fonts::DOWNLOAD_SETTING, "false"]);
-    let run = f.succeed(&["provision"]);
-    assert_eq!(
-        font_downloads(&run),
-        [("satisfied".to_owned(), String::new())],
-        "{}",
-        run.stdout
-    );
-    assert!(font_requests(&f).is_empty());
-    let downloaded = fs::read_dir(environment(&f).join("fonts")).map_or(0, Iterator::count);
-    assert_eq!(downloaded, 0, "a font is in the Environment");
-    assert_eq!(fonts(&f)["th"], ("no".into(), String::new()));
 }

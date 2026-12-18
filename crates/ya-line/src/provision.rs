@@ -808,13 +808,22 @@ enum FontDownloads {
 
 impl FontDownloadsStep {
     fn wanted(cx: &Context<'_>) -> FontDownloads {
+        Self::wanted_from(cx, || fonts::look_for(&cx.environment.dir))
+    }
+
+    /// [`Self::wanted`], with what fontconfig shows Wine's processes from `look`, which is asked
+    /// only while the setting is on and the Environment was never made ready.
+    fn wanted_from(
+        cx: &Context<'_>,
+        look: impl FnOnce() -> Result<fonts::Seen, String>,
+    ) -> FontDownloads {
         let Ok(config) = Config::load(cx.paths) else {
             return FontDownloads::Unknown("the settings cannot be read".into());
         };
         if config.value(fonts::DOWNLOAD_SETTING) != "true" || cx.environment.stamp_file().exists() {
             return FontDownloads::Nothing;
         }
-        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+        let Ok(seen) = look() else {
             return FontDownloads::Nothing;
         };
         let folder = fonts::folder(&cx.environment.dir);
@@ -2612,24 +2621,54 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::under(&dir.path().join("root"));
         let mut out = Out::to(Box::new(std::io::sink()));
-        let cx = font_context(&paths);
+        let mut cx = font_context(&paths);
+        // fontconfig showing no font at all, so that every offer would be wanted but for the
+        // setting and the stamp; and one that must not be asked.
+        let nothing_shown = || Ok(fonts::Seen::default());
+        let not_asked = || -> Result<fonts::Seen, String> { panic!("fontconfig was asked") };
+        // A download, as `fonts::fetch` makes one, begins with its folder of downloads.
+        let nothing_asked = |cx: &Context<'_>| {
+            assert!(
+                !paths.downloads().join("fonts").exists(),
+                "a font was asked of a server"
+            );
+            assert!(
+                !fonts::folder(&cx.environment.dir).exists(),
+                "a font was downloaded"
+            );
+        };
+        Config::edit(&paths, fonts::DOWNLOAD_SETTING, "true").unwrap();
+        assert!(
+            matches!(
+                FontDownloadsStep::wanted_from(&cx, nothing_shown),
+                FontDownloads::Offers(offers) if offers.len() == fonts::OFFERS.len()
+            ),
+            "with the setting on, a new Environment wants every font fontconfig does not show"
+        );
 
+        // Off: fontconfig is not asked, the step is satisfied, and applied, as Repair applies
+        // every step, it asks no server for anything.
         Config::edit(&paths, fonts::DOWNLOAD_SETTING, "false").unwrap();
-        assert_eq!(FontDownloadsStep::wanted(&cx), FontDownloads::Nothing);
+        assert_eq!(
+            FontDownloadsStep::wanted_from(&cx, not_asked),
+            FontDownloads::Nothing
+        );
         assert_eq!(FontDownloadsStep.check(&cx), Check::Satisfied);
+        FontDownloadsStep.apply(&mut cx, &mut out).unwrap();
+        nothing_asked(&cx);
 
-        // On, an Environment with a stamp was made ready before: the step asks no font of fontconfig.
+        // On, an Environment with a stamp was made ready before: the same.
         Config::edit(&paths, fonts::DOWNLOAD_SETTING, "true").unwrap();
         let stamp = cx.environment.stamp_file();
         fs::create_dir_all(stamp.parent().unwrap()).unwrap();
         fs::write(&stamp, "not even a stamp ya-line can read").unwrap();
-        assert_eq!(FontDownloadsStep::wanted(&cx), FontDownloads::Nothing);
-        let mut cx = cx;
-        FontDownloadsStep.apply(&mut cx, &mut out).unwrap();
-        assert!(
-            !fonts::folder(&cx.environment.dir).exists(),
-            "a font was downloaded"
+        assert_eq!(
+            FontDownloadsStep::wanted_from(&cx, not_asked),
+            FontDownloads::Nothing
         );
+        assert_eq!(FontDownloadsStep.check(&cx), Check::Satisfied);
+        FontDownloadsStep.apply(&mut cx, &mut out).unwrap();
+        nothing_asked(&cx);
         assert!(!FontDownloadsStep.changes_prefix());
     }
 

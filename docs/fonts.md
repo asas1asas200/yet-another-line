@@ -146,8 +146,9 @@ configuration still keeps from colour fonts; which way LINE goes is for ticket 3
 (`docs/stand-in.md`): what the Host's own programs see, what the Stand-in sees with and without
 ya-line's configuration, the replacements as the Host's fonts change, the download, and installing's
 own: Noto Sans Thai, the one font the check container lacks, asked of the Bench's server once and
-named by the fonts step in the same run, nothing asked again of an Environment made ready before,
-and nothing at all with `fonts.download` off. Every Bench that serves the Runtime serves the
+named by the fonts step in the same run, and nothing asked again of an Environment made ready
+before. That nothing at all is asked with `fonts.download` off, at an install or at a Repair, is a
+unit test of `crates/ya-line/src/provision.rs`. Every Bench that serves the Runtime serves the
 fonts ya-line offers too, as the Fresh-install run does.
 
 [Wine bug 53795]: https://bugs.winehq.org/show_bug.cgi?id=53795
