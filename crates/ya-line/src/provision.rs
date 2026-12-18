@@ -21,6 +21,7 @@ use crate::environment::{Environment, Outcome, Selection, Stamp};
 use crate::fonts;
 use crate::installer;
 use crate::line_signing;
+use crate::locale::Locale;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
@@ -93,6 +94,9 @@ pub struct Context<'a> {
     /// in full what it would do for an Environment it had never made ready, as far as it can tell
     /// what that is, beyond what its check looks at.
     pub repair: bool,
+    /// The locale Wine's processes of the run get, as the Session's do (ticket 38): made available
+    /// as the first one starts, so that no check, Doctor's among them, compiles a locale.
+    pub locale: std::cell::OnceCell<Locale>,
 }
 
 impl Context<'_> {
@@ -111,15 +115,30 @@ impl Context<'_> {
         })
     }
 
-    /// A Wine command in `prefix`, with Wine's menu builder off and `overrides` added. It carries
-    /// Provisioning's mark, so that neither it nor what it leaves running is taken for a Session.
+    /// A Wine command in `prefix`, with Wine's menu builder off and `overrides` added, in the
+    /// Environment's locale. It carries Provisioning's mark, so that neither it nor what it leaves
+    /// running is taken for a Session.
     fn wine_command(&self, prefix: &Path, overrides: &str) -> Result<Command, Failure> {
-        let mut command = childenv::wine_command(self.wine()?, prefix, overrides);
+        let mut command = childenv::wine_command(self.wine()?, prefix, self.locale(), overrides);
         command
             .env(procs::PROVISIONING_MARK, "1")
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         Ok(command)
+    }
+
+    /// The locale the Environment's Wine processes run in: the one the settings name, made available
+    /// once ([`crate::locale::provide`]); the launch environment's when the settings cannot be read
+    /// or the Host cannot give it, which Doctor reports (`environment/locale`) and the Session's
+    /// start notes in its log.
+    fn locale(&self) -> &Locale {
+        self.locale.get_or_init(|| {
+            let Ok(config) = Config::load(self.paths) else {
+                return Locale::Launch;
+            };
+            let value = config.value(&crate::locale::key(&self.environment.name));
+            crate::locale::provide(self.paths, &value).map_or(Locale::Launch, |(locale, _)| locale)
+        })
     }
 
     /// Sets values under `HKEY_CURRENT_USER` through Wine and waits until they are written out.
@@ -2143,6 +2162,7 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
         choice,
         scale_guess: std::cell::OnceCell::new(),
         repair: false,
+        locale: std::cell::OnceCell::new(),
     })
 }
 
@@ -2327,6 +2347,7 @@ fn provision_in(
         choice,
         scale_guess: std::cell::OnceCell::new(),
         repair: applies == Applies::Every,
+        locale: std::cell::OnceCell::new(),
     };
     if let Some(prepare) = prepare {
         prepare(&cx, out)?;
@@ -2564,6 +2585,7 @@ mod tests {
             runtime,
             scale_guess: std::cell::OnceCell::new(),
             repair: true,
+            locale: std::cell::OnceCell::new(),
         }
     }
 
@@ -2759,6 +2781,7 @@ mod tests {
             },
             scale_guess: std::cell::OnceCell::new(),
             repair: false,
+            locale: std::cell::OnceCell::new(),
         }
     }
 
@@ -3364,6 +3387,7 @@ mod tests {
             },
             scale_guess: std::cell::OnceCell::new(),
             repair: false,
+            locale: std::cell::OnceCell::new(),
         };
         let log = Arc::new(Mutex::new(Vec::new()));
         let undone = Arc::new(Mutex::new(Vec::new()));

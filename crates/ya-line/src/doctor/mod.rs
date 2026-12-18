@@ -445,6 +445,13 @@ pub const CHECKS: &[Check] = &[
         run: environment::desktop_entry,
     },
     Check {
+        code: codes::ENVIRONMENT_LOCALE,
+        severity: Severity::Warning,
+        about: "The locale the application runs in (`environment.<name>.locale`, `docs/session.md`): system, the one ya-line was started in, or a locale the Host's C library has, that ya-line compiled into its data folder, or that it can compile there with `localedef` as the application starts next. It fails when the Host lacks the locale and `localedef`, the locale's source or the UTF-8 character map, naming the packages that give them; the application then runs in the locale ya-line was started in.",
+        packages: &[crate::locale::LOCALE_SOURCES, crate::locale::LOCALEDEF],
+        run: environment::locale,
+    },
+    Check {
         code: codes::ENVIRONMENT_COMPATIBILITY_LIST,
         severity: Severity::Info,
         about: "The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether ya-line fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.",

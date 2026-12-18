@@ -459,6 +459,10 @@
         "message": "選單項目，或登入時啟動應用程式的檔案，執行的 AppImage 已經不在了。",
         "remedy": "從 AppImage 現在的位置啟動 ya-line 一次，選單項目和登入時啟動就會改成指向那裡。"
       },
+      "environment/locale": {
+        "message": "無法以設定的語言與地區執行應用程式：這台電腦沒有該地區設定（locale），ya-line 也無法編譯，所以應用程式會以系統的地區設定執行。",
+        "remedy": "請用顯示的指令安裝缺少的套件，ya-line 會在應用程式下次啟動時編譯該地區設定；或在「一般」設定中選擇其他語言與地區。"
+      },
       "internal/unexpected": {
         "message": "ya-line 遇到了無法處理的狀況。",
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"
@@ -919,6 +923,9 @@
     },
     "environment/desktop-entry": {
       "name": "選單項目"
+    },
+    "environment/locale": {
+      "name": "語言與地區"
     },
     "environment/compatibility-list": {
       "name": "相容性清單"

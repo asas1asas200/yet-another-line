@@ -17,6 +17,7 @@ use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use crate::childenv;
 use crate::codes;
 use crate::environment::Environment;
+use crate::locale::Locale;
 use crate::out::Failure;
 use crate::paths::Paths;
 use crate::procs::{self, Process};
@@ -182,15 +183,17 @@ fn hold_environment(environment: &Environment) -> Result<std::fs::File, Failure>
 }
 
 /// Starts the application's entry point under the Runtime's Wine, with the clean child
-/// environment and `extra`, which Wine's processes alone get (the input method's, ticket 22), and
-/// no standard streams: its output is not the Session's log, which holds Structural signals only.
-/// It starts only while it holds the Environment ([`hold_environment`]); once started, its first
-/// program is in the process table, where a Provisioning or a reset looks. The caller reaps the
-/// returned process. A failure names no path: it goes into the session log.
+/// environment in the Session's `locale` (ticket 38) and `extra`, which Wine's processes alone get
+/// (the input method's, ticket 22), and no standard streams: its output is not the Session's log,
+/// which holds Structural signals only. It starts only while it holds the Environment
+/// ([`hold_environment`]); once started, its first program is in the process table, where a
+/// Provisioning or a reset looks. The caller reaps the returned process. A failure names no path:
+/// it goes into the session log.
 pub fn launch(
     wine: &Path,
     environment: &Environment,
     profile: &Profile,
+    locale: &Locale,
     extra: &[(&'static str, OsString)],
 ) -> Result<Child, Failure> {
     let _held = hold_environment(environment)?;
@@ -203,7 +206,7 @@ pub fn launch(
             format!("the entry point {} is not installed", profile.entry.path),
         )
     })?;
-    let mut command = childenv::wine_command(wine, &environment.prefix(), "");
+    let mut command = childenv::wine_command(wine, &environment.prefix(), locale, "");
     command
         .envs(extra.iter().map(|(name, value)| (name, value)))
         .arg(&entry)
@@ -228,14 +231,15 @@ const VERSION_TIME: Duration = Duration::from_secs(10);
 /// The installed application's version as the wine server of a running Session holds it, which
 /// the Prefix's registry files show only once the server writes them out: an application that
 /// updates itself as it starts, as LINE does, changes it in the server first. Wine's own
-/// `reg query` asks for it, from outside the application's processes (ADR 0002), marked as
-/// ya-line's own so that it is never taken for a member of the Session; its answer goes to an
-/// anonymous file, and it runs in a process group of its own that is ended whole when it does not
-/// answer in time. `None` when the value is not there. A failure says what failed in words of its
-/// own, without a path: it goes into the session log.
+/// `reg query` asks for it, from outside the application's processes (ADR 0002), in the Session's
+/// `locale`, marked as ya-line's own so that it is never taken for a member of the Session; its
+/// answer goes to an anonymous file, and it runs in a process group of its own that is ended whole
+/// when it does not answer in time. `None` when the value is not there. A failure says what failed
+/// in words of its own, without a path: it goes into the session log.
 pub fn read_version(
     wine: &Path,
     prefix: &Path,
+    locale: &Locale,
     probe: &crate::profile::VersionProbe,
 ) -> Result<Option<String>, String> {
     use std::io::{Read, Seek};
@@ -245,7 +249,7 @@ pub fn read_version(
         rustix::fs::memfd_create("ya-line-version", rustix::fs::MemfdFlags::CLOEXEC)
             .map_err(|e| format!("no file for the answer: {}", e.kind()))?
             .into();
-    let mut command = childenv::wine_command(wine, prefix, "");
+    let mut command = childenv::wine_command(wine, prefix, locale, "");
     command
         .args(["reg", "query"])
         .arg(format!("HKCU\\{}", probe.registry_key))
@@ -323,17 +327,19 @@ pub enum Asked {
 }
 
 /// Asks the running application to show its window, the way its profile says. A double click
-/// goes to the tray icon of one of `members`, the Prefix's processes, on `display`.
+/// goes to the tray icon of one of `members`, the Prefix's processes, on `display`; a start goes
+/// in the Session's `locale`.
 pub fn ask_to_show(
     wine: &Path,
     environment: &Environment,
     profile: &Profile,
     display: Option<&Display>,
     members: &[u32],
+    locale: &Locale,
     extra: &[(&'static str, OsString)],
 ) -> Result<Asked, Failure> {
     match profile.show {
-        Show::StartAgain => launch(wine, environment, profile, extra).map(Asked::Program),
+        Show::StartAgain => launch(wine, environment, profile, locale, extra).map(Asked::Program),
         Show::TrayDoubleClick => {
             let failed = |reason: String| Failure::new(codes::SESSION_SHOW_FAILED, reason);
             let display = display.ok_or_else(|| failed("there is no X display".into()))?;
@@ -507,8 +513,9 @@ fn ended_by_themselves(prefix: &Path, pids: &HashSet<u32>, time: Duration) -> bo
 
 /// Ends the Session by the gentlest level that works, each with its time limit: the windows of the
 /// programs `rules` closes first asked to close, with a moment for those programs to end by
-/// themselves, then an end of session through `wineboot`, then ending the wine server and the
-/// programs it served, then killing what is left. `wine` is the Runtime's loader; without one, or
+/// themselves, then an end of session through `wineboot`, in the Session's `locale`, then ending
+/// the wine server and the programs it served, then killing what is left. `wine` is the Runtime's
+/// loader; without one, or
 /// without a wine server running, the end of session is skipped, and without a wine server, which
 /// carries a program's requests, so are the windows' close requests. `starting` hears of each level
 /// as it begins, with how many processes the Session has then. Returns the level that ended the
@@ -517,6 +524,7 @@ fn ended_by_themselves(prefix: &Path, pids: &HashSet<u32>, time: Duration) -> bo
 pub fn stop(
     wine: Option<&Path>,
     prefix: &Path,
+    locale: &Locale,
     rules: &Stop,
     starting: &mut dyn FnMut(Level, usize),
 ) -> Result<Option<Level>, Failure> {
@@ -534,7 +542,7 @@ pub fn stop(
     let server_runs = members.iter().any(is_wineserver);
     if let (Some(wine), true) = (wine, server_runs) {
         starting(Level::EndSession, members.len());
-        let mut command = childenv::wine_command(wine, prefix, "");
+        let mut command = childenv::wine_command(wine, prefix, locale, "");
         command
             .args(["wineboot", "--end-session"])
             .stdout(Stdio::null())

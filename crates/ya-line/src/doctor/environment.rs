@@ -1,9 +1,11 @@
 //! The Environment checks: the selected Runtime, the Prefix stamp, each Provisioning step's check,
-//! the application, and the application's version against the Compatibility list in use, all read
-//! without changing anything.
+//! the application, the application's version against the Compatibility list in use, and the locale
+//! the application runs in, all read without changing anything.
 
 use crate::compatibility::{self, Status, Time, fetch};
+use crate::config::Config;
 use crate::environment::{Selection, Stamp, stamp_state};
+use crate::locale::{self, Found};
 use crate::provision::{self, Check, Step as _};
 use crate::runtime::manifest::Entry;
 use crate::runtime::{self, Choice};
@@ -146,6 +148,47 @@ pub fn desktop_entry(cx: &Context) -> Vec<Finding> {
     } else {
         Finding::skipped("ya-line made no menu entry")
     }]
+}
+
+/// The Environment's locale (ticket 38): the setting, and whether the Host gives the locale, as its
+/// C library has it, as ya-line compiled it into its data folder before, or as `localedef` can
+/// compile it there as the application starts next; else what the Host lacks for that, with the
+/// packages that give it. Nothing is compiled here, and no finding names a path.
+pub fn locale(cx: &Context) -> Vec<Finding> {
+    let Ok(config) = Config::load(cx.paths) else {
+        return vec![Finding::unknown("the settings cannot be read")];
+    };
+    let value = config.value(&locale::key(cx.environment));
+    let (finding, source) = match locale::look(cx.paths, &value) {
+        Found::System(launch) => (
+            Finding::passed(format!(
+                "system: the application runs in the locale ya-line was started in, {launch}"
+            )),
+            "launch",
+        ),
+        Found::Host => (
+            Finding::passed(format!("{value}, which the Host has")),
+            "host",
+        ),
+        Found::Data => (
+            Finding::passed(format!(
+                "{value}, which ya-line compiled into its data folder"
+            )),
+            "data",
+        ),
+        Found::Compilable => (
+            Finding::passed(format!(
+                "{value}, which the Host lacks and ya-line compiles into its data folder as the \
+                 application starts next"
+            )),
+            "compile",
+        ),
+        Found::Lacking(lack) => (
+            Finding::failed(format!("{value}: {}", lack.reason())).with_packages(lack.packages()),
+            "none",
+        ),
+    };
+    vec![finding.about("locale", value).about("source", source)]
 }
 
 pub fn steps(cx: &Context) -> Vec<Finding> {

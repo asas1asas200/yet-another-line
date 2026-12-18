@@ -459,6 +459,10 @@
         "message": "The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.",
         "remedy": "Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there."
       },
+      "environment/locale": {
+        "message": "The application cannot run in the language and region its settings name: this computer lacks the locale and ya-line cannot compile it, so the application runs in the system's locale.",
+        "remedy": "Install the missing packages with the command shown, and ya-line compiles the locale as the application starts next; or choose another language and region in the General settings."
+      },
       "internal/unexpected": {
         "message": "ya-line met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."
@@ -919,6 +923,9 @@
     },
     "environment/desktop-entry": {
       "name": "Menu entry"
+    },
+    "environment/locale": {
+      "name": "Language and region"
     },
     "environment/compatibility-list": {
       "name": "Compatibility list"

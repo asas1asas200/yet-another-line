@@ -248,6 +248,19 @@ The menu entry ya-line made, and the file that starts the application on login w
 - **When it fails:** The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.
 - **What to do:** Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there.
 
+## `environment/locale`
+
+The locale the application runs in (`environment.<name>.locale`, `docs/session.md`): system, the one ya-line was started in, or a locale the Host's C library has, that ya-line compiled into its data folder, or that it can compile there with `localedef` as the application starts next. It fails when the Host lacks the locale and `localedef`, the locale's source or the UTF-8 character map, naming the packages that give them; the application then runs in the locale ya-line was started in.
+
+- **Severity:** warning
+- **When it fails:** The application cannot run in the locale its settings name: the Host lacks the locale and ya-line cannot compile it, so the application runs in the locale ya-line was started in.
+- **What to do:** Install the packages shown, with which ya-line compiles the locale into its data folder as the application starts next, or have the system provide the locale; or choose another one in the General settings or with `ya-line config set environment.default.locale`.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `locales` | `glibc-locale-source` | `glibc` | `glibc-i18ndata` |
+| `libc-bin` | `glibc-common` | `glibc` | `glibc-locale-base` |
+
 ## `environment/compatibility-list`
 
 The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether ya-line fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.

@@ -28,6 +28,7 @@ pub mod http;
 pub mod input;
 pub mod installer;
 pub mod line_signing;
+pub mod locale;
 pub mod notice;
 pub mod notify;
 pub mod out;

@@ -103,6 +103,18 @@ pub fn environ_var(pid: u32, name: &str) -> Option<Vec<u8>> {
     value_in(&env, name).map(<[u8]>::to_vec)
 }
 
+/// The values of `names` in a process's environment, in their order, read at once: `None` for one
+/// it does not have. `None` when the environment cannot be read, as a process's that has ended.
+pub fn environ_values(pid: u32, names: &[&str]) -> Option<Vec<Option<Vec<u8>>>> {
+    let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    Some(
+        names
+            .iter()
+            .map(|name| value_in(&env, name).map(<[u8]>::to_vec))
+            .collect(),
+    )
+}
+
 /// The value of one variable in an environment block (`NAME=value` entries, each ended by a NUL).
 fn value_in<'a>(env: &'a [u8], name: &str) -> Option<&'a [u8]> {
     env.split(|b| *b == 0).find_map(|entry| {

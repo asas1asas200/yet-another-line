@@ -550,6 +550,12 @@ The menu entry, or the file that starts the application on login, runs an AppIma
 
 **What to do:** Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there.
 
+### `environment/locale`
+
+The application cannot run in the locale its settings name: the Host lacks the locale and ya-line cannot compile it, so the application runs in the locale ya-line was started in.
+
+**What to do:** Install the packages shown, with which ya-line compiles the locale into its data folder as the application starts next, or have the system provide the locale; or choose another one in the General settings or with `ya-line config set environment.default.locale`.
+
 ## internal
 
 ### `internal/unexpected`
