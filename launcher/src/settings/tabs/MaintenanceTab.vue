@@ -206,7 +206,7 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-copy-area">
             <v-btn
-              variant="text"
+              variant="tonal"
               :prepend-icon="mdiContentCopy"
               :disabled="!!unread"
               data-testid="report-copy"
@@ -221,7 +221,7 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-save-area">
             <v-btn
-              variant="text"
+              variant="tonal"
               :prepend-icon="mdiContentSaveOutline"
               :disabled="!!unread"
               data-testid="report-save"
@@ -236,7 +236,7 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-open-logs-area">
             <v-btn
-              variant="text"
+              variant="tonal"
               :prepend-icon="mdiFolderOpenOutline"
               :loading="report.state.opening"
               :disabled="!!resetting"
@@ -306,7 +306,7 @@ async function wipe(): Promise<void> {
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" data-testid="wipe-cancel" @click="confirming = false">
+          <v-btn variant="tonal" data-testid="wipe-cancel" @click="confirming = false">
             {{ t('settings.maintenance.confirm.cancel') }}
           </v-btn>
           <v-btn color="error" variant="tonal" data-testid="wipe-confirmed" @click="wipe">

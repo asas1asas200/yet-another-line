@@ -34,7 +34,7 @@ const { t, locale } = useI18n()
         {{ t('notice.acknowledge') }}
       </v-btn>
       <v-btn
-        variant="text"
+        variant="tonal"
         :append-icon="mdiOpenInNew"
         data-testid="notice-terms"
         @click="props.notice.openTerms(locale)"

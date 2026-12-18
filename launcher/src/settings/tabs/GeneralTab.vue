@@ -120,7 +120,7 @@ onMounted(() => {
       <template #activator="{ props: activator }">
         <div v-bind="activator" class="mb-4" data-testid="guide-again-area">
           <v-btn
-            variant="text"
+            variant="tonal"
             :prepend-icon="mdiSignDirection"
             :disabled="!!guideBusy"
             data-testid="guide-again"

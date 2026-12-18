@@ -122,7 +122,7 @@ onMounted(() => {
       <v-btn
         v-else
         class="mt-2"
-        variant="text"
+        variant="tonal"
         :prepend-icon="mdiPencilOutline"
         data-testid="guide-change-fonts"
         @click="changing = true"

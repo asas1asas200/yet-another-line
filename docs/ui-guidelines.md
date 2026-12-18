@@ -17,13 +17,15 @@ The Launcher window looks like a stock Vuetify application and says little.
   - it undoes, stops or replaces something (Stop, Reinstall, Roll back): `warning`;
   - it destroys something that cannot be had back (Wipe): `error`, behind a dialog that names what
     goes;
-  - it only takes the user somewhere else, opens a page, a folder or a dialog, or copies: no
-    colour, `variant="text"` with an icon and its label;
+  - it only takes the user somewhere else, opens a page, a folder or a dialog, copies, goes back or
+    cancels: no colour, a grey button with an icon and its label;
   - it is a tool on one row of a list, such as removing a drive that can be added again: an icon
     button with no colour and its name as the tooltip.
-  Coloured buttons are `variant="tonal"`, which reads well in the dark theme; `flat` and `outlined`
-  are not used. Things that identify, such as the product or the current Environment, use the
-  accent colour.
+  Every button with a label is `variant="tonal"`, coloured or not, so that it has a shape and reads
+  as a button; `text`, `flat` and `outlined` are not used for one (a label alone, as `text` drew
+  it, read as plain text). Only an icon button, a tool of a row, a dialog's close or the window's
+  settings, is an icon alone. Things that identify, such as the product or the current
+  Environment, use the accent colour.
 - Buttons that stand together as one group, as the reset levels in their column or Show and Stop
   side by side, have one width.
 - Buttons are large enough to hit without aiming: the default size or larger.

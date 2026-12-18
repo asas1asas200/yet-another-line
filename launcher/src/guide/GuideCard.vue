@@ -194,7 +194,7 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
       </span>
       <v-btn
         v-if="guide.state.mode === 'again'"
-        variant="text"
+        variant="tonal"
         :prepend-icon="mdiClose"
         data-testid="guide-leave"
         @click="guide.leave()"
@@ -260,7 +260,7 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="guide-back-area">
             <v-btn
-              variant="text"
+              variant="tonal"
               :disabled="!!backWhy"
               data-testid="guide-back"
               @click="guide.back()"
@@ -273,7 +273,7 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
       <v-spacer />
       <v-btn
         v-if="skip"
-        variant="text"
+        variant="tonal"
         :append-icon="mdiSkipNext"
         data-testid="guide-skip"
         @click="guide.next()"

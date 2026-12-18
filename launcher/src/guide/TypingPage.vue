@@ -20,7 +20,7 @@ const changing = ref(false)
     <v-btn
       v-if="!changing"
       class="mt-2"
-      variant="text"
+      variant="tonal"
       :prepend-icon="mdiPencilOutline"
       data-testid="guide-change-input"
       @click="changing = true"

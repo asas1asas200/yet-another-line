@@ -22,7 +22,7 @@ const changing = ref(false)
     <p class="text-body-medium" data-testid="notice-text">{{ t('notice.text') }}</p>
     <v-btn
       class="mt-2"
-      variant="text"
+      variant="tonal"
       :append-icon="mdiOpenInNew"
       data-testid="notice-terms"
       @click="notice.openTerms(locale)"
@@ -58,7 +58,7 @@ const changing = ref(false)
       <v-btn
         v-if="!changing"
         class="mt-1"
-        variant="text"
+        variant="tonal"
         :prepend-icon="mdiPencilOutline"
         data-testid="guide-change-language"
         @click="changing = true"

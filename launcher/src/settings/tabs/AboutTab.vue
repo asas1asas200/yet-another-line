@@ -139,7 +139,7 @@ const groups = computed(() =>
     <div class="text-title-small">{{ t('app.name') }}</div>
     <p class="text-body-medium mt-1" data-testid="about-statement">{{ t('notice.text') }}</p>
     <v-btn
-      variant="text"
+      variant="tonal"
       class="mt-2"
       :append-icon="mdiOpenInNew"
       data-testid="about-terms"

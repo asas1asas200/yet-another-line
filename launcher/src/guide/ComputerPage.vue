@@ -126,7 +126,7 @@ async function copy(command: string): Promise<void> {
           <div v-if="check.install" class="d-flex align-center flex-wrap mt-1" style="gap: 8px">
             <code class="text-body-small" data-testid="problem-install">{{ check.install }}</code>
             <v-btn
-              variant="text"
+              variant="tonal"
               size="small"
               :prepend-icon="mdiContentCopy"
               data-testid="problem-copy"
@@ -148,7 +148,7 @@ async function copy(command: string): Promise<void> {
       <div class="d-flex flex-wrap mt-4" style="gap: 8px">
         <v-btn
           v-if="listed.length > 0"
-          variant="text"
+          variant="tonal"
           :prepend-icon="details ? mdiChevronUp : mdiChevronDown"
           data-testid="computer-details"
           @click="details = !details"
@@ -156,7 +156,7 @@ async function copy(command: string): Promise<void> {
           {{ details ? t('guide.computer.hideDetails') : t('guide.computer.details') }}
         </v-btn>
         <v-btn
-          variant="text"
+          variant="tonal"
           :prepend-icon="mdiRefresh"
           data-testid="computer-check-again"
           @click="recheck()"
