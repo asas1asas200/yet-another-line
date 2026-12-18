@@ -83,6 +83,48 @@ something was set aside in, naming each by its place in the Prefix only, never b
 Doctor's report goes into Diagnostic reports; so does the `folders` step's reason. A Session starts
 all the same, with a folder of the Prefix's own in its place, or without the drive.
 
+## Zone marks
+
+Windows keeps where a downloaded file came from, its zone information, in a hidden part of the
+file, and LINE writes it for each file it saves. Wine has no such hidden parts and writes it as a
+small file of its own beside the saved one, `NAME:Zone.Identifier`, which would show in the user's
+own folders. yal deletes these Zone marks (ticket 46) while the Supervisor runs, from just before
+the application starts until just after it ends (`docs/session.md`).
+
+**What is deleted.** A file whose name is that of a regular file beside it followed by
+`:Zone.Identifier`, and which is itself a regular file of at most 1 KiB that begins with
+`[ZoneTransfer]` (LINE's hold 27 bytes). Nothing else: not a mark with no file beside it, nor one
+beside a folder or a link, nor one that holds anything else or more, nor a link, a folder or
+anything else named as one. No link is followed below the folders themselves, a file is looked at
+before it is opened, and a file or a folder put in the place of the one looked at is left alone.
+
+**Where.** The folders the application saves into, as the Prefix has them when the Supervisor
+starts: Downloads, Desktop, Documents, Pictures and Videos of the Prefix's Windows user, shared or
+not, and the drives of the Shared folders, with the folders inside them, the shallowest first, at
+most 1,024 in all; never a folder whose name begins with a dot, which Wine shows as hidden and where
+programs keep their own files. So "Save as" into a folder deep inside Documents is covered as a
+save into Downloads is, as long as that folder is among the 1,024 nearest the top; a mark that yal
+does not reach stays (`docs/known-issues.md`).
+
+**When.** The Supervisor looks through these folders as it starts, which deletes the marks left
+from before; it then watches them, so that a mark goes as soon as it and its file are both
+written, whichever comes first; it looks through them again a second after a folder in them comes,
+goes or moves, or after the kernel dropped events; and once more as it ends, for what the watch
+did not see complete. Folders the kernel does not watch, as at its limit of watches, are looked
+through every ten seconds instead.
+
+**The cost**, measured in a release build with a tree of 51,041 folders of five files each, warm in
+memory, on a machine busy with a check: looking through the shallowest 1,024 and watching them took
+16 ms, and 34 ms for 4,096; a tree of 211 folders took 1 ms in all; a thousand files saved with
+their marks into a watched folder were all cleared 13 ms after the first. A watch takes 77 bytes of the kernel's memory that it cannot
+reclaim (measured over 51,041 watches), and keeps its folder in memory, which the kernel counts
+against its limit of watches for each user, at least 8,192 and more with more memory: 1,024 are
+about 80 KiB and a small part of that limit, while a watch of every folder of that tree would take
+51,041 of it.
+
+The session log says how many folders are watched and how many marks were deleted, and when, never
+a file's name (`docs/session.md`).
+
 ## Not a security boundary
 
 A Windows program can reach any Host path through Wine's own names, `\\?\unix\` followed by the
@@ -121,3 +163,20 @@ has the five user directories, Downloads under a name of its own (`Téléchargem
 The sway Bench was not run: what is checked here is the Prefix and Wine's own dialog, which do not
 depend on the compositor, and a drag from a Wayland program into Wine's X11 window goes through
 XWayland, which a Bench cannot drive yet.
+
+For Zone marks, the rules and the watch are unit-tested against folders of their own (`zone.rs`),
+and the Stand-in, in an X11 Bench with the same five user directories
+(`crates/yal/tests/zone.rs`), saves files and marks them through CreateFileW, as LINE does:
+
+- Saved into the Prefix outside these folders, the mark is a file of its own beside the saved one,
+  holding what the Stand-in wrote, and it stays there.
+- Saved into the Host's Downloads, the mark was gone by the time the save had answered, and the
+  file stayed; so for "Save as" into a folder two levels inside Documents, and into a folder made
+  in Pictures while the Session ran.
+- A mark with its file left in Downloads from before the Session was gone as it started; a mark
+  whose file came without a write the kernel tells of, linked beside it, stayed until the Session
+  ended and was gone then. A mark with no file beside it, and a file with its mark in a hidden
+  folder of Documents, stayed.
+- The session log held `watching=7`, the five folders and the two inside Documents, and the counts
+  of marks deleted as the Session started, as written and as it ended, and no name of a file or a
+  folder the test made.

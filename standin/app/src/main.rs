@@ -1742,6 +1742,7 @@ fn run(
         "fonts" => done(Answer::new().raw("families", &fonts::families_json())),
         "folders" => done(Answer::new().raw("folders", &folders::folders_json())),
         "save-download" => done(Answer::new().text("path", &folders::save_download(word)?)),
+        "save-marked" => done(Answer::new().text("path", &folders::save_marked(word)?)),
         "open" => done(Answer::new().flag("opens", folders::opens(argument))),
         "dropped" => {
             let paths = with(|s| std::mem::take(&mut s.dropped));

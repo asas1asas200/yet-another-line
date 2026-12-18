@@ -1,11 +1,16 @@
 //! What the Stand-in sees of the Host's folders (ticket 25): its drives, Windows' personal folders,
-//! a file it saves into Downloads, the places its file dialog lists, whether a path opens, and
-//! the files dropped onto its main window.
+//! a file it saves into Downloads, a file it saves and marks as come from the Internet, the places
+//! its file dialog lists, whether a path opens, and the files dropped onto its main window.
 
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+use stand_in_common::wide;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GENERIC_WRITE, GetLastError, HWND, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, GetLogicalDrives, WriteFile,
+};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Controls::cmb2;
 use windows_sys::Win32::UI::Shell::{
@@ -79,6 +84,54 @@ pub fn save_download(name: &str) -> Result<String, String> {
     std::fs::write(&path, "saved by the Stand-in\n")
         .map_err(|e| format!("{path} could not be written: {e}"))?;
     Ok(path)
+}
+
+/// The zone information Windows gives a file that came from the Internet.
+const ZONE: &[u8] = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+
+/// Saves a file at the Windows path `path`, then marks it as come from the Internet, as LINE does
+/// with a file it saves: its zone information goes to `PATH:Zone.Identifier` through CreateFileW,
+/// an alternate data stream on Windows, which Wine makes a file of its own beside the saved one
+/// (ticket 46). Gives the path.
+pub fn save_marked(path: &str) -> Result<String, String> {
+    if path.is_empty() || path.ends_with('\\') {
+        return Err("save-marked takes a Windows path".into());
+    }
+    std::fs::write(path, "saved by the Stand-in\n")
+        .map_err(|e| format!("{path} could not be written: {e}"))?;
+    let stream = format!("{path}:Zone.Identifier");
+    // SAFETY: the string outlives the call that reads it, and the buffer the one that writes it;
+    // the handle opened here is closed here.
+    unsafe {
+        let file = CreateFileW(
+            wide(&stream).as_ptr(),
+            GENERIC_WRITE,
+            0,
+            null(),
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        );
+        if file == INVALID_HANDLE_VALUE {
+            return Err(format!(
+                "{stream} could not be made: error {}",
+                GetLastError()
+            ));
+        }
+        let mut written = 0;
+        let wrote = WriteFile(
+            file,
+            ZONE.as_ptr(),
+            ZONE.len() as u32,
+            &mut written,
+            null_mut(),
+        );
+        CloseHandle(file);
+        if wrote == 0 || written as usize != ZONE.len() {
+            return Err(format!("{stream} could not be written"));
+        }
+    }
+    Ok(path.to_owned())
 }
 
 /// Whether the file at the Windows path `path` opens for reading.

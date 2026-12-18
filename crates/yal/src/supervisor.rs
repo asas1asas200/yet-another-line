@@ -56,6 +56,7 @@ use crate::session::{self, Level, Windows};
 use crate::status::{self, Probe, SessionView};
 use crate::tray::{self, Bridge, menu};
 use crate::x11::{Display, TrayOwner};
+use crate::zone;
 
 /// The setting that limits how long starting may take before a main window is seen.
 pub const START_TIMEOUT_SETTING: &str = "session.start_timeout";
@@ -112,6 +113,31 @@ pub fn event(name: &str, event: &str) -> Record {
     Record::new(SESSION)
         .field("environment", name)
         .field("event", event)
+}
+
+/// The session log's record of what the watch for Zone marks told (`docs/session.md`).
+fn zone_record(name: &str, report: &zone::Report) -> Record {
+    let record = event(name, "zone-marks");
+    match report {
+        zone::Report::Watching {
+            folders,
+            capped,
+            refused,
+        } => {
+            let mut record = record.field("watching", folders.to_string());
+            if *capped {
+                record = record.field("capped", "yes");
+            }
+            if *refused > 0 {
+                record = record.field("refused", refused.to_string());
+            }
+            record
+        }
+        zone::Report::Unwatched(reason) => record.field("watching", "0").field("reason", reason),
+        zone::Report::Deleted { count, found } => record
+            .field("deleted", count.to_string())
+            .field("found", found.name()),
+    }
 }
 
 /// A `stop` record.
@@ -418,6 +444,9 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("detected", if input.method_detected { "yes" } else { "no" })
             .field("style", input.style.name()),
     );
+    // The Zone marks the application's saves leave beside them are deleted while the Supervisor
+    // runs, in the folders the application saves into (ticket 46, `docs/folders.md`).
+    let zone = zone::Watch::start(zone::roots(&environment.prefix(), &environment.dir));
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
         socket,
@@ -458,6 +487,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         version,
         daily: compatibility::fetch::Daily::new(),
         wine_input: input::wine_variables(&input),
+        zone: Some(zone),
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -842,6 +872,8 @@ struct Supervisor {
     daily: compatibility::fetch::Daily,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
+    /// The watch that deletes the Zone marks the application's saves leave, until the end.
+    zone: Option<zone::Watch>,
 }
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
@@ -1161,6 +1193,19 @@ impl Supervisor {
         self.tray_noted = state.noted;
     }
 
+    /// Notes in the session log what the watch for Zone marks told: counts and kinds, never a
+    /// file's name.
+    fn follow_zone(&mut self) {
+        let told = self
+            .zone
+            .as_ref()
+            .map(zone::Watch::reports)
+            .unwrap_or_default();
+        for report in &told {
+            self.log.write(&zone_record(&self.name, report));
+        }
+    }
+
     fn publish(&mut self, record: &Record) {
         if self.last.as_ref() == Some(record) {
             return;
@@ -1189,6 +1234,7 @@ impl Supervisor {
             .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
         self.follow_notifications();
         self.follow_version();
+        self.follow_zone();
         if let Some(attempt) = self.daily.tick(&self.paths) {
             self.log.write(
                 &event(&self.name, "compatibility")
@@ -2104,6 +2150,13 @@ impl Supervisor {
             let last = bridge.stop();
             self.log_bridge(&last);
         }
+        // The last look through the folders for Zone marks, now that the application saves
+        // nothing more, before another Supervisor may start.
+        if let Some(watch) = self.zone.take() {
+            for report in watch.stop() {
+                self.log.write(&zone_record(&self.name, &report));
+            }
+        }
         let _ = fs::remove_file(&self.socket);
         self.locks = None;
         // The Session has ended, and its wine server has written the registry out.
@@ -2122,6 +2175,43 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_session_log_tells_of_zone_marks_by_counts_and_kinds() {
+        let line = |report| zone_record("default", &report).to_line();
+        assert_eq!(
+            line(zone::Report::Watching {
+                folders: 12,
+                capped: false,
+                refused: 0
+            }),
+            "@@session environment=default event=zone-marks watching=12"
+        );
+        assert_eq!(
+            line(zone::Report::Watching {
+                folders: 1024,
+                capped: true,
+                refused: 3
+            }),
+            "@@session environment=default event=zone-marks watching=1024 capped=yes refused=3"
+        );
+        assert_eq!(
+            line(zone::Report::Unwatched("Too many open files".to_owned())),
+            "@@session environment=default event=zone-marks watching=0 \
+             reason=\"Too many open files\""
+        );
+        for (found, name) in [
+            (zone::Found::Start, "start"),
+            (zone::Found::Watch, "watch"),
+            (zone::Found::Sweep, "sweep"),
+            (zone::Found::End, "end"),
+        ] {
+            assert_eq!(
+                line(zone::Report::Deleted { count: 2, found }),
+                format!("@@session environment=default event=zone-marks deleted=2 found={name}")
+            );
+        }
+    }
 
     #[test]
     fn a_session_log_holds_no_name_and_every_line_stays_a_record() {
