@@ -13,7 +13,13 @@
  * 4. the composition's GetThumbnailAsync(SECONDS from the start, WIDTH by HEIGHT, PRECISION), 1 s,
  *    500 by 280 and NearestFrame (0) unless given: its content type, its bytes read through
  *    IInputStream::ReadAsync into a Windows.Storage.Streams.Buffer, and the image decoded with WIC,
- *    its size and the colour of its centre, of the middle of its top eighth, and of its first pixel.
+ *    its size and the colour of its centre, of the middle of its top eighth, and of its first pixel;
+ * 5. Windows.Graphics.Imaging.BitmapDecoder: CreateAsync(the picture's stream, from its start), its
+ *    frame count, and its frame's format, alpha mode, resolution and size, read through the decoder
+ *    and through GetFrameAsync(0); the frame's pixels from GetPixelDataAsync, those of half its size
+ *    turned a quarter clockwise as R G B A from GetPixelDataTransformedAsync with a BitmapTransform,
+ *    and the frame as a SoftwareBitmap, read through its locked buffer; then a decoder of the same
+ *    picture made through a stream of the probe's own, as another library's stream would be.
  *
  * Each step prints one line, `STEP hr=0x........ ...`; the probe stops at the first that fails and
  * ends with `done` when all passed. Its exit status is 0 either way, 2 for a wrong command line.
@@ -50,6 +56,14 @@ DEFINE_GUID(IID_IRandomAccessStream, 0x905a0fe1, 0xbc53, 0x11df, 0x8c, 0x49, 0x0
 DEFINE_GUID(IID_IInputStream, 0x905a0fe2, 0xbc53, 0x11df, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda);
 DEFINE_GUID(IID_IBufferFactory, 0x71af914d, 0xc10f, 0x484b, 0xbc, 0x50, 0x14, 0xbc, 0x62, 0x3b, 0x3a, 0x27);
 DEFINE_GUID(IID_IBufferByteAccess, 0x905a0fef, 0xbc53, 0x11df, 0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda);
+DEFINE_GUID(IID_IInspectable, 0xaf86e2e0, 0xb12d, 0x4c6a, 0x9c, 0x5a, 0xd7, 0xaa, 0x65, 0x10, 0x1e, 0x90);
+DEFINE_GUID(IID_IBitmapDecoderStatics, 0x438ccb26, 0xbcef, 0x4e95, 0xba, 0xd6, 0x23, 0xa8, 0x22, 0xe5, 0x8d, 0x01);
+DEFINE_GUID(IID_IBitmapFrame, 0x72a49a1c, 0x8081, 0x438d, 0x91, 0xbc, 0x94, 0xec, 0xfc, 0x81, 0x85, 0xc6);
+DEFINE_GUID(IID_IBitmapFrameWithSoftwareBitmap, 0xfe287c9a, 0x420c, 0x4963, 0x87, 0xad, 0x69, 0x14, 0x36, 0xe0, 0x83,
+        0x83);
+DEFINE_GUID(IID_IBitmapTransform, 0xae755344, 0xe268, 0x4d35, 0xad, 0xcf, 0xe9, 0x95, 0xd3, 0x1a, 0x8d, 0x34);
+DEFINE_GUID(IID_IMemoryBuffer, 0xfbc4dd2a, 0x245b, 0x11e4, 0xaf, 0x98, 0x68, 0x94, 0x23, 0x26, 0x0c, 0xf8);
+DEFINE_GUID(IID_IMemoryBufferByteAccess, 0x5b0d3235, 0x4dba, 0x4d44, 0x86, 0x5e, 0x8f, 0x1d, 0x0e, 0x4f, 0xd0, 0x4d);
 
 #define SLOT(object, index, type) ((type)((*(void ***)(object))[index]))
 
@@ -67,10 +81,35 @@ typedef HRESULT (WINAPI *UINT32_OBJECT_FN)(void *, UINT32, void **);
 typedef HRESULT (WINAPI *THUMBNAIL_FN)(void *, INT64, INT32, INT32, INT32, void **);
 typedef HRESULT (WINAPI *READ_FN)(void *, void *, UINT32, INT32, void **);
 typedef HRESULT (WINAPI *BYTES_FN)(void *, BYTE **);
+typedef HRESULT (WINAPI *GET_IIDS_FN)(void *, ULONG *, IID **);
+typedef HRESULT (WINAPI *GET_INT32_FN)(void *, INT32 *);
+typedef HRESULT (WINAPI *GET_DOUBLE_FN)(void *, double *);
+typedef HRESULT (WINAPI *GET_BYTE_FN)(void *, BYTE *);
+typedef HRESULT (WINAPI *PUT_UINT32_FN)(void *, UINT32);
+typedef HRESULT (WINAPI *PUT_UINT64_FN)(void *, UINT64);
+typedef HRESULT (WINAPI *UINT64_OBJECT_FN)(void *, UINT64, void **);
+typedef HRESULT (WINAPI *INT32_OBJECT_FN)(void *, INT32, void **);
+typedef HRESULT (WINAPI *DETACH_FN)(void *, UINT32 *, BYTE **);
+typedef HRESULT (WINAPI *TRANSFORMED_FN)(void *, INT32, INT32, void *, INT32, INT32, void **);
+typedef HRESULT (WINAPI *GET_BUFFER_FN)(void *, BYTE **, UINT32 *);
+
+/* BitmapPlaneDescription. */
+struct plane
+{
+    INT32 start;
+    INT32 width;
+    INT32 height;
+    INT32 stride;
+};
 
 static void release(void *object)
 {
     if (object) SLOT(object, 2, RELEASE_FN)(object);
+}
+
+static void add_ref(void *object)
+{
+    SLOT(object, 1, RELEASE_FN)(object);
 }
 
 static HRESULT query(void *object, REFIID iid, void **out)
@@ -300,6 +339,305 @@ static void read_thumbnail(void *thumbnail)
     release(provider);
 }
 
+/* A stream of the probe's own, as another library's stream would be to the decoder: an IRandomAccessStream
+ * that hands each call to the stream it wraps, and the stream's other interfaces as the stream's own. */
+struct wrapper
+{
+    void *vtbl;
+    LONG ref;
+    void *inner;
+};
+
+static HRESULT WINAPI wrapper_QueryInterface(struct wrapper *iface, REFIID iid, void **out)
+{
+    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IInspectable)
+            || IsEqualGUID(iid, &IID_IRandomAccessStream))
+    {
+        InterlockedIncrement(&iface->ref);
+        *out = iface;
+        return S_OK;
+    }
+    return query(iface->inner, iid, out);
+}
+
+static ULONG WINAPI wrapper_AddRef(struct wrapper *iface)
+{
+    return InterlockedIncrement(&iface->ref);
+}
+
+static ULONG WINAPI wrapper_Release(struct wrapper *iface)
+{
+    ULONG ref = InterlockedDecrement(&iface->ref);
+
+    if (!ref)
+    {
+        release(iface->inner);
+        free(iface);
+    }
+    return ref;
+}
+
+static HRESULT WINAPI wrapper_GetIids(struct wrapper *iface, ULONG *count, IID **iids)
+{
+    return SLOT(iface->inner, 3, GET_IIDS_FN)(iface->inner, count, iids);
+}
+
+static HRESULT WINAPI wrapper_GetRuntimeClassName(struct wrapper *iface, HSTRING *name)
+{
+    return SLOT(iface->inner, 4, GET_HSTRING_FN)(iface->inner, name);
+}
+
+static HRESULT WINAPI wrapper_GetTrustLevel(struct wrapper *iface, UINT32 *level)
+{
+    return SLOT(iface->inner, 5, GET_UINT32_FN)(iface->inner, level);
+}
+
+static HRESULT WINAPI wrapper_get_Size(struct wrapper *iface, UINT64 *value)
+{
+    return SLOT(iface->inner, 6, GET_UINT64_FN)(iface->inner, value);
+}
+
+static HRESULT WINAPI wrapper_put_Size(struct wrapper *iface, UINT64 value)
+{
+    return SLOT(iface->inner, 7, PUT_UINT64_FN)(iface->inner, value);
+}
+
+static HRESULT WINAPI wrapper_GetInputStreamAt(struct wrapper *iface, UINT64 position, void **stream)
+{
+    return SLOT(iface->inner, 8, UINT64_OBJECT_FN)(iface->inner, position, stream);
+}
+
+static HRESULT WINAPI wrapper_GetOutputStreamAt(struct wrapper *iface, UINT64 position, void **stream)
+{
+    return SLOT(iface->inner, 9, UINT64_OBJECT_FN)(iface->inner, position, stream);
+}
+
+static HRESULT WINAPI wrapper_get_Position(struct wrapper *iface, UINT64 *value)
+{
+    return SLOT(iface->inner, 10, GET_UINT64_FN)(iface->inner, value);
+}
+
+static HRESULT WINAPI wrapper_Seek(struct wrapper *iface, UINT64 position)
+{
+    return SLOT(iface->inner, 11, PUT_UINT64_FN)(iface->inner, position);
+}
+
+static HRESULT WINAPI wrapper_CloneStream(struct wrapper *iface, void **stream)
+{
+    return SLOT(iface->inner, 12, GET_OBJECT_FN)(iface->inner, stream);
+}
+
+static HRESULT WINAPI wrapper_get_CanRead(struct wrapper *iface, BYTE *value)
+{
+    return SLOT(iface->inner, 13, GET_BYTE_FN)(iface->inner, value);
+}
+
+static HRESULT WINAPI wrapper_get_CanWrite(struct wrapper *iface, BYTE *value)
+{
+    return SLOT(iface->inner, 14, GET_BYTE_FN)(iface->inner, value);
+}
+
+static void *wrapper_vtbl[] =
+{
+    wrapper_QueryInterface, wrapper_AddRef, wrapper_Release, wrapper_GetIids, wrapper_GetRuntimeClassName,
+    wrapper_GetTrustLevel, wrapper_get_Size, wrapper_put_Size, wrapper_GetInputStreamAt, wrapper_GetOutputStreamAt,
+    wrapper_get_Position, wrapper_Seek, wrapper_CloneStream, wrapper_get_CanRead, wrapper_get_CanWrite,
+};
+
+/* The colour of the pixel at x, y of 4-byte pixels, B G R A unless rgba, stride bytes a row, printed as
+ * ` name=(r,g,b,a)`. */
+static void print_pixel(const char *name, const BYTE *pixels, UINT32 stride, UINT32 x, UINT32 y, BOOL rgba)
+{
+    const BYTE *pixel = pixels + (SIZE_T)y * stride + (SIZE_T)x * 4;
+
+    printf(" %s=(%u,%u,%u,%u)", name, rgba ? pixel[0] : pixel[2], pixel[1], rgba ? pixel[2] : pixel[0], pixel[3]);
+}
+
+/* The size of the frame of a decoder or a BitmapFrame, printed as ` size=WxH`; FALSE when it has none. */
+static BOOL frame_size(void *object, UINT32 *width, UINT32 *height)
+{
+    void *frame = NULL;
+    HRESULT hr;
+
+    *width = *height = 0;
+    if (SUCCEEDED(hr = query(object, &IID_IBitmapFrame, &frame))
+            && SUCCEEDED(hr = SLOT(frame, 12, GET_UINT32_FN)(frame, width)))
+        hr = SLOT(frame, 13, GET_UINT32_FN)(frame, height);
+    release(frame);
+    if (FAILED(hr)) printf(" frame-hr=0x%08lx\n", (unsigned long)hr);
+    else printf(" size=%ux%u\n", *width, *height);
+    return SUCCEEDED(hr) && *width && *height;
+}
+
+/* 5. The picture decoded as LINE asks next; TRUE when every step passed. */
+static BOOL decode_thumbnail(void *thumbnail)
+{
+    void *statics = NULL, *stream = NULL, *operation = NULL, *decoder = NULL, *frame = NULL, *other = NULL;
+    void *pixels = NULL, *object = NULL, *transform = NULL, *with_bitmap = NULL, *bitmap = NULL, *buffer = NULL;
+    void *memory = NULL, *reference = NULL, *access = NULL, *foreign = NULL;
+    UINT32 frames = 0, width = 0, height = 0, other_width = 0, other_height = 0, turned_width, turned_height;
+    UINT32 size = 0, capacity = 0;
+    INT32 format = 0, alpha = 0, bitmap_width = 0, bitmap_height = 0;
+    struct plane plane = {0};
+    struct wrapper *wrapper;
+    double dpi_x = 0, dpi_y = 0;
+    BOOL passed = FALSE;
+    HSTRING class_id;
+    BYTE *data = NULL;
+    HRESULT hr;
+
+    class_id = string(L"Windows.Graphics.Imaging.BitmapDecoder");
+    hr = pRoGetActivationFactory(class_id, &IID_IBitmapDecoderStatics, &statics);
+    pWindowsDeleteString(class_id);
+    printf("bitmap-decoder-statics hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+
+    /* The stream as LINE has it, at its start; the probe has read it to its end. */
+    if (FAILED(hr = query(thumbnail, &IID_IRandomAccessStream, &stream))
+            || FAILED(hr = SLOT(stream, 11, PUT_UINT64_FN)(stream, 0)))
+    {
+        printf("decoder-stream hr=0x%08lx\n", (unsigned long)hr);
+        goto done;
+    }
+    /* IBitmapDecoderStatics: CreateAsync is slot 14; IBitmapDecoder: FrameCount 8, GetFrameAsync 10. */
+    hr = SLOT(statics, 14, OBJECT_OBJECT_FN)(statics, stream, &operation);
+    if (!(decoder = result_of("create-decoder", hr, operation, 6, 8))) goto done;
+    SLOT(decoder, 8, GET_UINT32_FN)(decoder, &frames);
+    /* IBitmapFrame: BitmapPixelFormat 8, BitmapAlphaMode 9, DpiX 10, DpiY 11, PixelWidth 12, PixelHeight 13. */
+    if (SUCCEEDED(hr = query(decoder, &IID_IBitmapFrame, &frame)))
+    {
+        SLOT(frame, 8, GET_INT32_FN)(frame, &format);
+        SLOT(frame, 9, GET_INT32_FN)(frame, &alpha);
+        SLOT(frame, 10, GET_DOUBLE_FN)(frame, &dpi_x);
+        SLOT(frame, 11, GET_DOUBLE_FN)(frame, &dpi_y);
+    }
+    printf(" frames=%u format=%d alpha=%d dpi=%.0fx%.0f", frames, format, alpha, dpi_x, dpi_y);
+    if (FAILED(hr) || !frame_size(decoder, &width, &height)) goto done;
+
+    /* A BitmapFrame's default interface is IBitmapFrame: its size is read through what the operation gave. */
+    hr = SLOT(decoder, 10, UINT32_OBJECT_FN)(decoder, 0, &operation);
+    if (!(other = result_of("get-frame", hr, operation, 6, 8))) goto done;
+    if (SUCCEEDED(hr = SLOT(other, 12, GET_UINT32_FN)(other, &other_width)))
+        hr = SLOT(other, 13, GET_UINT32_FN)(other, &other_height);
+    printf(" size-hr=0x%08lx size=%ux%u\n", (unsigned long)hr, other_width, other_height);
+    if (FAILED(hr) || other_width != width || other_height != height) goto done;
+
+    /* GetPixelDataAsync is slot 16; IPixelDataProvider: DetachPixelData 6. */
+    hr = SLOT(frame, 16, GET_OBJECT_FN)(frame, &operation);
+    if (!(pixels = result_of("pixel-data", hr, operation, 6, 8))) goto done;
+    hr = SLOT(pixels, 6, DETACH_FN)(pixels, &size, &data);
+    printf(" detach-hr=0x%08lx bytes=%u", (unsigned long)hr, size);
+    if (FAILED(hr) || size != width * height * 4)
+    {
+        printf("\n");
+        goto done;
+    }
+    print_pixel("centre", data, width * 4, width / 2, height / 2, FALSE);
+    print_pixel("top", data, width * 4, width / 2, height / 16, FALSE);
+    print_pixel("corner", data, width * 4, 0, 0, FALSE);
+    printf("\n");
+    CoTaskMemFree(data);
+    data = NULL;
+    release(pixels);
+    pixels = NULL;
+
+    /* Half the size, turned a quarter clockwise, R G B A with premultiplied alpha. IBitmapTransform: put_ScaledWidth
+     * is slot 7, put_ScaledHeight 9, put_Rotation 15; GetPixelDataTransformedAsync is the frame's slot 17. */
+    class_id = string(L"Windows.Graphics.Imaging.BitmapTransform");
+    if (SUCCEEDED(hr = pRoActivateInstance(class_id, &object)))
+        hr = query(object, &IID_IBitmapTransform, &transform);
+    pWindowsDeleteString(class_id);
+    if (SUCCEEDED(hr)) hr = SLOT(transform, 7, PUT_UINT32_FN)(transform, width / 2);
+    if (SUCCEEDED(hr)) hr = SLOT(transform, 9, PUT_UINT32_FN)(transform, height / 2);
+    if (SUCCEEDED(hr)) hr = SLOT(transform, 15, PUT_UINT32_FN)(transform, 1 /* Clockwise90Degrees */);
+    printf("bitmap-transform hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+    hr = SLOT(frame, 17, TRANSFORMED_FN)(frame, 30 /* Rgba8 */, 0 /* Premultiplied */, transform,
+            0 /* IgnoreExifOrientation */, 0 /* DoNotColorManage */, &operation);
+    if (!(pixels = result_of("transformed", hr, operation, 6, 8))) goto done;
+    turned_width = height / 2;
+    turned_height = width / 2;
+    hr = SLOT(pixels, 6, DETACH_FN)(pixels, &size, &data);
+    printf(" detach-hr=0x%08lx bytes=%u size=%ux%u", (unsigned long)hr, size, turned_width, turned_height);
+    if (FAILED(hr) || size != turned_width * turned_height * 4)
+    {
+        printf("\n");
+        goto done;
+    }
+    /* The picture's top is now at its right. */
+    print_pixel("centre", data, turned_width * 4, turned_width / 2, turned_height / 2, TRUE);
+    print_pixel("right", data, turned_width * 4, turned_width - 1 - turned_width / 16, turned_height / 2, TRUE);
+    print_pixel("corner", data, turned_width * 4, 0, 0, TRUE);
+    printf("\n");
+    CoTaskMemFree(data);
+    data = NULL;
+
+    /* IBitmapFrameWithSoftwareBitmap: GetSoftwareBitmapAsync is slot 6. ISoftwareBitmap: BitmapPixelFormat 6,
+     * BitmapAlphaMode 7, PixelWidth 8, PixelHeight 9, LockBuffer 15. IBitmapBuffer: GetPlaneDescription 7.
+     * IMemoryBuffer: CreateReference 6. IMemoryBufferByteAccess: GetBuffer 3. */
+    if (FAILED(hr = query(decoder, &IID_IBitmapFrameWithSoftwareBitmap, &with_bitmap)))
+    {
+        printf("software-bitmap hr=0x%08lx\n", (unsigned long)hr);
+        goto done;
+    }
+    hr = SLOT(with_bitmap, 6, GET_OBJECT_FN)(with_bitmap, &operation);
+    if (!(bitmap = result_of("software-bitmap", hr, operation, 6, 8))) goto done;
+    SLOT(bitmap, 6, GET_INT32_FN)(bitmap, &format);
+    SLOT(bitmap, 7, GET_INT32_FN)(bitmap, &alpha);
+    SLOT(bitmap, 8, GET_INT32_FN)(bitmap, &bitmap_width);
+    SLOT(bitmap, 9, GET_INT32_FN)(bitmap, &bitmap_height);
+    printf(" size=%dx%d format=%d alpha=%d", bitmap_width, bitmap_height, format, alpha);
+    if (SUCCEEDED(hr = SLOT(bitmap, 15, INT32_OBJECT_FN)(bitmap, 0 /* Read */, &buffer))
+            && SUCCEEDED(hr = SLOT(buffer, 7, INT32_OBJECT_FN)(buffer, 0, (void **)&plane))
+            && SUCCEEDED(hr = query(buffer, &IID_IMemoryBuffer, &memory))
+            && SUCCEEDED(hr = SLOT(memory, 6, GET_OBJECT_FN)(memory, &reference))
+            && SUCCEEDED(hr = query(reference, &IID_IMemoryBufferByteAccess, &access)))
+        hr = SLOT(access, 3, GET_BUFFER_FN)(access, &data, &capacity);
+    printf(" buffer-hr=0x%08lx plane=%dx%d stride=%d capacity=%u", (unsigned long)hr, plane.width, plane.height,
+           plane.stride, capacity);
+    if (FAILED(hr) || !data || plane.width != bitmap_width || plane.height != bitmap_height
+            || capacity < (UINT32)plane.stride * plane.height)
+    {
+        printf("\n");
+        data = NULL;
+        goto done;
+    }
+    print_pixel("centre", data + plane.start, plane.stride, plane.width / 2, plane.height / 2, FALSE);
+    printf("\n");
+    data = NULL;
+
+    /* The same picture through another library's stream. */
+    wrapper = malloc(sizeof(*wrapper));
+    wrapper->vtbl = wrapper_vtbl;
+    wrapper->ref = 1;
+    wrapper->inner = stream;
+    add_ref(stream);
+    hr = SLOT(statics, 14, OBJECT_OBJECT_FN)(statics, wrapper, &operation);
+    release(wrapper);
+    if (!(foreign = result_of("foreign-stream", hr, operation, 6, 8))) goto done;
+    if (!frame_size(foreign, &other_width, &other_height)) goto done;
+    passed = TRUE;
+
+done:
+    if (data) CoTaskMemFree(data);
+    release(foreign);
+    release(access);
+    release(reference);
+    release(memory);
+    release(buffer);
+    release(bitmap);
+    release(with_bitmap);
+    release(transform);
+    release(object);
+    release(pixels);
+    release(other);
+    release(frame);
+    release(decoder);
+    release(stream);
+    release(statics);
+    return passed;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     void *file_statics = NULL, *file = NULL, *item = NULL, *clip_statics = NULL, *clip = NULL, *object = NULL;
@@ -391,7 +729,9 @@ int wmain(int argc, wchar_t **argv)
     hr = SLOT(composition, 12, THUMBNAIL_FN)(composition, seconds * 10000000, width, height, precision, &operation);
     if (!(thumbnail = result_of("thumbnail", hr, operation, 6, 8))) goto done;
     read_thumbnail(thumbnail);
-    printf("done\n");
+
+    /* 5. The picture decoded. */
+    if (decode_thumbnail(thumbnail)) printf("done\n");
 
 done:
     pWindowsDeleteString(name);
