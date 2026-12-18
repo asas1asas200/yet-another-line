@@ -11,6 +11,7 @@ mod draw;
 mod folders;
 mod fonts;
 mod helper;
+mod viewer;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,8 +21,8 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use stand_in_common::{
-    MAIN_CLASS, SHOW_MESSAGE, apply_pending_version, login_first_file, second_start_delay_file,
-    set_pending_version, wide,
+    MAIN_CLASS, SHOW_MESSAGE, VIEWER_EXE, apply_pending_version, install_dir, login_first_file,
+    second_start_delay_file, set_pending_version, viewer_file, wide,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
@@ -218,6 +219,15 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn main() {
+    // Started by the viewer's name, it is the viewer (ticket 52).
+    let me = std::env::current_exe().ok();
+    if me
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(VIEWER_EXE))
+    {
+        viewer::run();
+    }
     // `--fonts FILE`: what the Stand-in sees of the fonts, written to FILE, and no window.
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("--fonts") {
@@ -1557,6 +1567,27 @@ fn run(
             open_call(x, y)?;
             done(Answer::new())
         }
+        "viewer" => {
+            // As LINE starts its media plug-in: a program of its own, whose file the viewer writes
+            // anew as it starts.
+            let _ = std::fs::remove_file(viewer_file());
+            let child = std::process::Command::new(install_dir().join(VIEWER_EXE))
+                .spawn()
+                .map_err(|e| format!("the viewer could not start: {e}"))?;
+            done(Answer::new().number("pid", child.id()))
+        }
+        "close-viewer" => {
+            if !viewer::close() {
+                return Err("there is no viewer window".into());
+            }
+            done(Answer::new())
+        }
+        "library" => {
+            if word.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err("library takes the name of a library, without .dll".into());
+            }
+            done(Answer::new().text("library", viewer::library(word)))
+        }
         "close-call" => {
             let call = with(|s| s.call);
             if call.is_null() {
@@ -1885,4 +1916,10 @@ fn state() -> Answer {
         .text("title", &text_of(main))
         .number("links", links)
         .text("helper", &helper::result())
+        .text(
+            "viewer",
+            std::fs::read_to_string(viewer_file())
+                .unwrap_or_default()
+                .trim(),
+        )
 }
