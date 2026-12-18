@@ -154,6 +154,17 @@ ya_line_test_files() {
         program[$name]="$PWD/$path"
     done < <(printf '%s\n' "$built" |
         sed -n 's/^ *Executable tests\/\([a-z0-9_]*\)\.rs (\(.*\))$/\1 \2/p')
+    # Every test program Cargo built runs here, but the unit tests' (`development_tests`): one whose
+    # source is not tests/NAME.rs, NAME of small letters, digits and underscores, such as a test in
+    # a folder (tests/NAME/main.rs), would be left out with nothing said.
+    local left
+    left=$(printf '%s\n' "$built" | grep '^ *Executable ' | grep -v '^ *Executable unittests ' |
+        grep -v '^ *Executable tests/[a-z0-9_]*\.rs (' || true)
+    if [ -n "$left" ]; then
+        printf 'Test programs the check would not run, as their source is not tests/NAME.rs:\n' >&2
+        printf '%s\n' "$left" >&2
+        return 1
+    fi
     # A name in the static list that no test file has would leave its file to the development
     # build unseen: a renamed file must be renamed there too.
     for name in "${STATIC_TESTS[@]}"; do
