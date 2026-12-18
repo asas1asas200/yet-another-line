@@ -21,6 +21,10 @@ pub const LAUNCHER_EXE: &str = "stand-in-launcher.exe";
 /// name, a program of its own as LINE's media plug-in is (ticket 52).
 pub const VIEWER_EXE: &str = "stand-in-viewer.exe";
 
+/// The call program's file name: a copy of the main program, which shows a call's window when
+/// started by this name, a program of its own as LINE's call plug-in is (ticket 61).
+pub const CALL_EXE: &str = "stand-in-call.exe";
+
 /// The Stand-in's registry entry, where an installer records what it installed.
 pub const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YaLineStandIn";
@@ -62,6 +66,12 @@ pub fn helper_file() -> PathBuf {
 /// Stand-in's App profile has Wine load no copy of for it (`viewer` in the main program's state).
 pub fn viewer_file() -> PathBuf {
     data_dir().join("viewer")
+}
+
+/// The file in which the call program writes what becomes of its call, a word a line
+/// (`call_program` in the main program's state).
+pub fn call_file() -> PathBuf {
+    data_dir().join("call")
 }
 
 /// Where the programs are installed.

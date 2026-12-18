@@ -17,7 +17,7 @@ arguments = ["/S"]
 timeout_seconds = 300
 
 # Doctor counts these before Provisioning: the Stand-in's installer is about 1 MB, and it installs
-# about 0.7 MB.
+# about 1.7 MB.
 [space]
 installer_bytes = 5_000_000
 installed_bytes = 10_000_000
@@ -40,9 +40,10 @@ settings = '%LOCALAPPDATA%\YaLineStandIn\data\stand-in.ini'
 section = "global"
 key_prefix = "executed_plugin_version_"
 
-# The viewer, stand-in-viewer.exe, is a program of its own, as LINE's media plug-in is (ticket 52).
+# The viewer, stand-in-viewer.exe, is a program of its own, as LINE's media plug-in is (ticket 52);
+# so is the call program, stand-in-call.exe, as LINE's call plug-in is (ticket 61).
 [processes]
-images = ["stand-in.exe", "stand-in-launcher.exe", "stand-in-viewer.exe"]
+images = ["stand-in.exe", "stand-in-launcher.exe", "stand-in-viewer.exe", "stand-in-call.exe"]
 
 # Wine loads no copy of msvcp140_2 for the viewer, so that the tests see Wine apply what ya-line
 # writes for one program to that program alone: the Stand-in itself loads the library as usual.
@@ -71,6 +72,20 @@ float = true
 [[windows]]
 class = "other"
 images = ["stand-in-viewer.exe"]
+
+# The call program's window: managed and owned by nothing, as LineCall's call window is, and as
+# large; it floats on sway and i3, which would tile it, and is never a main window. Anything else of
+# the call program's is Other.
+[[windows]]
+class = "other"
+images = ["stand-in-call.exe"]
+override_redirect = false
+min_thickness = 2
+float = true
+
+[[windows]]
+class = "other"
+images = ["stand-in-call.exe"]
 
 # Shadow windows: override-redirect, owned by their window, 12 pixels wide.
 [[windows]]

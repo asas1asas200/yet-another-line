@@ -6,6 +6,7 @@
 
 #![windows_subsystem = "windows"]
 
+mod call_program;
 mod control;
 mod draw;
 mod folders;
@@ -21,8 +22,9 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use stand_in_common::{
-    MAIN_CLASS, SHOW_MESSAGE, VIEWER_EXE, apply_pending_version, frameless_file, install_dir,
-    login_first_file, second_start_delay_file, set_pending_version, viewer_file, wide,
+    CALL_EXE, MAIN_CLASS, SHOW_MESSAGE, VIEWER_EXE, apply_pending_version, call_file,
+    frameless_file, install_dir, login_first_file, second_start_delay_file, set_pending_version,
+    viewer_file, wide,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
@@ -220,14 +222,19 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn main() {
-    // Started by the viewer's name, it is the viewer (ticket 52).
+    // Started by the viewer's name, it is the viewer (ticket 52); by the call program's, the call
+    // program (ticket 61).
     let me = std::env::current_exe().ok();
-    if me
-        .as_ref()
-        .and_then(|path| path.file_name())
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(VIEWER_EXE))
-    {
+    let started_as = |exe: &str| {
+        me.as_ref()
+            .and_then(|path| path.file_name())
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(exe))
+    };
+    if started_as(VIEWER_EXE) {
         viewer::run();
+    }
+    if started_as(CALL_EXE) {
+        call_program::run(std::env::args().skip(1).any(|a| a == "--stay"));
     }
     // `--fonts FILE`: what the Stand-in sees of the fonts, written to FILE, and no window.
     let mut args = std::env::args().skip(1);
@@ -1612,6 +1619,24 @@ fn run(
             }
             done(Answer::new())
         }
+        "call-program" => {
+            // As LINE runs its call plug-in: a program of its own, whose file the call program
+            // writes anew.
+            let stay = match word {
+                "" => false,
+                "stay" => true,
+                _ => return Err("call-program takes nothing, or stay".into()),
+            };
+            let _ = std::fs::remove_file(call_file());
+            let mut command = std::process::Command::new(install_dir().join(CALL_EXE));
+            if stay {
+                command.arg("--stay");
+            }
+            let child = command
+                .spawn()
+                .map_err(|e| format!("the call program could not start: {e}"))?;
+            done(Answer::new().number("pid", child.id()))
+        }
         "library" => {
             if word.is_empty() || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 return Err("library takes the name of a library, without .dll".into());
@@ -1957,5 +1982,13 @@ fn state() -> Answer {
             std::fs::read_to_string(viewer_file())
                 .unwrap_or_default()
                 .trim(),
+        )
+        .text(
+            "call_program",
+            &std::fs::read_to_string(call_file())
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
         )
 }

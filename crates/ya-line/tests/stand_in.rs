@@ -28,6 +28,7 @@ fn exercise(kind: Kind) {
         "stand-in.exe",
         "stand-in-launcher.exe",
         "stand-in-viewer.exe",
+        "stand-in-call.exe",
     ] {
         assert!(bin.join(file).is_file(), "{file} is not installed");
     }

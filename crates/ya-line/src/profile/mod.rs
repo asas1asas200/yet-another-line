@@ -1007,7 +1007,8 @@ mod tests {
             [
                 "stand-in.exe",
                 "stand-in-launcher.exe",
-                "stand-in-viewer.exe"
+                "stand-in-viewer.exe",
+                "stand-in-call.exe"
             ]
         );
         assert_eq!(p.show, Show::StartAgain);
@@ -1019,6 +1020,8 @@ mod tests {
             [
                 WindowClass::Other,
                 WindowClass::Other,
+                WindowClass::Other,
+                WindowClass::Other,
                 WindowClass::Shadow,
                 WindowClass::Popup,
                 WindowClass::Other,
@@ -1026,7 +1029,10 @@ mod tests {
             ]
         );
         let floats: Vec<bool> = p.windows.iter().map(|r| r.float).collect();
-        assert_eq!(floats, [true, false, false, false, true, false]);
+        assert_eq!(
+            floats,
+            [true, false, true, false, false, false, true, false]
+        );
         assert_eq!(
             p.dll_overrides,
             [DllOverride {

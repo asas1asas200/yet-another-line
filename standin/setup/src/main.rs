@@ -13,8 +13,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use stand_in_common::{
-    Key, LAUNCHER_EXE, MAIN_EXE, PENDING_VALUE, UNINSTALL_KEY, VERSION, VERSION_VALUE, VIEWER_EXE,
-    install_dir, wide,
+    CALL_EXE, Key, LAUNCHER_EXE, MAIN_EXE, PENDING_VALUE, UNINSTALL_KEY, VERSION, VERSION_VALUE,
+    VIEWER_EXE, install_dir, wide,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_OKCANCEL, MessageBoxW};
 
@@ -52,11 +52,12 @@ fn main() -> ExitCode {
     if std::fs::create_dir_all(&dir).is_err() {
         return ExitCode::from(2);
     }
-    // The viewer is the main program under another name (ticket 52).
+    // The viewer and the call program are the main program under other names (tickets 52 and 61).
     for (name, bytes) in [
         (MAIN_EXE, MAIN),
         (LAUNCHER_EXE, LAUNCHER),
         (VIEWER_EXE, MAIN),
+        (CALL_EXE, MAIN),
     ] {
         if !write_with_retries(&dir.join(name), bytes) {
             return ExitCode::from(2);
