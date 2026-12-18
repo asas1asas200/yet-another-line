@@ -157,6 +157,14 @@ pub const SETTINGS: &[Setting] = &[
                   desktop wants, `yal scale`), or 100 to 300.",
     },
     Setting {
+        key: crate::fonts::DOWNLOAD_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: false,
+        summary: "Whether installing the application downloads, into its Environment, each font \
+                  yal offers for a language no font covers and for emoji (`yal fonts`).",
+    },
+    Setting {
         key: "folders.desktop",
         kind: Kind::Bool,
         default: "true",

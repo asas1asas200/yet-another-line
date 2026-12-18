@@ -79,6 +79,7 @@
   },
   "steps": {
     "runtime": "Runtime",
+    "font-downloads": "Font downloads",
     "prefix": "Prefix",
     "graphics": "Graphics",
     "input": "Input style",

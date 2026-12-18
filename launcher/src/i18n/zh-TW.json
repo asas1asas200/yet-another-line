@@ -79,6 +79,7 @@
   },
   "steps": {
     "runtime": "執行環境",
+    "font-downloads": "下載字型",
     "prefix": "Prefix",
     "graphics": "圖形",
     "input": "輸入樣式",

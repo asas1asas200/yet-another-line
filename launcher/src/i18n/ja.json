@@ -79,6 +79,7 @@
   },
   "steps": {
     "runtime": "ランタイム",
+    "font-downloads": "フォントのダウンロード",
     "prefix": "プレフィックス",
     "graphics": "グラフィックス",
     "input": "入力スタイル",

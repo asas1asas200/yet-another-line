@@ -225,8 +225,10 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 10] = [
+const STEPS: [&str; 11] = [
     "runtime",
+    // The check container has no font for Thai: installing downloads Noto Sans Thai.
+    "font-downloads",
     "prefix",
     "graphics",
     "fonts",
