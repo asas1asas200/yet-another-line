@@ -64,3 +64,12 @@ Wine; ya-line's Runtimes share one archive and so one `wine.inf`, and moving bet
 Prefix. So a Provisioning step registers the classes while the selected Runtime has them, and takes
 away only the registrations it wrote otherwise, which carry its mark (`winrt-classes`,
 `docs/provisioning.md`).
+
+Amended in place on 2026-12-19, before the revision was published: LINE, traced on `ya-line3`, read
+the video's file, its clip, its duration and its picture, then asked for
+`Windows.Graphics.Imaging.BitmapDecoder` to read the picture, which Wine 11.21 does not have either.
+The third patch now serves it too, with `BitmapTransform` and `SoftwareBitmap`, in the same
+`windows.storage.dll`, beside the picture's stream it reads, rather than in a library of its own,
+which Wine's build would have to learn. The revision keeps its identifier, as it was never pushed or
+published; its `windows.storage.dll` pins changed, and an Environment installed with the earlier
+files installs it again at its next `ya-line runtime update`, as the Runtime's record names them.
