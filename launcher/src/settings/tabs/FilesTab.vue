@@ -63,6 +63,30 @@ async function add(): Promise<void> {
 }
 
 const openWith = createSetting(props.adapter, 'folders.open_with')
+const filesOpenWith = createSetting(props.adapter, 'files.open_with')
+
+const FILE_MODES = ['native', 'wine'] as const
+const fileModes = computed(() =>
+  FILE_MODES.map((value) => ({ value, title: t(`settings.files.fileModes.${value}`) })),
+)
+/** Why the choice for files cannot be changed now, or '' when it can. */
+const filesBusy = computed(() => {
+  if (filesOpenWith.state.loading) return t('settings.loading')
+  return filesOpenWith.state.saving ? t('settings.saving') : ''
+})
+const filesMessages = computed(() => {
+  const mode = filesOpenWith.state.value
+  if (filesOpenWith.state.loading || mode === undefined) return [t('settings.loading')]
+  return [
+    ...((FILE_MODES as readonly string[]).includes(mode)
+      ? [t(`settings.files.fileHints.${mode}`)]
+      : []),
+    ...(filesOpenWith.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const filesErrors = computed(() =>
+  filesOpenWith.state.failure ? [failureText(filesOpenWith.state.failure, t, te)] : [],
+)
 const openCommand = createSetting(props.adapter, 'folders.open_command')
 
 const OPEN_MODES = ['native', 'wine', 'command'] as const
@@ -121,6 +145,7 @@ async function saveCommand(): Promise<void> {
 onMounted(() => {
   void folders.load()
   void openWith.load()
+  void filesOpenWith.load()
   void openCommand.load()
 })
 </script>
@@ -271,5 +296,29 @@ onMounted(() => {
         </template>
       </v-tooltip>
     </div>
+
+    <h3 class="text-title-small mt-6 mb-4">{{ t('settings.files.openingFiles') }}</h3>
+    <v-tooltip :text="filesBusy" :disabled="!filesBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" data-testid="setting-files-open-with-area">
+          <v-select
+            :label="t('settings.files.filesOpenWith')"
+            :items="fileModes"
+            :model-value="filesOpenWith.state.value"
+            :loading="!!filesBusy"
+            :disabled="!!filesBusy"
+            :messages="filesMessages"
+            :error-messages="filesErrors"
+            variant="outlined"
+            data-testid="setting-files-open-with"
+            @update:model-value="(value) => filesOpenWith.change(value)"
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-select>
+        </div>
+      </template>
+    </v-tooltip>
   </div>
 </template>

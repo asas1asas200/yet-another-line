@@ -248,3 +248,81 @@ fn links_reach_the_hosts_opener_in_the_launch_environment_and_only_web_links() {
     assert!(!get(&finding, "remedy").is_empty(), "{}", run.stdout);
     f.bench.stop().expect("the Bench stops");
 }
+
+/// The session log's notes of files the application opened.
+fn file_notes(f: &Fixture) -> Vec<String> {
+    f.log()
+        .lines()
+        .filter(|l| l.contains("event=open-file"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn files_the_application_opens_reach_the_hosts_opener_and_never_a_program() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = Fixture::prepared(Kind::X11);
+    start(&f);
+    // Files of the Prefix's own, as LINE keeps a received file it opens.
+    let temp = f.prefix().join("drive_c/users/user/AppData/Local/Temp");
+    std::fs::create_dir_all(&temp).expect("the Prefix's temporary folder");
+    let document = temp.join("note 1.docx");
+    std::fs::write(&document, b"a document").expect("a document");
+    let runnable = temp.join("tool.pdf");
+    std::fs::write(&runnable, b"#!/bin/sh\n").expect("a program");
+    std::fs::set_permissions(&runnable, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+
+    // A type Wine registers no program for opens on the Host, by its path there, every link
+    // followed, in the launch environment.
+    f.ask(r"link C:\users\user\AppData\Local\Temp\note 1.docx");
+    let opened = eventually("the file to reach the opener", || {
+        let opened = f.bench.opened();
+        (!opened.is_empty()).then_some(opened)
+    });
+    let host_path = std::fs::canonicalize(&document).expect("the document");
+    assert_eq!(opened[0].args, [host_path.display().to_string()]);
+    assert!(
+        opened[0].var("WINEPREFIX").is_none(),
+        "the opener got Wine's environment"
+    );
+    eventually("the file to be noted", || {
+        file_notes(&f)
+            .iter()
+            .any(|l| l.contains("mode=native") && l.contains("result=opened"))
+            .then_some(())
+    });
+
+    // A program is never handed on, whatever its name.
+    f.ask(r"link C:\users\user\AppData\Local\Temp\tool.pdf");
+    eventually("the program to be refused", || {
+        file_notes(&f)
+            .iter()
+            .any(|l| l.contains("result=refused") && l.contains("reason=program"))
+            .then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(f.bench.opened().len(), 1, "a program reached the opener");
+    let log = f.log();
+    for secret in ["note 1", "tool", "docx", "Temp"] {
+        assert!(
+            !log.contains(secret),
+            "the session log names the file: {secret}"
+        );
+    }
+    f.succeed(&["stop"]);
+
+    // As Wine opens them: ya-line's types are taken away again, and the document has no program.
+    f.succeed(&["config", "set", "files.open_with", "wine"]);
+    f.succeed(&["provision"]);
+    start(&f);
+    let answer = f.try_ask(r"link C:\users\user\AppData\Local\Temp\note 1.docx");
+    assert_eq!(answer["ok"], false, "{answer}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        f.bench.opened().len(),
+        1,
+        "a file reached the opener with files opened by Wine"
+    );
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}

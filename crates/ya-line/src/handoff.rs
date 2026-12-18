@@ -219,6 +219,167 @@ impl FolderMode {
     }
 }
 
+/// The setting that says how a file the application opens is opened (ticket 60).
+pub const FILES_SETTING: &str = "files.open_with";
+
+/// How a file the application opens is opened (`files.open_with`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileMode {
+    /// By the Host's default application for its type, through the Host's opener.
+    Native,
+    /// As Wine opens it: by the Windows program its type is registered for, if any.
+    Wine,
+}
+
+impl FileMode {
+    /// Every mode's name, as the setting takes it.
+    pub const NAMES: &'static [&'static str] = &["native", "wine"];
+
+    /// The mode a setting's value names; the default, native, for anything else.
+    pub fn from_setting(value: &str) -> Self {
+        if value == "wine" {
+            Self::Wine
+        } else {
+            Self::Native
+        }
+    }
+
+    /// Its name, as the setting and the session log give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Wine => "wine",
+        }
+    }
+}
+
+/// The types of file the Prefix hands to Wine's browser helper while files open natively, which
+/// gives ya-line's handler a `file:` link: what people send in a chat. Wine registers a handful
+/// itself (PDF and HTML among them, to its browser helper; text to Notepad), and these take their
+/// place. A type left out still opens as Wine opens it, or says no program opens it.
+pub const FILE_TYPES: &[&str] = &[
+    // documents
+    "pdf", "txt", "csv", "rtf", "md", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
+    "odp", "epub", "key", "numbers", "pages", // pictures
+    "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "tif", "tiff", "svg",
+    // sound
+    "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", // video
+    "mp4", "m4v", "mov", "avi", "mkv", "webm", "wmv", "3gp", "mpg", "mpeg", // archives
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz",
+];
+
+/// The class the Prefix's associations of [`FILE_TYPES`] name.
+pub const FILE_CLASS: &str = "ya-line.HostFile";
+
+/// The command that class opens a file with: Wine's browser helper, which turns the file's path into
+/// a `file:` link to the file as the Host has it and hands it to Wine's browser list, ya-line's
+/// handler.
+pub const FILE_COMMAND: &str = r#""C:\windows\system32\winebrowser.exe" "%1""#;
+
+/// Why a file the application asked to open was not handed to the Host, as the session log names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileRefused {
+    /// The link names no file that is there, or something other than a file.
+    Missing,
+    /// The file is neither in the Prefix nor in a folder shared with the Host.
+    Outside,
+    /// The file is a program, or a type the Host runs: the Host would run it, outside ya-line.
+    Program,
+}
+
+impl FileRefused {
+    /// Its name in the session log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Outside => "outside",
+            Self::Program => "program",
+        }
+    }
+}
+
+/// Types the Host runs rather than shows, which are never handed to its opener.
+const PROGRAM_TYPES: &[&str] = &[
+    "desktop", "sh", "bash", "zsh", "run", "bin", "appimage", "jar", "py", "pl", "rb", "exe",
+    "com", "bat", "cmd", "msi", "lnk", "scr", "ps1", "vbs", "js", "wsf", "reg", "deb", "rpm",
+    "flatpak", "snap",
+];
+
+/// The path of a `file:` link, its escapes undone; `None` for any other link, or one that names no
+/// absolute path.
+fn path_of_file_link(link: &str) -> Option<PathBuf> {
+    let (scheme, rest) = link.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    // `file:///path`, or `file://localhost/path`.
+    let rest = rest.strip_prefix("//")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(rest.len());
+    let raw = rest.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            let hex = std::str::from_utf8(raw.get(i + 1..i + 3)?).ok()?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
+        }
+    }
+    Some(PathBuf::from(OsString::from_vec(bytes)))
+}
+
+/// The file a `file:` link the application opened names, as the Host has it, every link followed,
+/// when ya-line may hand it to the Host's opener: a regular file in the Prefix whose directory is
+/// `prefix` or in one of the shared folders `roots`, and no program.
+pub fn file_to_open(link: &str, prefix: &Path, roots: &[PathBuf]) -> Result<PathBuf, FileRefused> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = path_of_file_link(link).ok_or(FileRefused::Missing)?;
+    let file = std::fs::canonicalize(&path).map_err(|_| FileRefused::Missing)?;
+    let meta = std::fs::metadata(&file).map_err(|_| FileRefused::Missing)?;
+    if !meta.is_file() {
+        return Err(FileRefused::Missing);
+    }
+    let inside = |root: &Path| std::fs::canonicalize(root).is_ok_and(|root| file.starts_with(root));
+    if !inside(prefix) && !roots.iter().any(|root| inside(root)) {
+        return Err(FileRefused::Outside);
+    }
+    let extension = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if PROGRAM_TYPES.contains(&extension.as_str())
+        || (meta.permissions().mode() & 0o111 != 0 && runs(&file))
+    {
+        return Err(FileRefused::Program);
+    }
+    Ok(file)
+}
+
+/// Whether the runnable file `file` is a program the Host would run: a binary or a script. A
+/// document can have an execute permission too, as every file on a Windows partition has, and is
+/// not refused for it.
+fn runs(file: &Path) -> bool {
+    use std::io::Read as _;
+    let mut start = [0u8; 4];
+    let read = fs::File::open(file)
+        .and_then(|mut f| f.read(&mut start))
+        .unwrap_or(0);
+    let start = &start[..read];
+    start.starts_with(b"\x7fELF") || start.starts_with(b"#!")
+}
+
+/// Opens `file` with the Host's opener, in the environment ya-line was launched with and nothing
+/// else, and does not wait for it.
+pub fn open_file(file: &Path) -> Result<(), String> {
+    start(OsStr::new(OPENER), &[file.as_os_str().to_owned()])
+}
+
 /// What a folder the application opens comes to on the Host: the folder, and the item in it to
 /// select, both as the Host has them, every link followed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -606,6 +767,101 @@ pub fn run_command(program: &Path, words: &[OsString]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_link_is_opened_only_for_a_file_in_the_prefix_or_a_shared_folder_and_no_program() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a directory");
+        let prefix = dir.path().join("prefix");
+        let shared = dir.path().join("home/Downloads");
+        let elsewhere = dir.path().join("elsewhere");
+        for folder in [&prefix.join("drive_c/users/user"), &shared, &elsewhere] {
+            fs::create_dir_all(folder).expect("a folder");
+        }
+        // The Prefix's Downloads is a link to the shared folder, as Wine names the file through it.
+        std::os::unix::fs::symlink(&shared, prefix.join("drive_c/users/user/Downloads"))
+            .expect("a link");
+        let write = |path: &Path| fs::write(path, b"x").expect("a file");
+        let cached = prefix.join("drive_c/users/user/clip 1.mp4");
+        write(&cached);
+        write(&shared.join("報告 2.pdf"));
+        write(&elsewhere.join("other.pdf"));
+        write(&shared.join("start.desktop"));
+        fs::write(shared.join("tool"), b"#!/bin/sh\n").expect("a script");
+        fs::set_permissions(shared.join("tool"), fs::Permissions::from_mode(0o755))
+            .expect("runnable");
+        // A document with an execute permission, as on a Windows partition, is no program.
+        write(&shared.join("notes.txt"));
+        fs::set_permissions(shared.join("notes.txt"), fs::Permissions::from_mode(0o777))
+            .expect("runnable");
+        let roots = [shared.clone()];
+        let link = |path: &Path| {
+            let mut uri = String::from("file://");
+            for byte in path.as_os_str().as_bytes() {
+                if byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte) {
+                    uri.push(char::from(*byte));
+                } else {
+                    uri.push_str(&format!("%{byte:02X}"));
+                }
+            }
+            uri
+        };
+        // In the Prefix, its escapes undone.
+        assert_eq!(
+            file_to_open(&link(&cached), &prefix, &roots),
+            Ok(fs::canonicalize(&cached).expect("the file"))
+        );
+        // Through the Prefix's link into the shared folder: the file as the Host has it.
+        let through = prefix.join("drive_c/users/user/Downloads/報告 2.pdf");
+        assert_eq!(
+            file_to_open(&link(&through), &prefix, &roots),
+            Ok(fs::canonicalize(shared.join("報告 2.pdf")).expect("the file"))
+        );
+        assert_eq!(
+            file_to_open(&link(&elsewhere.join("other.pdf")), &prefix, &roots),
+            Err(FileRefused::Outside)
+        );
+        assert!(file_to_open(&link(&shared.join("notes.txt")), &prefix, &roots).is_ok());
+        for program in ["start.desktop", "tool"] {
+            assert_eq!(
+                file_to_open(&link(&shared.join(program)), &prefix, &roots),
+                Err(FileRefused::Program),
+                "{program}"
+            );
+        }
+        for missing in [
+            link(&shared.join("gone.pdf")),
+            link(&shared),
+            "https://example.com/a.pdf".into(),
+            "file:relative.pdf".into(),
+            "file:///bad%zz".into(),
+        ] {
+            assert_eq!(
+                file_to_open(&missing, &prefix, &roots),
+                Err(FileRefused::Missing),
+                "{missing}"
+            );
+        }
+        // `file://localhost/` names the same file.
+        let local = link(&cached).replacen("file://", "file://localhost", 1);
+        assert!(file_to_open(&local, &prefix, &roots).is_ok());
+    }
+
+    #[test]
+    fn files_open_natively_unless_the_setting_says_wine() {
+        assert_eq!(FileMode::from_setting("wine"), FileMode::Wine);
+        for value in ["native", "", "command", "anything"] {
+            assert_eq!(FileMode::from_setting(value), FileMode::Native, "{value}");
+        }
+        for mode in [FileMode::Native, FileMode::Wine] {
+            assert_eq!(FileMode::from_setting(mode.name()), mode);
+            assert!(FileMode::NAMES.contains(&mode.name()));
+        }
+        // No type ya-line hands to the Host is one it refuses as a program.
+        for extension in FILE_TYPES {
+            assert!(!PROGRAM_TYPES.contains(extension), "{extension}");
+        }
+    }
 
     /// A Prefix whose drive C: is its own and whose Downloads leads to a Host folder, as a shared
     /// one does, beside a Host folder that is not shared; and the shared folders as

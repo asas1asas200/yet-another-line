@@ -120,6 +120,9 @@ const shadowsHide = (value: string, extra = 'restart=no'): string =>
 const openWithLine = (value: string): string =>
   `@@config key=folders.open_with value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=no`
 
+const filesOpenWithLine = (value: string, restart = 'no'): string =>
+  `@@config key=files.open_with value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=${restart}`
+
 const openCommandLine = (value: string): string =>
   `@@config key=folders.open_command value="${value}" default="" set=${value === '' ? 'no' : 'yes'} restart=no`
 
@@ -179,6 +182,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get display.scale': { lines: [displayScale('auto')] },
       'config get runtime.selected': { lines: [runtimeSelected('recommended')] },
       'config get folders.open_with': { lines: [openWithLine('native')] },
+      'config get files.open_with': { lines: [filesOpenWithLine('native')] },
       'config get folders.open_command': { lines: [openCommandLine('')] },
       scale: { lines: [scaleLine(150, 'xft-dpi')] },
       paths: PATHS,
@@ -1495,6 +1499,28 @@ for (const lang of LANGUAGES) {
       // A running application uses the choice from its next folder on: nothing waits for a
       // restart.
       await expect(page.getByTestId('files-restart')).toHaveCount(0)
+    })
+
+    test('Files says how files the application opens open, native by default, and changes it through ya-line config set', async ({
+      page,
+    }) => {
+      // While the application runs.
+      await open(page, {
+        ...scenario({
+          folders: { lines: folderLines() },
+          'config set files.open_with wine': { lines: [filesOpenWithLine('wine', 'yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openFiles(page)
+      const select = page.getByTestId('setting-files-open-with')
+      await expect(select).toContainText(t('settings.files.fileModes.native'))
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.files.fileHints.native'))
+      await chooseIn(page, 'setting-files-open-with', t('settings.files.fileModes.wine'))
+      expect(await count(page, 'config set files.open_with wine')).toBe(1)
+      // The Prefix's file types change at the next start: the choice says so.
+      await expect(select.locator('.v-messages')).toContainText(t('settings.files.fileHints.wine'))
+      await expect(select.locator('.v-messages')).toContainText(t('settings.restart'))
     })
 
     test('Files saves the command through ya-line config set, with the button or Enter, and only once it changed', async ({

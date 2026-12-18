@@ -126,16 +126,16 @@ it, opens in LINE's viewer and plays with picture and sound when GStreamer can d
 AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error" (seen
 with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52). Doctor warns
 (`host/media-decoders`). Under Wine, LINE for the computer sends a video you attach as a file rather
-than as a video message, and pressing "Open file" on such a file only shows Wine's message "There is
-no Windows program configured to open this type of file". Photos open in LINE's viewer since ya-line
+than as a video message (ticket 59 says why); pressing the file opens it with the desktop's player
+since ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line
 has Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven
 on i3).
 
 What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
 on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.
-For a video that arrived as a file, press Save, or the file itself, and open it from your Downloads
-folder with your own player: Save puts an exact copy there, and Downloads is shared with the Host by
-default (`docs/folders.md`). (Ticket 52.)
+A video that arrived as a file opens with your own player when you press it (ticket 60); Save also
+puts an exact copy in your Downloads folder, which is shared with the Host by default
+(`docs/folders.md`). (Tickets 52 and 60.)
 
 ## A camera numbered above /dev/video9, or one only PipeWire offers, does not show in calls
 

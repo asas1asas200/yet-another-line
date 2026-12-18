@@ -224,6 +224,15 @@ pub const SETTINGS: &[Setting] = &[
                   for a percent sign; with neither %d nor %f the folder comes last.",
     },
     Setting {
+        key: crate::handoff::FILES_SETTING,
+        kind: Kind::Choice(crate::handoff::FileMode::NAMES),
+        default: "native",
+        restart: true,
+        summary: "How a file the application opens is opened: native (by the desktop's application \
+                  for its type, when it is in the Prefix or a shared folder and no program) or wine \
+                  (as Wine opens it; docs/handoff.md).",
+    },
+    Setting {
         key: crate::folders::DRIVE_SETTING,
         kind: Kind::Folder,
         default: "",

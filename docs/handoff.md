@@ -25,7 +25,8 @@ sets, the input method's `XMODIFIERS`. A browser started that way would carry th
   case) and holds no whitespace or control character, with the Host's `xdg-open`, in the
   environment ya-line was launched with and nothing added: the clean child environment
   (`docs/session.md`). It does not wait for the opener, so `opened` means handed to it. Any other
-  link is refused (`handoff/refused`): mail links and files too (`docs/known-issues.md`).
+  link is refused (`handoff/refused`): mail links too (`docs/known-issues.md`). A `file:` link is a
+  file the application opens (below).
 - The session log notes each link as `event=handoff scheme=... result=opened|refused|failed`: its
   kind, `http`, `https`, `mailto`, `file`, `ftp`, `path` for a path in place of a link, or `other`
   for any scheme ya-line does not know, so that it holds nothing a link chose itself; never the
@@ -105,6 +106,42 @@ The settings are read at each folder, so a change reaches a running application 
 The arguments of Wine's browser are read back from the process table, where Wine split them at
 spaces and took the quotes away: an item whose name holds a run of spaces, or a comma inside quotes,
 is not found, and its folder is shown instead.
+
+## Files
+
+A file the application opens, as LINE opens a received file when it is clicked, opens with the
+Host's application for its type, as the setting `files.open_with` says (ticket 60):
+
+| Value | A file in the Prefix or a shared folder, no program | A program, or any other file |
+|---|---|---|
+| `native` (the default) | the Host's opener, `xdg-open`, with the file's path | nothing |
+| `wine` | as Wine opens it: the Windows program its type is registered for, if any; none for a PDF, which Wine hands its browser helper and ya-line's handler refuses | the same |
+
+LINE opens a file with the shell's default verb on its path (traced with LINE 26.7.0.4043). Wine
+looks the file's type up under its classes root, which is the machine's classes alone, and for a
+type with no program says that no Windows program is configured to open it. So:
+
+- While files open natively, the `handoff` Provisioning step registers each type of a list of what
+  people send in a chat (documents, pictures, sound, video, archives:
+  `crates/ya-line/src/handoff.rs`, `FILE_TYPES`) that names no class, under
+  `HKEY_LOCAL_MACHINE\Software\Classes`, for ya-line's class `ya-line.HostFile`, which opens a
+  file with Wine's browser helper, as Wine opens PDF files. The helper turns the file's path into
+  a `file:` link to the file as the Host has it and hands it to ya-line's handler (above). A type
+  Wine or the user registered a program for keeps it: PDF files already go to the helper, RTF
+  files to WordPad. With `wine`, each type that names ya-line's class names none again, its other
+  values kept, and the class goes.
+- The Supervisor hands the file on only when it is a regular file in the Prefix or in a folder
+  shared with the Host, every link followed, and no program: not of a type the Host runs rather
+  than shows (`.desktop`, scripts, Windows programs and the like), nor a runnable file that is a
+  binary or a script by its first bytes; a document with an execute permission, as every file on a
+  Windows partition has, opens. It gives the opener the file's path as the Host has it, in the
+  launch environment.
+- The session log notes each file as `event=open-file mode=native|wine` with `result=opened`,
+  `result=refused` with its `reason` (`setting`, `missing`, `outside`, `program`), or
+  `result=failed`; never a path or a name.
+
+The setting reaches the Prefix's types at the next start, when Provisioning runs; the Supervisor
+reads it at each file.
 
 ## What was verified
 

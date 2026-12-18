@@ -640,7 +640,17 @@
       "commandHint": "不經過 shell 執行。%f 代表選取的檔案，%d 代表它所在的資料夾；兩者都沒有時，資料夾會加在最後。例如：dolphin --select %f",
       "commandNone": "還沒有指令，所以資料夾會在 Wine 自己的檔案瀏覽器中開啟。",
       "save": "儲存",
-      "saveNeedsChange": "請先修改指令。"
+      "saveNeedsChange": "請先修改指令。",
+      "openingFiles": "開啟檔案",
+      "filesOpenWith": "應用程式開啟的檔案",
+      "fileModes": {
+        "native": "用桌面的應用程式",
+        "wine": "用 Wine 的程式"
+      },
+      "fileHints": {
+        "native": "應用程式的檔案或共用資料夾中的檔案，會用桌面為該類型設定的應用程式開啟。程式和指令稿一律不開啟。",
+        "wine": "檔案會照 Wine 的方式開啟：若有為該類型登錄的 Windows 程式，就用它開啟。"
+      }
     },
     "runtime": {
       "selected": "已選擇",

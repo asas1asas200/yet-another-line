@@ -257,6 +257,9 @@ With a command, a field holds it (`folders.open_command`), with a sentence on `%
 while there is none, one that says folders open in Wine's file browser meanwhile; its Save button,
 and Enter, save it once it differs from ya-line's, and a command ya-line refuses says why beside the
 field. Both reach a running application at its next folder, so neither says it waits for a restart.
+Under "Opening files", a select says how a file the application opens opens (`files.open_with`,
+`docs/handoff.md`): with the desktop's applications or with Wine's programs, each with a sentence on
+what it does; a change made while the application runs says it takes effect when it restarts.
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback

@@ -1460,6 +1460,10 @@ impl Supervisor {
     /// what came of it, never the link.
     fn open_url(&mut self, url: &str, waiter: &Sender<Record>) {
         let scheme = crate::handoff::scheme_of(url);
+        if scheme == crate::handoff::Scheme::File {
+            self.open_file(url, waiter);
+            return;
+        }
         let logged = event(&self.name, "handoff").field("scheme", scheme.name());
         if !scheme.opened() {
             self.log.write(&logged.field("result", "refused"));
@@ -1477,6 +1481,51 @@ impl Supervisor {
             Err(reason) => {
                 self.log
                     .write(&logged.field("result", "failed").field("reason", &reason));
+                let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
+            }
+        }
+    }
+
+    /// Opens a file the application opened, which Wine's browser helper hands on as a `file:` link,
+    /// with the Host's opener, as `files.open_with` says (ticket 60): only a file in the Prefix or in a
+    /// shared folder, and never a program. The session log notes the mode and what came of it,
+    /// never the file (ADR 0006).
+    fn open_file(&mut self, url: &str, waiter: &Sender<Record>) {
+        use crate::handoff::{self, FileMode};
+        let config = Config::load(&self.paths).ok();
+        let mode = config.as_ref().map_or(FileMode::Native, |c| {
+            FileMode::from_setting(&c.value(handoff::FILES_SETTING))
+        });
+        let note = event(&self.name, "open-file").field("mode", mode.name());
+        let refused = if mode == FileMode::Wine {
+            Err("setting")
+        } else {
+            let prefix = self.environment.prefix();
+            let roots = config
+                .as_ref()
+                .map(|c| handoff::shared_roots(c, &prefix))
+                .unwrap_or_default();
+            handoff::file_to_open(url, &prefix, &roots).map_err(handoff::FileRefused::name)
+        };
+        let file = match refused {
+            Ok(file) => file,
+            Err(reason) => {
+                self.log
+                    .write(&note.field("result", "refused").field("reason", reason));
+                let _ = waiter.send(codes::HANDOFF_REFUSED.record(Some(&format!(
+                    "the file is not handed to the Host: {reason}"
+                ))));
+                return;
+            }
+        };
+        match handoff::open_file(&file) {
+            Ok(()) => {
+                self.log.write(&note.field("result", "opened"));
+                let _ = waiter.send(Record::new("handoff").field("result", "opened"));
+            }
+            Err(reason) => {
+                self.log
+                    .write(&note.field("result", "failed").field("reason", &reason));
                 let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
             }
         }

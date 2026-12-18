@@ -1031,7 +1031,8 @@ fn reg_quoted(text: &str) -> String {
 }
 
 /// One key of a `.reg` file, named with its root, and its values: data to set, or `None` to remove
-/// the value.
+/// the value; the default value by the empty name. A key named with a `-` before its root and no
+/// values is removed, with everything under it.
 type RegSection<'a> = (String, Vec<(&'a str, Option<&'a str>)>);
 
 /// The text of a `.reg` file that, in each key named with its root, sets the values that have data
@@ -1042,7 +1043,13 @@ fn reg_file(sections: &[RegSection<'_>]) -> String {
         text.push_str(&format!("\r\n[{key}]\r\n"));
         for (name, data) in values {
             let data = data.map_or_else(|| "-".to_owned(), reg_quoted);
-            text.push_str(&format!("{}={data}\r\n", reg_quoted(name)));
+            // A key's default value has no name: `@`.
+            let name = if name.is_empty() {
+                "@".to_owned()
+            } else {
+                reg_quoted(name)
+            };
+            text.push_str(&format!("{name}={data}\r\n"));
         }
     }
     text
@@ -1398,6 +1405,11 @@ impl Step for HandoffStep {
                 ));
             }
         }
+        if !file_type_changes(&cx.environment.system_hive(), file_mode(cx)).is_empty() {
+            return Check::Needed(
+                "the file types ya-line opens on the Host are not as the settings say".into(),
+            );
+        }
         Check::Satisfied
     }
 
@@ -1426,8 +1438,67 @@ impl Step for HandoffStep {
         cx.set_user_values(&[
             (WINE_BROWSER, "Browsers", Data::Text(&entry)),
             (WINE_BROWSER, "Mailers", Data::Text(&entry)),
-        ])
+        ])?;
+        let changes = file_type_changes(&cx.environment.system_hive(), file_mode(cx));
+        if changes.is_empty() {
+            return Ok(());
+        }
+        import_values(cx, &changes)
     }
+}
+
+/// How files the application opens are opened, as the settings say; settings that cannot be read
+/// are taken to say the default.
+fn file_mode(cx: &Context<'_>) -> crate::handoff::FileMode {
+    Config::load(cx.paths).map_or(crate::handoff::FileMode::Native, |config| {
+        crate::handoff::FileMode::from_setting(&config.value(crate::handoff::FILES_SETTING))
+    })
+}
+
+/// The classes of the Prefix, where Wine looks a file type up: its classes root is the machine's
+/// classes alone, with no user's classes over them as Windows has.
+const CLASSES: &str = r"Software\Classes";
+
+/// What the machine hive `hive` needs for the file types ya-line opens on the Host to be as `mode`
+/// says (ticket 60), as `.reg` sections; none when they are. While files open natively, each type of
+/// [`crate::handoff::FILE_TYPES`] that names no class names ya-line's, which opens a file with Wine's
+/// browser helper; a type Wine or the user registered a program for keeps it. Otherwise each type
+/// that names ya-line's class names none again, its other values kept, and the class goes.
+fn file_type_changes(
+    hive: &crate::registry::Hive,
+    mode: crate::handoff::FileMode,
+) -> Vec<RegSection<'static>> {
+    use crate::handoff::{FILE_CLASS, FILE_COMMAND, FILE_TYPES, FileMode};
+    let class = format!(r"{CLASSES}\{FILE_CLASS}");
+    let class_command = format!(r"{class}\shell\open\command");
+    let mut sections = Vec::new();
+    for extension in FILE_TYPES {
+        let key = format!(r"{CLASSES}\.{extension}");
+        let named = hive.text(&key, "");
+        match mode {
+            FileMode::Native if named.is_none_or(str::is_empty) => sections.push((
+                format!(r"HKEY_LOCAL_MACHINE\{key}"),
+                vec![("", Some(FILE_CLASS))],
+            )),
+            FileMode::Wine if named == Some(FILE_CLASS) => {
+                sections.push((format!(r"HKEY_LOCAL_MACHINE\{key}"), vec![("", None)]));
+            }
+            _ => {}
+        }
+    }
+    let command = hive.text(&class_command, "");
+    match mode {
+        FileMode::Native if command != Some(FILE_COMMAND) => sections.push((
+            format!(r"HKEY_LOCAL_MACHINE\{class_command}"),
+            vec![("", Some(FILE_COMMAND))],
+        )),
+        // A hive keeps a key with values, not the keys above it that hold none.
+        FileMode::Wine if command.is_some() || hive.has_key(&class) => {
+            sections.push((format!(r"-HKEY_LOCAL_MACHINE\{class}"), vec![]));
+        }
+        _ => {}
+    }
+    sections
 }
 
 /// The Prefix's Shared folders are as the settings say (ticket 25, `docs/folders.md`): no drive
@@ -2405,6 +2476,74 @@ pub(crate) fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_types_name_ya_lines_class_while_files_open_natively_and_only_its_own_go() {
+        use crate::handoff::{FILE_CLASS, FILE_COMMAND, FILE_TYPES, FileMode};
+        // Wine registers a program for PDF files itself, with a content type.
+        let wine = "WINE REGISTRY Version 2\n\n[Software\\\\Classes\\\\.pdf] 1\n@=\"pdffile\"\n\
+                    \n[Software\\\\Classes\\\\.mp4] 1\n\"Content Type\"=\"video/mp4\"\n";
+        let fresh = crate::registry::Hive::parse(wine);
+        let wanted = file_type_changes(&fresh, FileMode::Native);
+        // Every type but PDF, and the class.
+        assert_eq!(wanted.len(), FILE_TYPES.len());
+        assert!(!wanted.iter().any(|(key, _)| key.ends_with(r"\.pdf")));
+        assert!(wanted.contains(&(
+            r"HKEY_LOCAL_MACHINE\Software\Classes\.mp4".to_owned(),
+            vec![("", Some(FILE_CLASS))]
+        )));
+        assert!(wanted.contains(&(
+            format!(r"HKEY_LOCAL_MACHINE\Software\Classes\{FILE_CLASS}\shell\open\command"),
+            vec![("", Some(FILE_COMMAND))]
+        )));
+        assert!(file_type_changes(&fresh, FileMode::Wine).is_empty());
+
+        // A hive as the import leaves it.
+        let mut text = String::from(wine);
+        for extension in FILE_TYPES.iter().filter(|e| **e != "pdf") {
+            text.push_str(&format!(
+                "\n[Software\\\\Classes\\\\.{extension}] 1\n@=\"{FILE_CLASS}\"\n"
+            ));
+        }
+        text.push_str(&format!(
+            "\n[Software\\\\Classes\\\\{FILE_CLASS}\\\\shell\\\\open\\\\command] 1\n@={}\n",
+            reg_quoted(FILE_COMMAND)
+        ));
+        let set = crate::registry::Hive::parse(&text);
+        assert!(file_type_changes(&set, FileMode::Native).is_empty());
+        let undone = file_type_changes(&set, FileMode::Wine);
+        // Each type ya-line named names no class again, its key and other values kept; the class
+        // goes; PDF stays Wine's.
+        assert_eq!(undone.len(), FILE_TYPES.len());
+        assert!(undone.contains(&(
+            r"HKEY_LOCAL_MACHINE\Software\Classes\.mp4".to_owned(),
+            vec![("", None)]
+        )));
+        assert!(undone.contains(&(
+            format!(r"-HKEY_LOCAL_MACHINE\Software\Classes\{FILE_CLASS}"),
+            vec![]
+        )));
+        assert!(!undone.iter().any(|(key, _)| key.ends_with(r"\.pdf")));
+    }
+
+    #[test]
+    fn a_reg_file_names_a_default_value_by_at_and_removes_a_key_named_with_a_dash() {
+        let text = reg_file(&[
+            (
+                r"HKEY_CURRENT_USER\Software\Classes\.pdf".to_owned(),
+                vec![("", Some("A"))],
+            ),
+            (r"-HKEY_CURRENT_USER\Software\Classes\B".to_owned(), vec![]),
+        ]);
+        assert!(
+            text.contains("[HKEY_CURRENT_USER\\Software\\Classes\\.pdf]\r\n@=\"A\"\r\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\B]\r\n"),
+            "{text}"
+        );
+    }
 
     /// A `wine` that answers `--version` as the Runtime's does.
     fn answering_wine(dir: &Path) -> PathBuf {

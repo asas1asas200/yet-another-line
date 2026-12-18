@@ -65,6 +65,7 @@ be of no use to anyone. What the application itself writes while it runs goes wh
 | `folders.drive.d` to `folders.drive.y` | the absolute path of a Host folder other than its root, which the application sees as that drive | none |
 | `folders.open_with` | how a folder the application opens shows: `native`, in the Host's file manager when it is a shared folder; `wine`, in Wine's own file browser; `command`, by `folders.open_command` when it is a shared folder (`docs/handoff.md`) | `native` |
 | `folders.open_command` | the command for `command`: a program and its arguments, split as a shell splits them and run without one, `%f` the item to select (the folder when there is none), `%d` the folder, `%%` a percent sign; with neither `%f` nor `%d` the folder comes last | none |
+| `files.open_with` | how a file the application opens opens: `native`, with the Host's application for its type when it is in the Prefix or a shared folder and no program; `wine`, as Wine opens it (`docs/handoff.md`) | `native` |
 
 `ya-line folders share /home/me/Projects` shares a folder as a drive, under the first letter from D
 to Y that no setting and no drive of the default Environment's Prefix takes; a folder shared already
