@@ -165,6 +165,18 @@ What to do: Repair, in the Launcher window's Maintenance tab or `ya-line reset r
 what the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by
 hand, the same made LINE fetch its plug-ins again at its next start.
 
+## LINE keeps the language it chose at its first start
+
+LINE chooses its interface's language at its first start, from the locale it runs in, and keeps it
+in its data folder: a locale chosen in ya-line's settings afterwards changes dates, numbers and the
+code page of programs that are not Unicode, but not LINE's language (seen with LINE 26.7.0.4043).
+
+What to do: choose the locale before LINE's first start. For a LINE that has started already: stop
+the application, delete the line `language=...` in the `[global]` section of `LINE.ini` in LINE's
+data folder (`AppData/Local/LINE/Data` under the Prefix's `drive_c/users/user`), and start it
+again; LINE then chooses its language anew from the locale, as it did in Traditional Chinese and
+Japanese with LINE 26.7.0.4043. (Ticket 38.)
+
 ## A call that ended still counts as going on
 
 After a call, LINE sometimes keeps it as going on: a dot shows on the chat's call button, the call
