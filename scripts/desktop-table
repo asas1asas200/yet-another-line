@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# The README's table of supported desktops (ticket 35), made from the matrix of docs/desktops.md,
+# which records what ya-line's suites proved on each desktop's own Bench (ticket 34). It keeps the
+# matrix's rows and its columns but the Compositor rules, and of each cell its verdict: the words
+# before its first comma, semicolon, colon or opening parenthesis. A verdict a column does not allow
+# stops it, naming the cell, so that the README claims nothing the matrix does not.
+#
+#   scripts/desktop-table            prints the table
+#   scripts/desktop-table --write    puts it into README.md, between its two markers
+#   scripts/desktop-table --check    fails unless README.md holds it as the matrix is now; the quick
+#                                    check runs this
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MATRIX=docs/desktops.md
+README=README.md
+BEGIN='<!-- BEGIN desktops: scripts/desktop-table makes this table from docs/desktops.md -->'
+END='<!-- END desktops -->'
+
+# The table, from the matrix: the first table after its heading.
+table() {
+    awk -v matrix="$MATRIX" '
+    function trim(s) {
+        sub(/^[ \t]+/, "", s)
+        sub(/[ \t]+$/, "", s)
+        return s
+    }
+    function fail(message) {
+        print "scripts/desktop-table: " matrix ": " message > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+    # The words before the first comma, semicolon, colon or opening parenthesis.
+    function verdict(cell,    cut, i, pos) {
+        cut = length(cell) + 1
+        for (i = 1; i <= 4; i++) {
+            pos = index(cell, stop[i])
+            if (pos > 0 && pos < cut) cut = pos
+        }
+        return trim(substr(cell, 1, cut - 1))
+    }
+    BEGIN {
+        split(", |; |: | (", stop, "|")
+        # The columns the README shows, in order, and the verdicts each allows.
+        ncolumns = split("Desktop|Session|Tray|Native notifications|Shadow windows hidden|Popups take no focus", wanted, "|")
+        for (i = 2; i <= ncolumns; i++) allowed[wanted[i]] = "|proven|failed|not verified|"
+        allowed["Tray"] = "|docks natively|bridged by ya-line|docks natively or bridged by ya-line|none|failed|not verified|"
+    }
+    !inside && /^## The matrix[ \t]*$/ { inside = 1; next }
+    inside == 1 && /^\|/ { inside = 2 }
+    inside == 2 && !/^\|/ { inside = 3 }
+    inside != 2 { next }
+    {
+        n = split($0, field, "|")
+        rows++
+        if (rows == 1) {
+            # The header: where each column the README shows is.
+            line = "|"
+            rule = "|"
+            for (i = 1; i <= ncolumns; i++) {
+                column[i] = 0
+                for (j = 2; j < n; j++) if (trim(field[j]) == wanted[i]) column[i] = j
+                if (!column[i]) fail("its matrix has no column \"" wanted[i] "\"")
+                line = line " " wanted[i] " |"
+                rule = rule "---|"
+            }
+            print line
+            print rule
+            next
+        }
+        if (rows == 2) next
+        desktop = trim(field[column[1]])
+        line = "| " desktop " |"
+        for (i = 2; i <= ncolumns; i++) {
+            word = verdict(trim(field[column[i]]))
+            if (index(allowed[wanted[i]], "|" word "|") == 0) {
+                words = substr(allowed[wanted[i]], 2, length(allowed[wanted[i]]) - 2)
+                gsub(/\|/, ", ", words)
+                fail("the cell \"" wanted[i] "\" of " desktop " begins with \"" word "\", none of " words)
+            }
+            line = line " " word " |"
+        }
+        print line
+        desktops++
+    }
+    END {
+        if (failed) exit 1
+        if (!inside) fail("no heading \"## The matrix\"")
+        if (!desktops) fail("no desktop under \"## The matrix\"")
+    }
+    ' "$MATRIX"
+}
+
+# README.md with the table between its markers, each marker on a line of its own, once, in order.
+readme_with() {
+    awk -v begin="$BEGIN" -v end="$END" -v readme="$README" '
+    function fail(message) {
+        print "scripts/desktop-table: " readme ": " message > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+    FNR == NR { table = table $0 "\n"; next }
+    $0 == begin {
+        if (begun) fail("its first marker is there twice")
+        begun = 1
+        print
+        printf "\n%s\n", table
+        next
+    }
+    $0 == end {
+        if (!begun || ended) fail("its last marker comes before its first, or twice")
+        ended = 1
+        print
+        next
+    }
+    !begun || ended { print }
+    END {
+        if (failed) exit 1
+        if (!begun || !ended) fail("it lacks the markers between which the table goes:\n" begin "\n" end)
+    }
+    ' "$1" "$README"
+}
+
+case "${1:-}" in
+"")
+    table
+    ;;
+--write | --check)
+    made=$(mktemp)
+    trap 'rm -f "$made" "$made.readme"' EXIT
+    table >"$made"
+    readme_with "$made" >"$made.readme"
+    if [ "$1" = --write ]; then
+        cat "$made.readme" >"$README"
+    elif ! cmp -s "$made.readme" "$README"; then
+        echo "scripts/desktop-table: README.md's table of desktops is not the one docs/desktops.md makes; run scripts/desktop-table --write" >&2
+        diff -u "$README" "$made.readme" >&2 || true
+        exit 1
+    fi
+    ;;
+*)
+    echo "usage: scripts/desktop-table [--write | --check]" >&2
+    exit 2
+    ;;
+esac

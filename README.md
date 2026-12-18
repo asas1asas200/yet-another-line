@@ -9,6 +9,24 @@ desktops through Wine: one AppImage, one window, install and start.
 > as unsupported, so you use this at your own risk. Installing LINE means you accept LY
 > Corporation's terms of use; ya-line says so before it installs LINE (`docs/notice.md`).
 
+## Desktops
+
+What ya-line's tests proved on each desktop's own Bench (`docs/desktops.md`):
+
+<!-- BEGIN desktops: scripts/desktop-table makes this table from docs/desktops.md -->
+
+| Desktop | Session | Tray | Native notifications | Shadow windows hidden | Popups take no focus |
+|---|---|---|---|---|---|
+| i3 4.23 (X11) | proven | docks natively or bridged by ya-line | proven | proven | proven |
+| sway 1.9 | proven | docks natively or bridged by ya-line | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none | not verified | not verified | not verified |
+| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively | proven | proven | proven |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively | proven | proven | proven |
+| Hyprland | not verified | not verified | not verified | not verified | not verified |
+
+<!-- END desktops -->
+
 ## Status
 
 Early development: the `ya-line` command-line program reports status and manages settings; the rest

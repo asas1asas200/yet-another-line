@@ -8,16 +8,22 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 
 | Desktop | Session | Tray | Native notifications | Shadow windows hidden | Popups take no focus | Compositor rules |
 |---|---|---|---|---|---|---|
-| i3 4.23 (X11) | proven | bridged by ya-line, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
-| sway 1.9 | proven | bridged by ya-line, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
+| i3 4.23 (X11) | proven | docks natively or bridged by ya-line: natively in an XEmbed tray, bridged to a StatusNotifierItem host | proven | proven | proven | proven |
+| sway 1.9 | proven | docks natively or bridged by ya-line: natively in an XEmbed tray, bridged to a StatusNotifierItem host | proven | proven | proven | proven |
 | GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives GNOME no rules |
 | GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `ya-line show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: ya-line gives GNOME no rules |
 | KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives KDE Plasma no rules |
 | Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives Xfce no rules |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
 
-"Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in
-`scripts/check`, on GNOME in `scripts/check-desktop-suites gnome`, on Xfce in
+The README's table of desktops is made from this matrix by `scripts/desktop-table --write`, and the
+quick check fails while the two differ. It keeps each row, and of each cell but the Compositor
+rules' its verdict: the words before its first comma, semicolon, colon or opening parenthesis. So a
+cell begins with its verdict: proven, failed or not verified, and for the tray docks natively,
+bridged by ya-line, docks natively or bridged by ya-line, or none.
+
+"Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in the whole
+check (`scripts/check --whole`), on GNOME in `scripts/check-desktop-suites gnome`, on Xfce in
 `scripts/check-desktop-suites xfce`, on KDE Plasma in `scripts/check-desktop-suites kde`. The Xfce
 tests hold what the GNOME ones hold, each against Xfce's own service: the icon embedded in a socket
 of the panel's status tray, the notification at xfce4-notifyd, and the Shadow windows hidden under
