@@ -1,9 +1,10 @@
 //! Every word of yal's that the Launcher window shows by name has a translation in each of its
 //! languages: the states `yal status` reports, the Provisioning steps and the states they report,
 //! the steps progress is reported for, the levels of `yal stop`, the places of `yal paths` with
-//! their states, and what the Compatibility list says of a version, its advice and what a fetch
-//! came to. A word added to yal without its translations fails here, before a user sees it
-//! untranslated. (Error codes are checked beside their registry.)
+//! their states, what the Compatibility list says of a version, its advice and what a fetch came
+//! to, and the name of each of Doctor's checks, which the installation guide shows. A word added to
+//! yal without its translations fails here, before a user sees it untranslated. (Error codes, whose
+//! messages and remedies are also what a failed check says, are checked beside their registry.)
 
 use std::path::Path;
 
@@ -59,6 +60,63 @@ fn every_provisioning_step_has_a_translation() {
         .collect();
     assert!(!ids.is_empty());
     assert_translated(&["steps"], &ids);
+}
+
+#[test]
+fn every_check_of_doctor_has_a_name() {
+    let codes: Vec<&str> = yal::doctor::CHECKS.iter().map(|c| c.code.id()).collect();
+    assert!(!codes.is_empty());
+    for code in &codes {
+        assert_translated(&["doctor", code], &["name"]);
+    }
+    // And no name stays for a check that is gone.
+    for language in LANGUAGES {
+        let named: Vec<String> = catalogue(language)["doctor"]
+            .as_object()
+            .expect("doctor's words")
+            .keys()
+            .cloned()
+            .collect();
+        for code in &named {
+            assert!(
+                codes.contains(&code.as_str()),
+                "{language}: doctor.{code} names no check"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_page_of_the_installation_guide_has_a_title() {
+    let pages: Vec<&str> = yal::config::GUIDE_PAGES
+        .iter()
+        .copied()
+        .filter(|page| *page != "done")
+        .collect();
+    assert_eq!(
+        pages.len(),
+        yal::config::GUIDE_PAGES.len() - 1,
+        "done is the last"
+    );
+    for page in &pages {
+        assert_translated(&["guide", page], &["title"]);
+    }
+    // The window's pages are the setting's, in the same order (`composables/guide.ts`).
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher/src/composables/guide.ts");
+    let source =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let list = source
+        .split_once("export const PAGES = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(list, _)| list)
+        .expect("the window's list of pages");
+    let window: Vec<&str> = list
+        .split(',')
+        .map(|item| item.trim().trim_matches('\''))
+        .filter(|item| !item.is_empty())
+        .collect();
+    assert_eq!(window, pages);
 }
 
 #[test]

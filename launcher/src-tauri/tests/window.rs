@@ -15,8 +15,8 @@ use std::path::Path;
 use bench::webdriver::Driver;
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, click, launcher_binary, slow_yal, state_of, state_text, translated, translations,
-    wait_until, yal_binary,
+    WAIT, click, guide_done, launcher_binary, slow_yal, state_of, state_text, translated,
+    translations, wait_until, yal_binary,
 };
 use yal::records::{Line, kind, parse_line};
 
@@ -48,6 +48,7 @@ fn shows_what_yal_status_reports(kind: Kind) {
     let root = bench.dir().join("root");
     let reported = reported_state(&bench, &yal, root.as_os_str());
     assert_eq!(reported, "not-installed");
+    guide_done(&bench, &yal, &root);
 
     let wrapper = slow_yal(&bench);
     let driver = Driver::start(
@@ -120,6 +121,7 @@ fn window_language_and_a_real_failure() {
         .output()
         .expect("yal config set runs");
     assert!(set.status.success(), "{set:?}");
+    guide_done(&bench, &yal, &root);
     let driver = Driver::start(
         &bench,
         &[("YAL_BIN", yal.as_os_str()), ("YAL_ROOT", root.as_os_str())],
@@ -205,6 +207,7 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     let bench = Bench::start(&Options::new(Kind::X11).only(&[bench::Fake::Http])).expect("a Bench");
     let yal = yal_binary();
     let root = bench.dir().join("root");
+    guide_done(&bench, &yal, &root);
     let printed = bench.dir().join("printed.txt");
     let wrapper = teeing_yal(&bench);
     // The user's Documents folder, as the desktop names it; the window starts in the home, where a

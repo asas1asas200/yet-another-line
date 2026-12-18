@@ -79,6 +79,7 @@
   },
   "steps": {
     "runtime": "ランタイム",
+    "font-downloads": "フォントのダウンロード",
     "prefix": "プレフィックス",
     "graphics": "グラフィックス",
     "input": "入力スタイル",
@@ -523,7 +524,9 @@
       "size": {
         "measuring": "計測しています…",
         "absent": "まだありません"
-      }
+      },
+      "guideAgain": "インストールガイドをもう一度表示",
+      "guideShown": "インストールガイドが開いています。"
     },
     "notifications": {
       "mode": "新着メッセージの知らせ方",
@@ -577,7 +580,7 @@
       "noFont": "フォントがありません。文字が四角で表示されます",
       "emojiFont": "{family}（単色）",
       "noEmojiFont": "単色の絵文字フォントがありません",
-      "offer": "{languages} に対応するフォントがありません。yal はアプリケーション用に {name} をダウンロードできます。アプリケーションのファイルと一緒に保存され、このコンピューターのほかの場所にはインストールされません。",
+      "offer": "{languages}に対応するフォントがありません。yal はアプリケーション用に {name} をダウンロードできます。アプリケーションのファイルと一緒に保存され、このコンピューターのほかの場所にはインストールされません。",
       "offerDetails": "{size}・{licence}",
       "download": "ダウンロード",
       "downloading": "別のフォントをダウンロード中です。"
@@ -593,13 +596,13 @@
       },
       "notShared": "共有していません。アプリケーションは自分のフォルダーを使います。",
       "notLocated": "ユーザーディレクトリの設定にこのフォルダーがないため、アプリケーションは自分のフォルダーを使います。",
-      "missing": "{path} がないため、アプリケーションは自分のフォルダーを使います。",
+      "missing": "「{path}」がないため、アプリケーションは自分のフォルダーを使います。",
       "refusedRoot": "これはコンピューターのルートフォルダーで、yal はアプリケーションから見えないようにしているため、アプリケーションは自分のフォルダーを使います。",
-      "refusedPrefix": "{path} はアプリケーション自身のフォルダーの中にあるため、アプリケーションは自分のフォルダーを使います。",
+      "refusedPrefix": "「{path}」はアプリケーション自身のフォルダーの中にあるため、アプリケーションは自分のフォルダーを使います。",
       "kept": "アプリケーションが自分のフォルダーに置いていたものは、ユーザーフォルダー内の「{names}」に移しました。",
-      "driveMissing": "{path} がないため、このドライブはありません。",
+      "driveMissing": "「{path}」がないため、このドライブはありません。",
       "driveRefusedRoot": "これはコンピューターのルートフォルダーで、yal はアプリケーションから見えないようにしているため、このドライブはありません。",
-      "driveRefusedPrefix": "{path} はアプリケーション自身のフォルダーの中にあるため、このドライブはありません。",
+      "driveRefusedPrefix": "「{path}」はアプリケーション自身のフォルダーの中にあるため、このドライブはありません。",
       "driveTaken": "{path}：アプリケーションがこの文字のドライブを自分で使っているため、このフォルダーはこの文字では共有されません。共有をやめて追加し直すと、別の文字になります。",
       "addNeedsPath": "先に /home/me/Projects のような、フォルダーの完全なパスを入力してください。",
       "drives": "そのほかのフォルダー",
@@ -719,6 +722,151 @@
         "runtime": "AppImage に入っている Wine（{count}）"
       },
       "source": "ソース：{source}"
+    }
+  },
+  "guide": {
+    "of": "{n} / {total}",
+    "valueOf": "{name}：{value}",
+    "change": "変更",
+    "next": "次へ",
+    "back": "戻る",
+    "skip": "スキップ",
+    "leave": "ガイドを閉じる",
+    "continue": "続ける",
+    "notKept": "ガイドの進み具合を保存できなかったため、次にウィンドウを開いたときは最初のページから始まります：{reason}",
+    "why": {
+      "checking": "yal がこのコンピューターを確認しています。",
+      "unchecked": "yal はこのコンピューターを確認できませんでした。「もう一度確認」を押してください。",
+      "installing": "インストールが終わるまでお待ちください。"
+    },
+    "welcome": {
+      "title": "ようこそ",
+      "acknowledged": "このお知らせは確認済みです。"
+    },
+    "computer": {
+      "title": "お使いのコンピューター",
+      "checking": "このコンピューターを確認しています…",
+      "ready": "LINE をインストールする準備ができています。",
+      "blocked": "先に上の問題を解決してください。",
+      "details": "詳細",
+      "hideDetails": "詳細を隠す",
+      "checkAgain": "もう一度確認",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "copyFailed": "コマンドをコピーできませんでした。選択してご自身でコピーしてください。"
+    },
+    "languages": {
+      "title": "言語",
+      "hint": "LINE で各言語を表示するフォントです。",
+      "willDownload": "yal は LINE のために {name} をダウンロードします。",
+      "notDownloaded": "yal はフォントをダウンロードしません。{languages}は、フォントが入るまで四角で表示されます。後で設定の「表示」タブからダウンロードできます。",
+      "download": "フォントのない言語のフォントをダウンロードする",
+      "downloadHint": "LINE のインストール時にダウンロードして LINE のファイルと一緒に保存し、このコンピューターのほかの場所にはインストールしません。"
+    },
+    "typing": {
+      "title": "入力"
+    },
+    "display": {
+      "title": "表示"
+    },
+    "folders": {
+      "title": "共有フォルダー",
+      "text": "LINE からは次のフォルダーが見えます。"
+    },
+    "login": {
+      "title": "メニューとログイン",
+      "menu": "yal はアプリケーションメニューに LINE を追加します。"
+    },
+    "install": {
+      "title": "インストール",
+      "interrupted": "インストールが完了していません。「続ける」で中断したところから再開します。",
+      "installed": "LINE はインストール済みです。"
+    },
+    "finish": {
+      "title": "完了",
+      "text": "LINE がインストールされました。",
+      "start": "LINE を起動",
+      "done": "完了"
+    }
+  },
+  "doctor": {
+    "host/architecture": {
+      "name": "プロセッサー"
+    },
+    "host/c-library": {
+      "name": "C ライブラリ"
+    },
+    "host/display": {
+      "name": "X ディスプレイ"
+    },
+    "host/xwayland": {
+      "name": "XWayland"
+    },
+    "host/origin-output": {
+      "name": "画面の配置"
+    },
+    "host/libraries": {
+      "name": "Wine に必要なライブラリ"
+    },
+    "host/optional-libraries": {
+      "name": "任意のライブラリ"
+    },
+    "host/session-bus": {
+      "name": "セッションバス"
+    },
+    "host/notifications": {
+      "name": "通知"
+    },
+    "host/tray": {
+      "name": "システムトレイ"
+    },
+    "host/input-method": {
+      "name": "入力メソッド"
+    },
+    "host/xim": {
+      "name": "入力メソッドの XIM"
+    },
+    "host/ibus-xim": {
+      "name": "IBus の XIM"
+    },
+    "host/opener": {
+      "name": "リンクを開く"
+    },
+    "host/shared-folders": {
+      "name": "共有フォルダー"
+    },
+    "host/scale": {
+      "name": "表示倍率"
+    },
+    "host/fonts": {
+      "name": "フォント"
+    },
+    "host/disk-space": {
+      "name": "ディスクの空き容量"
+    },
+    "environment/runtime": {
+      "name": "ランタイム"
+    },
+    "environment/runtime-known": {
+      "name": "既知のランタイム"
+    },
+    "environment/stamp": {
+      "name": "インストールの記録"
+    },
+    "environment/step": {
+      "name": "インストールの手順"
+    },
+    "environment/application": {
+      "name": "アプリケーション"
+    },
+    "environment/compatibility": {
+      "name": "互換性"
+    },
+    "environment/desktop-entry": {
+      "name": "メニュー項目"
+    },
+    "environment/compatibility-list": {
+      "name": "互換性リスト"
     }
   }
 }

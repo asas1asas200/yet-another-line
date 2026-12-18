@@ -79,11 +79,56 @@ pub fn built(file: &str) -> PathBuf {
     path
 }
 
-/// Makes `bench` serve the pinned Runtime's archive and the Stand-in's installer from where
-/// their manifest and App profile download them, and returns a yal root in the Bench whose data
-/// directory has the pinned Runtime installed already: it is installed once, with `yal`, for every
-/// test that shares it (a run that finds it installed changes nothing), so that Provisioning finds
-/// its step satisfied.
+/// Keeps the installation guide done in `root`, so that the window opens on its main view: for the
+/// tests of the main view, which the guide takes the place of on a first install
+/// (`docs/launcher.md`).
+pub fn guide_done(bench: &Bench, yal: &Path, root: &Path) {
+    let set = bench
+        .command(yal)
+        .args(["config", "set", "guide.step", "done"])
+        .env("YAL_ROOT", root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("yal config set runs");
+    assert!(set.status.success(), "{set:?}");
+}
+
+/// Makes `bench` serve each font yal offers from where it downloads them, as installing downloads
+/// those that cover what no font of the Host covers (`docs/fonts.md`): copies, which a test may
+/// replace, but for the large one, a link to the test asset. The server serves the path it is
+/// asked for decoded.
+pub fn serve_fonts(bench: &Bench) {
+    for offer in yal::fonts::OFFERS {
+        let asset = assets().join(offer.url.rsplit('/').next().expect("a file name"));
+        assert!(
+            asset.is_file(),
+            "{} is missing: run scripts/fetch-test-assets",
+            asset.display()
+        );
+        let path = offer
+            .url
+            .trim_start_matches("https://")
+            .replace("%5B", "[")
+            .replace("%5D", "]");
+        assert!(
+            !path.contains('%'),
+            "{path}: an escape this does not decode"
+        );
+        let served = bench.www().join(path);
+        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+        if offer.size > 4_000_000 {
+            std::os::unix::fs::symlink(&asset, &served).expect("the font is served");
+        } else {
+            fs::copy(&asset, &served).expect("the font is served");
+        }
+    }
+}
+
+/// Makes `bench` serve the pinned Runtime's archive, the Stand-in's installer and the fonts yal
+/// offers from where their manifest, App profile and yal download them, and returns a yal root in
+/// the Bench whose data directory has the pinned Runtime installed already: it is installed once,
+/// with `yal`, for every test that shares it (a run that finds it installed changes nothing), so
+/// that Provisioning finds its step satisfied.
 pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
     use yal::runtime::manifest::{BUILT_IN, Manifest};
     let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
@@ -100,6 +145,7 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
     let installer = bench.www().join(INSTALLER);
     fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
     fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+    serve_fonts(bench);
     let installed = bench
         .command(yal)
         .args(["runtime", "update"])

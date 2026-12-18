@@ -121,6 +121,19 @@ next start, when Provisioning writes the replacements anew; Wipe removes it with
 (`docs/reset.md`), as a Bench test sees (`crates/yal/tests/reset.rs`). The Display tab of the Launcher window shows each language and its font, and offers
 the download with its size and licence (`docs/launcher.md`).
 
+Installing downloads them by itself while `fonts.download` is on, its default: the
+`font-downloads` Provisioning step, right after the Runtime's, fetches each offer for what no font
+covers, as `yal fonts download` does, before the fonts step names it, so that the application's
+first start shows every language. It does so only when Provisioning makes the Environment ready
+for the first time: an Environment made ready before keeps the offers above, and a newer yal never
+downloads at a start. On a Host with Chinese, Japanese and Korean fonts and an emoji font in one
+colour, nothing is downloaded; on one with none, about 21.5 MB. The Launcher window's installation
+guide says what it will download, with sizes and licences, and offers the setting's switch
+(`docs/launcher.md`); `yal config set fonts.download false` keeps the command line from
+downloading. A download that fails stops the installation at that step with
+`fonts/download-failed`, as one of the Runtime does: Try again, or `yal provision` again, goes on
+from it, and with the setting off the installation goes on without the font.
+
 Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from
 6.8, may not read Wine's replacements and then looks for fonts by its own fallback, which yal's
 configuration still keeps from colour fonts; which way LINE goes is for ticket 36.
@@ -129,6 +142,10 @@ configuration still keeps from colour fonts; which way LINE goes is for ticket 3
 
 `crates/yal/tests/fonts.rs`, in an X11 Bench of the check container, with the Stand-in
 (`docs/stand-in.md`): what the Host's own programs see, what the Stand-in sees with and without
-yal's configuration, the replacements as the Host's fonts change, and the download.
+yal's configuration, the replacements as the Host's fonts change, the download, and installing's
+own: Noto Sans Thai, the one font the check container lacks, asked of the Bench's server once and
+named by the fonts step in the same run, nothing asked again of an Environment made ready before,
+and nothing at all with `fonts.download` off. Every Bench that serves the Runtime serves the
+fonts yal offers too, as the Fresh-install run does.
 
 [Wine bug 53795]: https://bugs.winehq.org/show_bug.cgi?id=53795

@@ -195,8 +195,8 @@ fn read_list() -> Result<Images, String> {
     Images::parse(&text).map_err(|e| format!("{LIST}: {e}"))
 }
 
-/// Where a Fresh-install run takes its parts from. The Runtime's archive and the installer are
-/// files only when the Bench's local server serves them.
+/// Where a Fresh-install run takes its parts from. The Runtime's archive, the installer and the
+/// fonts yal offers are files only when the Bench's local server serves them.
 struct Parts {
     image: String,
     bench: PathBuf,
@@ -205,7 +205,13 @@ struct Parts {
     runtime_path: String,
     installer: Option<PathBuf>,
     installer_path: String,
+    /// Each font yal offers, which installing downloads for what the distribution's fonts do not
+    /// cover (`docs/fonts.md`), with the path the local server serves it at.
+    fonts: Vec<(PathBuf, String)>,
 }
+
+/// Where the fonts the local server serves are, inside the run's container, each at its path.
+const FONTS_WWW: &str = "/test/fonts-www";
 
 fn absolute(path: &Path) -> Result<PathBuf, String> {
     fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
@@ -214,6 +220,12 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
 /// The path an address is served at by the Bench's local server: the address without `https://`.
 fn served_at(url: &str) -> String {
     url.trim_start_matches("https://").to_owned()
+}
+
+/// The path the Bench's local server serves a font's address at: it takes the path it is asked for
+/// decoded, and the fonts' addresses escape brackets alone.
+fn font_served_at(url: &str) -> String {
+    served_at(url).replace("%5B", "[").replace("%5D", "]")
 }
 
 fn parts(asked: &Asked) -> Result<Parts, String> {
@@ -275,6 +287,28 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
             asked.profile()
         ));
     };
+    let fonts = if asked.network {
+        Vec::new()
+    } else {
+        yal::fonts::OFFERS
+            .iter()
+            .map(|offer| {
+                let file = offer.url.rsplit('/').next().unwrap_or_default();
+                let served = font_served_at(offer.url);
+                if served.contains('%') {
+                    return Err(format!(
+                        "{}: an escape the local server path keeps",
+                        offer.url
+                    ));
+                }
+                absolute(&assets.join(file))
+                    .map(|path| (path, served))
+                    .map_err(|e| {
+                        format!("a font yal offers is missing ({e}): run scripts/fetch-test-assets")
+                    })
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    };
     let bench = std::env::var_os("YAL_BENCH_STATIC")
         .map(PathBuf::from)
         .ok_or("YAL_BENCH_STATIC must name a static yal-bench")?;
@@ -297,6 +331,7 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
         runtime_path: served_at(&pin.url),
         installer,
         installer_path: served_at(&installer_url),
+        fonts,
     })
 }
 
@@ -426,6 +461,9 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
     }
     if let Some(installer) = &parts.installer {
         mount(installer, "/test/installer", true);
+    }
+    for (font, served) in &parts.fonts {
+        mount(font, &format!("{FONTS_WWW}/{served}"), true);
     }
     mount(evidence, "/evidence", false);
     args.push(parts.image.clone());
@@ -802,6 +840,14 @@ mod tests {
             runtime_path: "example.org/runtime.tar.xz".into(),
             installer: installer.then(|| "/c/setup.exe".into()),
             installer_path: "stand-in.yal.invalid/setup.exe".into(),
+            fonts: if installer {
+                vec![(
+                    "/c/NotoSansThai.ttf".into(),
+                    "example.org/f/NotoSansThai.ttf".into(),
+                )]
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -840,6 +886,7 @@ mod tests {
         );
         assert!(!open.iter().any(|a| a.contains("/test/installer")));
         assert!(!open.iter().any(|a| a.contains("/test/runtime-archive")));
+        assert!(!open.iter().any(|a| a.contains(FONTS_WWW)));
         // The last arguments are run-inside's: paths, profile, network, keep, runtime route.
         assert_eq!(open[open.len() - 4..], ["", "yes", "no", "yes"]);
         let named = parse(&args("arch a --profile stand-in")).unwrap();
@@ -893,6 +940,24 @@ mod tests {
                 .contains(&"type=bind,source=/c/setup.exe,target=/test/installer,readonly"),
             "{created:?}"
         );
+        // Each font yal offers, at the path the local server serves it at.
+        assert!(
+            values(&created, "--mount").contains(
+                &"type=bind,source=/c/NotoSansThai.ttf,target=/test/fonts-www/example.org/f/NotoSansThai.ttf,readonly"
+            ),
+            "{created:?}"
+        );
+    }
+
+    #[test]
+    fn a_font_is_served_at_its_address_with_its_brackets_decoded() {
+        assert_eq!(
+            font_served_at("https://example.org/ofl/NotoEmoji%5Bwght%5D.ttf"),
+            "example.org/ofl/NotoEmoji[wght].ttf"
+        );
+        for offer in yal::fonts::OFFERS {
+            assert!(!font_served_at(offer.url).contains('%'), "{}", offer.url);
+        }
     }
 
     #[test]

@@ -27,6 +27,12 @@ The four sentences yal shows before anything is installed: what yal is, and that
 means accepting LY Corporation's terms of use. The user acknowledges it once (`docs/notice.md`).
 _Avoid_: disclaimer, EULA
 
+**Installation guide**:
+The Launcher window's pages, in place of its main view on a first install, that show what yal
+found of the Host and the few choices an installation has, then install and start LINE with Next
+alone (`docs/launcher.md`).
+_Avoid_: wizard, onboarding, setup
+
 ### LINE and its stand-in
 
 **LINE**:

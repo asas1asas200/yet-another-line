@@ -105,6 +105,49 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   way; Show and Stop wait while it runs, and it stays under way until the status no longer says
   `no`. The notice is `launcher/src/components/SupervisorNotice.vue`.
 
+## The installation guide
+
+On a first install the window shows the installation guide in place of the main view (ticket 37):
+nine pages in a stepper, `launcher/src/guide/GuideCard.vue`, its state in
+`launcher/src/composables/guide.ts`. The questions come first and one Installing page last, so
+that a user answers everything at once and can leave the computer while it downloads. Each page
+shows what a yal command reported, and the settings tabs' own controls; only Welcome (the terms),
+Shared folders and Menu and login ask, and Next alone gives a working installation:
+
+| Page | Shows | Command behind it |
+|---|---|---|
+| Welcome | The first-run notice and its terms of use; the window's language, with Change. Its forward button is I understand. | `yal notice --acknowledge` |
+| Your computer | Doctor's Host checks but those another page shows: one line when no blocker failed, each check on Details; a failed one with its message and remedy in the window's language (the code's own words), and the command that installs what is missing, with Copy. A failed blocker holds Next, with why; Check again asks again. | `yal doctor` |
+| Languages | The font of each language and emoji; before an install, the fonts yal will download for what no font covers, with size and licence, and Change for `fonts.download`; once installed, the Display tab's offers. | `yal fonts` |
+| Typing | The input method found, the method and style, with Change for the Input tab's choices. | `yal input` |
+| Display | The scale, with Change for the Display tab's choice. | `yal scale` |
+| Shared folders | The five personal folders with their switches, as the Files tab shows them. | `yal folders` |
+| Menu and login | That yal adds the application to the menu; the start-on-login switch. Its forward button is Install. | |
+| Installing | The main view's installation: the steps, the progress with its numbers, what failed with Try again. | `yal provision` |
+| Done | Start LINE, then the main view. | `yal start` |
+
+- **Its place** is kept in yal's settings, `guide.step`: the page shown, then `done`. The window
+  keeps no memory of its own, so a window closed on any page opens on it again; an installation
+  interrupted shows that it did not finish, with Continue, and starts nothing by itself; one that
+  ended while the window was closed opens on Done. The guide writes no other setting the user did
+  not change.
+- **When it shows:** while `guide.step` is a page and the application is not installed, or on Done
+  after an installation it started. An application installed another way, as on the command line,
+  shows the main view, and the window keeps `done`, so that a Wipe that keeps the settings offers
+  the main view's Install; a Wipe that removes them brings the guide back. Until the window knows
+  whether the guide shows, the main view offers no action.
+- **Back** is on every page but the first and the last, and waits while an installation runs. A
+  page whose action is done already, the notice acknowledged or the application installed,
+  offers Skip in place of it. A first install's guide has no way out: the settings stay open
+  meanwhile, and `yal provision` installs without it, with the same defaults.
+- **Run again** from General's button, the guide starts on its first page with the user's
+  choices as they are, keeps nothing in `guide.step`, and can be left: it is a detour of the user's
+  own. Installed, its Languages page offers the downloads, and Installing offers Skip.
+- **Shared controls:** the pages show the settings tabs' controls, made sections in
+  `launcher/src/settings/sections/`: the language, start on login, the personal folders, the input
+  method and style, the scale, the fonts and their offers. A section shows its value in one line
+  where a page asks nothing, until Change asks for the control.
+
 ## The settings dialog
 
 The gear in the title bar opens it; while yal cannot be run the gear is disabled and its tooltip
@@ -115,7 +158,10 @@ A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, wh
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
 property and the status yal reports now as its `status` property, which it only reads. A ticket that fills a tab adds that file and its strings in the three translation
 files, and changes no other tab's file and no shared component; the browser tests find the filled
-tabs the same way. A tab without content says its settings are not available yet. A unit test
+tabs the same way. The installation guide's ticket (37) is the one exception: it made the controls
+its pages share with the General, Input, Display and Files tabs sections of their own
+(`launcher/src/settings/sections/`), which those tabs now show, with their test identifiers as
+before. A tab without content says its settings are not available yet. A unit test
 fails for a content file whose name matches no tab.
 
 Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`
@@ -131,6 +177,9 @@ start reads every setting anew. A change made while it does not run needs no res
 nothing.
 
 General holds:
+
+- Run the installation guide again, a button that opens the guide on its first page and closes
+  the settings; while a first install's guide shows, it says the guide is open.
 
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
@@ -254,8 +303,12 @@ carries no list.
 
 Every visible string comes from `launcher/src/i18n/{en,zh-TW,ja}.json`. A unit test checks that
 the three files have the same keys, and a Rust test checks that every error code in the registry
-has a message and a remedy in all three. The language follows the `general.language` setting,
-and the system's preferred languages when it is `system`.
+has a message and a remedy in all three, every check of Doctor's a name, and every page of the
+installation guide a title. A Chinese or Japanese message puts no space between a value that may be
+in its script, as a list of languages or a path, and the text beside it: each translation places
+its own spacing, and a unit test fills such values with Chinese text to find a stray space. The
+language follows the `general.language` setting, and the system's preferred languages when it is
+`system`.
 
 ## Running it
 
@@ -285,13 +338,16 @@ cd launcher && YAL_BIN=../target/debug/yal npx tauri dev
 tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.ts` runs every
 state and transition of the main view in each of the three languages, with the expected words
 read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
-dialog, and `tests/e2e/compatibility.spec.ts` the Compatibility list's summary, advice, newer yal
-and General section. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state,
+dialog, `tests/e2e/guide.spec.ts` every page of the installation guide with Back, Skip, a reload
+on every page, failure and retry and the guide run again, and `tests/e2e/compatibility.spec.ts`
+the Compatibility list's summary, advice, newer yal and General section. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state,
 Provisioning step, progress step, stop level, place and place state yal reports has a translation,
 and every status, advice and fetch outcome of the Compatibility list.
 
-The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs` and `settings.rs`,
-part of the Rust tests. They open the built Launcher in a Bench of each kind through
+The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs`, `guide.rs` and
+`settings.rs`, part of the Rust tests. `guide.rs` goes through the guide with I understand and Next
+alone, from a first start to the Stand-in running, closing the window on the fourth page and
+finding it there again; the others keep the guide done and test the main view. They open the built Launcher in a Bench of each kind through
 `tauri-driver` and `WebKitWebDriver`, with the real `yal` and a root inside the Bench. `window.rs`
 compares what the window shows with what `yal status` reports there: the loading state first, the
 state, a change of state, the language setting, the system's language and a real failure.

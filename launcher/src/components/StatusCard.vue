@@ -22,12 +22,15 @@ import SupervisorNotice from './SupervisorNotice.vue'
  * acknowledged, the
  * Compatibility list's advice for a version known not to work and its news of a newer yal, the
  * steps of an installation under way, what failed, and the actions. Until the language is settled
- * it shows only that it is loading, so that nothing appears in another language first.
+ * it shows only that it is loading, so that nothing appears in another language first; while the
+ * window does not yet know whether the installation guide shows instead (`waiting`), it offers no
+ * action, so that Install does not show before the guide.
  */
 const props = defineProps<{
   yal: YalState
   flow: FlowState
   settled: boolean
+  waiting?: boolean
   adapter?: Adapter | null
 }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
@@ -141,7 +144,7 @@ const showSteps = computed(
       <ActionBar
         :yal="yal"
         :flow="flow"
-        :settled="settled"
+        :settled="settled && !waiting"
         :held="held"
         :notice="noticeAnswer"
         @run="(a) => emit('run', a)"

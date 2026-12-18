@@ -79,6 +79,7 @@
   },
   "steps": {
     "runtime": "Runtime",
+    "font-downloads": "Font downloads",
     "prefix": "Prefix",
     "graphics": "Graphics",
     "input": "Input style",
@@ -523,7 +524,9 @@
       "size": {
         "measuring": "Measuring…",
         "absent": "Nothing yet"
-      }
+      },
+      "guideAgain": "Run the installation guide again",
+      "guideShown": "The installation guide is open."
     },
     "notifications": {
       "mode": "New messages",
@@ -719,6 +722,151 @@
         "runtime": "Wine inside the AppImage ({count})"
       },
       "source": "Source: {source}"
+    }
+  },
+  "guide": {
+    "of": "{n} of {total}",
+    "valueOf": "{name}: {value}",
+    "change": "Change",
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "leave": "Leave the guide",
+    "continue": "Continue",
+    "notKept": "Your place in the guide could not be kept, so it starts again from its first page when the window opens again: {reason}",
+    "why": {
+      "checking": "yal is checking this computer.",
+      "unchecked": "yal could not check this computer: try Check again.",
+      "installing": "Wait for the installation to finish."
+    },
+    "welcome": {
+      "title": "Welcome",
+      "acknowledged": "You have read this notice."
+    },
+    "computer": {
+      "title": "Your computer",
+      "checking": "Checking this computer…",
+      "ready": "Ready to install LINE.",
+      "blocked": "Fix the problem above first.",
+      "details": "Details",
+      "hideDetails": "Hide details",
+      "checkAgain": "Check again",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "The command could not be copied: select it and copy it yourself."
+    },
+    "languages": {
+      "title": "Languages",
+      "hint": "The font that shows each language in LINE.",
+      "willDownload": "yal will download {name} for LINE.",
+      "notDownloaded": "yal will not download fonts: {languages} will show as boxes until a font covers them. The Display tab of the settings can download one later.",
+      "download": "Download fonts for what no font covers",
+      "downloadHint": "Downloaded when LINE is installed and kept with its files, installed nowhere else on this computer."
+    },
+    "typing": {
+      "title": "Typing"
+    },
+    "display": {
+      "title": "Display"
+    },
+    "folders": {
+      "title": "Shared folders",
+      "text": "LINE sees these folders of yours."
+    },
+    "login": {
+      "title": "Menu and login",
+      "menu": "yal adds LINE to your application menu."
+    },
+    "install": {
+      "title": "Installing",
+      "interrupted": "The installation did not finish. Continue goes on from where it stopped.",
+      "installed": "LINE is installed."
+    },
+    "finish": {
+      "title": "Done",
+      "text": "LINE is installed.",
+      "start": "Start LINE",
+      "done": "Done"
+    }
+  },
+  "doctor": {
+    "host/architecture": {
+      "name": "Processor"
+    },
+    "host/c-library": {
+      "name": "C library"
+    },
+    "host/display": {
+      "name": "X display"
+    },
+    "host/xwayland": {
+      "name": "XWayland"
+    },
+    "host/origin-output": {
+      "name": "Screen layout"
+    },
+    "host/libraries": {
+      "name": "Libraries Wine needs"
+    },
+    "host/optional-libraries": {
+      "name": "Optional libraries"
+    },
+    "host/session-bus": {
+      "name": "Session bus"
+    },
+    "host/notifications": {
+      "name": "Notifications"
+    },
+    "host/tray": {
+      "name": "System tray"
+    },
+    "host/input-method": {
+      "name": "Input method"
+    },
+    "host/xim": {
+      "name": "The input method's XIM"
+    },
+    "host/ibus-xim": {
+      "name": "IBus's XIM"
+    },
+    "host/opener": {
+      "name": "Opening links"
+    },
+    "host/shared-folders": {
+      "name": "Shared folders"
+    },
+    "host/scale": {
+      "name": "Scale"
+    },
+    "host/fonts": {
+      "name": "Fonts"
+    },
+    "host/disk-space": {
+      "name": "Disk space"
+    },
+    "environment/runtime": {
+      "name": "Runtime"
+    },
+    "environment/runtime-known": {
+      "name": "Known Runtime"
+    },
+    "environment/stamp": {
+      "name": "Installation record"
+    },
+    "environment/step": {
+      "name": "Installation steps"
+    },
+    "environment/application": {
+      "name": "Application"
+    },
+    "environment/compatibility": {
+      "name": "Compatibility"
+    },
+    "environment/desktop-entry": {
+      "name": "Menu entry"
+    },
+    "environment/compatibility-list": {
+      "name": "Compatibility list"
     }
   }
 }

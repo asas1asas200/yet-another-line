@@ -247,6 +247,10 @@ else
             cp /test/runtime-archive "$www/$runtime_path" ||
             fail "the local server cannot serve the Runtime's archive"
     fi
+    # The fonts yal offers, which installing downloads for what this desktop's fonts do not cover.
+    if [ -d /test/fonts-www ]; then
+        cp -R /test/fonts-www/. "$www/" || fail "the local server cannot serve the fonts yal offers"
+    fi
 fi
 
 if [ -n "$profile" ]; then

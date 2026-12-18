@@ -209,6 +209,27 @@ pub fn offer(id: &str) -> Option<&'static Offer> {
     OFFERS.iter().find(|o| o.id == id)
 }
 
+/// The setting that has Provisioning download, while it makes an Environment ready for the first
+/// time, each font yal offers for what no font covers (`docs/fonts.md`).
+pub const DOWNLOAD_SETTING: &str = "fonts.download";
+
+/// The offers for what no font among those `seen` covers, each once, in the order of [`OFFERS`]:
+/// an offer is needed when a language it covers, or emoji, has no font.
+pub fn needed(seen: &Seen) -> Vec<&'static Offer> {
+    OFFERS
+        .iter()
+        .filter(|offer| {
+            offer.covers().any(|what| {
+                if what == EMOJI {
+                    seen.emoji_font().is_none()
+                } else {
+                    !seen.covered(what)
+                }
+            })
+        })
+        .collect()
+}
+
 /// The Environment's font folder, in the Environment's directory `environment_dir`: the fonts yal
 /// downloaded, and nothing else, as fontconfig takes every file in it for a font.
 pub fn folder(environment_dir: &Path) -> PathBuf {
@@ -1021,7 +1042,7 @@ pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<
 }
 
 /// Whether `offer` is in the Environment's font folder `folder`, whole.
-fn is_downloaded(folder: &Path, offer: &Offer) -> bool {
+pub fn is_downloaded(folder: &Path, offer: &Offer) -> bool {
     std::fs::metadata(folder.join(offer.file_name())).is_ok_and(|m| m.len() == offer.size)
 }
 
@@ -1049,32 +1070,7 @@ pub fn download(paths: &Paths, environment: &str, id: &str, out: &mut Out) -> Re
         ));
     };
     let env = Environment::new(paths, environment);
-    let folder = folder(&env.dir);
-    if !is_downloaded(&folder, offer) {
-        let fetched = crate::runtime::download::fetch(
-            &crate::runtime::download::Download {
-                url: offer.url,
-                sha256: offer.sha256,
-                size: offer.size,
-            },
-            &paths.downloads().join("fonts"),
-            out,
-        )
-        .map_err(|failure| {
-            // The download's own failures name the Runtime's codes; a font has its own.
-            if [
-                codes::RUNTIME_DOWNLOAD_FAILED,
-                codes::RUNTIME_CHECKSUM_MISMATCH,
-            ]
-            .contains(&failure.code)
-            {
-                Failure::new(codes::FONTS_DOWNLOAD_FAILED, failure.reason)
-            } else {
-                failure
-            }
-        })?;
-        place(&fetched, &folder, &offer.file_name())?;
-    }
+    fetch(paths, &env.dir, offer, out)?;
     out.record(
         &Record::new("font-downloaded")
             .field("id", offer.id)
@@ -1082,6 +1078,44 @@ pub fn download(paths: &Paths, environment: &str, id: &str, out: &mut Out) -> Re
     );
     report(paths, environment, out);
     Ok(())
+}
+
+/// Puts `offer` in the font folder of the Environment whose directory is `environment_dir`, unless
+/// it is there whole: downloaded as Runtimes are, resumed and checked against its checksum, into
+/// the download cache, then moved into the folder. Reports the download's progress.
+pub fn fetch(
+    paths: &Paths,
+    environment_dir: &Path,
+    offer: &Offer,
+    out: &mut Out,
+) -> Result<(), Failure> {
+    let folder = folder(environment_dir);
+    if is_downloaded(&folder, offer) {
+        return Ok(());
+    }
+    let fetched = crate::runtime::download::fetch(
+        &crate::runtime::download::Download {
+            url: offer.url,
+            sha256: offer.sha256,
+            size: offer.size,
+        },
+        &paths.downloads().join("fonts"),
+        out,
+    )
+    .map_err(|failure| {
+        // The download's own failures name the Runtime's codes; a font has its own.
+        if [
+            codes::RUNTIME_DOWNLOAD_FAILED,
+            codes::RUNTIME_CHECKSUM_MISMATCH,
+        ]
+        .contains(&failure.code)
+        {
+            Failure::new(codes::FONTS_DOWNLOAD_FAILED, failure.reason)
+        } else {
+            failure
+        }
+    })?;
+    place(&fetched, &folder, &offer.file_name())
 }
 
 /// Moves the downloaded file `fetched` into `folder` as `name`, whole or not at all: fontconfig
@@ -1568,6 +1602,43 @@ mod tests {
                 .iter()
                 .filter(|r| r.is("font"))
                 .all(|r| r.get("covered") == Some("unknown"))
+        );
+    }
+
+    fn ids(offers: &[&Offer]) -> Vec<&'static str> {
+        offers.iter().map(|o| o.id).collect()
+    }
+
+    #[test]
+    fn an_offer_is_needed_for_each_language_and_for_emoji_no_font_covers_and_only_once() {
+        let all: &[&str] = &["zh-tw", "zh-cn", "ja", "ko", "th"];
+        let covered = seen(&[("Every", all)], &[], &["Symbola"]);
+        assert!(needed(&covered).is_empty());
+
+        let no_thai = seen(
+            &[("Cjk", &["zh-tw", "zh-cn", "ja", "ko"])],
+            &[],
+            &["Symbola"],
+        );
+        assert_eq!(ids(&needed(&no_thai)), ["noto-sans-thai"]);
+
+        // One language of the four the CJK font covers is enough to need it, and it is named once.
+        let no_korean = seen(
+            &[("Some", &["zh-tw", "zh-cn", "ja", "th"])],
+            &[],
+            &["Symbola"],
+        );
+        assert_eq!(ids(&needed(&no_korean)), ["noto-sans-cjk"]);
+        let no_cjk = seen(&[("Thai", &["th"])], &[], &["Symbola"]);
+        assert_eq!(ids(&needed(&no_cjk)), ["noto-sans-cjk"]);
+
+        let no_emoji = seen(&[("Every", all)], &[], &[]);
+        assert_eq!(ids(&needed(&no_emoji)), [EMOJI_OFFER]);
+
+        let nothing = seen(&[], &[], &[]);
+        assert_eq!(
+            ids(&needed(&nothing)),
+            ["noto-sans-cjk", "noto-sans-thai", EMOJI_OFFER]
         );
     }
 }

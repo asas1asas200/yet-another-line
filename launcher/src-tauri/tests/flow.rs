@@ -21,7 +21,7 @@ use bench::fakes::http::Trouble;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    INSTALLER, WAIT, attribute_of, click, content_of, keep_evidence, launcher_binary,
+    INSTALLER, WAIT, attribute_of, click, content_of, guide_done, keep_evidence, launcher_binary,
     serve_stand_in, slow_yal, text_of, translated, translations, wait_for, wait_until, wait_within,
     yal_binary,
 };
@@ -82,6 +82,8 @@ impl Fixture {
         let bench = Bench::start(&Options::new(kind)).expect("a Bench");
         let yal = yal_binary();
         let root = serve_stand_in(&bench, &yal);
+        // The main view's flow; the guide's is tests/guide.rs.
+        guide_done(&bench, &yal, &root);
         Self { bench, root, yal }
     }
 

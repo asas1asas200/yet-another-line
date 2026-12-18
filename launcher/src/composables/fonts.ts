@@ -49,6 +49,25 @@ export interface FontsState {
   downloadFailure: { offer: string; failure: Omit<Failure, 'activity'> } | null
 }
 
+/**
+ * The offers for what no font covers, languages and emoji, each once, in the order the languages
+ * come, with the tags of what each would cover: what the Display tab offers, and what installing
+ * downloads while `fonts.download` is on (`docs/fonts.md`).
+ */
+export function neededOffers(state: FontsState): { offer: FontOffer; covers: string[] }[] {
+  const byId = new Map(state.offers.map((offer) => [offer.id, offer]))
+  const wanted = new Map<string, { offer: FontOffer; covers: string[] }>()
+  for (const font of [...state.languages, ...(state.emoji ? [state.emoji] : [])]) {
+    if (font.covered !== 'no' || font.offer === undefined) continue
+    const offer = byId.get(font.offer)
+    if (offer === undefined) continue
+    const entry = wanted.get(offer.id) ?? { offer, covers: [] }
+    entry.covers.push(font.language)
+    wanted.set(offer.id, entry)
+  }
+  return [...wanted.values()]
+}
+
 /** The key under which a downloaded offer waits for the application to restart. */
 export function restartKey(offer: string): string {
   return `fonts.${offer}`

@@ -786,6 +786,82 @@ impl Step for InputStep {
 #[derive(Debug)]
 pub struct FontsStep;
 
+/// The fonts yal offers for what no font covers, downloaded into the Environment while
+/// `fonts.download` is on, when Provisioning makes the Environment ready for the first time
+/// (`docs/fonts.md`): an Environment made ready before keeps the offers of `yal fonts` and the
+/// Launcher's Display tab, so that a newer yal never downloads at a start.
+#[derive(Debug)]
+pub struct FontDownloadsStep;
+
+/// What the font downloads step finds to do.
+#[derive(Debug, PartialEq, Eq)]
+enum FontDownloads {
+    /// Nothing: the setting is off, the Environment was made ready before, every language and
+    /// emoji has a font or the offer for it is there, or fontconfig gave nothing to tell by, which
+    /// Doctor reports (`host/fonts`).
+    Nothing,
+    /// These offers, not downloaded yet.
+    Offers(Vec<&'static fonts::Offer>),
+    /// It cannot tell, and why.
+    Unknown(String),
+}
+
+impl FontDownloadsStep {
+    fn wanted(cx: &Context<'_>) -> FontDownloads {
+        let Ok(config) = Config::load(cx.paths) else {
+            return FontDownloads::Unknown("the settings cannot be read".into());
+        };
+        if config.value(fonts::DOWNLOAD_SETTING) != "true" || cx.environment.stamp_file().exists() {
+            return FontDownloads::Nothing;
+        }
+        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+            return FontDownloads::Nothing;
+        };
+        let folder = fonts::folder(&cx.environment.dir);
+        let offers: Vec<&'static fonts::Offer> = fonts::needed(&seen)
+            .into_iter()
+            .filter(|offer| !fonts::is_downloaded(&folder, offer))
+            .collect();
+        if offers.is_empty() {
+            FontDownloads::Nothing
+        } else {
+            FontDownloads::Offers(offers)
+        }
+    }
+}
+
+impl Step for FontDownloadsStep {
+    fn id(&self) -> &'static str {
+        "font-downloads"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        match Self::wanted(cx) {
+            FontDownloads::Nothing => Check::Satisfied,
+            FontDownloads::Offers(offers) => {
+                let names: Vec<&str> = offers.iter().map(|offer| offer.name).collect();
+                Check::Needed(format!("{} to download", names.join(", ")))
+            }
+            FontDownloads::Unknown(why) => Check::Unknown(why),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
+        // Settings that cannot be read fail here with what is wrong with them.
+        Config::load(cx.paths)?;
+        if let FontDownloads::Offers(offers) = Self::wanted(cx) {
+            for offer in offers {
+                fonts::fetch(cx.paths, &cx.environment.dir, offer, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn changes_prefix(&self) -> bool {
+        false
+    }
+}
+
 const REPLACEMENTS: &str = r"Software\Wine\Fonts\Replacements";
 /// Where Wine registers the fonts it found on the Host: under `HKEY_LOCAL_MACHINE`, and under
 /// `HKEY_CURRENT_USER`.
@@ -1493,6 +1569,7 @@ impl Step for LineStep {
 pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
     let mut steps: Vec<Box<dyn Step>> = vec![
         Box::new(RuntimeStep),
+        Box::new(FontDownloadsStep),
         Box::new(PrefixStep),
         Box::new(GraphicsStep),
         Box::new(FontsStep),
@@ -2237,6 +2314,63 @@ mod tests {
         );
         assert!(!prefix.join("drive_c/windows/temp/yal/setup.exe").exists());
         assert!(download.is_file(), "the kept download is gone");
+    }
+
+    fn font_context(paths: &Paths) -> Context<'_> {
+        Context {
+            paths,
+            environment: Environment::new(paths, "default"),
+            profile: Profile::built_in("stand-in").unwrap(),
+            choice: Choice::System,
+            runtime: Runtime {
+                id: "system".into(),
+                source: runtime::Source::System,
+                wine: None,
+            },
+            scale_guess: std::cell::OnceCell::new(),
+            repair: false,
+        }
+    }
+
+    #[test]
+    fn fonts_are_downloaded_neither_with_the_setting_off_nor_for_an_environment_made_ready_before()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let cx = font_context(&paths);
+
+        Config::edit(&paths, fonts::DOWNLOAD_SETTING, "false").unwrap();
+        assert_eq!(FontDownloadsStep::wanted(&cx), FontDownloads::Nothing);
+        assert_eq!(FontDownloadsStep.check(&cx), Check::Satisfied);
+
+        // On, an Environment with a stamp was made ready before: the step asks no font of fontconfig.
+        Config::edit(&paths, fonts::DOWNLOAD_SETTING, "true").unwrap();
+        let stamp = cx.environment.stamp_file();
+        fs::create_dir_all(stamp.parent().unwrap()).unwrap();
+        fs::write(&stamp, "not even a stamp yal can read").unwrap();
+        assert_eq!(FontDownloadsStep::wanted(&cx), FontDownloads::Nothing);
+        let mut cx = cx;
+        FontDownloadsStep.apply(&mut cx, &mut out).unwrap();
+        assert!(
+            !fonts::folder(&cx.environment.dir).exists(),
+            "a font was downloaded"
+        );
+        assert!(!FontDownloadsStep.changes_prefix());
+    }
+
+    #[test]
+    fn fonts_wait_for_settings_that_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let mut cx = font_context(&paths);
+        let file = paths.config_file();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "this is [not toml").unwrap();
+        assert!(matches!(FontDownloadsStep.check(&cx), Check::Unknown(_)));
+        let failure = FontDownloadsStep.apply(&mut cx, &mut out).unwrap_err();
+        assert_eq!(failure.code, Config::load(&paths).unwrap_err().code);
     }
 
     #[test]

@@ -17,6 +17,10 @@
 //!   Session draws Thai with it.
 //! - Without yal's configuration, Wine sees the colour emoji font, and Windows gives no outline
 //!   metrics for it: what crashes a Qt application.
+//! - Installing downloads Noto Sans Thai, the one font the Host's fonts leave to download, from
+//!   the Bench's server, checked against its checksum, and the fonts step names it in the same run;
+//!   an Environment made ready before asks for nothing again; with `fonts.download` off, nothing is
+//!   downloaded. The tests of the Host's fonts and of `yal fonts download` switch it off.
 //! - With Symbola hidden by the user's own settings, the colour emoji font is the Host's only emoji
 //!   font, and yal keeps it from Wine: emoji are covered by none, and yal offers Noto Emoji.
 //!   Downloaded from the Bench's server, it stands in for Windows' emoji and symbol fonts, and the
@@ -215,6 +219,8 @@ fn sha256_of(path: &Path) -> String {
 #[test]
 fn fonts_in_an_x11_bench() {
     let f = Fixture::new(Kind::X11);
+    // What the Host's fonts show, and the download asked for: installing downloads nothing here.
+    f.succeed(&["config", "set", yal::fonts::DOWNLOAD_SETTING, "false"]);
     // What this test relies on, as the check container has it.
     let colour = host_families(&f, ":color=true");
     assert!(
@@ -494,6 +500,8 @@ const WITHOUT_SYMBOLA: &str = r#"<?xml version="1.0"?>
 #[test]
 fn the_offered_emoji_font_shows_emoji_in_an_x11_bench() {
     let f = Fixture::new(Kind::X11);
+    // The download asked for: installing downloads nothing here.
+    f.succeed(&["config", "set", yal::fonts::DOWNLOAD_SETTING, "false"]);
     let user_config = f.bench.home().join(".config/fontconfig/fonts.conf");
     fs::create_dir_all(user_config.parent().expect("a folder")).expect("the user's folder");
     fs::write(&user_config, WITHOUT_SYMBOLA).expect("the user's settings");
@@ -558,4 +566,89 @@ fn the_offered_emoji_font_shows_emoji_in_an_x11_bench() {
         );
     });
     f.bench.stop().expect("the Bench stops");
+}
+
+/// The requests the Bench's server had for the fonts yal offers, by path.
+fn font_requests(f: &Fixture) -> Vec<String> {
+    let paths: Vec<String> = yal::fonts::OFFERS
+        .iter()
+        .map(|offer| format!("/{}", offer.url.trim_start_matches("https://")))
+        .collect();
+    f.bench
+        .recorded(Fake::Http)
+        .into_iter()
+        .filter_map(|r| r["path"].as_str().map(str::to_owned))
+        .filter(|path| {
+            paths.contains(path) || paths.contains(&path.replace('[', "%5B").replace(']', "%5D"))
+        })
+        .collect()
+}
+
+/// The states the font downloads step reported, in order, each with its reason.
+fn font_downloads(run: &common::Run) -> Vec<(String, String)> {
+    run.of_kind("step")
+        .into_iter()
+        .filter(|r| get(r, "id") == "font-downloads")
+        .map(|r| (get(r, "state").to_owned(), get(r, "reason").to_owned()))
+        .collect()
+}
+
+#[test]
+fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
+    let f = Fixture::new(Kind::X11);
+    assert!(
+        host_families(&f, ":lang=th").is_empty(),
+        "this test needs a Host without a font for Thai, as the check container is"
+    );
+    let run = f.succeed(&["provision"]);
+    let states = font_downloads(&run);
+    assert_eq!(
+        states.first(),
+        Some(&("needed".to_owned(), "Noto Sans Thai to download".to_owned())),
+        "{states:?}"
+    );
+    assert_eq!(
+        states.last().map(|(s, _)| s.as_str()),
+        Some("applied"),
+        "{states:?}"
+    );
+    let offer = yal::fonts::offer("noto-sans-thai").expect("the Thai offer");
+    assert_eq!(
+        sha256_of(&environment(&f).join("fonts/noto-sans-thai.ttf")),
+        offer.sha256
+    );
+    // Only what the Host's fonts leave uncovered was asked for, once.
+    let thai = format!("/{}", offer.url.trim_start_matches("https://"));
+    assert_eq!(font_requests(&f), std::slice::from_ref(&thai));
+    // The fonts step names it in the same run.
+    assert_eq!(replacements(&f)["Leelawadee UI"], "Noto Sans Thai");
+    assert_eq!(fonts(&f)["th"], ("yes".into(), "Noto Sans Thai".into()));
+
+    // An Environment made ready before asks for nothing at a start, even for a font it lost.
+    fs::remove_file(environment(&f).join("fonts/noto-sans-thai.ttf")).expect("removed");
+    let again = f.succeed(&["provision"]);
+    assert_eq!(
+        font_downloads(&again),
+        [("satisfied".to_owned(), String::new())],
+        "{}",
+        again.stdout
+    );
+    assert_eq!(font_requests(&f), [thai]);
+}
+
+#[test]
+fn installing_downloads_no_font_with_the_setting_off() {
+    let f = Fixture::new(Kind::X11);
+    f.succeed(&["config", "set", yal::fonts::DOWNLOAD_SETTING, "false"]);
+    let run = f.succeed(&["provision"]);
+    assert_eq!(
+        font_downloads(&run),
+        [("satisfied".to_owned(), String::new())],
+        "{}",
+        run.stdout
+    );
+    assert!(font_requests(&f).is_empty());
+    let downloaded = fs::read_dir(environment(&f).join("fonts")).map_or(0, Iterator::count);
+    assert_eq!(downloaded, 0, "a font is in the Environment");
+    assert_eq!(fonts(&f)["th"], ("no".into(), String::new()));
 }
