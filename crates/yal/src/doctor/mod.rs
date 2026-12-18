@@ -353,6 +353,13 @@ pub const CHECKS: &[Check] = &[
         run: host::opener,
     },
     Check {
+        code: codes::HOST_MEDIA_DECODERS,
+        severity: Severity::Warning,
+        about: "The Host's GStreamer, which Wine plays video messages with, has a software decoder for H.264 video and one for AAC sound: libav's, or openh264 and faad or fdkaac, in GStreamer's plugin folders.",
+        packages: &[host::GST_LIBAV],
+        run: host::media_decoders,
+    },
+    Check {
         code: codes::HOST_SHARED_FOLDERS,
         severity: Severity::Warning,
         about: "Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.",

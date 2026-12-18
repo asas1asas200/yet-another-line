@@ -14,6 +14,14 @@ use crate::x11::TrayOwner;
 pub const MIN_GLIBC: (u32, u32) = (2, 35);
 
 /// XWayland, which runs X programs on a Wayland desktop.
+/// GStreamer's libav plugin, which decodes the H.264 video and AAC sound of video messages.
+pub const GST_LIBAV: Package = Package {
+    debian: "gstreamer1.0-libav",
+    fedora: "gstreamer1-libav",
+    arch: "gst-libav",
+    suse: "gstreamer-plugins-libav",
+};
+
 pub const XWAYLAND: Package = Package {
     debian: "xwayland",
     fedora: "xorg-x11-server-Xwayland",
@@ -501,6 +509,63 @@ pub fn opener(cx: &Context) -> Vec<Finding> {
     vec![Finding::passed(format!("{opener} is there"))]
 }
 
+/// Software decoders the Host's GStreamer has for video messages, which Wine plays through it: one
+/// for H.264 video and one for AAC sound. Hardware decoders do not count, as their plugin can be
+/// there without a driver that works.
+pub fn media_decoders(_cx: &Context) -> Vec<Finding> {
+    let env = crate::childenv::launch_environment();
+    let dirs = gstreamer_plugin_dirs(|name| {
+        env.iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    });
+    vec![media_decoders_in(&dirs)]
+}
+
+/// The H.264 and AAC software decoders' plugins, by the file name GStreamer gives each.
+const H264_PLUGINS: [&str; 2] = ["libgstlibav.so", "libgstopenh264.so"];
+const AAC_PLUGINS: [&str; 3] = ["libgstlibav.so", "libgstfaad.so", "libgstfdkaac.so"];
+
+fn media_decoders_in(dirs: &[PathBuf]) -> Finding {
+    if dirs.is_empty() {
+        return Finding::unknown("no GStreamer plugin folder was found");
+    }
+    let has = |names: &[&str]| {
+        names
+            .iter()
+            .any(|n| dirs.iter().any(|d| d.join(n).is_file()))
+    };
+    match (has(&H264_PLUGINS), has(&AAC_PLUGINS)) {
+        (true, true) => Finding::passed("GStreamer can decode H.264 video and AAC sound"),
+        (false, true) => Finding::failed("GStreamer has no software decoder for H.264 video"),
+        (true, false) => Finding::failed("GStreamer has no software decoder for AAC sound"),
+        (false, false) => {
+            Finding::failed("GStreamer has no software decoder for H.264 video or AAC sound")
+        }
+    }
+}
+
+/// GStreamer's plugin folders: those its variables name, then the usual ones of each family, that
+/// are there.
+fn gstreamer_plugin_dirs(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = ["GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH_1_0"]
+        .iter()
+        .filter_map(|name| var(name))
+        .flat_map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+        .collect();
+    dirs.extend(
+        [
+            "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
+            "/usr/lib64/gstreamer-1.0",
+            "/usr/lib/gstreamer-1.0",
+        ]
+        .map(PathBuf::from),
+    );
+    dirs.retain(|d| d.is_dir());
+    dirs.dedup();
+    dirs
+}
+
 /// Each Shared folder on the Host, named by its place in the Prefix, never by its path: Doctor's
 /// report goes into Diagnostic reports, and a path under the home directory names the user.
 pub fn shared_folders(cx: &Context) -> Vec<Finding> {
@@ -747,6 +812,47 @@ fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn media_decoders_need_an_h264_and_an_aac_software_decoder() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = [dir.path().to_path_buf()];
+        let with = |files: &[&str]| {
+            for f in fs::read_dir(dir.path()).unwrap() {
+                fs::remove_file(f.unwrap().path()).unwrap();
+            }
+            for f in files {
+                fs::write(dir.path().join(f), b"").unwrap();
+            }
+            media_decoders_in(&dirs).text
+        };
+        assert!(with(&["libgstlibav.so"]).contains("can decode"));
+        assert!(with(&["libgstopenh264.so", "libgstfaad.so"]).contains("can decode"));
+        assert!(with(&["libgstopenh264.so", "libgstfdkaac.so"]).contains("can decode"));
+        assert!(with(&["libgstfaad.so"]).ends_with("for H.264 video"));
+        assert!(with(&["libgstopenh264.so"]).ends_with("for AAC sound"));
+        // A hardware decoder's plugin does not count: it can be there without a working driver.
+        assert!(with(&["libgstva.so", "libgstvaapi.so"]).ends_with("H.264 video or AAC sound"));
+        assert!(
+            media_decoders_in(&[])
+                .text
+                .contains("no GStreamer plugin folder")
+        );
+    }
+
+    #[test]
+    fn gstreamer_plugin_dirs_come_from_its_variables_then_the_usual_folders_that_are_there() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let joined = std::env::join_paths([a.path(), b.path(), Path::new("/no/such/dir")]).unwrap();
+        let dirs =
+            gstreamer_plugin_dirs(|name| (name == "GST_PLUGIN_PATH_1_0").then(|| joined.clone()));
+        assert_eq!(
+            &dirs[..2],
+            &[a.path().to_path_buf(), b.path().to_path_buf()]
+        );
+        assert!(!dirs.iter().any(|d| d == Path::new("/no/such/dir")));
+    }
     use super::*;
 
     #[test]
