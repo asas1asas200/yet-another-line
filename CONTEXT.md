@@ -80,6 +80,10 @@ _Avoid_: downgrade, revert
 **Shared folder**:
 A Host folder the user has allowed LINE to see.
 
+**Zone mark**:
+The file Wine leaves beside a file LINE saves, named after it with `:Zone.Identifier`, which holds
+where the file came from; Windows keeps that hidden inside the file itself.
+
 **Provisioning**:
 Bringing an Environment to the state the running yal build expects.
 _Avoid_: setup, bootstrap

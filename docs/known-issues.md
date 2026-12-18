@@ -75,15 +75,18 @@ LINE: the main window stayed out of full-screen mode and a popped-out chat showe
 takes the same command, not tried); or answer from the chat with the caller, and keep chats in the
 main window (LINE's "Show here"). (Tickets 44 and 48.)
 
-## A `:Zone.Identifier` file beside each file LINE saves
+## A `:Zone.Identifier` file beside a file LINE saved where yal does not look
 
 LINE marks each file it saves with Windows' zone information, a hidden part of the file on
 Windows. Wine has no such hidden parts and makes it a small file of its own beside the saved one,
-`NAME:Zone.Identifier`, which shows in the Host's own Downloads folder when it is shared
-(`docs/folders.md`). Seen with LINE 26.7.0.4043; Windows' policy against keeping zone information
-did not stop it.
+`NAME:Zone.Identifier`; Windows' policy against keeping zone information did not stop LINE
+26.7.0.4043 from writing it. yal deletes these Zone marks while LINE runs, in the folders LINE
+saves into and the folders inside them (`docs/folders.md`). One stays when LINE saved the file
+elsewhere, into a folder whose name begins with a dot, or into a folder deeper than the 1,024
+nearest the top that yal looks after; and so would one whose name differs from its file's in case
+alone, as yal matches names exactly.
 
-What to do: delete the `:Zone.Identifier` files; they hold nothing but the mark. (Ticket 46.)
+What to do: delete it; it holds nothing but the mark. (Ticket 46.)
 
 ## "Open folder" does not open the Host's file manager
 

@@ -373,6 +373,22 @@ or through Wine's request to i3, which the test does not tell apart; on sway the
 with X's input, which reaches no border sway draws, changed nothing. The Bench's sway has no input
 device of its own, so that no test moves sway's own pointer.
 
+### Zone marks
+
+From its start to its end, the Supervisor deletes the Zone marks the application's saves leave
+beside them, the `NAME:Zone.Identifier` files Wine writes for Windows' zone information, in the
+folders the application saves into and the folders inside them, on a thread of its own: it looks
+through them as it starts, watches them while it runs and looks through them once more as it ends
+(`docs/folders.md`, which says what is deleted and where). An end waits at most five seconds for
+that last look, which a folder on a file system that does not answer could hold back. The session
+log holds `zone-marks` records of counts and kinds, never a file's name: after the look as the
+Supervisor starts, `watching`, how many folders the watch holds, with `capped=yes` when more were
+left out at 1,024 and `refused`, how many the kernel did not watch, as at its limit of watches; or
+`watching=0` with a `reason` when the kernel gave no watch at all. Then, each time marks were
+deleted, `deleted`, how many, and `found`: `start` in the look as the Supervisor starts, `watch` as
+they were written, `sweep` in a look again (after folders came, went or moved, after the kernel
+dropped events, or every ten seconds while it does not watch them all), and `end` in the last look.
+
 ### Another version's Supervisor
 
 A Supervisor keeps running the `yal` it started from while a newer one replaces the copy in the
@@ -452,7 +468,8 @@ of the application's opens: yal hands the link to the Host itself (`docs/handoff
 the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
 adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
-`window`, `started`, `show`, `version`, `compatibility`, `stop`, `ended`, `supervisor-end`), its
+`window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
+`supervisor-end`), its
 status records as they change,
 without `unread`, so that the log does not keep when messages arrived, `stop` records and errors: Structural signals only, never a window's title or a program's output
 (ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
