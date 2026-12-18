@@ -32,6 +32,7 @@ crates/yal/src/codes.rs                cli
 crates/yal/src/compatibility/          compatibility runtime runtime_update about launcher_words
 crates/yal/src/runtime/                runtime runtime_pinned runtime_update provision reset doctor session line
 crates/yal/src/doctor/                 doctor doctor_containers provision
+crates/yal/src/line_signing.rs         line_signing line
 crates/yal/tests/vectors/              records_vectors compatibility runtime
 
 # The rest of yal, the Bench, the Stand-in and the build: every file.

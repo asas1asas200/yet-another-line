@@ -8,8 +8,8 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 # In order: building (Rust's C toolchain, musl for the static yal, MinGW for Windows programs);
 # the Launcher window and the WebDriver that drives it; Benches, with a Wayland terminal, a
 # virtual keyboard and a screenshot tool for the tests that type into a native Wayland window or
-# look at what sway shows; osslsigncode and openssl, which the LINE step signs the Runtime's
-# libraries with (ticket 14); the distribution's Wine,
+# look at what sway shows; osslsigncode and openssl, which check the LINE step's certificate and
+# signatures as an implementation apart from yal's (ticket 14); the distribution's Wine,
 # which one Provisioning test runs as a System runtime; the libraries Playwright's Chromium needs;
 # fonts for the Launcher's three languages; the Docker client, for the tests that start
 # containers through the Host's Docker.
