@@ -94,6 +94,9 @@ window a frame of a pixel and takes back the full screen Wine puts it in as it m
   shown it. What to do: i3's full-screen key (`fullscreen toggle`) takes the window out, and the
   frame keeps it out after.
 
+Checked with LINE 26.7.0.4043 and the rules on (2026-12-18): a chat popped out showed beside the
+main window, both tiled, on i3 and on sway; a call's window floated over it on both.
+
 ## A `:Zone.Identifier` file beside a file LINE saved where ya-line does not look
 
 LINE marks each file it saves with Windows' zone information, a hidden part of the file on
@@ -151,15 +154,16 @@ What to do: give the camera a number from 0 to 9, for a v4l2loopback camera with
 v4l2loopback camera seen as `/dev/video0` showed in LINE's camera list, its preview and its calls.
 No way is proven yet for a camera only PipeWire offers.
 
-## Mail links and files the application opens
+## Mail links the application opens
 
-A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an
-XML file, does not open: ya-line hands the Host only web links (`http` and `https`), so that nothing
-the application names, a file or a program, reaches the Host's programs (`docs/handoff.md`). The
-session log notes each refusal by its kind, `mailto` or `file`.
+A mail link does not open: ya-line hands the Host web links (`http` and `https`) and the files the
+application opens (`docs/handoff.md`, "Files"), and nothing else, so that nothing the application
+names, a program or an address of another kind, reaches the Host's programs. The session log notes
+each refusal by its kind, `mailto` among them. A file opens with the Host's application for its type
+(ticket 60), unless it is a program; with `files.open_with` set to `wine` it opens as Wine opens it,
+which for a PDF, which Wine hands its browser helper, is nowhere.
 
-What to do: open the file from its folder with the Host's own programs; for a mail address, copy it
-into your mail program. (Ticket 26.)
+What to do: copy a mail address into your mail program. (Tickets 26 and 60.)
 
 ## Files outside the Shared folders still reach the application
 
