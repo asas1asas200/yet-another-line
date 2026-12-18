@@ -30,8 +30,8 @@ the files it changed.
 
 `scripts/check` with no argument runs every part that starts no real Wine: the Launcher's packages,
 formatting, lints, types, unit tests, build and browser tests; Rust formatting and lints; the
-Stand-in's formatting and lints; the packaging checks; the test selection map; the README's table
-of desktops, which must be the one `scripts/desktop-table` makes from `docs/desktops.md`; the unit
+Stand-in's formatting and lints; the packaging checks; the test selection map; the READMEs'
+tables of desktops, each the one `scripts/desktop-table` makes from `docs/desktops.md`; the unit
 tests of every crate, the Bench crate's tests and the Launcher crate's but `flow` and `guide`, which
 install the Stand-in; and ya-line's quick test files. It makes no static build and runs no
 container tests. It builds the Stand-in and fetches the test assets only because quick tests need

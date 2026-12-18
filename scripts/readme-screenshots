@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The READMEs' screenshots of the Launcher window, docs/images/*.png. Playwright's Chromium takes
+# them from the Launcher's Vue app against the fake adapter the browser tests use, with the tests'
+# invented values (launcher/tests/screenshots/readme.spec.ts), at twice the window's pixels; each is
+# then reduced to 256 colours by libimagequant, through Python's Pillow. Only ya-line's own window
+# is in them, never one of LINE's (ADR 0006).
+#
+# Run it in the check container, whose Chromium and fonts the browser tests see, and which has
+# Pillow:
+#
+#   scripts/check-in-container scripts/readme-screenshots
+#
+# It replaces the images it makes and leaves any other file in docs/images alone. Nothing else runs
+# it: the browser tests leave its folder out (launcher/playwright.screenshots.config.ts).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# The Launcher's packages and Playwright's browser, as the check installs them.
+installed=launcher/node_modules/.package-lock.json
+if [ ! -f "$installed" ] ||
+    [ launcher/package.json -nt "$installed" ] ||
+    [ launcher/package-lock.json -nt "$installed" ]; then
+    npm --prefix launcher ci
+fi
+(cd launcher && npx playwright install --only-shell chromium)
+
+shots=$(mktemp -d)
+trap 'rm -rf "$shots"' EXIT
+YA_LINE_SCREENSHOTS="$shots" npm --prefix launcher run --silent screenshots
+
+mkdir -p docs/images
+python3 -I - "$shots" docs/images <<'EOF'
+import pathlib
+import sys
+
+from PIL import Image
+
+shots, images = (pathlib.Path(arg) for arg in sys.argv[1:])
+made = sorted(shots.glob('*.png'))
+if not made:
+    sys.exit('scripts/readme-screenshots: Playwright took no screenshot')
+for shot in made:
+    with Image.open(shot) as image:
+        reduced = image.convert('RGB').quantize(256, method=Image.Quantize.LIBIMAGEQUANT)
+    image_path = images / shot.name
+    reduced.save(image_path, optimize=True)
+    print(f'{image_path}: {image_path.stat().st_size // 1024} KiB')
+EOF

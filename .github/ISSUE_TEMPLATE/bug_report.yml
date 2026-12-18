@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in ya-line does not work, or does not work as its documentation says.
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Before you write:
+
+        - See whether it is a known issue: `docs/known-issues.md` in this repository says what does
+          not work as on Windows, and what to do about each.
+        - See what Doctor says, on the "Your computer" page of the installation guide or with
+          `ya-line doctor`: a failed check says what to do.
+        - When something is broken, try Repair, in the Maintenance settings or with
+          `ya-line reset repair`.
+
+        Leave out anything from your conversations in LINE: what you wrote or received, and the
+        names of your contacts. ya-line never needs them.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, and any error code ya-line showed, such as `provision/install-failed`.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, step by step, from a state you can name, such as LINE stopped.
+      placeholder: |
+        1. Start LINE from the Launcher window.
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: |
+        In the Maintenance settings, Build the report, then Copy; or run
+        `ya-line report > ya-line-report.txt`. Read it, then paste it whole. It holds no home
+        folder path, user name or computer name, and nothing of LINE's windows or messages.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for this problem in `docs/known-issues.md` and in the open issues.
+          required: true

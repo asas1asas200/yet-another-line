@@ -532,8 +532,8 @@ if [ "$MODE" != test ]; then
     part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
     part "packaging list tests" node --test packaging/appimage/components.test.mjs
     part "test selection map" scripts/check-select --self-test
-    # The README's table of desktops is made from docs/desktops.md; a change to either alone fails.
-    part "README's table of desktops" scripts/desktop-table --check
+    # The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
+    part "READMEs' tables of desktops" scripts/desktop-table --check
 fi
 # The Runtime tests serve archives from a local server; the first run downloads them once. Of the
 # quick tests, provision's serve the pinned Runtime's archive and line_signing's unpacks its

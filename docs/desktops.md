@@ -16,11 +16,12 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 | Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives Xfce no rules |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
 
-The README's table of desktops is made from this matrix by `scripts/desktop-table --write`, and the
-quick check fails while the two differ. It keeps each row, and of each cell but the Compositor
-rules' its verdict: the words before its first comma, semicolon, colon or opening parenthesis. So a
-cell begins with its verdict: proven, failed or not verified, and for the tray docks natively,
-bridged by ya-line, docks natively or bridged by ya-line, or none.
+The READMEs' tables of desktops, in `README.md`, `README.zh-TW.md` and `README.ja.md`, are made
+from this matrix by `scripts/desktop-table --write`, and the quick check fails while one differs
+from it. Each keeps every row, and of each cell but the Compositor rules' its verdict: the words
+before its first comma, semicolon, colon or opening parenthesis, which a fixed list in the script
+gives in Chinese and Japanese. So a cell begins with its verdict: proven, failed or not verified,
+and for the tray docks natively, bridged by ya-line, docks natively or bridged by ya-line, or none.
 
 "Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in the whole
 check (`scripts/check --whole`), on GNOME in `scripts/check-desktop-suites gnome`, on Xfce in

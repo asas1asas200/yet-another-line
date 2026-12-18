@@ -16,7 +16,9 @@
     "bundled-packages.ts",
     "vitest.config.ts",
     "playwright.config.ts",
+    "playwright.screenshots.config.ts",
     "eslint.config.js",
-    "tests/e2e/**/*.ts"
+    "tests/e2e/**/*.ts",
+    "tests/screenshots/**/*.ts"
   ]
 }
