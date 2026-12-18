@@ -23,8 +23,9 @@
 //! native mode shows its Popups, since no notification can go in their place.
 //!
 //! The Bench's XEmbed tray is stopped first, so that the Tray bridge holds the icon and the Unread
-//! indicator is observed. Needs the built Stand-in and the pinned Runtime's archive, as the tray
-//! tests do.
+//! indicator is observed. The Stand-in comes installed, from the prepared Environment
+//! (`docs/checks.md`). Needs the built Stand-in and the pinned Runtime's archive, as the tray tests
+//! do.
 
 mod common;
 
@@ -99,7 +100,7 @@ fn all_logs(f: &Fixture) -> String {
 }
 
 fn exercise(kind: Kind) {
-    let mut f = Fixture::new(kind);
+    let mut f = Fixture::prepared(kind);
     f.bench.stop_xembed();
 
     // Popups, the default: the Popup shows, and the notification service gets nothing.
@@ -310,7 +311,7 @@ fn exercise(kind: Kind) {
     f.bench.stop().expect("the Bench stops");
 
     // No notification service.
-    let mut g = Fixture::with_options(&Options::new(kind).without(Fake::Notifications));
+    let mut g = Fixture::prepared_with_options(&Options::new(kind).without(Fake::Notifications));
     g.bench.stop_xembed();
     let status = g.status();
     assert_eq!(
@@ -436,7 +437,7 @@ impl Drop for Heard {
 /// On a desktop with its own notification service: Popups by default, and in native mode one
 /// notification for a burst, sent to the desktop's service, carrying no word of the Popup's.
 fn notifications_reach_the_desktops_own_service(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     let heard = Heard::start(&f);
     f.succeed(&["start"]);
     f.main_until("shown");

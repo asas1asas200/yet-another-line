@@ -18,11 +18,11 @@ crates/ya-line/src/tray/               tray tray_bridge tray_double_click doctor
 crates/ya-line/src/notify.rs           notifications doctor
 crates/ya-line/src/popups.rs           compositor shadows notifications
 crates/ya-line/src/compositor.rs       compositor shadows minimized session
-crates/ya-line/src/scale.rs            scale provision reset doctor
-crates/ya-line/src/fonts.rs            fonts provision reset doctor
-crates/ya-line/src/input.rs            input provision reset doctor launcher_words
-crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor
-crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor
+crates/ya-line/src/scale.rs            scale provision reset doctor prepared
+crates/ya-line/src/fonts.rs            fonts provision reset doctor prepared
+crates/ya-line/src/input.rs            input provision reset doctor launcher_words prepared
+crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor prepared
+crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor prepared
 crates/ya-line/src/explorer.rs         open_folder
 crates/ya-line/src/notice.rs           notice provision reset cli
 crates/ya-line/src/report.rs           report cli
@@ -31,8 +31,8 @@ crates/ya-line/src/about.rs            about
 crates/ya-line/src/version.rs          about cli
 crates/ya-line/src/codes.rs            cli
 crates/ya-line/src/compatibility/      compatibility runtime runtime_update about launcher_words
-crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line
-crates/ya-line/src/doctor/             doctor doctor_containers provision
+crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line prepared
+crates/ya-line/src/doctor/             doctor doctor_containers provision prepared
 crates/ya-line/src/line_signing.rs     line_signing line
 crates/ya-line/tests/vectors/          records_vectors compatibility runtime
 

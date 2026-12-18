@@ -31,6 +31,7 @@
 //!
 //! Wine's stand-alone tray window shows at no point: Provisioning switched it off.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
 
@@ -159,7 +160,7 @@ fn check<'a>(run: &'a Run, code: &str) -> &'a Record {
 }
 
 fn exercise(kind: Kind) {
-    let mut f = Fixture::new(kind);
+    let mut f = Fixture::prepared(kind);
     let watch = Watch::start(&f.bench);
 
     // A StatusNotifierItem host only.
@@ -502,7 +503,7 @@ fn docked_icons(f: &Fixture) -> Vec<(u32, bool)> {
 /// On a desktop whose own XEmbed tray holds the tray selection: Wine docks the icon there, and
 /// `ya-line status` says so (ADR 0007).
 fn docks_in_the_desktops_own_tray(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     f.succeed(&["start"]);
     let status = f.status_until("tray", "xembed");
     let docked = eventually("the Stand-in's icon docked in the desktop's tray", || {
@@ -538,7 +539,7 @@ fn the_icon_docks_in_the_desktops_own_tray_in_an_xfce_bench() {
 #[test]
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
 fn the_icon_docks_in_the_desktops_own_tray_in_a_kde_bench() {
-    let f = Fixture::new(Kind::Kde);
+    let f = Fixture::prepared(Kind::Kde);
     f.succeed(&["start"]);
     let status = f.status_until("tray", "xembed");
     let docked = eventually("the Stand-in's icon docked with xembedsniproxy", || {

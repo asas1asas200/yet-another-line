@@ -4,10 +4,14 @@
 # new container of the desktop's image with the checkout mounted read-only at its own path, and runs
 # its tests for that desktop's Bench kind (`..._in_a_gnome_bench`), which the quick check leaves
 # out. The suites are those whose tests depend on the desktop; the Session's, which is the
-# Supervisor's logic, runs on i3 and sway in the whole check.
+# Supervisor's logic, runs on i3 and sway in the whole check. The run's containers share the tests'
+# Managed runtime and prepared Environment.
 #
 #   scripts/check-desktop-suites DESKTOP [TEST_FILE...]   DESKTOP: gnome, xfce or kde; the files
 #                                                         default to every desktop suite
+#
+# With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
+# install the Stand-in from nothing (docs/checks.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,6 +54,18 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
         shots=(--mount "type=bind,source=$YA_LINE_DESKTOP_SHOTS,target=$YA_LINE_DESKTOP_SHOTS"
             --env "YA_LINE_DESKTOP_SHOTS=$YA_LINE_DESKTOP_SHOTS")
     fi
+    # What the run's containers share, a folder of the Host's that each takes for the tests' target
+    # directory: the store of Managed runtimes, so that the Runtime is installed once a run and not
+    # once a file, and the prepared Environment (docs/checks.md), which the first test that starts
+    # from it makes in this desktop's own image and Bench. A run starts from an empty one.
+    shared="${CARGO_TARGET_DIR:-$PWD/target}/desktop-suites/$desktop"
+    rm -rf "$shared"
+    mkdir -p "$shared"
+    trap 'rm -rf "$shared"' EXIT
+    fresh=()
+    if [ -n "${YA_LINE_TEST_FRESH:-}" ]; then
+        fresh=(--env "YA_LINE_TEST_FRESH=$YA_LINE_TEST_FRESH")
+    fi
     status=0
     for file in "${files[@]}"; do
         built=$(cargo test --locked --no-run -p ya-line --test "$file" \
@@ -67,7 +83,8 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
             --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
             --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
             --mount "type=bind,source=$assets,target=$assets,readonly" --env "YA_LINE_TEST_ASSETS=$assets" \
-            --env CARGO_TARGET_DIR=/tmp/ya-line-target "${shots[@]}" \
+            --mount "type=bind,source=$shared,target=/tmp/ya-line-target" \
+            --env CARGO_TARGET_DIR=/tmp/ya-line-target "${fresh[@]}" "${shots[@]}" \
             "$image" "$program" --include-ignored --test-threads 1 "$tests" ||
             status=1
     done

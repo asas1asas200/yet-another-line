@@ -6,6 +6,9 @@
 #   scripts/check --changed [BASE]  every part but ya-line's test files whole: of those, the ones
 #                                   the changes since BASE can affect (scripts/check-map), BASE
 #                                   being the branch's upstream unless named (docs/checks.md)
+#
+# With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
+# install the Stand-in from nothing instead (docs/checks.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,15 +30,34 @@ elif [ -n "${1:-}" ]; then
     echo "usage: scripts/check [--changed [BASE]]" >&2
     exit 2
 fi
+# How many of ya-line's test files run at once (LANES below), when the caller says: anything but a
+# positive whole number would start every file at once, so it is refused before any work.
+if [ -n "${YA_LINE_CHECK_LANES:-}" ] && ! [[ $YA_LINE_CHECK_LANES =~ ^[1-9][0-9]*$ ]]; then
+    printf 'scripts/check: YA_LINE_CHECK_LANES is "%s", not a positive whole number\n' \
+        "$YA_LINE_CHECK_LANES" >&2
+    exit 2
+fi
 
 MUSL_TARGET=x86_64-unknown-linux-musl
 # The builds the check tests are a development build, which fetches the Compatibility list from an
 # address only a Bench's local server answers, and a release build given no address, which never
 # fetches (docs/compatibility.md); an address set for other builds is not theirs.
 unset YA_LINE_COMPATIBILITY_URL
+# Those are the builds it tests, the ones it makes: a binary the caller named would be tested in
+# their place, by the development build's test files and the Launcher window's tests, which the
+# check names none for.
+unset YA_LINE_TEST_BINARY YA_LINE_STATIC_BINARY
 # Every part reads build output from one place, even when the caller set its own target dir.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YA_LINE="$CARGO_TARGET_DIR/$MUSL_TARGET/release/ya-line"
+# The prepared Environments the tests copy (docs/checks.md): the whole check makes its own, once,
+# in a store it empties first and removes as it ends, so that it never uses a template an earlier
+# run made. `--changed` uses the one in the target directory, as `cargo test` does, which persists.
+if [ "$SELECTED" = ALL ]; then
+    export YA_LINE_TEST_ENVIRONMENTS="$CARGO_TARGET_DIR/test-environments-check"
+    rm -rf "$YA_LINE_TEST_ENVIRONMENTS"
+    trap 'rm -rf "$YA_LINE_TEST_ENVIRONMENTS"' EXIT
+fi
 
 # How long each part took, for the summary at the end.
 times=()
@@ -143,6 +165,17 @@ ya_line_test_files() {
         program[$name]="$PWD/$path"
     done < <(printf '%s\n' "$built" |
         sed -n 's/^ *Executable tests\/\([a-z0-9_]*\)\.rs (\(.*\))$/\1 \2/p')
+    # Every test program Cargo built runs here, but the unit tests' (`development_tests`): one whose
+    # source is not tests/NAME.rs, NAME of small letters, digits and underscores, such as a test in
+    # a folder (tests/NAME/main.rs), would be left out with nothing said.
+    local left
+    left=$(printf '%s\n' "$built" | grep '^ *Executable ' | grep -v '^ *Executable unittests ' |
+        grep -v '^ *Executable tests/[a-z0-9_]*\.rs (' || true)
+    if [ -n "$left" ]; then
+        printf 'Test programs the check would not run, as their source is not tests/NAME.rs:\n' >&2
+        printf '%s\n' "$left" >&2
+        return 1
+    fi
     # A name in the static list that no test file has would leave its file to the development
     # build unseen: a renamed file must be renamed there too.
     for name in "${STATIC_TESTS[@]}"; do

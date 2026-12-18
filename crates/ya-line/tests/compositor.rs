@@ -51,6 +51,7 @@
 //!   on, and taken over by a Supervisor started again, the main window is framed and left in full
 //!   screen.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
 mod common;
@@ -577,7 +578,7 @@ fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
 }
 
 fn exercise(kind: Kind) {
-    let f = Fixture::with_options(
+    let f = Fixture::prepared_with_options(
         &Options::new(kind)
             .compositor(&[ASSIGN, NO_ACTIVATION])
             .without(Fake::XEmbed),
@@ -1058,7 +1059,7 @@ fn close_second(f: &Fixture, second: u32) {
 }
 
 fn frames(kind: Kind) {
-    let f = Fixture::with_options(&Options::new(kind).without(Fake::XEmbed));
+    let f = Fixture::prepared_with_options(&Options::new(kind).without(Fake::XEmbed));
     let bench = &f.bench;
     let size = output_size(bench);
     // i3 gives a window without a frame of its own none, and ya-line gives it its own. sway mostly

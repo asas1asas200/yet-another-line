@@ -13,6 +13,7 @@
 //!   that.
 //! - `ya-line stop` ends the viewer with the application.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the compositor tests do.
 
 mod common;
@@ -122,7 +123,7 @@ fn close_viewer(f: &Fixture) {
 }
 
 fn exercise(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     f.succeed(&["start"]);
     f.main_until("shown");
     let main = main_window(&f);

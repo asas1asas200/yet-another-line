@@ -16,6 +16,7 @@
 //! - Without a file manager on the bus, the Host's opener gets the folder, never the file.
 //! - The session log names the mode, what came of it and why, never a path or a file name.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
 mod common;
@@ -180,7 +181,7 @@ fn tray_events(f: &Fixture, kind: &str) -> usize {
 }
 
 fn folders_open_as_the_setting_says(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     start(&f);
     eventually("the tray icon to dock", || {
         (tray_events(&f, "dock") > 0).then_some(())
@@ -359,7 +360,7 @@ fn folders_open_as_the_setting_says_on_sway() {
 
 #[test]
 fn without_a_file_manager_the_hosts_opener_gets_the_folder() {
-    let f = Fixture::with_options(&Options::new(Kind::X11).without(Fake::FileManager));
+    let f = Fixture::prepared_with_options(&Options::new(Kind::X11).without(Fake::FileManager));
     start(&f);
     let saved = f.ask(&format!("save-download {SAVED}"))["path"]
         .as_str()

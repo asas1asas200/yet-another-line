@@ -22,15 +22,16 @@
 //!   application that shows a login window first does, and text typed into the main window still
 //!   commits, with the candidate window beside it: the pinned Runtime does not show the bug.
 //!
-//! Needs the built Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin
-//! engines (the check container has them).
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs the built
+//! Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin engines (the check
+//! container has them).
 
 mod common;
 
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
-use bench::{Bench, Kind, Options};
+use bench::{Bench, Kind};
 use common::fixture::{Fixture, get};
 use common::stand_in::eventually;
 
@@ -310,7 +311,7 @@ fn fcitx5_on(f: &Fixture) -> bool {
 }
 
 fn exercise(kind: Kind) {
-    let f = Fixture::with_options(&Options::new(kind));
+    let f = Fixture::prepared(kind);
 
     // No input method: none, and Doctor says none runs; Wine gets the desktop's own XMODIFIERS.
     let none = f.succeed(&["input"]);

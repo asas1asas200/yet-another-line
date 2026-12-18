@@ -11,6 +11,7 @@
 //!   as it ends. A mark with no file beside it, and one in a hidden folder, are kept.
 //! - The session log tells of these by counts and kinds: no file's name is in it.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
 mod common;
@@ -95,7 +96,7 @@ fn deleted(records: &[ya_line::records::Record], found: &str) -> usize {
 
 #[test]
 fn zone_marks_in_an_x11_bench() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     let home = user_dirs(&f);
     let downloads = home.join("Downloads");
     let documents = home.join("Documents");

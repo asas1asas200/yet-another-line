@@ -16,6 +16,7 @@
 //! - The session log notes the duty once for each Supervisor, and nothing each time it hid the
 //!   window, so that it does not keep when messages arrived.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
 mod common;
@@ -218,7 +219,7 @@ impl Watched {
 }
 
 fn exercise(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
 
     // Off: what ya-line spares a user.
     f.succeed(&["config", "set", "compositor.rules", "false"]);

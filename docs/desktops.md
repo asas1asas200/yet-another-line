@@ -70,5 +70,8 @@ Each test file is built in the check container as a static program and runs in a
 the desktop's image (`container/desktop/images`) with the checkout mounted read-only at its own
 path, its tests for that desktop's Bench kind only (`..._in_a_gnome_bench`), which `scripts/check`
 leaves out (they are ignored there). The test assets, which a worktree shares with its checkout,
-are mounted too, and the tests keep their shared Runtime in the container's own `/tmp`. Wine needs
-seccomp off, as in the check container. It is part of the release check (`docs/checks.md`).
+are mounted too. The run's containers share a folder of the Host's, which each takes for the tests'
+target directory: the Managed runtime the tests run on, which the first installs, and the prepared
+Environment (`docs/checks.md`), which the first test that starts from it makes in the desktop's own
+image and Bench. A run starts from an empty folder and removes it as it ends. Wine needs seccomp
+off, as in the check container. It is part of the release check (`docs/checks.md`).

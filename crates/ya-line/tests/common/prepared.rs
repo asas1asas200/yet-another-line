@@ -1,0 +1,272 @@
+//! The prepared Environment (`docs/checks.md`): an Environment that `ya-line provision` installed
+//! once, in a Bench of its own, kept stopped as a template and copied whole into a test's ya-line
+//! data folder before ya-line runs there, so that a test that needs the Stand-in installed does not
+//! install it from nothing. ya-line gets no second way into its Provisioning: the copy is made
+//! ready for its own Bench by `ya-line provision`, as any Environment moved to another place is,
+//! and a test (`tests/prepared.rs`) holds it equal to one installed there.
+//!
+//! The template is the Environment as Provisioning left it, but for what names the Bench it was
+//! made in and is made again anyway, its caches, and for its stamp: without one, the copy's
+//! Provisioning is its first, which decides what only a first one decides (the font downloads,
+//! by the Host's fonts) and stamps the Environment fresh, as an Environment installed in that
+//! Bench is.
+//!
+//! Templates live in a store, `YA_LINE_TEST_ENVIRONMENTS` or `test-environments` in the target
+//! directory: one for each binary under test and Bench kind, replaced when its key changes. The
+//! key is what the template depends on that a copy's Provisioning would not put right: the
+//! binary and the Stand-in's installer, by their SHA-256, the Runtime its Prefix was made with,
+//! the Host's fonts and the Bench kind. Copies take the store's lock shared, so that they run side
+//! by side; making a template takes it alone, and a template is used only once it is whole.
+//! `YA_LINE_TEST_FRESH`, set and not empty, has every prepared Fixture install from nothing.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use bench::{Bench, Kind};
+use sha2::{Digest, Sha256};
+use ya_line::runtime::manifest::{BUILT_IN, Manifest};
+
+use super::fixture::{Fixture, get};
+use super::stand_in::{built, target_dir};
+
+/// The variable that names the store of templates.
+pub const STORE_VAR: &str = "YA_LINE_TEST_ENVIRONMENTS";
+/// The variable that, set and not empty, has every prepared Fixture install from nothing.
+pub const FRESH_VAR: &str = "YA_LINE_TEST_FRESH";
+
+/// What a template does not carry, in each Environment's directory: the caches, which name the
+/// Bench the template was made in and which fontconfig and Wine make again (`fontconfig-cache`,
+/// the font configuration's, and `cache`, Wine's processes' `XDG_CACHE_HOME`), and the stamp.
+const LEFT_OUT: [&str; 3] = ["fontconfig-cache", ya_line::childenv::CACHE, "stamp.toml"];
+
+/// Whether prepared Fixtures install from nothing.
+pub fn fresh_forced() -> bool {
+    std::env::var_os(FRESH_VAR).is_some_and(|v| !v.is_empty())
+}
+
+/// The store of templates.
+pub fn store() -> PathBuf {
+    std::env::var_os(STORE_VAR)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| target_dir().join("test-environments"))
+}
+
+/// What [`restore`] did.
+pub struct Restored {
+    /// Whether this call made the template.
+    pub made: bool,
+    /// The template copied: its `environments`, its `key`, in `bench` the directory of the Bench it
+    /// was made in, and in `made` the test that made it and how many seconds that took.
+    pub template: PathBuf,
+}
+
+impl Restored {
+    /// The directory of the Bench the template was made in.
+    pub fn made_in(&self) -> PathBuf {
+        PathBuf::from(
+            fs::read_to_string(self.template.join("bench")).expect("the template's Bench"),
+        )
+    }
+}
+
+/// Copies the template for the binary under test and `bench`'s kind from `store` into the data
+/// folder `data` (`<root>/data`, or the desktop's own), as its `environments`, which must not be
+/// there; the template is made first when the store holds none with the key that `bench` gives.
+pub fn restore(store: &Path, bench: &Bench, data: &Path) -> Restored {
+    let kind = bench.kind();
+    let slot = store.join(format!("{}-{}", binary_slot(), kind.name()));
+    fs::create_dir_all(&slot).expect("the store");
+    let key = key(bench);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(slot.join("lock"))
+        .expect("the store's lock");
+    let current = slot.join("current");
+    let mut made = false;
+    loop {
+        lock.lock_shared().expect("the store's lock, shared");
+        if fs::read_to_string(current.join("key")).ok().as_deref() == Some(key.as_str()) {
+            fs::create_dir_all(data).expect("the data folder");
+            copy(&current.join("environments"), &data.join("environments"));
+            lock.unlock().expect("the store's lock let go");
+            return Restored {
+                made,
+                template: current,
+            };
+        }
+        lock.unlock().expect("the store's lock let go");
+        lock.lock().expect("the store's lock, alone");
+        // Another may have made it meanwhile.
+        if fs::read_to_string(current.join("key")).ok().as_deref() != Some(key.as_str()) {
+            make(&slot, kind, &key);
+            made = true;
+        }
+        lock.unlock().expect("the store's lock let go");
+    }
+}
+
+/// Makes the template of `slot` with `key`: a Stand-in installed by `ya-line provision` in a Bench
+/// of `kind` of its own, its Environments copied once nothing runs in their Prefixes, and
+/// published, under the store's lock held alone, only once whole. A template a run cut short left
+/// half made is thrown away first.
+fn make(slot: &Path, kind: Kind, key: &str) {
+    let started = std::time::Instant::now();
+    let draft = slot.join("draft");
+    if fs::symlink_metadata(&draft).is_ok() {
+        fs::remove_dir_all(&draft).expect("a template left half made is thrown away");
+    }
+    let maker = Fixture::new(kind);
+    let run = maker.succeed(&["provision"]);
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+    assert!(
+        ya_line::procs::of_prefix(&maker.prefix()).is_empty(),
+        "programs of the template's Prefix still run"
+    );
+    fs::create_dir(&draft).expect("the template's draft");
+    let environments = draft.join("environments");
+    copy(&maker.root.join("data/environments"), &environments);
+    for environment in fs::read_dir(&environments).expect("the template's Environments") {
+        let dir = environment.expect("an Environment").path();
+        for name in LEFT_OUT {
+            let path = dir.join(name);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_dir() => fs::remove_dir_all(&path),
+                Ok(_) => fs::remove_file(&path),
+                Err(_) => Ok(()),
+            }
+            .unwrap_or_else(|e| panic!("{} left out: {e}", path.display()));
+        }
+    }
+    fs::write(
+        draft.join("bench"),
+        maker.bench.dir().as_os_str().as_encoded_bytes(),
+    )
+    .expect("the template's Bench noted");
+    maker.bench.stop().expect("the template's Bench stops");
+    // Which test made it, and in how long, for a person reading the store after a run.
+    fs::write(
+        draft.join("made"),
+        format!(
+            "{} {:.1}\n",
+            std::thread::current().name().unwrap_or("unnamed"),
+            started.elapsed().as_secs_f64()
+        ),
+    )
+    .expect("the template's making noted");
+    let mut file = fs::File::create(draft.join("key")).expect("the template's key");
+    file.write_all(key.as_bytes()).expect("the template's key");
+    file.sync_all().expect("the template's key");
+    drop(file);
+    let current = slot.join("current");
+    if fs::symlink_metadata(&current).is_ok() {
+        fs::remove_dir_all(&current).expect("the template of another key goes");
+    }
+    fs::rename(&draft, &current).expect("the template is published");
+}
+
+/// The slot of the store that keeps the template of the binary under test: one each, by its path,
+/// so that the static and the development build do not replace each other's.
+fn binary_slot() -> String {
+    let path = fs::canonicalize(super::ya_line_binary()).expect("the binary under test");
+    format!(
+        "ya-line-{}",
+        &hex(&Sha256::digest(path.as_os_str().as_encoded_bytes()))[..12]
+    )
+}
+
+/// The key of the template that a Fixture on `bench` may use: what the template depends on that a
+/// copy's Provisioning would not put right. The binary carries Provisioning, the App profile and
+/// the pinned Runtime; the installer, what it installs; the Runtime is the one of the store every
+/// run shares, whose `wine.inf` a Prefix is brought up to (a Prefix of another would need
+/// bringing up first); the Host's fonts decide the font downloads, which only a first
+/// Provisioning makes; and the Bench kind, the display the Prefix was made on.
+fn key(bench: &Bench) -> String {
+    static FILES: OnceLock<String> = OnceLock::new();
+    static FONTS: OnceLock<String> = OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        format!(
+            "ya-line {}\ninstaller {}\n",
+            file_sha256(&super::ya_line_binary()),
+            file_sha256(&built("stand-in-setup.exe"))
+        )
+    });
+    let fonts = FONTS.get_or_init(|| host_fonts(bench));
+    // The Fixture installed it in the store already (`runtimes_from_store`).
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    let runtime = target_dir()
+        .join("test-runtime/data/runtimes")
+        .join(&manifest.recommended().id);
+    let inf_time = fs::metadata(runtime.join("share/wine/wine.inf"))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    format!(
+        "{files}runtime {} {inf_time}\nfonts {fonts}\nkind {}\n",
+        runtime.display(),
+        bench.kind().name()
+    )
+}
+
+/// The Host's fonts, as fontconfig lists them in `bench` with what ya-line's choice of downloads
+/// reads of them, by the SHA-256 of the sorted list.
+fn host_fonts(bench: &Bench) -> String {
+    let output = bench
+        .command("fc-list")
+        .args([
+            "--format",
+            "%{file}\t%{family}\t%{lang}\t%{color}\t%{outline}\n",
+        ])
+        .output()
+        .expect("fc-list runs");
+    assert!(output.status.success(), "fc-list: {output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort_unstable();
+    hex(&Sha256::digest(lines.join("\n").as_bytes()))
+}
+
+fn file_sha256(path: &Path) -> String {
+    let mut file = fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    hex(&hasher.finalize())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Copies `from` to `to`, which must not be there, whole: links stay links, and nothing is a hard
+/// link to the template, as Wine rewrites the registry's files in place. Copy-on-write where the
+/// file system has it.
+fn copy(from: &Path, to: &Path) {
+    assert!(
+        fs::symlink_metadata(to).is_err(),
+        "{} is there already",
+        to.display()
+    );
+    let status = Command::new("cp")
+        .args(["-a", "--reflink=auto", "--"])
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("cp runs");
+    assert!(
+        status.success(),
+        "cp {} {}: {status}",
+        from.display(),
+        to.display()
+    );
+}

@@ -6,7 +6,7 @@
 //!
 //! A program of the test's own stands in for the AppImage file: it runs the ya-line under test as
 //! the AppImage runs its own. Entries are launched by GLib (`gio launch`), as a desktop launches
-//! them.
+//! them. The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 
 mod common;
 
@@ -189,7 +189,7 @@ fn stand_ins(f: &Fixture) -> Vec<u32> {
 
 #[test]
 fn the_entry_runs_the_appimage_its_windows_match_and_it_shows_the_running_application() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     // A place with a space and a quote, which the entry's `Exec` quotes.
     let image = f.bench.dir().join("my apps/it's ya-line.AppImage");
     fake_appimage(&f, &image);
@@ -256,7 +256,7 @@ fn the_entry_runs_the_appimage_its_windows_match_and_it_shows_the_running_applic
 
 #[test]
 fn start_on_login_starts_the_application_hidden_and_opens_no_window() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     let image = f.bench.dir().join("ya-line.AppImage");
     fake_appimage(&f, &image);
     note_appimage(&f.root, &image);
@@ -610,8 +610,18 @@ fn wipe_leaves_the_desktops_folders_as_they_were_before_the_installation() {
     );
     write_program(&image, script.as_bytes());
     note_appimage_in(&data, &image);
+    // The Stand-in from the prepared Environment, which this Provisioning makes ready here.
+    if !common::prepared::fresh_forced() {
+        common::prepared::restore(&common::prepared::store(), &bench, &data);
+    }
     let provision = ya_line(&["provision"]);
     assert_eq!(provision.status, 0, "{}", provision.stdout);
+    assert_eq!(
+        get(provision.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        provision.stdout
+    );
     let on = ya_line(&["config", "set", "general.start_on_login", "true"]);
     assert_eq!(on.status, 0, "{}", on.stdout);
     assert!(applications.join("ya-line-default.desktop").is_file());

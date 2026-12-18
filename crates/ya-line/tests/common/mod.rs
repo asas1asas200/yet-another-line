@@ -5,6 +5,7 @@
 
 pub mod fixture;
 pub mod maps;
+pub mod prepared;
 pub mod stand_in;
 pub mod tray;
 
