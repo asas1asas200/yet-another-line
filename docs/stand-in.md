@@ -198,9 +198,12 @@ launcher's file and no for the other, `refused:STATUS` with the first answer's s
 hexadecimal, `lenient` when the other file is taken for the client's image too, or `failed:STEP`
 when the exchange itself did not happen, as `failed:connect` for a helper that does not connect
 within 15 seconds), `viewer` (what the last viewer started wrote, `msvcp140_2=loaded` or
-`msvcp140_2=missing`, empty until it wrote it) and `call_program` (what the last call program
-started wrote, its words apart by spaces without their times, as `open close confirmed ended`; empty
-until it wrote one).
+`msvcp140_2=missing`, empty until it wrote it), `call_program` (what the last call program started
+wrote, its words apart by spaces without their times, as `open close confirmed ended`; empty until
+it wrote one), and the locale it runs with, as Windows reports it (ticket 38): `locale`, the user's
+locale (`GetUserDefaultLocaleName`, such as `ja-JP`), `ui_language`, the user interface's language
+(`GetUserDefaultUILanguage`, a language identifier as a number: 1041, 0x0411, for Japanese), and
+`code_page`, the ANSI code page of programs that are not Unicode (`GetACP`: 932 for Japanese).
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in

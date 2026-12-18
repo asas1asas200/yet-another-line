@@ -44,7 +44,7 @@ const HOST: [&str; 18] = [
 ];
 
 /// Every Environment check's code.
-const ENVIRONMENT: [&str; 7] = [
+const ENVIRONMENT: [&str; 8] = [
     "environment/runtime",
     "environment/stamp",
     "environment/step",
@@ -52,6 +52,7 @@ const ENVIRONMENT: [&str; 7] = [
     "environment/compatibility",
     "environment/compatibility-list",
     "environment/desktop-entry",
+    "environment/locale",
 ];
 
 /// The address the Stand-in's profile downloads its installer from.

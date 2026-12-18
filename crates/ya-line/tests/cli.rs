@@ -66,6 +66,39 @@ fn a_value_outside_the_setting_is_rejected() {
     assert_ne!(run.status, 0);
 }
 
+/// The Environment's locale (ticket 38) takes `system` or a UTF-8 locale, stored as the C library
+/// names it, reaches the application at its next start, and refuses a name that is no locale with
+/// an error code: one of no locale's form, one of another codeset, and, on a Host with locale
+/// sources, which can tell, one it has no source of.
+#[test]
+fn the_environments_locale_is_a_utf_8_locale_and_a_name_that_is_none_is_refused() {
+    let dirs = TestDirs::new();
+    let key = "environment.default.locale";
+    let set = dirs.run(&["config", "set", key, "ja_jp.utf8"]);
+    assert_eq!(set.status, 0, "{}", set.stdout);
+    let record = set.first("config");
+    assert_eq!(record.get("value"), Some("ja_JP.UTF-8"));
+    assert_eq!(record.get("restart"), Some("yes"));
+    let mut refused = vec!["klingon", "de_DE.ISO-8859-1", "C.UTF-8"];
+    if std::path::Path::new("/usr/share/i18n/locales/ja_JP").is_file() {
+        refused.push("xx_YY.UTF-8");
+    }
+    for bad in refused {
+        let run = dirs.run(&["config", "set", key, bad]);
+        assert_eq!(
+            run.error_codes(),
+            ["config/invalid-value"],
+            "{bad}: {}",
+            run.stdout
+        );
+        assert_ne!(run.status, 0, "{bad}");
+    }
+    let get = dirs.run(&["config", "get", key]);
+    assert_eq!(get.first("config").get("value"), Some("ja_JP.UTF-8"));
+    let back = dirs.run(&["config", "set", key, "system"]);
+    assert_eq!(back.first("config").get("value"), Some("system"));
+}
+
 #[test]
 fn a_usage_error_has_an_error_code() {
     let run = TestDirs::new().run(&["frobnicate"]);

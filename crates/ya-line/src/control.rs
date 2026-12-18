@@ -429,7 +429,9 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
         .map(|config| environment.profile(config).stop)
         .unwrap_or_default();
     let prefix = environment.prefix();
-    let level = session::stop(wine.as_deref(), &prefix, &rules, &mut |report| {
+    // The locale the Session's processes run in, which the end of session runs in too.
+    let locale = crate::locale::of_session(&prefix).unwrap_or_default();
+    let level = session::stop(wine.as_deref(), &prefix, &locale, &rules, &mut |report| {
         out.record(&supervisor::report_record(name, report));
     })?;
     out.record(&supervisor::stop_record(

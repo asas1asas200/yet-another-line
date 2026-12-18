@@ -44,6 +44,7 @@ use crate::compositor::{self, Ask, Compositor, Held, Means};
 use crate::config::Config;
 use crate::environment::Environment;
 use crate::input;
+use crate::locale::{self, Locale};
 use crate::notify::{self, Mode, Notifier, Words};
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
@@ -483,6 +484,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("detected", if input.method_detected { "yes" } else { "no" })
             .field("style", input.style.name()),
     );
+    // The locale every Wine process of the Prefix runs in (ticket 38).
+    let locale = session_locale(paths, &config, name, &environment, adopted, &mut log);
     // The Zone marks the application's saves leave beside them are deleted while the Supervisor
     // runs, in the folders the application saves into (ticket 46, `docs/folders.md`).
     let zone = zone::Watch::start(zone::roots(&environment.prefix(), &environment.dir));
@@ -526,6 +529,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         version,
         daily: compatibility::fetch::Daily::new(),
         wine_input: input::wine_variables(&input),
+        locale,
         zone: Some(zone),
         requests: to_self,
     };
@@ -541,6 +545,46 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         std::thread::sleep(Duration::from_millis(10));
     }
     Ok(())
+}
+
+/// The locale the Session's Wine processes run in (ticket 38): an adopted Session's, as its processes
+/// have it, which the setting changed since reaches only once the application starts again; else the
+/// one the setting names, made available once, compiled into the data directory when the Host lacks
+/// it; else, when the Host can give it neither way, the launch environment's. The session log notes
+/// the setting, the locale and where it came from (`event=locale`), and why the setting's could not
+/// be had, under Doctor's code for it.
+fn session_locale(
+    paths: &Paths,
+    config: &Config,
+    name: &str,
+    environment: &Environment,
+    adopted: bool,
+    log: &mut SessionLog,
+) -> Locale {
+    let setting = config.value(&locale::key(name));
+    let running = if adopted {
+        locale::of_session(&environment.prefix())
+    } else {
+        None
+    };
+    let (chosen, source, lack) = match running {
+        Some(running) => (running, locale::Source::Session.name(), None),
+        None => match locale::provide(paths, &setting) {
+            Ok((chosen, source)) => (chosen, source.name(), None),
+            Err(lack) => (Locale::Launch, "unavailable", Some(lack)),
+        },
+    };
+    let mut note = event(name, "locale")
+        .field("setting", &setting)
+        .field("locale", chosen.name())
+        .field("source", source);
+    if let Some(lack) = lack {
+        note = note
+            .field("code", codes::ENVIRONMENT_LOCALE.id())
+            .field("reason", lack.reason());
+    }
+    log.write(&note);
+    chosen
 }
 
 /// What a picture of the application's tray icon shows by `profile`'s tray rules: the state whose
@@ -920,6 +964,8 @@ struct Supervisor {
     daily: compatibility::fetch::Daily,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
+    /// The locale every Wine process of the Session runs in ([`session_locale`]).
+    locale: Locale,
     /// The watch that deletes the Zone marks the application's saves leave, until the end.
     zone: Option<zone::Watch>,
     /// The way to the Supervisor's own requests, for its threads.
@@ -2000,6 +2046,7 @@ impl Supervisor {
             &self.profile,
             self.display.as_ref(),
             &members,
+            &self.locale,
             &self.wine_input,
         );
         match asked {
@@ -2065,6 +2112,7 @@ impl Supervisor {
                     &self.profile,
                     self.display.as_ref(),
                     &members,
+                    &self.locale,
                     &self.wine_input,
                 ),
                 Ok(session::Asked::Clicked)
@@ -2117,7 +2165,13 @@ impl Supervisor {
                 format!("DISPLAY={}", std::env::var("DISPLAY").unwrap_or_default()),
             ))
         } else if let Some(wine) = self.wine.clone() {
-            session::launch(&wine, &self.environment, &self.profile, &self.wine_input)
+            session::launch(
+                &wine,
+                &self.environment,
+                &self.profile,
+                &self.locale,
+                &self.wine_input,
+            )
         } else {
             Err(Failure::new(
                 codes::RUNTIME_NOT_FOUND,
@@ -2169,9 +2223,10 @@ impl Supervisor {
         let (events, received) = mpsc::channel();
         let wine = self.wine.clone();
         let prefix = self.environment.prefix();
+        let locale = self.locale.clone();
         let rules = self.profile.stop.clone();
         std::thread::spawn(move || {
-            let result = session::stop(wine.as_deref(), &prefix, &rules, &mut |report| {
+            let result = session::stop(wine.as_deref(), &prefix, &locale, &rules, &mut |report| {
                 let _ = events.send(StopEvent::Told(report));
             });
             let _ = events.send(StopEvent::Done(result));
@@ -2296,9 +2351,10 @@ impl Supervisor {
         };
         let (answer, reading) = mpsc::channel();
         let prefix = self.environment.prefix();
+        let locale = self.locale.clone();
         let probe = self.profile.version.clone();
         std::thread::spawn(move || {
-            let _ = answer.send(session::read_version(&wine, &prefix, &probe));
+            let _ = answer.send(session::read_version(&wine, &prefix, &locale, &probe));
         });
         self.version.reading = Some(reading);
     }

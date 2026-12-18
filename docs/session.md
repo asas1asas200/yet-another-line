@@ -546,18 +546,69 @@ keep their shader caches and GStreamer its registry, and NVIDIA's shader cache t
 (`__GL_SHADER_DISK_CACHE_PATH`, which older NVIDIA drivers read instead), unless the launch
 environment places it, so that nothing of theirs lands in the home and Wipe takes all of it
 (`docs/reset.md`); a Mesa shader cache the user placed for every program
-(`MESA_SHADER_CACHE_DIR`) stays where they placed it. The application's Wine processes, as the
-Supervisor starts the application, get the input method's `XMODIFIERS` as well
-(`docs/input.md`). Host programs ya-line starts get none of them, and so does the web browser a link
-of the application's opens: ya-line hands the link to the Host itself (`docs/handoff.md`).
+(`MESA_SHADER_CACHE_DIR`) stays where they placed it. Every Wine process of a Prefix runs in the
+Environment's locale (below). The application's Wine processes, as the Supervisor starts the
+application, get the input method's `XMODIFIERS` as well (`docs/input.md`). Host programs ya-line
+starts get none of them, and so does the web browser a link of the application's opens: ya-line
+hands the link to the Host itself (`docs/handoff.md`).
+
+### The Environment's locale
+
+The application runs in the language and regional conventions `environment.<name>.locale` names
+(ticket 38), whatever the Host's locale: the language of its interface, the code page of programs
+that are not Unicode, how it writes dates and numbers. Wine takes a process's Windows locale from
+the C library's locale of the process: the user's locale and the language of the user interface
+from `LC_MESSAGES`, the system's locale, and with it the code pages, from `LC_CTYPE`. A process whose
+user locale is not the one the Prefix's registry names writes its own conventions there
+(`HKCU\Control Panel\International`), and the others read them, so every Wine process of a Prefix
+runs in the same locale: the application's, Provisioning's, the read of the application's version
+and the end of session of a stop alike.
+
+- `system`, the default, leaves Wine's processes the locale of the environment ya-line was launched
+  in, as before the setting existed.
+- A locale name such as `ja_JP.UTF-8`, `zh_TW.UTF-8` or `en_US.UTF-8`: Wine's processes get it in
+  `LANG` and `LC_ALL`, and no other `LC_*` variable and no `LANGUAGE` of the launch environment's,
+  so that no category of the Host's overrides it. The setting takes a language of two or three
+  letters, a territory and a modifier as the C library writes them, in either case, and UTF-8 alone,
+  however it is spelled; it is stored as the C library names it (`ja_jp.utf8` becomes
+  `ja_JP.UTF-8`). A name that is no locale is refused with `config/invalid-value`: one not of that
+  form, one of another codeset, and, on a Host with locale sources, one it has neither installed
+  nor a source of.
+
+The C library must have the locale. When the launch environment's C library loads it (`locale
+charmap` with `LC_ALL` naming it answers `UTF-8`), Wine's processes take it from there, with the
+launch environment's `LOCPATH`, if any. Otherwise ya-line compiles it once with the Host's
+`localedef` into `<data>/locales/<name>`, beside its place and moved there whole, under a lock, and
+Wine's processes find it through `LOCPATH`, ya-line's folder first and the launch environment's after
+it; each later start uses it as it is, and compiles it again only when the C library no longer
+loads it. With `LOCPATH` set, the C library reads no locale archive: Wine's processes have the
+chosen locale, the built-in `C.UTF-8` and the locales installed as directories, which `LC_ALL` makes
+no matter, and a Host program one of them starts runs in the chosen locale too. Compiling needs no
+administrator: `localedef`, the locale's source and the UTF-8 character map (`/usr/share/i18n`, and
+`I18NPATH`'s folders before it). Where the Host lacks one of them, the application runs in the
+launch environment's locale, and Doctor's `environment/locale` says what is missing and which
+packages give it (`docs/doctor.md`). Wipe takes the compiled locales with the data folder.
+
+The setting reaches the application at its next start (`restart=yes`). The Supervisor chooses the
+locale as it starts the Session and keeps it until the Session ends; one that adopts a running
+Session keeps that Session's, as its processes have it (`LC_ALL` and `LOCPATH`), and so does a stop
+made without a Supervisor. The session log notes it as the Supervisor starts: `event=locale
+setting=... locale=... source=...`, the source being `launch` for `system`, `host`, `data` for a
+locale ya-line compiled before, `compiled` for one it compiled now, `session` for an adopted
+Session's, or `unavailable`, with `code=environment/locale` and the reason, when the Host can give
+it neither way.
+
+Fonts are chosen by language, not by locale (`docs/fonts.md`): the locale changes no font ya-line
+names, and the fonts it offers cover Chinese, Japanese, Korean and Thai whatever the locale. Input
+methods reach Wine through XIM, which needs a locale Xlib supports (`docs/input.md`).
 
 ## The session log
 
 `<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/ya-line`: the records
 of the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
-adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
-`window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
+adopted Session goes on in its log. It holds the Session's events (`supervisor`, `locale`,
+`launched`, `window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
 `supervisor-end`), its status records as they change, without `unread`, so that the log does not
 keep when messages arrived, `stop` records and errors: Structural signals only, never a window's
 title or a program's output (ADR 0006). One log holds at most 4 MiB: a Session that writes more

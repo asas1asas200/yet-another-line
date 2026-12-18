@@ -129,6 +129,13 @@ values `reg import` reads, and LINE's certificate. The Prefix has no drive for t
 name for it, and LINE's installer ends at once with exit status 2 when it is started by one (D209).
 The Stand-in's installer ends too, with 6, so that the tests see it.
 
+Every Wine process ya-line starts in a Prefix, Provisioning's among them, runs in the Environment's
+locale (`environment.<name>.locale`, `docs/session.md`), made available as the first of them starts:
+the launch environment's for `system`, else the one the setting names, compiled once into
+ya-line's data folder when the Host lacks it. A Wine process writes its locale's conventions into
+the Prefix's registry when they are not there, so one in another locale would change what the
+application reads. No check compiles a locale.
+
 Every Wine process ya-line starts in a Prefix runs as one Windows user, `user` (`USER` and `LOGNAME`
 are set to it), whoever runs ya-line. Wine names the user's profile, `C:\users\NAME`, where the
 application keeps its data, after `USER`; a Prefix used under another Unix user name, moved to

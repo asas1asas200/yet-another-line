@@ -43,6 +43,10 @@ pub enum Kind {
     /// into, without expanding anything, a program first, and `%d`, `%f` and `%%` alone after a
     /// `%` ([`crate::handoff::check_command`]); empty for none.
     Command,
+    /// The locale of an Environment's application: `system`, or a UTF-8 locale named as the C
+    /// library names one, such as `ja_JP.UTF-8` ([`crate::locale::canonical`]), which the Host must
+    /// not know to be none.
+    Locale,
 }
 
 /// One setting in the registry.
@@ -91,6 +95,16 @@ pub const SETTINGS: &[Setting] = &[
         default: crate::profile::DEFAULT,
         restart: true,
         summary: "The App profile of an Environment: which application it installs and runs.",
+    },
+    Setting {
+        key: crate::locale::SETTING,
+        kind: Kind::Locale,
+        default: crate::locale::SYSTEM,
+        restart: true,
+        summary: "The locale an Environment's application runs in, its language and regional \
+                  conventions: system (the one ya-line was started in) or a UTF-8 locale such as \
+                  ja_JP.UTF-8, which ya-line compiles into its data directory when the Host lacks \
+                  it (`docs/session.md`).",
     },
     Setting {
         key: crate::tray::SETTING,
@@ -385,6 +399,9 @@ impl Setting {
                     .map(|()| raw.to_owned())
                     .map_err(|reason| format!("{}: {reason}", self.key))
             }
+            Kind::Locale => {
+                crate::locale::canonical(raw).map_err(|why| format!("{} {why}", self.key))
+            }
         }
     }
 
@@ -392,9 +409,12 @@ impl Setting {
         match self.kind {
             Kind::Bool => value(canonical == "true"),
             Kind::Integer { .. } => value(canonical.parse::<i64>().unwrap_or_default()),
-            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime | Kind::Command => {
-                value(canonical)
-            }
+            Kind::Choice(_)
+            | Kind::Text
+            | Kind::Folder
+            | Kind::Runtime
+            | Kind::Command
+            | Kind::Locale => value(canonical),
         }
     }
 
@@ -402,9 +422,12 @@ impl Setting {
         let text = match self.kind {
             Kind::Bool => item.as_bool()?.to_string(),
             Kind::Integer { .. } => item.as_integer()?.to_string(),
-            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime | Kind::Command => {
-                item.as_str()?.to_owned()
-            }
+            Kind::Choice(_)
+            | Kind::Text
+            | Kind::Folder
+            | Kind::Runtime
+            | Kind::Command
+            | Kind::Locale => item.as_str()?.to_owned(),
         };
         self.validate(&text).ok()
     }
@@ -658,10 +681,20 @@ impl Config {
     }
 }
 
-/// Checks a value against the Host as well as against its form: a Runtime must be there and run.
+/// Checks a value against the Host as well as against its form: a Runtime must be there and run,
+/// and a locale must not be one the Host knows to be none (`crate::locale::unknown_to_host`).
 fn check_on_host(paths: &Paths, setting: &Setting, value: &str) -> Result<(), Failure> {
     if setting.kind == Kind::Runtime {
         crate::runtime::check_choice(paths, value)?;
+    }
+    if setting.kind == Kind::Locale && crate::locale::unknown_to_host(paths, value) == Some(true) {
+        return Err(Failure::new(
+            codes::CONFIG_INVALID_VALUE,
+            format!(
+                "{value} is no locale: the Host has neither it nor a source of that name to \
+                 compile it from"
+            ),
+        ));
     }
     Ok(())
 }
@@ -995,6 +1028,33 @@ mod tests {
         ] {
             assert!(s(Kind::Command).validate(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn an_environments_locale_is_system_or_a_utf_8_locale_and_reaches_the_next_start() {
+        let mut c = config("schema = 1\n");
+        let key = crate::locale::key("default");
+        let e = c.get(&key).unwrap();
+        assert_eq!((e.value.as_str(), e.is_set), ("system", false));
+        assert!(e.setting.restart);
+        // Stored as the C library names it.
+        assert_eq!(c.set(&key, "ja_jp.utf8").unwrap().value, "ja_JP.UTF-8");
+        assert!(c.doc.to_string().contains("locale = \"ja_JP.UTF-8\""));
+        assert_eq!(c.set(&key, "system").unwrap().value, "system");
+        for bad in ["klingon", "ja_JP.eucJP", "", "C.UTF-8"] {
+            assert_eq!(
+                c.set(&key, bad).unwrap_err().code,
+                codes::CONFIG_INVALID_VALUE,
+                "{bad}"
+            );
+        }
+        // Every Environment has its own; `config get` lists the default one's.
+        assert!(lookup("environment.work-2.locale").is_some());
+        let listed: Vec<String> = c.entries().into_iter().map(|e| e.key).collect();
+        assert!(listed.contains(&key), "{listed:?}");
+        // A hand-edited value that is no locale gives way to the default.
+        let c = config("schema = 1\n[environment.default]\nlocale = \"ja_JP.Big5\"\n");
+        assert_eq!(c.value(&key), "system");
     }
 
     #[test]

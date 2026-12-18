@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::environment::WINDOWS_USER;
+use crate::locale::Locale;
 
 /// The environment ya-line was launched with, when something changed it before ya-line ran: its
 /// `NAME=value` entries, each ended by a NUL byte, written as lowercase hexadecimal. A long one is
@@ -194,10 +195,19 @@ pub fn command<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     program: impl AsRef<OsStr>,
     extra: impl IntoIterator<Item = (K, V)>,
 ) -> Command {
+    command_in(program, &launch_environment(), extra)
+}
+
+/// [`command`] for a process whose launch environment is `launch`.
+pub(crate) fn command_in<K: AsRef<OsStr>, V: AsRef<OsStr>>(
+    program: impl AsRef<OsStr>,
+    launch: &[(OsString, OsString)],
+    extra: impl IntoIterator<Item = (K, V)>,
+) -> Command {
     let mut command = Command::new(program);
     command
         .env_clear()
-        .envs(launch_environment())
+        .envs(launch.iter().map(|(name, value)| (name, value)))
         .envs(extra)
         .stdin(Stdio::null())
         .current_dir("/");
@@ -263,9 +273,55 @@ fn wine_variables_with(
 }
 
 /// A command for a Wine program (`wine`, `wineserver`) in `prefix`: the launch environment
-/// without the variables that would pick other Wine files, plus [`wine_variables`].
-pub fn wine_command(program: impl AsRef<OsStr>, prefix: &Path, overrides: &str) -> Command {
-    wine_tool_command(program, wine_variables(prefix, overrides))
+/// without the variables that would pick other Wine files, plus [`wine_variables`], in `locale`,
+/// the locale of the Environment's Wine processes, every one of which must run in the same
+/// ([`crate::locale`], [`set_locale`]).
+pub fn wine_command(
+    program: impl AsRef<OsStr>,
+    prefix: &Path,
+    locale: &Locale,
+    overrides: &str,
+) -> Command {
+    let mut command = wine_tool_command(program, wine_variables(prefix, overrides));
+    set_locale(&mut command, locale);
+    command
+}
+
+/// The variables of the C library's locale, which `LC_ALL` overrides but a program may read for
+/// itself, and gettext's list of languages, which it reads before `LC_MESSAGES`.
+const LOCALE_VARIABLES: &[&str] = &[
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_ADDRESS",
+    "LC_COLLATE",
+    "LC_CTYPE",
+    "LC_IDENTIFICATION",
+    "LC_MEASUREMENT",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NAME",
+    "LC_NUMERIC",
+    "LC_PAPER",
+    "LC_TELEPHONE",
+    "LC_TIME",
+];
+
+/// Has `command` run in `locale`: for a named one, `LANG` and `LC_ALL` name it and no other of
+/// [`LOCALE_VARIABLES`] is passed, so that no category of the launch environment's overrides it,
+/// with `LOCPATH` where the locale says one; the launch environment's variables for
+/// [`Locale::Launch`].
+fn set_locale(command: &mut Command, locale: &Locale) {
+    let Locale::Named { name, locpath } = locale else {
+        return;
+    };
+    for variable in LOCALE_VARIABLES {
+        command.env_remove(variable);
+    }
+    command.env("LANG", name).env("LC_ALL", name);
+    if let Some(locpath) = locpath {
+        command.env("LOCPATH", locpath);
+    }
 }
 
 /// A command for a Wine program that needs no Prefix, such as `wine --version`: the launch
@@ -620,11 +676,89 @@ mod tests {
         assert!(vars.contains(&("USER", WINDOWS_USER.into())));
         assert!(vars.contains(&("LOGNAME", WINDOWS_USER.into())));
         // Whoever starts it, the command names the same user: Wine names the profile after it.
-        let command = wine_command("wine", Path::new("/p"), "");
+        let command = wine_command("wine", Path::new("/p"), &Locale::Launch, "");
         let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
         for name in ["USER", "LOGNAME"] {
             assert!(
                 envs.contains(&(OsStr::new(name), Some(OsStr::new(WINDOWS_USER)))),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_wine_process_of_a_prefix_runs_in_the_environments_locale_and_nothing_overrides_it() {
+        let launch = vars(&[
+            ("PATH", "/usr/bin"),
+            ("LANG", "de_DE.UTF-8"),
+            ("LC_TIME", "en_GB.UTF-8"),
+            ("LC_MESSAGES", "fr_FR.UTF-8"),
+            ("LANGUAGE", "de:en"),
+            ("LOCPATH", "/theirs"),
+        ]);
+        let in_locale = |locale: &Locale| {
+            let mut command = command_in("wine", &launch, [("WINEPREFIX", "/p")]);
+            set_locale(&mut command, locale);
+            command
+                .get_envs()
+                .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+                .collect::<Vec<(OsString, OsString)>>()
+        };
+        // A locale ya-line compiled: LANG and LC_ALL name it, its LOCPATH replaces the launch
+        // environment's, and no other variable of the C library's locale, nor gettext's list of
+        // languages, is passed.
+        let compiled = in_locale(&Locale::Named {
+            name: "ja_JP.UTF-8".into(),
+            locpath: Some("/data/locales:/theirs".into()),
+        });
+        assert_eq!(
+            compiled,
+            vars(&[
+                ("LANG", "ja_JP.UTF-8"),
+                ("LC_ALL", "ja_JP.UTF-8"),
+                ("LOCPATH", "/data/locales:/theirs"),
+                ("PATH", "/usr/bin"),
+                ("WINEPREFIX", "/p"),
+            ])
+        );
+        // One the Host has: the launch environment's LOCPATH stays, where the C library found it.
+        let hosts = in_locale(&Locale::Named {
+            name: "zh_TW.UTF-8".into(),
+            locpath: None,
+        });
+        assert!(hosts.contains(&(OsString::from("LOCPATH"), OsString::from("/theirs"))));
+        assert!(hosts.contains(&(OsString::from("LC_ALL"), OsString::from("zh_TW.UTF-8"))));
+        // The setting's system: the launch environment's, as it is.
+        let mut launched = in_locale(&Locale::Launch);
+        launched.retain(|(name, _)| name != "WINEPREFIX");
+        let mut expected = launch.clone();
+        expected.sort();
+        assert_eq!(launched, expected);
+        // Every command for a Wine program of a Prefix gets it.
+        let command = wine_command(
+            "wine",
+            Path::new("/p"),
+            &Locale::Named {
+                name: "ko_KR.UTF-8".into(),
+                locpath: None,
+            },
+            "",
+        );
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        for name in ["LANG", "LC_ALL"] {
+            assert!(
+                envs.contains(&(OsStr::new(name), Some(OsStr::new("ko_KR.UTF-8")))),
+                "{name}"
+            );
+        }
+        for name in LOCALE_VARIABLES
+            .iter()
+            .filter(|name| !matches!(**name, "LANG" | "LC_ALL"))
+        {
+            assert!(
+                !envs
+                    .iter()
+                    .any(|(n, v)| *n == OsStr::new(name) && v.is_some()),
                 "{name}"
             );
         }
@@ -649,7 +783,7 @@ mod tests {
 
     #[test]
     fn wine_does_not_inherit_variables_that_pick_other_wine_files() {
-        let in_prefix = wine_command("wine", Path::new("/p"), "");
+        let in_prefix = wine_command("wine", Path::new("/p"), &Locale::Launch, "");
         let tool = wine_tool_command("wine", [("WINEDEBUG", "-all")]);
         for command in [&in_prefix, &tool] {
             let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();

@@ -30,6 +30,9 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
     POINT, RECT, WPARAM,
 };
+use windows_sys::Win32::Globalization::{
+    GetACP, GetUserDefaultLocaleName, GetUserDefaultUILanguage,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_WINDOW, DEFAULT_GUI_FONT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW,
     EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetStockObject, GetSysColor,
@@ -2063,6 +2066,22 @@ fn rect_json(window: HWND) -> String {
     )
 }
 
+/// The Windows locale the Stand-in runs with, its user interface language and the code page of
+/// programs that are not Unicode, as Windows reports them: what Wine took from the locale of the
+/// Host's C library (ticket 38).
+fn locale() -> (String, u16, u32) {
+    // LOCALE_NAME_MAX_LENGTH.
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer holds as many characters as it says.
+    let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+    // The length counts the terminating null; 0 is a failure.
+    let length = usize::try_from(length).unwrap_or(0).saturating_sub(1);
+    let name = String::from_utf16_lossy(&name[..length.min(name.len())]);
+    // SAFETY: neither takes an argument.
+    let (ui_language, code_page) = unsafe { (GetUserDefaultUILanguage(), GetACP()) };
+    (name, ui_language, code_page)
+}
+
 /// Everything a test can observe from inside, in one answer.
 fn state() -> Answer {
     let (main, second, edit, popups, shadows, look, tray_added, more_menu) = with(|s| {
@@ -2096,6 +2115,7 @@ fn state() -> Answer {
             s.chosen.clone(),
         )
     });
+    let (locale, ui_language, code_page) = locale();
     let second_state = if second.is_null() {
         "none"
     } else if is_visible(second) {
@@ -2141,4 +2161,7 @@ fn state() -> Answer {
                 .collect::<Vec<_>>()
                 .join(" "),
         )
+        .text("locale", &locale)
+        .number("ui_language", ui_language)
+        .number("code_page", code_page)
 }

@@ -182,6 +182,14 @@ General holds:
 
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
+- The application's language and region (`environment.default.locale`, `docs/session.md`): the
+  system's locale, or English, Japanese, Traditional Chinese, Simplified Chinese, Korean, Thai or
+  Indonesian, each named in its own language and by its locale's name (`日本語 (ja_JP.UTF-8)`); a
+  locale set another way, such as with `ya-line config set`, shows by its name. A sentence says it
+  sets the language the application shows and how it writes dates and numbers, and that a change
+  takes effect when the application starts again; one made while the application runs also says so
+  beside the control until it has stopped. A locale ya-line refuses keeps the old one and shows the
+  error code's message.
 - Start on login (`general.start_on_login`, `docs/desktop.md`), a switch with a sentence that says
   what it does: when the user logs in, the application starts hidden and the window stays closed.
   Where the status finds no tray (`tray=none`), a second sentence says how to show the application
