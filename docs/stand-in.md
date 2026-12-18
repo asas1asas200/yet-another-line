@@ -59,8 +59,9 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
 ## What it shows
 
 - **A main window** with a text field, a link (`https://example.com/ya-line-stand-in`) that opens
-  through the shell, and a button that opens the file dialog; the chosen file's path appears
-  under it. Closing the window hides the Stand-in to its tray icon.
+  through the shell, a button that opens the file dialog, the chosen file's path appearing under
+  it, and a More button that opens the More menu. Closing the window hides the Stand-in to its tray
+  icon.
 - **One instance.** Starting it again while it runs (through the launcher or directly) makes the
   running one show its window; the second process ends at once. A start while one is still
   starting waits for its window; a start while one is ending takes its place once its window is
@@ -93,6 +94,13 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
   window, first 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens
   growing is at first, never activated and disabled, made larger or smaller, hidden and shown on
   request. Under Wine's X11 driver it is override-redirect and transient for the main window.
+- **The More menu**, a menu of its own as LINE's "..." menu is (ticket 62): a click on the More
+  button opens a borderless window of 124 by 205 pixels, the size of LINE's, beneath the button,
+  its left edge at the pointer: a few pixels from the pointer, as LINE's opened 6 pixels from it.
+  It is on top, never activated and owned by nothing, so that under Wine's X11 driver it bypasses
+  the window manager in the shape of a Popup, as LINE's menus do. The next press of a mouse button
+  on any of the Stand-in's windows, the menu's own included, closes it and does nothing else, and
+  so do Escape and another program taking the activation.
 - **A tray icon** with three looks: idle (a teal disc), unread (the disc with a red dot at the top
   right), and other (a grey disc, which no rule of its profile knows, as an icon an update changed). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
   tray menu: Show, Open a second window, Exit. When the shell's tray is not there yet, it adds the
@@ -143,6 +151,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
 | `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
+| `more-menu-move` | hides the open More menu, moves it 8 pixels down and shows it again, as an application that moves its open menu may; fails when it is not open | |
 | `strip` | opens the strip: a window the main window owns that bypasses the window manager, in the middle of the main window, 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens growing is at first | |
 | `strip-size <width> <height>` | makes the strip that size, its top left corner where it was | |
 | `strip-hide` / `strip-show` | hides the strip, or shows it again, not activated | |
@@ -167,7 +176,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `dropped` | | `paths`: the files dropped onto the main window from the Host since the last time, as Windows handed them over; the main window takes drops |
 | `title TEXT` | sets the main window's title | |
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
-| `rects` | | `main`, `second`, `strip` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second` and `strip` are `null` without one) |
+| `rects` | | `main`, `second`, `strip`, `more_menu` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second`, `strip` and `more_menu` are `null` without one); and `more`, the More button's |
 | `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
 | `fonts` | | `families`: the font families Windows lists, by name, vertical variants left out |
 | `outline-failures` | | `families`: the families Qt takes for outline fonts, TrueType ones and any with a `cmap` table, as Qt's Windows font engine decides, for which Windows gives no outline metrics: what a Qt application such as LINE crashes on (Wine bug 53795). A colour emoji font made of bitmaps is one: Windows calls it a raster font |
@@ -180,13 +189,14 @@ the main window minimized, shown or not), `second` (`none`, `shown` or `hidden`)
 `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`, `unread` or `other`),
 `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that reached the icon
 through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether the tray menu is
-open), `menu_last` (the last item chosen), `file_dialog` (whether it is open), `chosen` (the last
-file chosen), `text`, `title`, `links` and `helper` (`waiting` until the helper's exchange ends,
-then `authenticated` when the answer is yes for the launcher's file and no for the other,
-`refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file is
-taken for the client's image too, or `failed:STEP` when the exchange itself did not happen, as
-`failed:connect` for a helper that does not connect within 15 seconds) and `viewer` (what the last
-viewer started wrote, `msvcp140_2=loaded` or `msvcp140_2=missing`, empty until it wrote it).
+open), `menu_last` (the last item chosen), `more_menu` (whether the More menu shows), `file_dialog`
+(whether it is open), `chosen` (the last file chosen), `text`, `title`, `links` and `helper`
+(`waiting` until the helper's exchange ends, then `authenticated` when the answer is yes for the
+launcher's file and no for the other, `refused:STATUS` with the first answer's status in
+hexadecimal, `lenient` when the other file is taken for the client's image too, or `failed:STEP`
+when the exchange itself did not happen, as `failed:connect` for a helper that does not connect
+within 15 seconds) and `viewer` (what the last viewer started wrote, `msvcp140_2=loaded` or
+`msvcp140_2=missing`, empty until it wrote it).
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
@@ -213,6 +223,7 @@ it against LINE itself:
 | shows notifications as windows it draws itself, without taking the focus | Popups |
 | places borderless layered windows around its windows to draw shadows | four Shadow windows around each window, Popups included |
 | shows a tray icon whose picture changes when something is unread, and a menu on it | three looks and a three-item menu |
+| opens menus of its own beside the button clicked, borderless windows owned by no window | the More menu |
 | has text fields, opens links in the browser through the shell, and opens files through the file dialog | one of each |
 | updates itself, the new version taking effect at the next start | `update VERSION` and a restart |
 

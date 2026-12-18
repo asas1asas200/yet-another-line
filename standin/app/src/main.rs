@@ -41,29 +41,31 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Controls::{cmb13, edt1};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, BS_PUSHBUTTON, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, EndMenu,
-    EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
-    GetCursorPos, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible,
-    KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
-    SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW, SetForegroundWindow,
-    SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
-    WS_CAPTION, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    AppendMenuW, BN_CLICKED, BS_PUSHBUTTON, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu,
+    CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
+    EndMenu, EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
+    GetCursorPos, GetDlgItem, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
+    IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG,
+    MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
+    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
+    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_ENDSESSION, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL,
+    WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE,
+    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_DISABLED,
+    WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+    WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -75,6 +77,7 @@ const CALL_CLASS: &str = "YaLineStandInCall";
 const POPUP_CLASS: &str = "YaLineStandInPopup";
 const SHADOW_CLASS: &str = "YaLineStandInShadow";
 const STRIP_CLASS: &str = "YaLineStandInStrip";
+const MORE_CLASS: &str = "YaLineStandInMore";
 /// Held while a Stand-in runs, so a second start can tell.
 const RUNNING_MUTEX: &str = r"Local\YaLineStandIn.Running";
 
@@ -106,6 +109,7 @@ const ID_EDIT: usize = 101;
 const ID_LINK: usize = 102;
 const ID_OPEN: usize = 103;
 const ID_CHOSEN: usize = 104;
+const ID_MORE: usize = 105;
 /// `SS_NOTIFY`: a static control that reports clicks.
 const SS_NOTIFY: u32 = 0x100;
 /// The tray menu's items.
@@ -134,6 +138,8 @@ struct State {
     shadows: HashMap<usize, [HWND; 4]>,
     /// The strip, while it is open.
     strip: HWND,
+    /// The More menu, while it is open.
+    more_menu: HWND,
     icons: [HICON; 3],
     look: draw::Look,
     tray_added: bool,
@@ -186,6 +192,7 @@ impl State {
             popup_serial: 0,
             shadows: HashMap::new(),
             strip: null_mut(),
+            more_menu: null_mut(),
             icons: [null_mut(); 3],
             look: draw::Look::Idle,
             tray_added: false,
@@ -261,6 +268,7 @@ fn main() {
             (SHADOW_CLASS, shadow_proc),
             // The strip takes no activation either.
             (STRIP_CLASS, shadow_proc),
+            (MORE_CLASS, more_proc),
         ] {
             register_class(instance, class, procedure);
         }
@@ -309,6 +317,11 @@ fn main() {
         }
         let mut message: MSG = std::mem::zeroed();
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+            // While the More menu is open, it takes the next press on any of the Stand-in's
+            // windows, and Escape: either closes it and does nothing else, as a menu does.
+            if closes_more_menu(&message) && close_more_menu() {
+                continue;
+            }
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -483,10 +496,10 @@ unsafe extern "system" fn main_proc(
                 if id == ID_LINK && code == windows_sys::Win32::UI::WindowsAndMessaging::STN_CLICKED
                 {
                     let _ = open_link(LINK_URL);
-                } else if id == ID_OPEN
-                    && code == windows_sys::Win32::UI::WindowsAndMessaging::BN_CLICKED
-                {
+                } else if id == ID_OPEN && code == BN_CLICKED {
                     open_file_dialog(window);
+                } else if id == ID_MORE && code == BN_CLICKED {
+                    open_more_menu();
                 }
                 0
             }
@@ -516,6 +529,11 @@ unsafe extern "system" fn main_proc(
             windows_sys::Win32::UI::WindowsAndMessaging::WM_DROPFILES => {
                 let paths = folders::dropped_paths(wparam as windows_sys::Win32::UI::Shell::HDROP);
                 with(|s| s.dropped.extend(paths));
+                0
+            }
+            // Another program took the activation: the More menu closes, as a menu does.
+            WM_ACTIVATEAPP if wparam == 0 => {
+                close_more_menu();
                 0
             }
             WM_DESTROY => {
@@ -639,6 +657,13 @@ fn create_controls(window: HWND, instance: HINSTANCE) {
         WS_TABSTOP | BS_PUSHBUTTON as u32,
         ID_OPEN,
     );
+    child(
+        0,
+        "BUTTON",
+        "More",
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        ID_MORE,
+    );
     let chosen_label = child(0, "STATIC", "", 0, ID_CHOSEN);
     with(|s| {
         s.edit = edit;
@@ -653,15 +678,16 @@ fn layout(window: HWND) {
         let mut client: RECT = std::mem::zeroed();
         GetClientRect(window, &mut client);
         let width = (client.right - 32).max(40);
-        for (id, y, w, h) in [
-            (ID_LABEL, 16, width, 20),
-            (ID_EDIT, 44, width, 26),
-            (ID_LINK, 82, width, 20),
-            (ID_OPEN, 112, 150, 28),
-            (ID_CHOSEN, 152, width, 20),
+        for (id, x, y, w, h) in [
+            (ID_LABEL, 16, 16, width, 20),
+            (ID_EDIT, 16, 44, width, 26),
+            (ID_LINK, 16, 82, width, 20),
+            (ID_OPEN, 16, 112, 150, 28),
+            (ID_MORE, 178, 112, 80, 28),
+            (ID_CHOSEN, 16, 152, width, 20),
         ] {
-            let child = windows_sys::Win32::UI::WindowsAndMessaging::GetDlgItem(window, id as i32);
-            MoveWindow(child, 16, y, w, h, 1);
+            let child = GetDlgItem(window, id as i32);
+            MoveWindow(child, x, y, w, h, 1);
         }
     }
 }
@@ -1334,6 +1360,100 @@ unsafe extern "system" fn popup_proc(
     }
 }
 
+// The More menu: a menu of the application's own, as LINE's "..." menu is (ticket 62).
+
+/// The More menu's size: that of LINE's "..." menu.
+const MORE_MENU_SIZE: (i32, i32) = (124, 205);
+
+/// Opens the More menu beneath the More button, its left edge at the pointer, as a menu opened
+/// from a button opens beneath it, a few pixels from the pointer that clicked: LINE's "..." menu
+/// mapped 6 pixels from it. Not activated, without a caption or frame, and owned by no window, so
+/// that Wine maps it override-redirect, in the shape of a Popup, as LINE's menus are.
+fn open_more_menu() {
+    let (open, instance, main) = with(|s| (!s.more_menu.is_null(), s.instance, s.main));
+    if open {
+        return;
+    }
+    // SAFETY: the point and the rectangle are written by the calls; the strings outlive the call;
+    // the windows belong to this thread.
+    unsafe {
+        let mut at = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut at);
+        let mut button: RECT = std::mem::zeroed();
+        GetWindowRect(GetDlgItem(main, ID_MORE as i32), &mut button);
+        let (width, height) = MORE_MENU_SIZE;
+        let menu = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            wide(MORE_CLASS).as_ptr(),
+            wide("Menu").as_ptr(),
+            WS_POPUP,
+            at.x,
+            button.bottom,
+            width,
+            height,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if menu.is_null() {
+            return;
+        }
+        with(|s| s.more_menu = menu);
+        ShowWindow(menu, SW_SHOWNOACTIVATE);
+    }
+}
+
+/// Closes the More menu; whether it was open.
+fn close_more_menu() -> bool {
+    let menu = with(|s| std::mem::replace(&mut s.more_menu, null_mut()));
+    if menu.is_null() {
+        return false;
+    }
+    // SAFETY: the menu belongs to this thread.
+    unsafe { DestroyWindow(menu) };
+    true
+}
+
+/// Whether `message` closes the More menu while it is open: a press of a mouse button on any of
+/// the Stand-in's windows, the menu's own included, or Escape.
+fn closes_more_menu(message: &MSG) -> bool {
+    match message.message {
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN => {
+            true
+        }
+        WM_KEYDOWN => message.wParam == usize::from(VK_ESCAPE),
+        _ => false,
+    }
+}
+
+unsafe extern "system" fn more_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: called by the system with a valid window.
+    unsafe {
+        match message {
+            WM_PAINT => {
+                paint_text(window, "Menu", true);
+                0
+            }
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_DESTROY => {
+                with(|s| {
+                    if s.more_menu == window {
+                        s.more_menu = null_mut();
+                    }
+                });
+                0
+            }
+            _ => DefWindowProcW(window, message, wparam, lparam),
+        }
+    }
+}
+
 // Shadow windows.
 
 /// Creates the four Shadow windows of `target`, hidden: borderless, layered, owned by their window
@@ -1654,6 +1774,28 @@ fn run(
             move_popups();
             done(Answer::new().number("popups", with(|s| s.popups.len())))
         }
+        "more-menu-move" => {
+            let menu = with(|s| s.more_menu);
+            if menu.is_null() {
+                return Err("the More menu is not open".into());
+            }
+            // SAFETY: the menu belongs to this thread; the rectangle is written by GetWindowRect.
+            unsafe {
+                let mut rect: RECT = std::mem::zeroed();
+                GetWindowRect(menu, &mut rect);
+                ShowWindow(menu, SW_HIDE);
+                MoveWindow(
+                    menu,
+                    rect.left,
+                    rect.top + 8,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    1,
+                );
+                ShowWindow(menu, SW_SHOWNOACTIVATE);
+            }
+            done(Answer::new())
+        }
         "strip" => {
             open_strip()?;
             done(Answer::new())
@@ -1832,7 +1974,8 @@ fn run(
             done(Answer::new().raw("edit", &rect_json(edit)))
         }
         "rects" => {
-            let (second, popups, strip) = with(|s| (s.second, s.popups.clone(), s.strip));
+            let (second, popups, strip, more_menu) =
+                with(|s| (s.second, s.popups.clone(), s.strip, s.more_menu));
             let or_null = |window: HWND| {
                 if window.is_null() {
                     "null".to_owned()
@@ -1840,10 +1983,14 @@ fn run(
                     rect_json(window)
                 }
             };
+            // SAFETY: asks the main window for one of its controls.
+            let more = unsafe { GetDlgItem(main, ID_MORE as i32) };
             let mut answer = Answer::new().raw("main", &rect_json(main));
             answer = answer
                 .raw("second", &or_null(second))
-                .raw("strip", &or_null(strip));
+                .raw("strip", &or_null(strip))
+                .raw("more", &rect_json(more))
+                .raw("more_menu", &or_null(more_menu));
             let popups: Vec<String> = popups.into_iter().map(|(p, _)| rect_json(p)).collect();
             done(answer.raw("popups", &format!("[{}]", popups.join(","))))
         }
@@ -1893,7 +2040,7 @@ fn rect_json(window: HWND) -> String {
 
 /// Everything a test can observe from inside, in one answer.
 fn state() -> Answer {
-    let (main, second, edit, popups, shadows, look, tray_added) = with(|s| {
+    let (main, second, edit, popups, shadows, look, tray_added, more_menu) = with(|s| {
         (
             s.main,
             s.second,
@@ -1902,6 +2049,7 @@ fn state() -> Answer {
             s.shadows.values().flatten().copied().collect::<Vec<_>>(),
             s.look,
             s.tray_added,
+            s.more_menu,
         )
     });
     let (
@@ -1946,6 +2094,7 @@ fn state() -> Answer {
         .number("tray_double_clicks", tray_double_clicks)
         .flag("menu", menu_open)
         .text("menu_last", &menu_last)
+        .flag("more_menu", is_visible(more_menu))
         .flag("file_dialog", file_dialog_open)
         .text("chosen", &chosen)
         .text("text", &text_of(edit))
