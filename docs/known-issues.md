@@ -106,6 +106,20 @@ What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repai
 the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
 same made LINE fetch its plug-ins again at its next start.
 
+## A video sent from the computer arrives as a file, and "Open file" does nothing
+
+Under Wine, LINE for the computer sends a video as a file rather than as a video message: Wine's
+media support, which LINE asks to read the video, could not read an H.264 and AAC MP4. Pressing
+"Open file" on such a file only shows Wine's message "There is no Windows program configured to
+open this type of file". Seen with LINE 26.7.0.4043, by the attach button and by dragging the file
+in from a Linux window. Photos open in LINE's viewer since yal has Wine load the viewer's own
+`msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on i3); a video message sent
+from a phone, which would open in the same viewer, is not tested yet.
+
+What to do: press Save, or the file itself, and open the video from your Downloads folder with your
+own player: Save puts an exact copy there, and Downloads is shared with the Host by default
+(`docs/folders.md`). The same works for a photo. (Ticket 52.)
+
 ## Installing LINE on Arch Linux needs osslsigncode from the AUR
 
 yal's LINE step signs Wine's libraries with `osslsigncode` and `openssl` (ADR 0008), so that LINE's

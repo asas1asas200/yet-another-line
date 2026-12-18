@@ -58,6 +58,20 @@ method = "start-again"
 registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn'
 registry_value = "DisplayVersion"
 
+# The viewer's window: managed and owned by nothing, as the main window is, and as large as LINE's
+# photo viewer; it floats on sway and i3, which would tile it, and is never a main window. Anything
+# else of the viewer's is Other.
+[[windows]]
+class = "other"
+images = ["stand-in-viewer.exe"]
+override_redirect = false
+min_thickness = 2
+float = true
+
+[[windows]]
+class = "other"
+images = ["stand-in-viewer.exe"]
+
 # Shadow windows: override-redirect, owned by their window, 12 pixels wide.
 [[windows]]
 class = "shadow"

@@ -1017,6 +1017,8 @@ mod tests {
         assert_eq!(
             classes,
             [
+                WindowClass::Other,
+                WindowClass::Other,
                 WindowClass::Shadow,
                 WindowClass::Popup,
                 WindowClass::Other,
@@ -1024,7 +1026,7 @@ mod tests {
             ]
         );
         let floats: Vec<bool> = p.windows.iter().map(|r| r.float).collect();
-        assert_eq!(floats, [false, false, true, false]);
+        assert_eq!(floats, [true, false, false, false, true, false]);
         assert_eq!(
             p.dll_overrides,
             [DllOverride {
@@ -1245,6 +1247,83 @@ mod tests {
             assert_eq!(p.classify(&facts), class, "{facts:?}");
             assert_eq!(p.floats(&facts), floats, "{facts:?}");
         }
+    }
+
+    /// LineMediaPlayer.exe's viewer as LINE 26.7.0.4043 showed it for a photo (2026-12-18, ticket
+    /// 52): a managed window that floats and is never a main window, Shadow windows 11 pixels
+    /// thick, and anything else of the plug-in's Other; and Wine loads the plug-in's own
+    /// msvcp140_2 for it alone.
+    #[test]
+    fn the_media_viewer_floats_is_no_main_window_and_loads_its_own_library() {
+        let p = Profile::built_in("line").unwrap();
+        assert!(p.is_application_image(
+            r"C:\users\user\AppData\Local\LINE\Data\plugin\LineMediaPlayer\1.2.0.671\LineMediaPlayer.exe"
+        ));
+        let facts = |override_redirect, transient, width, height, image: &str| WindowFacts {
+            override_redirect,
+            transient,
+            width,
+            height,
+            image: Some(image.to_owned()),
+        };
+        let cases = [
+            (
+                facts(false, false, 602, 762, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            (
+                facts(false, false, 602, 762, "linemediaplayer.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            // Its eight Shadow windows: four edges and four corners, 11 pixels thick.
+            (
+                facts(true, true, 11, 11, "LineMediaPlayer.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            (
+                facts(true, true, 602, 11, "LineMediaPlayer.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            // Anything else of its: never a Popup a Native notification replaces.
+            (
+                facts(true, false, 200, 120, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                false,
+            ),
+            (
+                facts(false, false, 1, 1, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                false,
+            ),
+            (
+                facts(false, false, 954, 568, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            // The same window of LINE.exe is still its main window.
+            (
+                facts(false, false, 602, 762, "LINE.exe"),
+                WindowClass::Main,
+                false,
+            ),
+        ];
+        for (facts, class, floats) in cases {
+            assert_eq!(p.classify(&facts), class, "{facts:?}");
+            assert_eq!(p.floats(&facts), floats, "{facts:?}");
+        }
+        assert_eq!(
+            p.dll_overrides,
+            [DllOverride {
+                image: "LineMediaPlayer.exe".into(),
+                dll: "msvcp140_2".into(),
+                order: LoadOrder::NativeBuiltin,
+            }]
+        );
+        assert_eq!(p.dll_overrides[0].order.registry_value(), "native,builtin");
     }
 
     #[test]

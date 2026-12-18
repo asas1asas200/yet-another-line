@@ -301,7 +301,10 @@ On sway and i3, unless the setting is `false`, the Popup watch also has each man
 application's that the App profile floats (`float = true`, `docs/app-profile.md`) float at the size
 and place the application gives it. Both tile a managed window owned by no window, which a window
 of a call plug-in is under Wine, as a main window is: i3 tiled LINE's Popup for a call coming in,
-from LineCall.exe, where it did not show. Both float a window of the utility type, so the watch adds
+from LineCall.exe, where it did not show. The viewer of LINE's media plug-in, LineMediaPlayer.exe, in
+which a photo opens, is another such window: when i3 tiled it beside LINE's main window and so
+halved that, LINE ended the viewer about a second later, and a float asked once the viewer had
+mapped came too late (ticket 52). Both float a window of the utility type, so the watch adds
 `_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, which Wine does
 well before it maps it, and again whenever Wine sets the window's types anew or the window grows
 into the rule; the window's own types stay first. i3 puts the floating window at the place the
