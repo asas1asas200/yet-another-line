@@ -69,9 +69,11 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 
 /// Gives the ya-line root `root` Runtimes of its own, after `bench` has installed the pinned one in
 /// the store every run shares ([`managed_runtime`]): its `data/runtimes` holds a link, by
-/// identifier, to each Managed runtime of the store. ya-line's record of the Runtimes it keeps, its
+/// identifier, to the pinned Runtime of the store. ya-line's record of the Runtimes it keeps, its
 /// install lock, and what an update removes are then the root's own: removing a link leaves the
-/// store as it is, and no test changes what another runs on (ticket 29).
+/// store as it is, and no test changes what another runs on (ticket 29). The pinned one alone: the
+/// store keeps the Runtimes earlier pins installed, and an Environment keeps a Runtime it finds
+/// installed until an update, so that a test given one of those would run on a former pin.
 pub fn runtimes_from_store(bench: &Bench, root: &Path) {
     runtimes_into(bench, &root.join("data/runtimes"));
 }
@@ -80,6 +82,11 @@ pub fn runtimes_from_store(bench: &Bench, root: &Path) {
 /// desktop's own one, whose data folder is not below a root.
 pub fn runtimes_into(bench: &Bench, own: &Path) {
     managed_runtime(bench);
+    let pinned = Manifest::parse(BUILT_IN)
+        .expect("the built-in manifest")
+        .recommended()
+        .id
+        .clone();
     let store = target_dir().join("test-runtime/data/runtimes");
     let own = own.to_owned();
     fs::create_dir_all(&own).expect("the Runtimes' folder");
@@ -89,7 +96,7 @@ pub fn runtimes_into(bench: &Bench, own: &Path) {
     {
         let path = entry.path();
         let installed = path.join(ya_line::runtime::STAMP).is_file();
-        if entry.file_name().to_string_lossy().starts_with('.') || !installed {
+        if entry.file_name().to_string_lossy() != pinned.as_str() || !installed {
             continue;
         }
         std::os::unix::fs::symlink(&path, own.join(entry.file_name())).expect("a Runtime linked");
