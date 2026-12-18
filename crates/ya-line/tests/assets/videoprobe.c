@@ -19,7 +19,13 @@
  *    and through GetFrameAsync(0); the frame's pixels from GetPixelDataAsync, those of half its size
  *    turned a quarter clockwise as R G B A from GetPixelDataTransformedAsync with a BitmapTransform,
  *    and the frame as a SoftwareBitmap, read through its locked buffer; then a decoder of the same
- *    picture made through a stream of the probe's own, as another library's stream would be.
+ *    picture made through a stream of the probe's own, as another library's stream would be;
+ * 6. the picture saved, as LINE asks next: Windows.Storage.StorageFolder's GetFolderFromPathAsync on
+ *    the temporary folder, a folder made in it, a JPEG written there through a file's OpenAsync by
+ *    BitmapEncoder's CreateForTranscodingAsync and FlushAsync, and a PNG of half the size from the
+ *    pixels through CreateAsync, its BitmapTransform and SetPixelData; each read back through the
+ *    folder's GetFileAsync, the file's OpenReadAsync and the decoder; the JPEG copied and the copy
+ *    renamed; and the folder deleted with what it holds, after which it cannot be found.
  *
  * Each step prints one line, `STEP hr=0x........ ...`; the probe stops at the first that fails and
  * ends with `done` when all passed. Its exit status is 0 either way, 2 for a wrong command line.
@@ -64,6 +70,11 @@ DEFINE_GUID(IID_IBitmapFrameWithSoftwareBitmap, 0xfe287c9a, 0x420c, 0x4963, 0x87
 DEFINE_GUID(IID_IBitmapTransform, 0xae755344, 0xe268, 0x4d35, 0xad, 0xcf, 0xe9, 0x95, 0xd3, 0x1a, 0x8d, 0x34);
 DEFINE_GUID(IID_IMemoryBuffer, 0xfbc4dd2a, 0x245b, 0x11e4, 0xaf, 0x98, 0x68, 0x94, 0x23, 0x26, 0x0c, 0xf8);
 DEFINE_GUID(IID_IMemoryBufferByteAccess, 0x5b0d3235, 0x4dba, 0x4d44, 0x86, 0x5e, 0x8f, 0x1d, 0x0e, 0x4f, 0xd0, 0x4d);
+DEFINE_GUID(IID_IStorageFolderStatics, 0x08f327ff, 0x85d5, 0x48b9, 0xae, 0xe9, 0x28, 0x51, 0x1e, 0x33, 0x9f, 0x9f);
+DEFINE_GUID(IID_IBitmapEncoderStatics, 0xa74356a7, 0xa4e4, 0x4eb9, 0x8e, 0x40, 0x56, 0x4d, 0xe7, 0xe1, 0xcc, 0xb2);
+DEFINE_GUID(IID_IRandomAccessStreamReference, 0x33ee3134, 0x1dd6, 0x4e3a, 0x80, 0x67, 0xd1, 0xc1, 0x62, 0xe8, 0x64,
+        0x2b);
+DEFINE_GUID(IID_IClosable, 0x30d5a829, 0x7fa4, 0x4026, 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e);
 
 #define SLOT(object, index, type) ((type)((*(void ***)(object))[index]))
 
@@ -92,6 +103,13 @@ typedef HRESULT (WINAPI *INT32_OBJECT_FN)(void *, INT32, void **);
 typedef HRESULT (WINAPI *DETACH_FN)(void *, UINT32 *, BYTE **);
 typedef HRESULT (WINAPI *TRANSFORMED_FN)(void *, INT32, INT32, void *, INT32, INT32, void **);
 typedef HRESULT (WINAPI *GET_BUFFER_FN)(void *, BYTE **, UINT32 *);
+typedef HRESULT (WINAPI *VOID_FN)(void *);
+typedef HRESULT (WINAPI *GET_GUID_FN)(void *, GUID *);
+typedef HRESULT (WINAPI *HSTRING_INT32_OBJECT_FN)(void *, HSTRING, INT32, void **);
+typedef HRESULT (WINAPI *GUID_OBJECT_OBJECT_FN)(void *, GUID, void *, void **);
+typedef HRESULT (WINAPI *OBJECT_OBJECT_OBJECT_FN)(void *, void *, void *, void **);
+typedef HRESULT (WINAPI *OBJECT_HSTRING_INT32_OBJECT_FN)(void *, void *, HSTRING, INT32, void **);
+typedef HRESULT (WINAPI *SET_PIXEL_DATA_FN)(void *, INT32, INT32, UINT32, UINT32, double, double, UINT32, const BYTE *);
 
 /* BitmapPlaneDescription. */
 struct plane
@@ -469,6 +487,289 @@ static BOOL frame_size(void *object, UINT32 *width, UINT32 *height)
     return SUCCEEDED(hr) && *width && *height;
 }
 
+/* An IAsyncAction's end, as `NAME hr=... status=...` printed; its error code, or S_OK. IAsyncAction: put_Completed is
+ * slot 6, GetResults 8. */
+static HRESULT action_result(const char *name, HRESULT hr, void *action)
+{
+    HRESULT error = S_OK;
+    int status = -1;
+
+    if (SUCCEEDED(hr) && action)
+    {
+        status = wait_for(action, 6, &error);
+        if (status == 1) hr = SLOT(action, 8, VOID_FN)(action);
+        else hr = status < 0 ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : error;
+    }
+    release(action);
+    printf("%s hr=0x%08lx status=%d", name, (unsigned long)hr, status);
+    return hr;
+}
+
+/* The name of a storage item, as ` name=...` printed. IStorageItem: Name is slot 11. */
+static void print_name(void *object)
+{
+    HSTRING name = NULL;
+    void *item = NULL;
+
+    if (SUCCEEDED(query(object, &IID_IStorageItem, &item))) SLOT(item, 11, GET_HSTRING_FN)(item, &name);
+    printf(" name=%s", text(name));
+    pWindowsDeleteString(name);
+    release(item);
+}
+
+/* Closes a stream. IClosable: Close is slot 6. */
+static void close_stream(void *stream)
+{
+    void *closable = NULL;
+
+    if (SUCCEEDED(query(stream, &IID_IClosable, &closable))) SLOT(closable, 6, VOID_FN)(closable);
+    release(closable);
+}
+
+/* A file of the folder opened for reading and writing, as `NAME-file` and `NAME-open` lines begin, the first ended.
+ * IStorageFolder: CreateFileAsync is slot 7; IStorageFile: OpenAsync 8; IRandomAccessStream: CanRead 13,
+ * CanWrite 14. */
+static void *create_and_open(void *folder, const WCHAR *file_name, const char *name)
+{
+    char label[32];
+    void *operation = NULL, *file, *stream;
+    HSTRING string_name = string(file_name);
+    BYTE can_read = 0, can_write = 0;
+    HRESULT hr;
+
+    sprintf(label, "%s-file", name);
+    hr = SLOT(folder, 7, HSTRING_INT32_OBJECT_FN)(folder, string_name, 1 /* ReplaceExisting */, &operation);
+    pWindowsDeleteString(string_name);
+    if (!(file = result_of(label, hr, operation, 6, 8))) return NULL;
+    print_name(file);
+    printf("\n");
+    sprintf(label, "%s-open", name);
+    hr = SLOT(file, 8, INT32_OBJECT_FN)(file, 1 /* ReadWrite */, &operation);
+    release(file);
+    if (!(stream = result_of(label, hr, operation, 6, 8))) return NULL;
+    SLOT(stream, 13, GET_BYTE_FN)(stream, &can_read);
+    SLOT(stream, 14, GET_BYTE_FN)(stream, &can_write);
+    printf(" can-read=%u can-write=%u", can_read, can_write);
+    return stream;
+}
+
+/* Flushes an encoder and prints the size the stream then has, as a `NAME-flush` line. IBitmapEncoder: FlushAsync is
+ * slot 19; IRandomAccessStream: Size 6. */
+static BOOL flush_encoder(void *encoder, void *stream, const char *name)
+{
+    char label[32];
+    void *action = NULL;
+    UINT64 size = 0;
+    HRESULT hr;
+
+    sprintf(label, "%s-flush", name);
+    hr = SLOT(encoder, 19, GET_OBJECT_FN)(encoder, &action);
+    hr = action_result(label, hr, action);
+    SLOT(stream, 6, GET_UINT64_FN)(stream, &size);
+    printf(" bytes=%llu\n", (unsigned long long)size);
+    close_stream(stream);
+    return SUCCEEDED(hr) && size;
+}
+
+/* A file of the folder read back: its content type, and the image the decoder reads from it, its size, alpha mode
+ * and the colour of its centre, as a `read-NAME` line. IStorageFolder: GetFileAsync is slot 10;
+ * IRandomAccessStreamReference: OpenReadAsync 6; IContentTypeProvider: ContentType 6. */
+static void *read_back(void *decoder_statics, void *folder, const WCHAR *file_name, const char *name)
+{
+    void *operation = NULL, *file, *reference = NULL, *stream = NULL, *random = NULL, *provider = NULL, *decoder = NULL;
+    void *frame = NULL, *pixels = NULL;
+    UINT32 width = 0, height = 0, size = 0;
+    HSTRING string_name = string(file_name), content_type = NULL;
+    INT32 alpha = -1;
+    BYTE *data = NULL;
+    char label[32];
+    HRESULT hr;
+
+    sprintf(label, "saved-%s", name);
+    hr = SLOT(folder, 10, HSTRING_OBJECT_FN)(folder, string_name, &operation);
+    pWindowsDeleteString(string_name);
+    if (!(file = result_of(label, hr, operation, 6, 8))) return NULL;
+    print_name(file);
+    printf("\n");
+
+    sprintf(label, "read-%s", name);
+    if (FAILED(hr = query(file, &IID_IRandomAccessStreamReference, &reference)))
+    {
+        printf("%s hr=0x%08lx\n", label, (unsigned long)hr);
+        return file;
+    }
+    hr = SLOT(reference, 6, GET_OBJECT_FN)(reference, &operation);
+    if (!(stream = result_of(label, hr, operation, 6, 8))) goto done;
+    if (SUCCEEDED(query(stream, &IID_IContentTypeProvider, &provider)))
+        SLOT(provider, 6, GET_HSTRING_FN)(provider, &content_type);
+    printf(" content-type=%s", text(content_type));
+    if (SUCCEEDED(hr = query(stream, &IID_IRandomAccessStream, &random))
+            && SUCCEEDED(hr = SLOT(decoder_statics, 14, OBJECT_OBJECT_FN)(decoder_statics, random, &operation)))
+    {
+        HRESULT error = S_OK;
+        int status = wait_for(operation, 6, &error);
+
+        if (status == 1) hr = SLOT(operation, 8, GET_OBJECT_FN)(operation, &decoder);
+        else hr = status < 0 ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : error;
+        release(operation);
+    }
+    if (SUCCEEDED(hr) && decoder && SUCCEEDED(hr = query(decoder, &IID_IBitmapFrame, &frame)))
+    {
+        SLOT(frame, 9, GET_INT32_FN)(frame, &alpha);
+        SLOT(frame, 12, GET_UINT32_FN)(frame, &width);
+        SLOT(frame, 13, GET_UINT32_FN)(frame, &height);
+        if (SUCCEEDED(hr = SLOT(frame, 16, GET_OBJECT_FN)(frame, &operation)))
+        {
+            HRESULT error = S_OK;
+            int status = wait_for(operation, 6, &error);
+
+            if (status == 1) hr = SLOT(operation, 8, GET_OBJECT_FN)(operation, &pixels);
+            else hr = status < 0 ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : error;
+            release(operation);
+        }
+        if (SUCCEEDED(hr) && pixels) hr = SLOT(pixels, 6, DETACH_FN)(pixels, &size, &data);
+    }
+    printf(" decode-hr=0x%08lx size=%ux%u alpha=%d", (unsigned long)hr, width, height, alpha);
+    if (SUCCEEDED(hr) && data && size == width * height * 4)
+        print_pixel("centre", data, width * 4, width / 2, height / 2, FALSE);
+    printf("\n");
+
+done:
+    if (data) CoTaskMemFree(data);
+    pWindowsDeleteString(content_type);
+    release(pixels);
+    release(frame);
+    release(decoder);
+    release(random);
+    release(provider);
+    release(stream);
+    release(reference);
+    return file;
+}
+
+/* 6. The picture saved and read back; TRUE when every step passed. */
+static BOOL save_picture(void *decoder_statics, void *decoder, const BYTE *pixels, UINT32 width, UINT32 height)
+{
+    void *folder_statics = NULL, *temp = NULL, *folder = NULL, *encoder_statics = NULL, *stream = NULL, *encoder = NULL;
+    void *transform = NULL, *jpeg = NULL, *png = NULL, *copy = NULL, *item = NULL, *operation = NULL, *action = NULL;
+    void *gone = NULL;
+    WCHAR temp_path[MAX_PATH];
+    HSTRING path, name;
+    BOOL passed = FALSE;
+    GUID png_id;
+    HRESULT hr;
+
+    path = string(L"Windows.Storage.StorageFolder");
+    hr = pRoGetActivationFactory(path, &IID_IStorageFolderStatics, &folder_statics);
+    pWindowsDeleteString(path);
+    printf("storage-folder-statics hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+
+    /* IStorageFolderStatics: GetFolderFromPathAsync is slot 6. The temporary folder, as Windows names it, ends with a
+     * separator. */
+    GetTempPathW(MAX_PATH, temp_path);
+    path = string(temp_path);
+    hr = SLOT(folder_statics, 6, HSTRING_OBJECT_FN)(folder_statics, path, &operation);
+    pWindowsDeleteString(path);
+    if (!(temp = result_of("get-folder", hr, operation, 6, 8))) goto done;
+    printf("\n");
+
+    /* IStorageFolder: CreateFolderAsync is slot 9. */
+    name = string(L"videoprobe");
+    hr = SLOT(temp, 9, HSTRING_INT32_OBJECT_FN)(temp, name, 1 /* ReplaceExisting */, &operation);
+    pWindowsDeleteString(name);
+    if (!(folder = result_of("create-folder", hr, operation, 6, 8))) goto done;
+    print_name(folder);
+    printf("\n");
+
+    name = string(L"Windows.Graphics.Imaging.BitmapEncoder");
+    hr = pRoGetActivationFactory(name, &IID_IBitmapEncoderStatics, &encoder_statics);
+    pWindowsDeleteString(name);
+    printf("bitmap-encoder-statics hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+
+    /* The JPEG, transcoded from the decoder. IBitmapEncoderStatics: CreateForTranscodingAsync is slot 15. */
+    if (!(stream = create_and_open(folder, L"picture.jpg", "jpeg"))) goto done;
+    printf("\n");
+    hr = SLOT(encoder_statics, 15, OBJECT_OBJECT_OBJECT_FN)(encoder_statics, stream, decoder, &operation);
+    if (!(encoder = result_of("transcode", hr, operation, 6, 8))) goto done;
+    printf("\n");
+    if (!flush_encoder(encoder, stream, "jpeg")) goto done;
+    release(encoder);
+    encoder = NULL;
+    release(stream);
+    stream = NULL;
+
+    /* The PNG, from the pixels, at half the size. IBitmapEncoderStatics: PngEncoderId is slot 8, CreateAsync 13;
+     * IBitmapEncoder: BitmapTransform 15, SetPixelData 16; IBitmapTransform: put_ScaledWidth 7, put_ScaledHeight 9. */
+    if (!(stream = create_and_open(folder, L"picture.png", "png"))) goto done;
+    printf("\n");
+    SLOT(encoder_statics, 8, GET_GUID_FN)(encoder_statics, &png_id);
+    hr = SLOT(encoder_statics, 13, GUID_OBJECT_OBJECT_FN)(encoder_statics, png_id, stream, &operation);
+    if (!(encoder = result_of("create-encoder", hr, operation, 6, 8))) goto done;
+    if (SUCCEEDED(hr = SLOT(encoder, 15, GET_OBJECT_FN)(encoder, &transform))
+            && SUCCEEDED(hr = SLOT(transform, 7, PUT_UINT32_FN)(transform, width / 2))
+            && SUCCEEDED(hr = SLOT(transform, 9, PUT_UINT32_FN)(transform, height / 2)))
+        hr = SLOT(encoder, 16, SET_PIXEL_DATA_FN)(encoder, 87 /* Bgra8 */, 1 /* Straight */, width, height, 96.0, 96.0,
+                width * height * 4, pixels);
+    printf(" set-pixel-data-hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr) || !flush_encoder(encoder, stream, "png")) goto done;
+
+    /* Each read back. */
+    if (!(jpeg = read_back(decoder_statics, folder, L"picture.jpg", "jpeg"))) goto done;
+    if (!(png = read_back(decoder_statics, folder, L"picture.png", "png"))) goto done;
+
+    /* A copy, renamed. IStorageFile: CopyAsync with a name and an option is slot 12; IStorageItem: RenameAsync 7. */
+    name = string(L"copy.jpg");
+    hr = SLOT(jpeg, 12, OBJECT_HSTRING_INT32_OBJECT_FN)(jpeg, folder, name, 2 /* FailIfExists */, &operation);
+    pWindowsDeleteString(name);
+    if (!(copy = result_of("copy", hr, operation, 6, 8))) goto done;
+    print_name(copy);
+    printf("\n");
+    if (FAILED(hr = query(copy, &IID_IStorageItem, &item))) goto done;
+    name = string(L"renamed.jpg");
+    hr = SLOT(item, 7, HSTRING_INT32_OBJECT_FN)(item, name, 2 /* FailIfExists */, &action);
+    pWindowsDeleteString(name);
+    hr = action_result("rename", hr, action);
+    print_name(copy);
+    printf("\n");
+    if (FAILED(hr)) goto done;
+    release(item);
+    item = NULL;
+
+    /* The folder deleted, then looked for. IStorageItem: DeleteAsync with an option is slot 9; IStorageFolder:
+     * GetFolderAsync 11. */
+    if (FAILED(hr = query(folder, &IID_IStorageItem, &item))) goto done;
+    hr = SLOT(item, 9, INT32_OBJECT_FN)(item, 1 /* PermanentDelete */, &action);
+    hr = action_result("delete", hr, action);
+    printf("\n");
+    if (FAILED(hr)) goto done;
+    name = string(L"videoprobe");
+    hr = SLOT(temp, 11, HSTRING_OBJECT_FN)(temp, name, &operation);
+    pWindowsDeleteString(name);
+    if ((gone = result_of("gone", hr, operation, 6, 8)))
+    {
+        printf("\n");
+        goto done;
+    }
+    passed = TRUE;
+
+done:
+    release(gone);
+    release(item);
+    release(copy);
+    release(png);
+    release(jpeg);
+    release(transform);
+    release(encoder);
+    release(stream);
+    release(encoder_statics);
+    release(folder);
+    release(temp);
+    release(folder_statics);
+    return passed;
+}
+
 /* 5. The picture decoded as LINE asks next; TRUE when every step passed. */
 static BOOL decode_thumbnail(void *thumbnail)
 {
@@ -483,7 +784,7 @@ static BOOL decode_thumbnail(void *thumbnail)
     double dpi_x = 0, dpi_y = 0;
     BOOL passed = FALSE;
     HSTRING class_id;
-    BYTE *data = NULL;
+    BYTE *data = NULL, *kept = NULL;
     HRESULT hr;
 
     class_id = string(L"Windows.Graphics.Imaging.BitmapDecoder");
@@ -536,7 +837,8 @@ static BOOL decode_thumbnail(void *thumbnail)
     print_pixel("top", data, width * 4, width / 2, height / 16, FALSE);
     print_pixel("corner", data, width * 4, 0, 0, FALSE);
     printf("\n");
-    CoTaskMemFree(data);
+    /* Kept for the PNG of step 6. */
+    kept = data;
     data = NULL;
     release(pixels);
     pixels = NULL;
@@ -616,9 +918,13 @@ static BOOL decode_thumbnail(void *thumbnail)
     release(wrapper);
     if (!(foreign = result_of("foreign-stream", hr, operation, 6, 8))) goto done;
     if (!frame_size(foreign, &other_width, &other_height)) goto done;
+
+    /* 6. The picture saved. */
+    if (!save_picture(statics, decoder, kept, width, height)) goto done;
     passed = TRUE;
 
 done:
+    if (kept) CoTaskMemFree(kept);
     if (data) CoTaskMemFree(data);
     release(foreign);
     release(access);
