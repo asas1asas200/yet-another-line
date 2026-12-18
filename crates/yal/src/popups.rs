@@ -58,6 +58,25 @@
 //! does well before it maps it, and again whenever Wine sets the window's types anew or the window
 //! grows into the rule; the window's own types stay first. A window there as the watch begins has
 //! the type added then, which counts from its next map.
+//!
+//! On sway and i3, while its owner asks, it also keeps the application's windows out of the full
+//! screen Wine puts a window in when it covers its whole monitor (ticket 48), which hides every
+//! other window of its workspace, a chat popped out into a window of its own and a call's Popup
+//! among them. i3 gives a window without a caption, which asks for no decorations, no frame, and
+//! tiles it alone on a workspace over its whole output; sway gives it a title bar, but tells every
+//! X window it tiles that it is maximized, and Wine maximizes a window without a caption over the
+//! whole monitor. The watch has the compositor give each main window of the application's, as the
+//! App profile tells them, that it shows without a frame a frame of a pixel as the window maps, and
+//! again when Wine sets the window's motif hints anew, from which i3 takes its frame anew: at once,
+//! and once more as the compositor resizes the window or a moment after. As a window maps, the
+//! compositor takes it before the watch can frame it, and Wine may put it in full screen meanwhile,
+//! as it does every time on sway: a full screen that comes before the window shows in the
+//! compositor's tree, or within two seconds after, the watch takes back, once a map. A window full
+//! screen as it maps, as the application asked before it showed it, is left so, and so is one that
+//! turns full screen later, as a video player's does. A window there as the watch begins is framed
+//! then, and left in full screen if it is. Dialogs, which both float, a call's windows, which the
+//! profile floats, and Shadow windows, even one Wine has the window manager manage, are left as
+//! they are.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -75,6 +94,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use crate::compositor::Compositor;
 use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
 
@@ -85,6 +105,23 @@ pub const SHADOWS_SETTING: &str = "shadows.hide";
 /// again: a menu that opens growing grows at once, while a window that grows later may have been
 /// hidden by the application meanwhile, which X does not tell of a window already unmapped.
 const OPENING: Duration = Duration::from_secs(2);
+
+/// How long after a window that maps first shows in the compositor's tree a turn to full screen is
+/// taken for Wine's answer to the compositor's taking the window, which the watch takes back.
+const FRAMING: Duration = Duration::from_secs(2);
+
+/// How soon after Wine set a window's motif hints anew the watch looks at its frame, when the
+/// compositor has not resized the window by then: i3 takes the frame from the hints as it reads
+/// them, and sway keeps it.
+const REFRAME: Duration = Duration::from_millis(300);
+
+/// How long the watch asks the compositor nothing more about frames after a question it did not
+/// answer.
+const FRAME_QUIET: Duration = Duration::from_secs(10);
+
+/// How many times the watch looks again, `REFRAME` apart, for a mapped window the compositor does
+/// not hold yet and has not resized: sway takes an X window a moment after X maps it.
+const FRAME_LOOKS: u8 = 10;
 
 /// How long the watch's thread waits for the display between looks at whether it is to stop.
 const TICK: Timespec = Timespec {
@@ -119,6 +156,10 @@ pub struct Options {
     /// Whether to have each managed window of the application's that the App profile floats float
     /// at the size and place the application gives it, as sway and i3 would tile it.
     pub float: bool,
+    /// The compositor to have frame each main window of the application's, as the App profile
+    /// tells them, that it shows without a frame, and take back the full screen Wine puts such a
+    /// window in as it maps, as sway and i3 let it cover its monitor; `None` for none.
+    pub frame: Option<Compositor>,
 }
 
 impl std::fmt::Debug for Options {
@@ -131,6 +172,7 @@ impl std::fmt::Debug for Options {
             .field("hide_shadows", &self.hide_shadows)
             .field("hide_minimized", &self.hide_minimized)
             .field("float", &self.float)
+            .field("frame", &self.frame)
             .finish_non_exhaustive()
     }
 }
@@ -185,6 +227,9 @@ impl Watch {
         let protocols = atom(b"WM_PROTOCOLS")?;
         let delete = atom(b"WM_DELETE_WINDOW")?;
         let client_list = atom(b"_NET_CLIENT_LIST")?;
+        let motif = atom(b"_MOTIF_WM_HINTS")?;
+        let net_wm_state = atom(b"_NET_WM_STATE")?;
+        let full_screen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
         let stopping = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -201,6 +246,9 @@ impl Watch {
                     protocols,
                     delete,
                     client_list,
+                    motif,
+                    net_wm_state,
+                    full_screen,
                     options,
                     hidden: HashSet::new(),
                     hidden_owned: HashSet::new(),
@@ -212,6 +260,8 @@ impl Watch {
                     awaiting: HashSet::new(),
                     floating: HashSet::new(),
                     floated: HashSet::new(),
+                    frames: HashMap::new(),
+                    frame_quiet: None,
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -284,6 +334,12 @@ struct Watching {
     delete: u32,
     /// `_NET_CLIENT_LIST`.
     client_list: u32,
+    /// `_MOTIF_WM_HINTS`.
+    motif: u32,
+    /// `_NET_WM_STATE`.
+    net_wm_state: u32,
+    /// `_NET_WM_STATE_FULLSCREEN`.
+    full_screen: u32,
     options: Options,
     /// The Popups it hid, while they last.
     hidden: HashSet<Window>,
@@ -311,6 +367,89 @@ struct Watching {
     floating: HashSet<Window>,
     /// Of those, the ones it gave the utility type at its last look.
     floated: HashSet<Window>,
+    /// The managed windows it keeps framed: those not yet known to be of another program, while
+    /// they last.
+    frames: HashMap<Window, Frame>,
+    /// Until when it asks the compositor nothing about frames, after a question it did not answer.
+    frame_quiet: Option<Instant>,
+}
+
+/// A managed window the watch keeps framed. As it maps, the compositor takes it before the watch
+/// can frame it: i3 over its whole output without a frame where it is alone, and sway, which tells
+/// a window it tiles that it is maximized, has Wine maximize a window without a caption over the
+/// whole monitor. Either way Wine puts it in full screen, which the watch takes back until shortly
+/// after the window first shows held. When Wine sets its motif hints anew, from which i3 takes its
+/// frame anew, the watch frames it again; a full screen that comes then, past that while, it leaves
+/// alone: it may be the application's own, as a window that changes its styles to go full screen
+/// has Wine set its hints anew.
+#[derive(Debug, Default)]
+struct Frame {
+    /// Whether it is mapped, as the watch last heard.
+    mapped: bool,
+    /// Whether the compositor holds it with a frame, as the watch last saw or gave it: not from
+    /// its map, nor from Wine's setting its motif hints anew, until the watch looks.
+    framed: bool,
+    /// Whether the frame it holds is the one the watch gave it since it mapped.
+    given: bool,
+    /// Whether it is full screen, as the watch last heard.
+    full: bool,
+    /// Whether it was full screen as it mapped: as the application asked, which the watch leaves.
+    was_full: bool,
+    /// Until when a turn to full screen is taken back.
+    taking_back: TakingBack,
+    /// Whether the watch took a full screen back since it mapped: once, as a frame that does not
+    /// keep the window from covering its output, such as one a compositor hides on a window
+    /// alone, would have Wine ask again at once.
+    taken_back: bool,
+    /// When to look at its frame again: a while after Wine set its motif hints anew, whatever
+    /// looks came between, and while the compositor does not hold it yet.
+    look_at: Option<Instant>,
+    /// How many times the watch looked for it in the compositor's tree in vain since it mapped.
+    missed: u8,
+}
+
+/// Until when the watch takes back a full screen a window turns to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum TakingBack {
+    /// Not since it mapped, or never: it is not mapped.
+    #[default]
+    Over,
+    /// From its map until it first shows held.
+    UntilHeld,
+    /// Until then, once it showed held.
+    Until(Instant),
+}
+
+impl Frame {
+    /// The frame of a window that maps, or is mapped as the watch begins, full screen or not.
+    fn mapped(full: bool) -> Self {
+        Self {
+            mapped: true,
+            full,
+            was_full: full,
+            taking_back: TakingBack::UntilHeld,
+            ..Self::default()
+        }
+    }
+
+    /// The frame of a window that is not mapped, full screen as it was or not.
+    fn unmapped(full: bool) -> Self {
+        Self {
+            full,
+            ..Self::default()
+        }
+    }
+
+    /// Whether a full screen it has at `now` is to be taken back: one that came since it mapped,
+    /// before it showed held or shortly after it first did, and once.
+    fn exposed(&self, now: Instant) -> bool {
+        let taking_back = match self.taking_back {
+            TakingBack::Over => false,
+            TakingBack::UntilHeld => true,
+            TakingBack::Until(until) => now < until,
+        };
+        self.mapped && taking_back && !self.was_full && !self.taken_back
+    }
 }
 
 /// A Shadow window the watch hid: what it showed of itself then, and when.
@@ -346,6 +485,7 @@ impl Watching {
         self.hide_shadows_there();
         self.follow_managed_there();
         self.float_those_there();
+        self.frame_those_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.conn.poll_for_event() {
@@ -357,6 +497,7 @@ impl Watching {
             if !self.options.hide.load(Ordering::SeqCst) {
                 self.show_hidden();
             }
+            self.look_at_frames_due();
             if self.conn.flush().is_err() {
                 return;
             }
@@ -366,6 +507,9 @@ impl Watching {
     }
 
     fn handle(&mut self, event: &Event) {
+        if self.options.frame.is_some() {
+            self.frame_event(event);
+        }
         // Before the duties below, which a window followed for both shares an event with.
         match event {
             Event::PropertyNotify(ev)
@@ -608,10 +752,11 @@ impl Watching {
         if self.followed.contains(&window)
             || self.managed.contains(&window)
             || self.floating.contains(&window)
+            || self.frames.contains_key(&window)
         {
             mask |= EventMask::PROPERTY_CHANGE;
         }
-        if self.managed.contains(&window) {
+        if self.managed.contains(&window) || self.frames.contains_key(&window) {
             mask |= EventMask::STRUCTURE_NOTIFY;
         }
         self.conn
@@ -760,6 +905,272 @@ impl Watching {
                 self.follow_float(window);
             }
         }
+    }
+
+    /// What the frame duty makes of `event`: a managed window made at the top level is followed,
+    /// framed as it maps and when Wine sets its motif hints anew, and a full screen it turns to as
+    /// it maps is taken back.
+    fn frame_event(&mut self, event: &Event) {
+        match event {
+            Event::CreateNotify(ev) if ev.parent == self.root && !ev.override_redirect => {
+                self.frames.insert(ev.window, Frame::default());
+                if !self.listen(ev.window) {
+                    self.frames.remove(&ev.window);
+                }
+            }
+            // Heard from the window itself, wherever the window manager put it.
+            Event::MapNotify(ev)
+                if ev.event == ev.window && self.frames.contains_key(&ev.window) =>
+            {
+                self.frame_mapped(ev.window);
+            }
+            Event::UnmapNotify(ev) if ev.event == ev.window => {
+                if let Some(frame) = self.frames.get_mut(&ev.window) {
+                    *frame = Frame::unmapped(frame.full);
+                }
+            }
+            // The compositor took it, or resized it as it took its frame away: looked at while it
+            // has none, and until the look after Wine set its motif hints anew, as one before i3
+            // read them would see the frame i3 is about to take away.
+            Event::ConfigureNotify(ev) if ev.event == ev.window => {
+                if self
+                    .frames
+                    .get(&ev.window)
+                    .is_some_and(|frame| frame.mapped && (!frame.framed || frame.look_at.is_some()))
+                {
+                    self.look_at_frame(ev.window);
+                }
+            }
+            Event::PropertyNotify(ev) if ev.atom == self.motif => {
+                self.hints_set(ev.window);
+            }
+            Event::PropertyNotify(ev) if ev.atom == self.net_wm_state => {
+                self.full_screen_changed(ev.window);
+            }
+            Event::DestroyNotify(ev) => {
+                self.frames.remove(&ev.window);
+            }
+            _ => {}
+        }
+    }
+
+    /// Wine set the motif hints of a window it keeps framed anew. i3 takes the frame of a window
+    /// from them anew, which for a window the watch framed is none: the watch frames it again at
+    /// once, which comes too early when i3 has not read them yet, and looks again as the
+    /// compositor resizes it, or a while after.
+    fn hints_set(&mut self, window: Window) {
+        let Some(frame) = self.frames.get_mut(&window).filter(|f| f.mapped) else {
+            return;
+        };
+        frame.framed = false;
+        frame.look_at = Some(Instant::now() + REFRAME);
+        let given = frame.given;
+        let quiet = self.frame_quiet.is_some_and(|until| Instant::now() < until);
+        if let (true, false, Some(compositor)) = (given, quiet, &self.options.frame) {
+            let _ = compositor.frame(window, true, false);
+        }
+    }
+
+    /// A window it keeps framed mapped: one of another program's is let go; the application's is
+    /// framed, and whether it is full screen as it maps is noted.
+    fn frame_mapped(&mut self, window: Window) {
+        let ours = self
+            .facts(window)
+            .and_then(|facts| facts.pid)
+            .is_some_and(|pid| (self.options.accept)(pid));
+        if !ours {
+            self.frames.remove(&window);
+            let _ = self.listen(window);
+            let _ = self.conn.flush();
+            return;
+        }
+        let full = self.is_full_screen(window);
+        if let Some(frame) = self.frames.get_mut(&window) {
+            *frame = Frame::mapped(full);
+        }
+        self.look_at_frame(window);
+    }
+
+    /// A window it keeps framed may have turned full screen: one that did since it mapped, before
+    /// it showed held or shortly after, has its full screen taken back.
+    fn full_screen_changed(&mut self, window: Window) {
+        // Not before it maps, as the float duty races the window manager then: its map tells.
+        if !self.frames.get(&window).is_some_and(|frame| frame.mapped) {
+            return;
+        }
+        let full = self.is_full_screen(window);
+        let Some(frame) = self.frames.get_mut(&window) else {
+            return;
+        };
+        let turned = full && !frame.full;
+        frame.full = full;
+        if turned && frame.exposed(Instant::now()) {
+            self.look_at_frame(window);
+        }
+    }
+
+    /// Whether `window`, a managed window of the application's, is a main window as the App profile
+    /// tells: owned by no window and not thin, which the compositor tiles and which may cover its
+    /// output. A dialog floats, as a call's window the profile floats does, and a Shadow window,
+    /// even one Wine has the window manager manage, is no business of the frame duty's.
+    fn is_main(&self, window: Window) -> bool {
+        let Some(facts) = self.facts(window) else {
+            return false;
+        };
+        let seen = WindowFacts {
+            override_redirect: false,
+            transient: facts.owner.is_some(),
+            width: facts.width,
+            height: facts.height,
+            image: facts.pid.and_then(procs::image),
+        };
+        self.options.profile.classify(&seen) == WindowClass::Main
+    }
+
+    /// Whether the window manager shows `window` full screen, by its `_NET_WM_STATE`.
+    fn is_full_screen(&self, window: Window) -> bool {
+        self.conn
+            .get_property(false, window, self.net_wm_state, AtomEnum::ATOM, 0, 32)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| Some(r.value32()?.any(|atom| atom == self.full_screen)))
+            .unwrap_or(false)
+    }
+
+    /// Asks the compositor how it holds `window`, a mapped window it keeps framed, when it is a
+    /// main window, and has it give the window a frame when it shows it without one, and take
+    /// back a full screen the window turned to since it mapped, before it showed held or shortly
+    /// after. A window the compositor does not hold yet is looked at again as the compositor
+    /// resizes it, and a few times a while apart.
+    fn look_at_frame(&mut self, window: Window) {
+        let now = Instant::now();
+        if self.frame_quiet.is_some_and(|until| now < until) {
+            return;
+        }
+        if !self.frames.get(&window).is_some_and(|frame| frame.mapped) || !self.is_main(window) {
+            return;
+        }
+        let (Some(compositor), Some(frame)) = (&self.options.frame, self.frames.get(&window))
+        else {
+            return;
+        };
+        let held = match compositor.framing(window) {
+            Ok(Some(held)) => held,
+            Ok(None) => {
+                if let Some(frame) = self.frames.get_mut(&window)
+                    && frame.missed < FRAME_LOOKS
+                {
+                    frame.missed += 1;
+                    frame.look_at = Some(now + REFRAME);
+                }
+                return;
+            }
+            Err(_) => {
+                self.frame_quiet = Some(now + FRAME_QUIET);
+                return;
+            }
+        };
+        let take_back = held.full_screen && frame.exposed(now);
+        // A frame of the compositor's own, such as sway's title bar, stays.
+        if compositor.frame(window, !held.framed, take_back).is_err() {
+            self.frame_quiet = Some(now + FRAME_QUIET);
+            return;
+        }
+        if let Some(frame) = self.frames.get_mut(&window) {
+            if frame.taking_back == TakingBack::UntilHeld {
+                frame.taking_back = TakingBack::Until(now + FRAMING);
+            }
+            frame.framed = true;
+            frame.given |= !held.framed;
+            frame.taken_back |= take_back;
+        }
+    }
+
+    /// Looks at the frames of the windows whose motif hints Wine set anew a while ago, and that the
+    /// compositor has not resized since.
+    fn look_at_frames_due(&mut self) {
+        let now = Instant::now();
+        let due: Vec<Window> = self
+            .frames
+            .iter()
+            .filter(|(_, frame)| frame.look_at.is_some_and(|at| at <= now))
+            .map(|(window, _)| *window)
+            .collect();
+        for window in due {
+            if let Some(frame) = self.frames.get_mut(&window) {
+                frame.look_at = None;
+            }
+            self.look_at_frame(window);
+        }
+    }
+
+    /// Follows the application's managed windows at the top level and those the window manager
+    /// lists as its clients as the watch begins, as when a Supervisor started again takes the
+    /// Session over: one that is mapped is framed, and left in full screen if it is.
+    fn frame_those_there(&mut self) {
+        if self.options.frame.is_none() {
+            return;
+        }
+        for window in self.windows_there() {
+            let attributes = self
+                .conn
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|c| c.reply().ok());
+            let Some(attributes) = attributes.filter(|a| !a.override_redirect) else {
+                continue;
+            };
+            let ours = self
+                .facts(window)
+                .and_then(|facts| facts.pid)
+                .is_some_and(|pid| (self.options.accept)(pid));
+            if !ours {
+                continue;
+            }
+            let full = self.is_full_screen(window);
+            let frame = if attributes.map_state == MapState::UNMAPPED {
+                Frame::unmapped(full)
+            } else {
+                Frame::mapped(full)
+            };
+            self.frames.insert(window, frame);
+            if !self.listen(window) {
+                self.frames.remove(&window);
+                continue;
+            }
+            self.look_at_frame(window);
+        }
+    }
+
+    /// The windows at the top level and those the window manager lists as its clients, which
+    /// may sit in its frames.
+    fn windows_there(&self) -> Vec<Window> {
+        let tree = self
+            .conn
+            .query_tree(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let clients = self
+            .conn
+            .get_property(
+                false,
+                self.root,
+                self.client_list,
+                AtomEnum::WINDOW,
+                0,
+                4096,
+            )
+            .ok()
+            .and_then(|c| c.reply().ok());
+        let mut windows: Vec<Window> = tree.map(|t| t.children).unwrap_or_default();
+        windows.extend(
+            clients
+                .and_then(|r| Some(r.value32()?.collect::<Vec<_>>()))
+                .unwrap_or_default(),
+        );
+        windows.sort_unstable();
+        windows.dedup();
+        windows
     }
 
     /// Follows `window`, made at the top level, as a window the window manager may manage: its own
@@ -1114,5 +1525,45 @@ mod tests {
         assert!(!state_normal(&[3, 0]));
         assert!(!state_normal(&[0, 0]));
         assert!(!state_normal(&[]));
+    }
+
+    #[test]
+    fn a_full_screen_is_taken_back_only_after_a_map_and_once() {
+        let now = Instant::now();
+        // Mapped, not full screen as it did: until it shows held.
+        let mapped = Frame::mapped(false);
+        assert!(mapped.exposed(now));
+        // Shown held, framed by the watch or by the compositor itself: for a while after, also
+        // while the watch frames it again after Wine set its motif hints anew.
+        let held = Frame {
+            framed: true,
+            taking_back: TakingBack::Until(now + FRAMING),
+            ..Frame::mapped(false)
+        };
+        assert!(held.exposed(now));
+        assert!(
+            Frame {
+                framed: false,
+                ..held
+            }
+            .exposed(now)
+        );
+        assert!(!held.exposed(now + FRAMING));
+        // After that, not even while it has no frame.
+        let later = Frame {
+            framed: false,
+            ..held
+        };
+        assert!(!later.exposed(now + FRAMING));
+        // Full screen as it mapped, as the application asked.
+        assert!(!Frame::mapped(true).exposed(now));
+        // Once.
+        let taken = Frame {
+            taken_back: true,
+            ..Frame::mapped(false)
+        };
+        assert!(!taken.exposed(now));
+        // Not while unmapped.
+        assert!(!Frame::unmapped(false).exposed(now));
     }
 }

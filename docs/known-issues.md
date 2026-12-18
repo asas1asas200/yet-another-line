@@ -55,25 +55,34 @@ boxes. Download Noto Emoji from the Display tab of the Launcher window, or with
 such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font shows them.
 (Ticket 23; `docs/fonts.md`.)
 
-## Windows stay under a full-screen main window on sway and i3
+## Windows under a full-screen main window on sway and i3
 
-On sway and i3, the windows of a call, such as LINE's Popup for a call coming in, float above the
-main window (`docs/session.md`), but not above a main window in full-screen mode: neither shows a
-floating window above a full-screen window it does not belong to, and a call's windows belong to
-none of LINE's. The same holds for a chat popped out into a window of its own, which the
-compositor tiles behind the main window, and for Wine's file browser, which LINE's "Open folder"
-opens: neither showed (ticket 48). Wine puts a window that covers its whole monitor in full-screen mode, as LINE's
-main window does when the compositor tiles it alone on an output with no bar and no gaps. Seen
-with LINE 26.7.0.4043 in an i3 Bench: with the main window tiled over the whole output the Popup
-did not show, floating or not; with i3's outer gaps of 12 pixels the main window stayed tiled, the
-Popup floated at the bottom right, and the call was answered from it.
+Wine puts a window that covers its whole monitor in full screen, and on sway and i3 a full-screen
+window hides every other window of its workspace, floating ones included: seen with LINE 26.7.0.4043
+in an i3 Bench, its main window hid a call's Popup, a chat popped out into a window of its own and
+Wine's file browser. LINE's main window has no caption. i3 gives it no frame and tiles it alone on
+an output without a bar or gaps over the whole output; sway gives such a window a title bar, but
+tells every window it tiles that it is maximized, and Wine maximizes a window without a caption over
+the whole monitor (seen with the Stand-in). With the Compositor rules on, yal gives such a window a
+frame of a pixel and takes back the full screen Wine puts it in as it maps (`docs/session.md`,
+ticket 48). What remains:
 
-What to do: keep a bar, or gaps, on the output the main window tiles on, so that it does not cover
-the whole monitor (i3: `gaps outer 12`); or give LINE's windows a frame of one pixel, which keeps
-them from covering it as well (i3: `for_window [class="^line\.exe$"] border pixel 1`, tried with
-LINE: the main window stayed out of full-screen mode and a popped-out chat showed beside it; sway
-takes the same command, not tried); or answer from the chat with the caller, and keep chats in the
-main window (LINE's "Show here"). (Tickets 44 and 48.)
+- With the rules off, the main window goes full screen as it maps: on i3 where its output has no bar
+  and no gaps, on sway every time. What to do: switch the rules on. On i3, a bar or gaps on that
+  output keep it out of full screen too (i3: `gaps outer 12`, tried with LINE and the Stand-in); a
+  frame from i3's configuration (`for_window [class="^line\.exe$"] border pixel 1`) keeps it out
+  only until the application opens a dialog, after which i3 takes the window's frame away (tried
+  with the Stand-in). On sway neither gaps nor a frame from its configuration help: sway still tells
+  the window that it is maximized (tried with the Stand-in).
+- A compositor that hides the frame of a window alone on its workspace (i3's `hide_edge_borders
+  smart`, sway's `smart_borders on`) has the main window cover its output again as soon as it is
+  alone, and Wine puts it in full screen (tried with the Stand-in). What to do: switch that setting
+  off.
+- On i3, a dialog of the application's has Wine set the main window's motif hints anew, from which
+  i3 takes the window's frame away; yal gives it back at once, but a full screen Wine asks for in
+  that moment it leaves, as it cannot tell it from one the application asks for. No Bench has shown
+  it. What to do: i3's full-screen key (`fullscreen toggle`) takes the window out, and the frame
+  keeps it out after.
 
 ## A `:Zone.Identifier` file beside each file LINE saves
 
@@ -88,8 +97,8 @@ What to do: delete the `:Zone.Identifier` files; they hold nothing but the mark.
 ## "Open folder" does not open the Host's file manager
 
 Under a file it saved, LINE offers "Open folder", which opens Wine's own file browser rather than
-the Host's file manager, and on sway and i3 that browser stays under a full-screen main window
-(above). yal hands the Host only web links (`docs/handoff.md`).
+the Host's file manager, and on sway and i3 with the Compositor rules off that browser stays under a
+full-screen main window (above). yal hands the Host only web links (`docs/handoff.md`).
 
 What to do: open the folder from the Host's file manager: LINE saves into Downloads, or the folder
 chosen with "Save as". (Ticket 47.)
