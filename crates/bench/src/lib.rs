@@ -32,6 +32,7 @@ use serde_json::Value;
 
 use error::err;
 pub use error::{Error, Result};
+use fakes::file_manager::FileManager;
 use fakes::http::{HttpServer, Trouble};
 use fakes::notifications::Notifications;
 use fakes::opener::Opened;
@@ -138,16 +139,20 @@ pub enum Fake {
     Opener,
     /// A local HTTP server for downloads.
     Http,
+    /// A file manager on the session bus (`org.freedesktop.FileManager1`) that records the folders
+    /// and items it is asked to show.
+    FileManager,
 }
 
 impl Fake {
     /// Every fake.
-    pub const ALL: [Fake; 5] = [
+    pub const ALL: [Fake; 6] = [
         Fake::Notifications,
         Fake::Sni,
         Fake::XEmbed,
         Fake::Opener,
         Fake::Http,
+        Fake::FileManager,
     ];
 
     /// The fake's name on the command line and in the recording directory.
@@ -158,6 +163,7 @@ impl Fake {
             Fake::XEmbed => "xembed",
             Fake::Opener => "opener",
             Fake::Http => "http",
+            Fake::FileManager => "file-manager",
         }
     }
 
@@ -330,6 +336,7 @@ pub struct Bench {
     sni: Option<SniHost>,
     xembed: Option<XEmbedTray>,
     http: Option<HttpServer>,
+    file_manager: Option<FileManager>,
     /// Held while the Bench lives; a Bench whose lock is free was left by a process that ended.
     lock: Option<fs::File>,
     stopped: bool,
@@ -573,6 +580,7 @@ impl Bench {
             sni: None,
             xembed: None,
             http: None,
+            file_manager: None,
             lock: None,
             stopped: false,
         };
@@ -1304,6 +1312,9 @@ impl Bench {
                     self.set_env(MIRROR_VAR, server.url());
                     self.http = Some(server);
                 }
+                Fake::FileManager => {
+                    self.file_manager = Some(FileManager::start(&self.bus, recorder()?)?);
+                }
             }
         }
         Ok(())
@@ -1721,6 +1732,7 @@ impl Bench {
         stopped.extend(self.stop_members(&inside));
         // Then the fakes, which talk to the bus and the display.
         drop(self.notifications.take());
+        drop(self.file_manager.take());
         if let Some(s) = self.sni.take() {
             s.stop();
         }

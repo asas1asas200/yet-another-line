@@ -577,6 +577,61 @@ fn the_xembed_tray_records_no_window_that_went_at_once_as_docked() {
 }
 
 #[test]
+fn the_file_manager_fake_records_what_it_is_asked_to_show() {
+    let bench = start(&Options::new(Kind::X11).only(&[Fake::FileManager]));
+    let call = |method: &str, uri: &str| {
+        run(
+            &bench,
+            "busctl",
+            &[
+                "--user",
+                "call",
+                "org.freedesktop.FileManager1",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1",
+                method,
+                "ass",
+                "1",
+                uri,
+                "probe-startup",
+            ],
+        )
+    };
+    let item = "file:///home/someone/Downloads/photo%201.jpg";
+    let (code, text) = call("ShowItems", item);
+    assert_eq!(code, 0, "{text}");
+    let (code, text) = call("ShowFolders", "file:///home/someone/Downloads");
+    assert_eq!(code, 0, "{text}");
+    let recorded = bench.recorded(Fake::FileManager);
+    assert_eq!(recorded.len(), 2, "{recorded:?}");
+    assert_eq!(recorded[0]["method"], "ShowItems");
+    assert_eq!(recorded[0]["uris"], serde_json::json!([item]));
+    assert_eq!(recorded[0]["startup_id"], "probe-startup");
+    assert_eq!(recorded[1]["method"], "ShowFolders");
+    bench.stop().unwrap();
+
+    // Switched off, the name is nobody's.
+    let off = start(&Options::new(Kind::X11).only(&[]));
+    let (code, _) = run(
+        &off,
+        "busctl",
+        &[
+            "--user",
+            "call",
+            "org.freedesktop.FileManager1",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1",
+            "ShowFolders",
+            "ass",
+            "0",
+            "",
+        ],
+    );
+    assert_ne!(code, 0);
+    off.stop().unwrap();
+}
+
+#[test]
 fn the_opener_fake_records_arguments_and_environment() {
     let bench = start(&Options::new(Kind::X11).only(&[Fake::Opener]));
     let url = "https://example.org/a b?q=\"x\"&lang=\u{65e5}\u{672c}";
