@@ -755,3 +755,27 @@ for (const language of LANGUAGES) {
     })
   })
 }
+
+test.describe('the guide and the settings', () => {
+  test("settings opened before a first install's guide shows stay open over it", async ({
+    page,
+  }) => {
+    // The guide's place read slowly, as on a busy computer: the settings open first.
+    await open(page, {
+      status: [NOT_INSTALLED],
+      responses: responses('welcome', {
+        'config get guide.step': { script: [{ hold: 'step' }, { out: stepLine('welcome') }] },
+      }),
+    })
+    await reached(page, 'step')
+    await page.getByTestId('open-settings').click()
+    await expect(page.getByTestId('settings')).toBeVisible()
+    await release(page, 'step')
+    await onPage(page, 'welcome')
+    await expect(page.getByTestId('settings')).toBeVisible()
+    // Closed, they leave the guide.
+    await page.getByTestId('settings-close').click()
+    await expect(page.getByTestId('settings')).toBeHidden()
+    await expect(guide(page)).toBeVisible()
+  })
+})

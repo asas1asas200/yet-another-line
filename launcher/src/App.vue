@@ -75,11 +75,13 @@ watch(
     shown.decide(yaLine.status)
   },
 )
-// The guide run again from the settings takes the window: the settings close.
+// The guide run again from the settings takes the window: the settings close. A first install's
+// guide shows once it has read its place, which takes a moment on a busy computer: settings opened
+// before that stay open, the guide behind them.
 watch(
   () => guide.value?.state.shown,
   (shown) => {
-    if (shown) settingsOpen.value = false
+    if (shown && guide.value?.state.mode === 'again') settingsOpen.value = false
   },
 )
 
