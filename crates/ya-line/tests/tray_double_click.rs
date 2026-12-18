@@ -10,6 +10,7 @@
 //! docks the icon nowhere until the Supervisor is asked to show the application: its Tray bridge
 //! then keeps the icon, and a double click on it shows the application from then on.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
 
@@ -57,7 +58,7 @@ fn no_tray(kind: Kind) -> Options {
 /// Starts the Stand-in in its double-click mode under a Supervisor, in a Bench made from
 /// `options`, and opens the Bench's display.
 fn started(options: &Options) -> (Fixture, Display) {
-    let f = Fixture::with_options(options);
+    let f = Fixture::prepared_with_options(options);
     let mut start = f.bench.command(common::ya_line_binary());
     start
         .args(["start"])
@@ -125,7 +126,7 @@ fn kept_icon_shows(options: &Options) {
 }
 
 fn double_click_shows(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     let mut start = f.bench.command(common::ya_line_binary());
     start
         .args(["start"])

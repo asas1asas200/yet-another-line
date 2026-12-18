@@ -31,6 +31,7 @@
 //! A click that sway routes itself, as a user's pointer's would be, is not tried: the test's
 //! clicks reach X alone. What sway shows at the band stands in for it.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
 mod common;
@@ -401,7 +402,7 @@ fn lay_out(f: &Fixture) -> (u32, Beneath) {
 }
 
 fn exercise(kind: Kind) {
-    let f = Fixture::with_options(&Options::new(kind).compositor(&[FLOAT]));
+    let f = Fixture::prepared_with_options(&Options::new(kind).compositor(&[FLOAT]));
 
     // Hidden, the default.
     let maps = Maps::start(&f.bench);
@@ -695,7 +696,7 @@ fn shadow_windows_in_a_sway_bench() {
 /// are hidden as they show, and the Popup they lay around shows. As X shows it: what the desktop's
 /// compositor makes of the screen is no X window's, so no pixel of it is asked.
 fn shadow_windows_stay_hidden(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     let maps = Maps::start(&f.bench);
     f.succeed(&["start"]);
     f.main_until("shown");

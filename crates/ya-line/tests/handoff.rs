@@ -15,6 +15,7 @@
 //! - Doctor's opener check passes with the opener on `PATH`, and warns, with its remedy, without.
 //!
 //! The same from the built AppImage is in `launcher/src-tauri/tests/appimage.rs`.
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
 mod common;
@@ -108,7 +109,7 @@ fn run_handler(f: &Fixture, link: &str) -> std::process::ExitStatus {
 
 #[test]
 fn links_reach_the_hosts_opener_in_the_launch_environment_and_only_web_links() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     assert_eq!(doctor_result(&f, "host/opener"), "passed");
     let launch = start(&f);
 

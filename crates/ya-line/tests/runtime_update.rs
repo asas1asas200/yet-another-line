@@ -15,8 +15,9 @@
 //!   Prefix brought back to its Wine.
 //!
 //! Its Runtimes are its own, links into the store every run shares, as every Session test's are:
-//! an update removes the Runtimes ya-line no longer keeps, which unlinks them only. Needs the built
-//! Stand-in and the pinned Runtime's archive.
+//! an update removes the Runtimes ya-line no longer keeps, which unlinks them only. The Stand-in
+//! comes installed, from the prepared Environment (`docs/checks.md`). Needs the built Stand-in and
+//! the pinned Runtime's archive.
 
 mod common;
 
@@ -223,7 +224,7 @@ fn assert_tidy(f: &Fixture, when: &str) {
 
 #[test]
 fn an_update_and_a_rollback_with_the_stand_in_running() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     let home = user_dirs(&f);
     let pinned = List::built_in().recommended;
 

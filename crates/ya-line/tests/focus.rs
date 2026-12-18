@@ -7,7 +7,8 @@
 //! same with ya-line's Compositor rules.
 //!
 //! Runs in a desktop image: `scripts/check-desktop-suites DESKTOP`, as the Bench kinds of a
-//! desktop's own come with a desktop installation, not with the check container. Needs what
+//! desktop's own come with a desktop installation, not with the check container. The Stand-in
+//! comes installed, from the prepared Environment (`docs/checks.md`). Needs what
 //! `crates/ya-line/tests/stand_in.rs` needs.
 
 mod common;
@@ -60,7 +61,7 @@ fn managed(conn: &RustConnection, root: Window) -> Vec<Window> {
 }
 
 fn popups_take_no_focus(kind: Kind) {
-    let f = Fixture::new(kind);
+    let f = Fixture::prepared(kind);
     f.succeed(&["start"]);
     let bench = &f.bench;
     let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
