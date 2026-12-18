@@ -171,7 +171,7 @@ ya-line は LINE を X11 で、Wayland では XWayland 経由で動かします�
 Windows と同じようには動かないことと、それぞれの対処法は [docs/known-issues.md](docs/known-issues.md) にあります。特に出会いやすいもの：
 
 - [通話には ya-line の推奨ランタイムが必要です](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine)。ほかの Wine では通話が始まらず、絵文字も単色になります。
-- [動画メッセージの再生には GStreamer の libav プラグインが必要です](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file)。また、コンピューターから送った動画はファイルとして送られることがあります。
+- [動画メッセージの再生には GStreamer の libav プラグインが必要です](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-goes-as-a-file)。また、コンピューターから送った動画は現在ファイルとして送られます。
 - [sway と i3 では、コンポジター ルールをオンのままにしてください](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3)。オフにすると、LINE のメイン ウィンドウが全画面になり、ほかのウィンドウを隠します。
 - [GNOME では、AppIndicator 拡張機能がないとトレイ アイコンが表示されません](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension)。
 - [コンポジターのない X11 では、LINE のメニューの周りに黒い枠が出ます](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor)。

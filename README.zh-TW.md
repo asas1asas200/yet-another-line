@@ -171,7 +171,7 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 哪些地方和在 Windows 上不一樣，以及各自的因應方式，都記載在 [docs/known-issues.md](docs/known-issues.md)。最可能遇到的有：
 
 - [通話需要 ya-line 建議的執行環境](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine)：在其他 Wine 上無法開始通話，表情符號也只有單色。
-- [影片訊息需要 GStreamer 的 libav 外掛](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file)才能播放，而從電腦傳送的影片可能會以檔案的形式送出。
+- [影片訊息需要 GStreamer 的 libav 外掛](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-goes-as-a-file)才能播放，而從電腦傳送的影片目前會以檔案的形式送出。
 - [在 sway 與 i3 上，請讓合成器規則保持開啟](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3)：關閉時，LINE 的主視窗會進入全螢幕，蓋住它的其他視窗。
 - [在 GNOME 上，沒有 AppIndicator 擴充功能就沒有系統匣圖示](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension)。
 - [在沒有合成器的 X11 上，LINE 的選單周圍會有黑框](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor)。

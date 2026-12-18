@@ -195,7 +195,7 @@ detected", as it did in a session that ran no sound server.
 What to do: check that the desktop's sound works, with its sound server running (PipeWire, or
 PulseAudio); with one, calls rang and carried sound both ways. (Ticket 40.)
 
-## Video messages need GStreamer's libav plugin; a video sent from the computer may go as a file
+## Video messages need GStreamer's libav plugin; a video sent from the computer goes as a file
 
 Wine plays media through the Host's GStreamer. A video message, as LINE on Windows or a phone sends
 it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video
@@ -208,10 +208,11 @@ Runtime classes LINE makes the video's picture with (ticket 59). The recommended
 Sending a video message needs the same decoder: LINE reads the video through Media Foundation, and
 the classes decode it through Media Foundation's source reader, both through GStreamer; without the
 libav plugin, LINE sent the video as a file, having asked for none of the classes (LINE 26.7.0.4043,
-ticket 59). That LINE sends a video message on the recommended Runtime is to be proven with LINE
-(ticket 59). A video that went as a file opens with the desktop's player when you press it, since
-ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line has Wine load the
-viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on i3).
+ticket 59). On the recommended Runtime too, LINE still sends the video as a file: it makes the
+picture, then asks for video re-encoding (`MediaEncodingProfile`), which no Runtime has yet (ticket
+59). A video that went as a file opens with the desktop's player when you press it, since ticket 60
+(`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line has Wine load the viewer's
+own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on i3).
 
 What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
 on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.

@@ -241,8 +241,8 @@ What does not work as on Windows, and what you can do about each, is in
 
 - [Calls need ya-line's recommended Runtime](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine):
   on another Wine they do not start, and emoji show in one colour.
-- [Video messages need GStreamer's libav plugin](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file)
-  to play, and a video sent from the computer may go as a file.
+- [Video messages need GStreamer's libav plugin](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-goes-as-a-file)
+  to play, and a video sent from the computer goes as a file.
 - [On sway and i3, keep the Compositor rules on](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3):
   without them LINE's main window goes full screen and hides its other windows.
 - [No tray icon on GNOME without an AppIndicator extension](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension).
