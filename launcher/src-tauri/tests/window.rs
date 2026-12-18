@@ -15,8 +15,8 @@ use std::path::Path;
 use bench::webdriver::Driver;
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, launcher_binary, slow_yal, state_of, state_text, translated, translations, wait_until,
-    yal_binary,
+    WAIT, click, launcher_binary, slow_yal, state_of, state_text, translated, translations,
+    wait_until, yal_binary,
 };
 use yal::records::{Line, kind, parse_line};
 
@@ -197,23 +197,6 @@ fn teeing_yal(bench: &Bench) -> std::path::PathBuf {
     path
 }
 
-/// Clicks the element `css` names once it is there and can be clicked: a dialog that is still
-/// opening has its controls in the page before they take a click.
-fn press(window: &bench::webdriver::Window, css: &str) {
-    let deadline = std::time::Instant::now() + WAIT;
-    loop {
-        let element = window.wait_for(css, WAIT).expect(css);
-        match window.click(&element) {
-            Ok(()) => return,
-            Err(e) if std::time::Instant::now() < deadline => {
-                let _ = e;
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-            Err(e) => panic!("{css}: {e:?}"),
-        }
-    }
-}
-
 /// The Diagnostic report in the real window: built, then shown exactly as `yal report` printed it;
 /// copied onto the X display's clipboard and saved where the user chose in GTK's file chooser,
 /// both exactly as shown; and no request reached the Bench's server meanwhile.
@@ -246,9 +229,9 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     let window = driver.open(launcher_binary()).expect("the window opens");
     let en = translations("en");
     wait_until(&window, "the state", "not-installed", state_of);
-    press(&window, "[data-testid=open-settings]");
-    press(&window, "[data-testid=tab-maintenance]");
-    press(&window, "[data-testid=report-build]");
+    click(&window, "[data-testid=open-settings]");
+    click(&window, "[data-testid=tab-maintenance]");
+    click(&window, "[data-testid=report-build]");
     window
         .wait_for("[data-testid=report-preview]", WAIT)
         .expect("the report is shown");
@@ -265,7 +248,7 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     assert!(shown.starts_with(yal::report::FIRST_LINE), "{shown}");
 
     // Copy: the text on the display's clipboard, as a program pasting it gets it.
-    press(&window, "[data-testid=report-copy]");
+    click(&window, "[data-testid=report-copy]");
     wait_until(
         &window,
         "Copy to be done",
@@ -284,7 +267,7 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     // Save: GTK's file chooser, answered as a person answers it, with a path typed in.
     let saved = bench.dir().join("saved/the report.txt");
     fs::create_dir_all(saved.parent().expect("a folder")).expect("the folder");
-    press(&window, "[data-testid=report-save]");
+    click(&window, "[data-testid=report-save]");
     let title = translated(&en, &["settings", "maintenance", "report", "saveTitle"]);
     let found = bench
         .command("xdotool")
@@ -322,7 +305,7 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     // Saved again with a name alone: into the folder the dialog opened on, Documents, never the
     // window's working directory.
     let name = "only-a-name.txt";
-    press(&window, "[data-testid=report-save]");
+    click(&window, "[data-testid=report-save]");
     let found = bench
         .command("xdotool")
         .args(["search", "--sync", "--name", title])
