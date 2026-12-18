@@ -6,9 +6,18 @@
 //! While its owner says so, it hides each Popup as it maps, with every window the Popup owns, by
 //! unmapping them. A Popup is override-redirect, so no window manager stands between its map and
 //! the screen, and nothing can keep it from being mapped: it is unmapped as soon as the watch
-//! hears of it, after one round trip to the display for its facts. A Popup hidden that maps again,
-//! as one the application moves may, is hidden again and is no new Popup. When its owner stops it
-//! hiding, it shows again what it hid that is still there.
+//! hears of it, after two round trips to the display, for its facts and for the pointer. A Popup
+//! hidden that maps again, as one the application moves may, is hidden again and is no new Popup.
+//! When its owner stops it hiding, it shows again what it hid that is still there.
+//!
+//! A window of a Popup's shape that maps with the pointer on it, or within a few pixels of it, is
+//! a menu the user opened, and no Popup (ticket 62): a menu opens where the user just clicked,
+//! LINE's "..." menu 6 pixels from the pointer, while a Popup comes on its own, and nothing else
+//! the watch reads of the two tells them apart. Where the pointer is as the window maps is a
+//! Structural signal, as the window's size and place are. A menu is neither hidden nor told of,
+//! and one that maps again within a moment of hiding, as one the application moves while it is
+//! open may, is the same menu still. A Popup that maps where the pointer happens to rest is taken
+//! for a menu, and shows.
 //!
 //! While its owner asks, it hides each Shadow window of the application's as it maps, and those
 //! that show as it begins (ticket 21): the frames the application draws around its windows would
@@ -97,9 +106,24 @@ use x11rb::wrapper::ConnectionExt as _;
 use crate::compositor::Compositor;
 use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
+use crate::scale::BASE_DPI;
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
 pub const SHADOWS_SETTING: &str = "shadows.hide";
+
+/// How far from a window of a Popup's shape the pointer may be as the window maps, in pixels at
+/// 96 DPI, for the window to be a menu the user opened. A menu opened from a button opens beneath
+/// or beside it, and the pointer is wherever on the button the user clicked: LINE's call menu
+/// mapped 3 pixels below the pointer and its "..." menu 6 pixels beside it, their windows holding
+/// a margin for their shadows, and a click anywhere on a button up to 32 pixels across opens a menu
+/// beside it within this. A Popup comes on its own, and only one that maps while the pointer rests
+/// this near is taken for a menu: the larger the margin, the likelier that is.
+pub const MENU_MARGIN: u32 = 32;
+
+/// How soon after a menu of the application's unmapped a map of the same window is the same menu,
+/// as when the application hides and shows it again as it moves it while it is open. A later map
+/// is told anew by the pointer, as a window the application shows again for something else is.
+const MENU_KEPT: Duration = Duration::from_secs(2);
 
 /// How soon after the watch hid a window as a Shadow window a growth out of the rule shows it
 /// again: a menu that opens growing grows at once, while a window that grows later may have been
@@ -143,8 +167,12 @@ pub struct Options {
     /// at any time.
     pub hide: Arc<AtomicBool>,
     /// Told, from the watch's own thread, of each Popup as it first maps; it must not wait for
-    /// anything.
+    /// anything. A menu the user opened is no Popup.
     pub popped: Box<dyn Fn() + Send>,
+    /// How far from a window of a Popup's shape, in the display's pixels, the pointer may be as
+    /// the window maps for it to be a menu the user opened: [`menu_margin`] of the DPI the
+    /// application draws at.
+    pub menu_margin: u32,
     /// Whether to keep each override-redirect window of the application's from the keyboard's
     /// focus, as sway would give it otherwise.
     pub no_focus: bool,
@@ -168,6 +196,7 @@ impl std::fmt::Debug for Options {
             .field("display", &self.display)
             .field("profile", &self.profile.id)
             .field("hide", &self.hide)
+            .field("menu_margin", &self.menu_margin)
             .field("no_focus", &self.no_focus)
             .field("hide_shadows", &self.hide_shadows)
             .field("hide_minimized", &self.hide_minimized)
@@ -252,6 +281,7 @@ impl Watch {
                     options,
                     hidden: HashSet::new(),
                     hidden_owned: HashSet::new(),
+                    menus: HashMap::new(),
                     followed: HashSet::new(),
                     hidden_shadows: HashMap::new(),
                     shown_ors: HashMap::new(),
@@ -294,10 +324,49 @@ struct Facts {
     pid: Option<u32>,
     /// The window it belongs to (`WM_TRANSIENT_FOR`); `None` for none, or none named.
     owner: Option<Window>,
+    /// Its place in its parent, the screen for a window at the top level.
+    x: i32,
+    /// See `x`.
+    y: i32,
     width: u32,
     height: u32,
     /// Its types (`_NET_WM_WINDOW_TYPE`), the preferred first.
     types: Vec<u32>,
+}
+
+/// A window's rectangle on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+impl Place {
+    /// Whether `point` lies on the rectangle grown by `margin` pixels on every side.
+    fn near(self, (x, y): (i32, i32), margin: u32) -> bool {
+        let margin = i64::from(margin);
+        let left = i64::from(self.x) - margin;
+        let top = i64::from(self.y) - margin;
+        let right = i64::from(self.x) + i64::from(self.width) + margin;
+        let bottom = i64::from(self.y) + i64::from(self.height) + margin;
+        (left..right).contains(&i64::from(x)) && (top..bottom).contains(&i64::from(y))
+    }
+}
+
+/// [`MENU_MARGIN`] for an application that draws at `dpi`: as many of the display's pixels as it
+/// makes of that many at 96 DPI, since its buttons and menus grow with its DPI.
+pub fn menu_margin(dpi: u32) -> u32 {
+    let pixels =
+        (u64::from(MENU_MARGIN) * u64::from(dpi) + u64::from(BASE_DPI) / 2) / u64::from(BASE_DPI);
+    u32::try_from(pixels).unwrap_or(u32::MAX)
+}
+
+/// Whether a window the watch let show as a menu, which maps again at `now`, is still that menu:
+/// `unmapped` is when it unmapped since, `None` when the watch heard of no unmap.
+fn menu_kept(unmapped: Option<Instant>, now: Instant) -> bool {
+    unmapped.is_none_or(|at| now.saturating_duration_since(at) < MENU_KEPT)
 }
 
 /// What the watch reads of a window to tell whether the window manager shows it though the
@@ -345,6 +414,9 @@ struct Watching {
     hidden: HashSet<Window>,
     /// The windows it hid with them, while they last.
     hidden_owned: HashSet<Window>,
+    /// The application's windows of a Popup's shape it let show as menus the user opened, while
+    /// they last: `None` while one is mapped, and when it unmapped since.
+    menus: HashMap<Window, Option<Instant>>,
     /// The override-redirect windows whose properties it follows, to keep them from sway's
     /// focus: those not yet known to be of another program, while they last.
     followed: HashSet<Window>,
@@ -579,10 +651,14 @@ impl Watching {
                 self.shown_ors.remove(&ev.window);
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
+                if let Some(unmapped) = self.menus.get_mut(&ev.window) {
+                    unmapped.get_or_insert_with(Instant::now);
+                }
             }
             Event::DestroyNotify(ev) => {
                 self.hidden.remove(&ev.window);
                 self.hidden_owned.remove(&ev.window);
+                self.menus.remove(&ev.window);
                 self.followed.remove(&ev.window);
                 self.hidden_shadows.remove(&ev.window);
                 self.shown_ors.remove(&ev.window);
@@ -1321,7 +1397,8 @@ impl Watching {
     }
 
     /// A window mapped at the top level: a Popup of the application's is told of, and hidden
-    /// while the watch hides them; a window a hidden Popup owns is hidden with it.
+    /// while the watch hides them; a window a hidden Popup owns is hidden with it. A window of a
+    /// Popup's shape that is a menu the user opened is neither.
     fn mapped(&mut self, window: Window, override_redirect: bool) {
         let hide = self.options.hide.load(Ordering::SeqCst);
         if !override_redirect {
@@ -1379,21 +1456,53 @@ impl Watching {
             return;
         }
         if class == WindowClass::Popup && ours {
-            if hide {
-                self.unmap(window);
-                self.hidden.insert(window);
-                self.hide_owned(window);
-                let _ = self.conn.flush();
-            }
-            (self.options.popped)();
-            if hide {
-                return;
+            let place = Place {
+                x: facts.x,
+                y: facts.y,
+                width: facts.width,
+                height: facts.height,
+            };
+            if self.is_menu(window, place) {
+                self.menus.insert(window, None);
+            } else {
+                if hide {
+                    self.unmap(window);
+                    self.hidden.insert(window);
+                    self.hide_owned(window);
+                    let _ = self.conn.flush();
+                }
+                (self.options.popped)();
+                if hide {
+                    return;
+                }
             }
         }
         // Followed while it shows, so that it is hidden should it turn into a Shadow window.
         if self.options.hide_shadows && ours {
             self.shown_ors.insert(window, seen);
         }
+    }
+
+    /// Whether `window`, a window of the application's of a Popup's shape that maps at `place`, is
+    /// a menu the user opened: one that maps with the pointer on it or within the margin of it, as
+    /// a menu opens where the user just clicked, or a menu that maps again within [`MENU_KEPT`] of
+    /// unmapping, as one the application moves while it is open may.
+    fn is_menu(&mut self, window: Window, place: Place) -> bool {
+        let kept = self
+            .menus
+            .remove(&window)
+            .is_some_and(|unmapped| menu_kept(unmapped, Instant::now()));
+        kept || self
+            .pointer()
+            .is_some_and(|pointer| place.near(pointer, self.options.menu_margin))
+    }
+
+    /// Where the pointer is on the screen, when it is on the watch's screen.
+    fn pointer(&self) -> Option<(i32, i32)> {
+        let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+        reply
+            .same_screen
+            .then_some((i32::from(reply.root_x), i32::from(reply.root_y)))
     }
 
     fn unmap(&self, window: Window) {
@@ -1449,6 +1558,8 @@ impl Watching {
         Some(Facts {
             pid,
             owner,
+            x: i32::from(geometry.x),
+            y: i32::from(geometry.y),
             width: u32::from(geometry.width),
             height: u32::from(geometry.height),
             types,
@@ -1565,5 +1676,135 @@ mod tests {
         assert!(!taken.exposed(now));
         // Not while unmapped.
         assert!(!Frame::unmapped(false).exposed(now));
+    }
+
+    #[test]
+    fn the_pointer_is_near_a_window_on_it_or_within_the_margin_of_it() {
+        // LINE's windows as they mapped on a sway Bench's 1280 by 800 screen (ticket 62). A chat's
+        // call menu, 3 pixels below the pointer that had just clicked its button.
+        let call_menu = Place {
+            x: 1140,
+            y: 83,
+            width: 139,
+            height: 96,
+        };
+        assert!(call_menu.near((1202, 80), MENU_MARGIN));
+        assert!(call_menu.near((1202, 80), 3));
+        assert!(!call_menu.near((1202, 80), 2));
+        // The "..." menu, which opened above its button, 6 pixels to the right of the pointer.
+        let more_menu = Place {
+            x: 37,
+            y: 561,
+            width: 124,
+            height: 205,
+        };
+        assert!(more_menu.near((31, 765), MENU_MARGIN));
+        assert!(more_menu.near((31, 765), 6));
+        assert!(!more_menu.near((31, 765), 5));
+        // A message's Popup, mapped at the screen's bottom right with 3 of its rows on the screen,
+        // to slide up from there: near only a pointer in the screen's bottom strip beside it.
+        let popup = Place {
+            x: 1033,
+            y: 797,
+            width: 246,
+            height: 60,
+        };
+        assert!(popup.near((1200, 799), MENU_MARGIN));
+        assert!(popup.near((1200, 765), MENU_MARGIN));
+        assert!(!popup.near((1200, 764), MENU_MARGIN));
+        assert!(!popup.near((1000, 799), MENU_MARGIN));
+        assert!(!popup.near((640, 400), MENU_MARGIN));
+        assert!(!popup.near((31, 765), MENU_MARGIN));
+        assert!(!popup.near((1202, 80), MENU_MARGIN));
+        // A menu's place, invented, at the edges.
+        let menu = Place {
+            x: 1000,
+            y: 86,
+            width: 124,
+            height: 205,
+        };
+        // On it, to its last pixel on each side, and no farther.
+        assert!(menu.near((1000, 86), 0));
+        assert!(menu.near((1123, 290), 0));
+        assert!(!menu.near((1124, 290), 0));
+        assert!(!menu.near((1123, 291), 0));
+        assert!(!menu.near((999, 150), 0));
+        assert!(!menu.near((1050, 85), 0));
+        // Within the margin on each side, and no farther.
+        assert!(menu.near((968, 150), 32));
+        assert!(!menu.near((967, 150), 32));
+        assert!(menu.near((1155, 150), 32));
+        assert!(!menu.near((1156, 150), 32));
+        assert!(menu.near((1050, 54), 32));
+        assert!(!menu.near((1050, 53), 32));
+        assert!(menu.near((1050, 322), 32));
+        assert!(!menu.near((1050, 323), 32));
+        // Beyond a corner: near while within the margin on both axes.
+        assert!(menu.near((968, 54), 32));
+        assert!(!menu.near((967, 54), 32));
+        assert!(!menu.near((968, 53), 32));
+        // Partly off the screen to its left and top.
+        let off = Place {
+            x: -100,
+            y: -50,
+            width: 120,
+            height: 80,
+        };
+        assert!(off.near((0, 0), 0));
+        assert!(off.near((19, 29), 0));
+        assert!(!off.near((20, 29), 0));
+        assert!(!off.near((19, 30), 0));
+        // A window of no size is near nothing but within a margin.
+        let none = Place {
+            x: 10,
+            y: 10,
+            width: 0,
+            height: 0,
+        };
+        assert!(!none.near((10, 10), 0));
+        assert!(none.near((10, 10), 1));
+        // At the ends of the numbers, without overflowing: the largest margin reaches from the
+        // last place to the first, and one less does not.
+        let far = Place {
+            x: i32::MAX,
+            y: i32::MAX,
+            width: u32::MAX,
+            height: u32::MAX,
+        };
+        assert!(far.near((i32::MAX, i32::MAX), 0));
+        assert!(far.near((i32::MIN, i32::MIN), u32::MAX));
+        assert!(!far.near((i32::MIN, i32::MIN), u32::MAX - 1));
+    }
+
+    #[test]
+    fn the_menu_margin_grows_with_the_dpi_the_application_draws_at() {
+        assert_eq!(menu_margin(96), MENU_MARGIN);
+        assert_eq!(menu_margin(120), 40);
+        assert_eq!(menu_margin(144), 48);
+        assert_eq!(menu_margin(192), 64);
+        assert_eq!(menu_margin(288), 96);
+        // To the nearest pixel.
+        assert_eq!(menu_margin(100), 33);
+        assert_eq!(menu_margin(98), 33);
+        assert_eq!(menu_margin(97), 32);
+        assert_eq!(menu_margin(0), 0);
+        assert_eq!(menu_margin(u32::MAX), 1_431_655_765);
+    }
+
+    #[test]
+    fn a_menu_that_maps_again_soon_after_it_unmapped_is_still_that_menu() {
+        let now = Instant::now();
+        // No unmap heard between: it never stopped showing.
+        assert!(menu_kept(None, now));
+        assert!(menu_kept(Some(now), now));
+        assert!(menu_kept(
+            Some(now),
+            now + MENU_KEPT - Duration::from_millis(1)
+        ));
+        // Later, it is told anew.
+        assert!(!menu_kept(Some(now), now + MENU_KEPT));
+        assert!(!menu_kept(Some(now), now + Duration::from_secs(60)));
+        // An unmap heard after the map in hand is no gap at all.
+        assert!(menu_kept(Some(now + Duration::from_secs(1)), now));
     }
 }

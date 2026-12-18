@@ -95,8 +95,10 @@ the application already, and a rule that floats one is refused.
 Under Wine's X11 driver, a window that is not activated and has no caption, frame, system menu,
 `WS_EX_APPWINDOW` or owned windows is override-redirect; a window with an owner gets
 `WM_TRANSIENT_FOR` and the type `DIALOG`, override-redirect or not. A tray menu is therefore
-override-redirect and transient, which tells it apart from a Popup that has no owner. Wine leaves a
-window unmapped while it lies wholly off the screen.
+override-redirect and transient, which tells it apart from a Popup that has no owner. A menu an
+application draws itself and gives no owner, as LINE's are, has a Popup's shape all the same: the
+Supervisor tells it from a Popup by the pointer, near which it maps (`docs/session.md`). Wine leaves
+a window unmapped while it lies wholly off the screen.
 
 ### Tray states
 

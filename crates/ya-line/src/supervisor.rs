@@ -613,6 +613,11 @@ fn start_notifications(
     let application = profile.clone();
     let popped = requests.clone();
     let hide = Arc::clone(&notifications.hide);
+    // A menu the user opened is told from a Popup by the pointer's nearness, in the pixels the
+    // application draws its buttons and menus in: the Prefix's DPI sets their size.
+    let menu_margin = popups::menu_margin(
+        crate::scale::prefix_dpi(environment).unwrap_or(crate::scale::BASE_DPI),
+    );
     let start_watch = move || {
         let (prefix, popped) = (prefix.clone(), popped.clone());
         let ours = application.clone();
@@ -627,6 +632,7 @@ fn start_notifications(
             popped: Box::new(move || {
                 let _ = popped.send(Request::Popup);
             }),
+            menu_margin,
             no_focus: duties.no_focus,
             hide_shadows: duties.hide_shadows,
             hide_minimized: duties.hide_minimized,
