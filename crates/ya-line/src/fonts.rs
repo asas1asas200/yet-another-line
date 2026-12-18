@@ -8,7 +8,9 @@
 //! names one directory only, `<environment>/wine-fonts/`: links to each font file of the Host's and
 //! of the Environment's own folder that has no colour face and no face without outlines. For a
 //! language no font covers, and for emoji, ya-line offers an open-licence font to download into the
-//! Environment. See `docs/fonts.md`.
+//! Environment. One colour font is shown to Wine as well, the colour emoji font ya-line offers, and
+//! only on a Runtime that draws colour glyphs as Windows does (the `colour-emoji` capability,
+//! ticket 50). See `docs/fonts.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -95,15 +97,30 @@ pub fn language(id: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.id == id)
 }
 
-/// Windows' emoji and symbol fonts: a monochrome emoji font stands in for both.
-pub const EMOJI_FONTS: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
+/// Windows' emoji font. The colour emoji font stands in for it when Wine is shown one, else the
+/// monochrome emoji font.
+pub const EMOJI_FONT: &str = "Segoe UI Emoji";
+
+/// Windows' symbol font, the font Qt tries after [`EMOJI_FONT`] for a character that one lacks:
+/// the monochrome emoji font stands in for it, so that an emoji the colour font lacks shows in one
+/// colour rather than as a box; the colour one when there is no monochrome one.
+pub const SYMBOL_FONT: &str = "Segoe UI Symbol";
+
+/// Windows' emoji and symbol fonts.
+pub const EMOJI_FONTS: &[&str] = &[EMOJI_FONT, SYMBOL_FONT];
 
 /// What emoji are called beside the languages: in `ya-line fonts`, and among what an offer covers.
 pub const EMOJI: &str = "emoji";
 
-/// The font ya-line offers for emoji when no monochrome emoji font is seen: a monochrome one, the
-/// only kind the application draws under Wine (`docs/fonts.md`).
+/// The font ya-line offers for emoji when no monochrome emoji font is seen: a monochrome one, which
+/// the application draws under any Wine (`docs/fonts.md`).
 pub const EMOJI_OFFER: &str = "noto-emoji";
+
+/// What the colour emoji font is called beside the languages, in `ya-line fonts`.
+pub const COLOUR_EMOJI: &str = "emoji-colour";
+
+/// The colour emoji font ya-line offers, for a Runtime that draws colour glyphs (ticket 50).
+pub const COLOUR_EMOJI_OFFER: &str = "twemoji";
 
 /// Windows' fonts for the Latin text of user interfaces: the Segoe UI family, which Wine has none
 /// of. For a face it lacks, Wine takes the first it has of Arial, Liberation Sans and Bitstream Vera
@@ -148,6 +165,26 @@ pub struct Offer {
     pub licence: &'static str,
     /// Where the licence can be read.
     pub licence_url: &'static str,
+    /// Whether it is an emoji font.
+    pub emoji: bool,
+    /// Whether it is a colour font (COLR version 0 with outlines), which only a Runtime with the
+    /// `colour-emoji` capability draws.
+    pub colour: bool,
+    /// The file ya-line keeps when it is not the one downloaded: what [`crate::colr`] makes of it,
+    /// pinned as the download is.
+    pub kept: Option<Kept>,
+    /// The attribution its licence asks for, with what ya-line changed: shown wherever the font is
+    /// named for the user, and by `ya-line about`.
+    pub attribution: Option<&'static str>,
+}
+
+/// The file ya-line keeps of an [`Offer`] it processes after the download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kept {
+    /// Its SHA-256, lowercase hexadecimal.
+    pub sha256: &'static str,
+    /// Its size in bytes.
+    pub size: u64,
 }
 
 impl Offer {
@@ -162,12 +199,20 @@ impl Offer {
         LANGUAGES.iter().filter(move |l| l.offer == self.id)
     }
 
-    /// What it covers, as `ya-line fonts` names it: the tags of its languages, and [`EMOJI`] for
-    /// the emoji font.
+    /// What it covers, as `ya-line fonts` names it: the tags of its languages, [`EMOJI`] for the
+    /// monochrome emoji font, and [`COLOUR_EMOJI`] for the colour one.
     pub fn covers(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.languages()
-            .map(|l| l.id)
-            .chain((self.id == EMOJI_OFFER).then_some(EMOJI))
+        let emoji = match (self.emoji, self.colour) {
+            (true, false) => Some(EMOJI),
+            (true, true) => Some(COLOUR_EMOJI),
+            (false, _) => None,
+        };
+        self.languages().map(|l| l.id).chain(emoji)
+    }
+
+    /// The size of the file ya-line keeps of it.
+    pub fn kept_size(&self) -> u64 {
+        self.kept.map_or(self.size, |kept| kept.size)
     }
 }
 
@@ -181,6 +226,10 @@ pub const OFFERS: &[Offer] = &[
         size: 19_484_784,
         licence: "SIL Open Font License 1.1",
         licence_url: "https://openfontlicense.org/open-font-license-official-text/",
+        emoji: false,
+        colour: false,
+        kept: None,
+        attribution: None,
     },
     Offer {
         id: "noto-sans-thai",
@@ -190,9 +239,13 @@ pub const OFFERS: &[Offer] = &[
         size: 37_780,
         licence: "SIL Open Font License 1.1",
         licence_url: "https://openfontlicense.org/open-font-license-official-text/",
+        emoji: false,
+        colour: false,
+        kept: None,
+        attribution: None,
     },
-    // Monochrome, with outlines: a colour emoji font draws nothing in the application under Wine,
-    // or crashes it (`docs/fonts.md`).
+    // Monochrome, with outlines: what any Runtime draws, and what an emoji the colour font lacks
+    // shows in (`docs/fonts.md`).
     Offer {
         id: EMOJI_OFFER,
         name: "Noto Emoji",
@@ -201,6 +254,35 @@ pub const OFFERS: &[Offer] = &[
         size: 1_982_596,
         licence: "SIL Open Font License 1.1",
         licence_url: "https://openfontlicense.org/open-font-license-official-text/",
+        emoji: true,
+        colour: false,
+        kept: None,
+        attribution: None,
+    },
+    // In colour: COLR version 0, the only colour format Wine 11.21 draws for the application, whose
+    // empty base glyphs ya-line outlines after the download (`crate::colr`, ticket 50). Another
+    // COLR font with TrueType outlines takes this entry's place by its data alone.
+    Offer {
+        id: COLOUR_EMOJI_OFFER,
+        name: "Twemoji Mozilla",
+        url: "https://github.com/mozilla/twemoji-colr/releases/download/v0.7.0/Twemoji.Mozilla.ttf",
+        sha256: "6d90152ee0d29e82fe2a87793af5aa4b7ad13e6538360889e141e81ed299ee8e",
+        size: 1_474_284,
+        licence: "CC BY 4.0 and Apache License 2.0",
+        licence_url: "https://creativecommons.org/licenses/by/4.0/",
+        emoji: true,
+        colour: true,
+        kept: Some(Kept {
+            sha256: "3778f4cec2088cc8c40819269975deec653d198f547aca3251c3b4abda5638f4",
+            size: 1_783_512,
+        }),
+        attribution: Some(
+            "Twemoji Mozilla 0.7.0. Emoji art from Twemoji (https://twitter.github.io/twemoji/), \
+             copyright Twitter, Inc and other contributors, under CC BY 4.0 \
+             (https://creativecommons.org/licenses/by/4.0/); the font's code copyright Mozilla \
+             Foundation, under the Apache License 2.0. Changed by ya-line: each emoji's base glyph is \
+             given an outline made of its colour layers.",
+        ),
     },
 ];
 
@@ -214,17 +296,16 @@ pub fn offer(id: &str) -> Option<&'static Offer> {
 pub const DOWNLOAD_SETTING: &str = "fonts.download";
 
 /// The offers for what no font among those `seen` covers, each once, in the order of [`OFFERS`]:
-/// an offer is needed when a language it covers, or emoji, has no font.
-pub fn needed(seen: &Seen) -> Vec<&'static Offer> {
+/// an offer is needed when a language it covers has no font, when emoji have no font in one colour,
+/// and, with `colour`, the selected Runtime drawing colour emoji, when they have none in colour.
+pub fn needed(seen: &Seen, colour: bool) -> Vec<&'static Offer> {
     OFFERS
         .iter()
         .filter(|offer| {
-            offer.covers().any(|what| {
-                if what == EMOJI {
-                    seen.emoji_font().is_none()
-                } else {
-                    !seen.covered(what)
-                }
+            offer.covers().any(|what| match what {
+                EMOJI => seen.monochrome_emoji().is_none(),
+                COLOUR_EMOJI => colour && seen.colour_emoji().is_none(),
+                language => !seen.covered(language),
             })
         })
         .collect()
@@ -293,8 +374,9 @@ fn xml_escaped(path: &Path) -> String {
 /// The rules every font configuration of ya-line's carries: the faces of the downloaded Noto Sans
 /// CJK collection for their regions, when it is there (the collection holds every region's face,
 /// and each covers every CJK language alike, so these rules give each language its own region's
-/// face, as distributions' packages of it do), and no colour font and no font without outlines.
-fn rules(regional_cjk: bool) -> String {
+/// face, as distributions' packages of it do), and no colour font and no font without outlines but
+/// the files `accepted` names: the colour emoji font, on a Runtime that draws it.
+fn rules(regional_cjk: bool, accepted: &BTreeSet<PathBuf>) -> String {
     let regional = if regional_cjk {
         REGIONAL_FACES
             .iter()
@@ -307,9 +389,26 @@ fn rules(regional_cjk: bool) -> String {
     } else {
         String::new()
     };
+    // A pattern on the file, not a glob: fontconfig accepts a file by its name first and then
+    // still rejects the font by its properties unless an accepting pattern matches it, so a glob
+    // would not keep the colour rule below from rejecting it.
+    let accept = if accepted.is_empty() {
+        String::new()
+    } else {
+        let patterns: String = accepted
+            .iter()
+            .map(|file| {
+                format!(
+                    "      <pattern><patelt name=\"file\"><string>{}</string></patelt></pattern>\n",
+                    xml_escaped(file)
+                )
+            })
+            .collect();
+        format!("    <acceptfont>\n{patterns}    </acceptfont>\n")
+    };
     format!(
         r#"{regional}  <selectfont>
-    <rejectfont>
+{accept}    <rejectfont>
       <pattern><patelt name="color"><bool>true</bool></patelt></pattern>
       <pattern><patelt name="outline"><bool>false</bool></patelt></pattern>
     </rejectfont>
@@ -318,11 +417,43 @@ fn rules(regional_cjk: bool) -> String {
     )
 }
 
+/// The colour fonts Wine's processes of the Environment whose directory is `environment_dir` may
+/// be shown, in its font folder: each colour offer that is downloaded whole, when `colour` says the
+/// Runtime draws colour emoji; none otherwise.
+fn accepted_files(environment_dir: &Path, colour: bool) -> BTreeSet<PathBuf> {
+    if !colour {
+        return BTreeSet::new();
+    }
+    let folder = folder(environment_dir);
+    OFFERS
+        .iter()
+        .filter(|offer| offer.colour && is_downloaded(&folder, offer))
+        .map(|offer| folder.join(offer.file_name()))
+        .collect()
+}
+
+/// The links in the directory of links to the fonts Wine is shown that lead to `accepted`'s files.
+fn accepted_links(environment_dir: &Path, accepted: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let links = wine_fonts(environment_dir);
+    accepted
+        .iter()
+        .filter_map(|file| {
+            let meta = std::fs::metadata(file).ok()?;
+            Some(links.join(link_path(file, meta.len(), modified_of(&meta))))
+        })
+        .collect()
+}
+
 /// The font configuration of Wine's processes: fontconfig's cache kept in the Environment, the
 /// Host's configuration for its rules and preferences, but none of its directories
 /// (`<reset-dirs/>`), and in their place the directory of links to the fonts Wine is shown. Wine
 /// reads the fonts of that directory itself.
-pub fn scope_text(host: &Path, environment_dir: &Path, regional_cjk: bool) -> String {
+pub fn scope_text(
+    host: &Path,
+    environment_dir: &Path,
+    regional_cjk: bool,
+    accepted: &BTreeSet<PathBuf>,
+) -> String {
     format!(
         r#"<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
@@ -337,14 +468,19 @@ pub fn scope_text(host: &Path, environment_dir: &Path, regional_cjk: bool) -> St
         cache = xml_escaped(&environment_dir.join("fontconfig-cache")),
         host = xml_escaped(host),
         links = xml_escaped(&wine_fonts(environment_dir)),
-        rules = rules(regional_cjk),
+        rules = rules(regional_cjk, accepted),
     )
 }
 
 /// The font configuration ya-line asks fontconfig with, to find the fonts Wine's processes are to
 /// be shown and how fontconfig ranks them: the Host's configuration with its directories, the
 /// Environment's font folder, and the same rules.
-pub fn query_text(host: &Path, environment_dir: &Path, regional_cjk: bool) -> String {
+pub fn query_text(
+    host: &Path,
+    environment_dir: &Path,
+    regional_cjk: bool,
+    accepted: &BTreeSet<PathBuf>,
+) -> String {
     format!(
         r#"<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
@@ -357,7 +493,7 @@ pub fn query_text(host: &Path, environment_dir: &Path, regional_cjk: bool) -> St
         cache = xml_escaped(&environment_dir.join("fontconfig-cache")),
         host = xml_escaped(host),
         folder = xml_escaped(&folder(environment_dir)),
-        rules = rules(regional_cjk),
+        rules = rules(regional_cjk, accepted),
     )
 }
 
@@ -370,17 +506,32 @@ const REGIONAL_FACES: [(&str, &str); 4] = [
 ];
 
 /// The font configuration Provisioning writes for Wine's processes of the Environment whose
-/// directory is `environment_dir`, by the launch environment as it is now.
-pub fn configuration(environment_dir: &Path) -> String {
+/// directory is `environment_dir`, by the launch environment as it is now; `colour` says whether
+/// the Runtime they run with draws colour emoji ([`colour_allowed`]).
+pub fn configuration(environment_dir: &Path, colour: bool) -> String {
     let (host, regional_cjk) = configuration_inputs(environment_dir);
-    scope_text(&host, environment_dir, regional_cjk)
+    let accepted = accepted_links(environment_dir, &accepted_files(environment_dir, colour));
+    scope_text(&host, environment_dir, regional_cjk, &accepted)
 }
 
 /// The font configuration ya-line asks fontconfig with for the Environment whose directory is
 /// `environment_dir`: see [`query_text`].
-pub fn query_configuration(environment_dir: &Path) -> String {
+pub fn query_configuration(environment_dir: &Path, colour: bool) -> String {
     let (host, regional_cjk) = configuration_inputs(environment_dir);
-    query_text(&host, environment_dir, regional_cjk)
+    query_text(
+        &host,
+        environment_dir,
+        regional_cjk,
+        &accepted_files(environment_dir, colour),
+    )
+}
+
+/// Whether Wine's processes that run with `runtime` may be shown the colour emoji font: the
+/// Runtime has the `colour-emoji` capability (`docs/runtime.md`). A Wine without it draws nothing of
+/// such a font in the application.
+pub fn colour_allowed(paths: &Paths, runtime: &crate::runtime::Runtime) -> bool {
+    crate::runtime::capabilities(paths, runtime)
+        .is_some_and(|c| c.contains(&crate::runtime::manifest::Capability::ColourEmoji))
 }
 
 /// The Host's font configuration, by the launch environment as it is now, and whether the
@@ -407,9 +558,9 @@ fn configuration_inputs(environment_dir: &Path) -> (PathBuf, bool) {
 /// the fonts, as it is to be now, unless it is so already: the font configuration, the links to the
 /// fonts they are shown, and fontconfig's cache of those. Before any Wine process runs in a new
 /// Prefix, so that Wine never registers a font ya-line keeps from it, and again by the fonts step.
-pub fn prepare(environment_dir: &Path) -> Result<(), Failure> {
+pub fn prepare(environment_dir: &Path, colour: bool) -> Result<(), Failure> {
     let file = scope_file(environment_dir);
-    let text = configuration(environment_dir);
+    let text = configuration(environment_dir, colour);
     if !std::fs::read_to_string(&file).is_ok_and(|written| written == text) {
         crate::environment::write_atomically(&file, &text)?;
     }
@@ -426,7 +577,7 @@ pub fn prepare(environment_dir: &Path) -> Result<(), Failure> {
     std::fs::create_dir_all(&dir).map_err(unwritable)?;
     // Without fontconfig's answer the links stay as they are, and Doctor says why: Wine is shown
     // no font ya-line has not seen to be one it may load.
-    let Ok(wanted) = wanted_links(environment_dir) else {
+    let Ok(wanted) = wanted_links(environment_dir, colour) else {
         return Ok(());
     };
     link(&dir, &wanted).map_err(unwritable)?;
@@ -461,39 +612,52 @@ fn link_path(file: &Path, size: u64, modified: u128) -> PathBuf {
         .join(format!("{}-{name}", short(&stamp, 4)))
 }
 
+/// When a file last changed, in nanoseconds since the epoch; 0 when that cannot be told.
+fn modified_of(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos())
+}
+
 /// The font files fontconfig lists with the font configuration `scope` that Wine may be shown:
-/// those with no colour face and no face without outlines. ya-line leaves the others out itself,
-/// whatever the Host's rules accept: Wine loads every face of a file it is shown.
-fn allowed_files(scope: &Path) -> Result<BTreeSet<String>, String> {
-    Ok(files_wine_may_load(&fontconfig(
-        "fc-list",
-        scope,
-        &["--format", "%{file}\t%{color}\t%{outline}\n"],
-    )?))
+/// those with no colour face and no face without outlines, and the colour files of `accepted`.
+/// ya-line leaves the others out itself, whatever the Host's rules accept: Wine loads every face of
+/// a file it is shown.
+fn allowed_files(scope: &Path, accepted: &BTreeSet<PathBuf>) -> Result<BTreeSet<String>, String> {
+    Ok(files_wine_may_load(
+        &fontconfig(
+            "fc-list",
+            scope,
+            &["--format", "%{file}\t%{color}\t%{outline}\n"],
+        )?,
+        accepted,
+    ))
 }
 
 /// What the directory of links is to hold: for each font file Wine may be shown, its link's path
 /// in the directory, with the file.
-fn wanted_links(environment_dir: &Path) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
-    let files = with_query(environment_dir, allowed_files)?;
+fn wanted_links(
+    environment_dir: &Path,
+    colour: bool,
+) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
+    let accepted = accepted_files(environment_dir, colour);
+    let files = with_query(environment_dir, colour, |scope| {
+        allowed_files(scope, &accepted)
+    })?;
     Ok(files
         .into_iter()
         .filter_map(|file| {
             let file = PathBuf::from(file);
             let meta = std::fs::metadata(&file).ok()?;
-            let modified = meta
-                .modified()
-                .ok()
-                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            Some((link_path(&file, meta.len(), modified), file))
+            Some((link_path(&file, meta.len(), modified_of(&meta)), file))
         })
         .collect())
 }
 
 /// The files of fc-list's `%{file}\t%{color}\t%{outline}` lines none of whose faces is a colour
-/// one or one without outlines.
-fn files_wine_may_load(listed: &str) -> BTreeSet<String> {
+/// one or one without outlines, and those of `accepted` with outlines, colour or not.
+fn files_wine_may_load(listed: &str, accepted: &BTreeSet<PathBuf>) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
     let mut refused = BTreeSet::new();
     for line in listed.lines() {
@@ -506,7 +670,8 @@ fn files_wine_may_load(listed: &str) -> BTreeSet<String> {
         if file.is_empty() {
             continue;
         }
-        if color == "True" || outline == "False" {
+        let colour_allowed = accepted.contains(Path::new(file));
+        if (color == "True" && !colour_allowed) || outline == "False" {
             refused.insert(file.to_owned());
         } else {
             files.insert(file.to_owned());
@@ -537,8 +702,8 @@ fn present_links(dir: &Path) -> BTreeMap<PathBuf, PathBuf> {
 }
 
 /// Whether the links to the fonts Wine is shown are as they are to be now.
-pub fn fonts_linked(environment_dir: &Path) -> Result<bool, String> {
-    Ok(present_links(&wine_fonts(environment_dir)) == wanted_links(environment_dir)?)
+pub fn fonts_linked(environment_dir: &Path, colour: bool) -> Result<bool, String> {
+    Ok(present_links(&wine_fonts(environment_dir)) == wanted_links(environment_dir, colour)?)
 }
 
 /// Makes the links in `dir` those of `wanted`, by their paths in it with their targets: missing
@@ -580,8 +745,9 @@ pub fn host_path_of(registered: &str) -> Option<String> {
 /// What Wine's processes of the Environment whose directory is `environment_dir` see of the fonts:
 /// through its font configuration when Provisioning has written it as it would now, else through a
 /// temporary copy of what it would write.
-pub fn look_for(environment_dir: &Path) -> Result<Seen, String> {
-    with_query(environment_dir, look)
+pub fn look_for(environment_dir: &Path, colour: bool) -> Result<Seen, String> {
+    let accepted = accepted_files(environment_dir, colour);
+    with_query(environment_dir, colour, |scope| look(scope, &accepted))
 }
 
 /// What fontconfig shows Wine's processes of the fonts.
@@ -593,6 +759,8 @@ pub struct Seen {
     pub preferred: BTreeMap<String, Vec<String>>,
     /// The families with every emoji of [`EMOJI_CODE_POINTS`].
     pub emoji: BTreeSet<String>,
+    /// The families of the colour fonts seen: only those of the files ya-line accepted.
+    pub colour: BTreeSet<String>,
     /// The files of every font seen.
     pub files: BTreeSet<String>,
 }
@@ -667,8 +835,8 @@ impl Seen {
             .find(|family| self.covers(family, LATIN_UI_LANGUAGE))
     }
 
-    /// The monochrome emoji font that stands in for Windows' emoji fonts.
-    pub fn emoji_font(&self) -> Option<&str> {
+    /// The emoji font fontconfig prefers among those `fits` takes, else the first in name order.
+    fn emoji_where(&self, fits: impl Fn(&str) -> bool) -> Option<&str> {
         let preferred = self
             .preferred
             .get(EMOJI_PATTERN)
@@ -677,7 +845,28 @@ impl Seen {
             .map(String::as_str);
         preferred
             .chain(self.emoji.iter().map(String::as_str))
-            .find(|family| self.emoji.contains(*family))
+            .find(|family| self.emoji.contains(*family) && fits(family))
+    }
+
+    /// The monochrome emoji font.
+    pub fn monochrome_emoji(&self) -> Option<&str> {
+        self.emoji_where(|family| !self.colour.contains(family))
+    }
+
+    /// The colour emoji font, when Wine is shown one.
+    pub fn colour_emoji(&self) -> Option<&str> {
+        self.emoji_where(|family| self.colour.contains(family))
+    }
+
+    /// The font that stands in for [`EMOJI_FONT`]: the colour emoji font, else the monochrome one.
+    pub fn emoji_font(&self) -> Option<&str> {
+        self.colour_emoji().or_else(|| self.monochrome_emoji())
+    }
+
+    /// The font that stands in for [`SYMBOL_FONT`]: the monochrome emoji font, so that an emoji
+    /// the colour font lacks still shows; the colour one when there is no other.
+    pub fn symbol_font(&self) -> Option<&str> {
+        self.monochrome_emoji().or_else(|| self.colour_emoji())
     }
 }
 
@@ -694,8 +883,9 @@ pub fn managed() -> Vec<&'static str> {
 
 /// The replacements ya-line names: for each Windows font of a language some font covers, the family
 /// that stands in for it; for Windows' fonts of user-interface Latin text, the first of
-/// [`LATIN_UI_REPLACEMENTS`] shown; and for Windows' emoji fonts the monochrome emoji font, when there
-/// is one. Wine uses a replacement only while it has no font of the Windows font's name itself.
+/// [`LATIN_UI_REPLACEMENTS`] shown; for [`EMOJI_FONT`] the colour emoji font, else the monochrome
+/// one, and for [`SYMBOL_FONT`] the monochrome one, else the colour one, when there is one. Wine uses
+/// a replacement only while it has no font of the Windows font's name itself.
 pub fn replacements(seen: &Seen) -> BTreeMap<&'static str, String> {
     let mut map = BTreeMap::new();
     for language in LANGUAGES {
@@ -716,9 +906,10 @@ pub fn replacements(seen: &Seen) -> BTreeMap<&'static str, String> {
         }
     }
     if let Some(family) = seen.emoji_font() {
-        for name in EMOJI_FONTS {
-            map.insert(*name, family.to_owned());
-        }
+        map.insert(EMOJI_FONT, family.to_owned());
+    }
+    if let Some(family) = seen.symbol_font() {
+        map.insert(SYMBOL_FONT, family.to_owned());
     }
     map
 }
@@ -856,21 +1047,19 @@ fn fontconfig_within(
 }
 
 /// What fontconfig shows of the fonts with the font configuration `scope`, as Wine's processes see
-/// them; the reason when its commands give nothing.
-pub fn look(scope: &Path) -> Result<Seen, String> {
+/// them, the colour files of `accepted` among them; the reason when its commands give nothing.
+pub fn look(scope: &Path, accepted: &BTreeSet<PathBuf>) -> Result<Seen, String> {
     // Every answer of fontconfig's is narrowed to the files Wine may be shown.
-    let files = allowed_files(scope)?;
-    let families = parse_families(&of_files(
-        &fontconfig(
-            "fc-list",
-            scope,
-            &[
-                "--format",
-                &format!("%{{file}}\t{FAMILY_FORMAT}\t%{{lang}}\n"),
-            ],
-        )?,
-        &files,
-    ));
+    let files = allowed_files(scope, accepted)?;
+    let listed = fontconfig(
+        "fc-list",
+        scope,
+        &[
+            "--format",
+            &format!("%{{file}}\t{FAMILY_FORMAT}\t%{{lang}}\n"),
+        ],
+    )?;
+    let families = parse_families(&of_files(&listed, &files));
     // One fc-match each, at once: Provisioning asks at every start of the application.
     let answers: Vec<(String, Result<String, String>)> = std::thread::scope(|threads| {
         let asked: Vec<_> = patterns()
@@ -913,10 +1102,20 @@ pub fn look(scope: &Path) -> Result<Seen, String> {
     ))
     .into_iter()
     .collect();
+    // The families of the colour files shown, which are the accepted ones.
+    let accepted_names: BTreeSet<String> = accepted
+        .iter()
+        .map(|file| file.to_string_lossy().into_owned())
+        .filter(|file| files.contains(file))
+        .collect();
+    let colour = parse_family_list(&of_files(&listed, &accepted_names))
+        .into_iter()
+        .collect();
     Ok(Seen {
         families,
         preferred,
         emoji,
+        colour,
         files,
     })
 }
@@ -932,17 +1131,26 @@ fn of_files(text: &str, files: &BTreeSet<String>) -> String {
 }
 
 /// The families of colour fonts and fonts without outlines that fontconfig lists with the font
-/// configuration `scope`.
-pub fn forbidden(scope: &Path) -> Result<Vec<String>, String> {
-    let format = format!("{FAMILY_FORMAT}\n");
+/// configuration `scope`, but the colour files of `allowed`.
+pub fn forbidden(scope: &Path, allowed: &BTreeSet<PathBuf>) -> Result<Vec<String>, String> {
+    let format = format!("%{{file}}\t{FAMILY_FORMAT}\n");
     let mut found = Vec::new();
-    for pattern in [":color=true", ":outline=false"] {
-        found.extend(parse_family_list(&fontconfig_within(
+    for (pattern, may_be_allowed) in [(":color=true", true), (":outline=false", false)] {
+        let listed = fontconfig_within(
             "fc-list",
             scope,
             &["--format", &format, pattern],
             MATCH_TIME,
-        )?));
+        )?;
+        let kept: String = listed
+            .lines()
+            .filter_map(|line| {
+                let (file, rest) = line.split_once('\t')?;
+                (!(may_be_allowed && allowed.contains(Path::new(file))))
+                    .then(|| format!("{rest}\n"))
+            })
+            .collect();
+        found.extend(parse_family_list(&kept));
     }
     found.sort();
     found.dedup();
@@ -950,8 +1158,9 @@ pub fn forbidden(scope: &Path) -> Result<Vec<String>, String> {
 }
 
 /// [`forbidden`] for the Environment whose directory is `environment_dir`: of the fonts Wine is
-/// shown now, as Wine loads them, with no rule of fontconfig's applied.
-pub fn forbidden_for(environment_dir: &Path) -> Result<Vec<String>, String> {
+/// shown now, as Wine loads them, with no rule of fontconfig's applied; the colour emoji font is
+/// allowed when `colour` says the Runtime draws it.
+pub fn forbidden_for(environment_dir: &Path, colour: bool) -> Result<Vec<String>, String> {
     let text = format!(
         r#"<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
@@ -963,16 +1172,18 @@ pub fn forbidden_for(environment_dir: &Path) -> Result<Vec<String>, String> {
         cache = xml_escaped(&environment_dir.join("fontconfig-cache")),
         links = xml_escaped(&wine_fonts(environment_dir)),
     );
-    with_text(&text, forbidden)
+    let allowed = accepted_links(environment_dir, &accepted_files(environment_dir, colour));
+    with_text(&text, |scope| forbidden(scope, &allowed))
 }
 
 /// Runs `ask` with the font configuration ya-line asks fontconfig with, written to a temporary
 /// file.
 fn with_query<T>(
     environment_dir: &Path,
+    colour: bool,
     ask: impl FnOnce(&Path) -> Result<T, String>,
 ) -> Result<T, String> {
-    with_text(&query_configuration(environment_dir), ask)
+    with_text(&query_configuration(environment_dir, colour), ask)
 }
 
 /// Runs `ask` with the font configuration `text`, written to a temporary file.
@@ -995,13 +1206,19 @@ fn with_text<T>(text: &str, ask: impl FnOnce(&Path) -> Result<T, String>) -> Res
     answer
 }
 
-/// The records `ya-line fonts` reports: one `font` record per language and one for emoji
-/// (`language=emoji`), whether a font covers it (`covered`: `yes`, `no`, or `unknown` when
-/// fontconfig gave nothing) and the family that stands in for Windows' fonts (`family`), with the
-/// font ya-line offers for a language (`offer`); then one `font-offer` record per offer: what it
-/// is, the languages it covers, its size and licence, where it comes from and its checksum, and
-/// whether it is in the Environment (`downloaded`).
-pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<Record> {
+/// The records `ya-line fonts` reports: one `font` record per language, one for emoji in one colour
+/// (`language=emoji`) and one for emoji in colour (`language=emoji-colour`), whether a font covers
+/// it (`covered`: `yes`, `no`, or `unknown` when fontconfig gave nothing; `unavailable` for colour
+/// when `colour` says the Runtime cannot draw it) and the family that stands in for Windows' fonts
+/// (`family`), with the font ya-line offers for it (`offer`); then one `font-offer` record per
+/// offer: what it is, the languages it covers, its size and licence, the attribution its licence
+/// asks for, where it comes from and its checksum, and whether it is in the Environment
+/// (`downloaded`).
+pub fn records(
+    seen: Option<&Seen>,
+    colour: bool,
+    downloaded: impl Fn(&Offer) -> bool,
+) -> Vec<Record> {
     let covered = |yes: bool| if yes { "yes" } else { "no" };
     let mut records = Vec::new();
     for language in LANGUAGES {
@@ -1018,12 +1235,22 @@ pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<
         records.push(record.field("offer", language.offer));
     }
     let mut emoji = Record::new("font").field("language", EMOJI);
-    match seen.map(Seen::emoji_font) {
+    match seen.map(Seen::monochrome_emoji) {
         Some(Some(family)) => emoji = emoji.field("covered", "yes").field("family", family),
         Some(None) => emoji = emoji.field("covered", "no"),
         None => emoji = emoji.field("covered", "unknown"),
     }
     records.push(emoji.field("offer", EMOJI_OFFER));
+    let mut in_colour = Record::new("font").field("language", COLOUR_EMOJI);
+    match (seen, colour) {
+        (None, _) => in_colour = in_colour.field("covered", "unknown"),
+        (Some(_), false) => in_colour = in_colour.field("covered", "unavailable"),
+        (Some(seen), true) => match seen.colour_emoji() {
+            Some(family) => in_colour = in_colour.field("covered", "yes").field("family", family),
+            None => in_colour = in_colour.field("covered", "no"),
+        },
+    }
+    records.push(in_colour.field("offer", COLOUR_EMOJI_OFFER));
     for offer in OFFERS {
         let languages: Vec<&str> = offer.covers().collect();
         records.push(
@@ -1034,6 +1261,7 @@ pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<
                 .field("size", offer.size.to_string())
                 .field("licence", offer.licence)
                 .field("licence.url", offer.licence_url)
+                .field("attribution", offer.attribution.unwrap_or_default())
                 .field("url", offer.url)
                 .field("sha256", offer.sha256)
                 .field("downloaded", covered(downloaded(offer))),
@@ -1042,21 +1270,31 @@ pub fn records(seen: Option<&Seen>, downloaded: impl Fn(&Offer) -> bool) -> Vec<
     records
 }
 
-/// Whether `offer` is in the Environment's font folder `folder`, whole.
+/// Whether `offer` is in the Environment's font folder `folder`, whole: the file ya-line keeps of
+/// it.
 pub fn is_downloaded(folder: &Path, offer: &Offer) -> bool {
-    std::fs::metadata(folder.join(offer.file_name())).is_ok_and(|m| m.len() == offer.size)
+    std::fs::metadata(folder.join(offer.file_name())).is_ok_and(|m| m.len() == offer.kept_size())
 }
 
 /// `ya-line fonts`: which font stands in for Windows' fonts of each language and for emoji, as
 /// Wine's processes of the Environment see the fonts, and the fonts ya-line offers; see
 /// [`records`].
 pub fn report(paths: &Paths, environment: &str, out: &mut Out) {
+    let colour = selected_draws_colour(paths);
     let environment = Environment::new(paths, environment);
-    let seen = look_for(&environment.dir).ok();
+    let seen = look_for(&environment.dir, colour).ok();
     let folder = folder(&environment.dir);
-    for record in records(seen.as_ref(), |offer| is_downloaded(&folder, offer)) {
+    for record in records(seen.as_ref(), colour, |offer| is_downloaded(&folder, offer)) {
         out.record(&record);
     }
+}
+
+/// Whether the Runtime the settings select draws colour emoji; no when they cannot be read.
+fn selected_draws_colour(paths: &Paths) -> bool {
+    crate::config::Config::load(paths)
+        .ok()
+        .and_then(|config| crate::runtime::selected(paths, &config).ok())
+        .is_some_and(|runtime| colour_allowed(paths, &runtime))
 }
 
 /// `ya-line fonts download ID`: downloads the font ya-line offers under `id`, checks it against its
@@ -1084,7 +1322,8 @@ pub fn download(paths: &Paths, environment: &str, id: &str, out: &mut Out) -> Re
 
 /// Puts `offer` in the font folder of the Environment whose directory is `environment_dir`, unless
 /// it is there whole: downloaded as Runtimes are, resumed and checked against its checksum, into
-/// the download cache, then moved into the folder. Reports the download's progress.
+/// the download cache, readied for Wine when the offer names the file ya-line keeps of it, then
+/// moved into the folder. Reports the download's progress.
 pub fn fetch(
     paths: &Paths,
     environment_dir: &Path,
@@ -1117,7 +1356,37 @@ pub fn fetch(
             failure
         }
     })?;
+    if let Some(kept) = offer.kept {
+        keep_processed(&fetched, kept)?;
+    }
     place(&fetched, &folder, &offer.file_name())
+}
+
+/// Puts in place of the downloaded file `fetched` what [`crate::colr`] makes of it, when that is the
+/// file `kept` pins; else the download is removed and the font is not put in place.
+fn keep_processed(fetched: &Path, kept: Kept) -> Result<(), Failure> {
+    use sha2::{Digest, Sha256};
+    let failed = |why: String| {
+        let _ = std::fs::remove_file(fetched);
+        Failure::new(codes::FONTS_DOWNLOAD_FAILED, why)
+    };
+    let bytes = std::fs::read(fetched)
+        .map_err(|e| failed(format!("the downloaded font cannot be read: {}", e.kind())))?;
+    let made = crate::colr::outline_base_glyphs(&bytes)
+        .map_err(|why| failed(format!("the font could not be readied for Wine: {why}")))?;
+    let sum = format!("{:x}", Sha256::digest(&made.font));
+    if sum != kept.sha256 || made.font.len() as u64 != kept.size {
+        return Err(failed(
+            "the font readied for Wine is not the one this version names".into(),
+        ));
+    }
+    let draft = fetched.with_extension("ready");
+    std::fs::write(&draft, &made.font)
+        .and_then(|()| std::fs::rename(&draft, fetched))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&draft);
+            failed(format!("the font readied for Wine: {}", e.kind()))
+        })
 }
 
 /// Moves the downloaded file `fetched` into `folder` as `name`, whole or not at all: fontconfig
@@ -1160,8 +1429,15 @@ mod tests {
                 .map(|(p, f)| ((*p).to_owned(), f.iter().map(|f| (*f).to_owned()).collect()))
                 .collect(),
             emoji: emoji.iter().map(|f| (*f).to_owned()).collect(),
+            colour: BTreeSet::new(),
             files: BTreeSet::new(),
         }
+    }
+
+    /// [`seen`] with these families' fonts in colour.
+    fn with_colour(mut seen: Seen, colour: &[&str]) -> Seen {
+        seen.colour = colour.iter().map(|f| (*f).to_owned()).collect();
+        seen
     }
 
     #[test]
@@ -1188,26 +1464,29 @@ mod tests {
         let dir = tempfile::tempdir().expect("a directory");
         let env = dir.path();
         let regional = |text: &str| text.contains("<string>Noto Sans CJK TC</string>");
-        assert!(!regional(&configuration(env)), "without the collection");
+        assert!(
+            !regional(&configuration(env, false)),
+            "without the collection"
+        );
         let cjk = offer("noto-sans-cjk").expect("the CJK offer");
         let placed = folder(env).join(cjk.file_name());
         std::fs::create_dir_all(folder(env)).expect("the folder");
         // A file of another size is not the collection: a download cut short, or another file.
         std::fs::write(&placed, b"short").expect("a file");
         assert!(
-            !regional(&configuration(env)),
+            !regional(&configuration(env, false)),
             "with a file that is not the collection"
         );
         let file = std::fs::File::create(&placed).expect("the file");
         file.set_len(cjk.size).expect("its size");
-        assert!(regional(&configuration(env)), "with the collection");
+        assert!(regional(&configuration(env, false)), "with the collection");
     }
 
     #[test]
     fn wine_gets_ya_lines_directories_only_and_queries_keep_the_hosts_with_the_same_rules() {
         let env = Path::new("/data/ya-line/environments/default");
         let host = Path::new("/etc/fonts/fonts.conf");
-        let wine = scope_text(host, env, false);
+        let wine = scope_text(host, env, false, &BTreeSet::new());
         assert!(wine.contains(r#"<include ignore_missing="yes">/etc/fonts/fonts.conf</include>"#));
         // Wine reads the fonts of fontconfig's directories itself: none of the Host's.
         assert!(wine.contains("<reset-dirs/>"), "{wine}");
@@ -1224,7 +1503,7 @@ mod tests {
                 "<cachedir>/data/ya-line/environments/default/fontconfig-cache</cachedir>"
             )
         );
-        let query = query_text(host, env, false);
+        let query = query_text(host, env, false, &BTreeSet::new());
         assert!(!query.contains("<reset-dirs/>"), "{query}");
         assert!(!query.contains("wine-fonts"), "{query}");
         assert!(query.contains("<dir>/data/ya-line/environments/default/fonts</dir>"));
@@ -1236,13 +1515,18 @@ mod tests {
                 "no regional rules without the collection"
             );
         }
-        let regional = scope_text(host, env, true);
+        let regional = scope_text(host, env, true, &BTreeSet::new());
         assert!(regional.contains("<string>zh-tw</string>"), "{regional}");
         assert!(
             regional.contains("<string>Noto Sans CJK TC</string>"),
             "{regional}"
         );
-        let odd = scope_text(Path::new("/a&b/<c>.conf"), Path::new("/d\"e"), false);
+        let odd = scope_text(
+            Path::new("/a&b/<c>.conf"),
+            Path::new("/d\"e"),
+            false,
+            &BTreeSet::new(),
+        );
         assert!(odd.contains("/a&amp;b/&lt;c&gt;.conf"), "{odd}");
         assert!(odd.contains("/d&quot;e"), "{odd}");
     }
@@ -1257,7 +1541,9 @@ mod tests {
                       /f/old.ttf\t\tTrue\n\
                       \tFalse\tTrue\n\
                       garbage\n";
-        let files: Vec<String> = files_wine_may_load(listed).into_iter().collect();
+        let files: Vec<String> = files_wine_may_load(listed, &BTreeSet::new())
+            .into_iter()
+            .collect();
         assert_eq!(files, ["/f/old.ttf", "/f/plain.ttf"]);
     }
 
@@ -1568,7 +1854,7 @@ mod tests {
             &[],
             &[],
         );
-        let records = records(Some(&s), |o| o.id == "noto-sans-thai");
+        let records = records(Some(&s), false, |o| o.id == "noto-sans-thai");
         let font = |language: &str| {
             records
                 .iter()
@@ -1592,7 +1878,7 @@ mod tests {
         assert_eq!(offers[2].get("downloaded"), Some("no"));
         // A monochrome emoji font seen covers emoji, and the offer is still named.
         let with_emoji = seen(&[("Noto Emoji", &[])], &[], &["Noto Emoji"]);
-        let records = super::records(Some(&with_emoji), |_| false);
+        let records = super::records(Some(&with_emoji), false, |_| false);
         let emoji = records
             .iter()
             .find(|r| r.is("font") && r.get("language") == Some("emoji"))
@@ -1600,7 +1886,7 @@ mod tests {
         assert_eq!(emoji.get("covered"), Some("yes"));
         assert_eq!(emoji.get("family"), Some("Noto Emoji"));
         assert_eq!(emoji.get("offer"), Some("noto-emoji"));
-        let unknown = super::records(None, |_| false);
+        let unknown = super::records(None, false, |_| false);
         assert!(
             unknown
                 .iter()
@@ -1617,14 +1903,14 @@ mod tests {
     fn an_offer_is_needed_for_each_language_and_for_emoji_no_font_covers_and_only_once() {
         let all: &[&str] = &["zh-tw", "zh-cn", "ja", "ko", "th"];
         let covered = seen(&[("Every", all)], &[], &["Symbola"]);
-        assert!(needed(&covered).is_empty());
+        assert!(needed(&covered, false).is_empty());
 
         let no_thai = seen(
             &[("Cjk", &["zh-tw", "zh-cn", "ja", "ko"])],
             &[],
             &["Symbola"],
         );
-        assert_eq!(ids(&needed(&no_thai)), ["noto-sans-thai"]);
+        assert_eq!(ids(&needed(&no_thai, false)), ["noto-sans-thai"]);
 
         // One language of the four the CJK font covers is enough to need it, and it is named once.
         let no_korean = seen(
@@ -1632,17 +1918,239 @@ mod tests {
             &[],
             &["Symbola"],
         );
-        assert_eq!(ids(&needed(&no_korean)), ["noto-sans-cjk"]);
+        assert_eq!(ids(&needed(&no_korean, false)), ["noto-sans-cjk"]);
         let no_cjk = seen(&[("Thai", &["th"])], &[], &["Symbola"]);
-        assert_eq!(ids(&needed(&no_cjk)), ["noto-sans-cjk"]);
+        assert_eq!(ids(&needed(&no_cjk, false)), ["noto-sans-cjk"]);
 
         let no_emoji = seen(&[("Every", all)], &[], &[]);
-        assert_eq!(ids(&needed(&no_emoji)), [EMOJI_OFFER]);
+        assert_eq!(ids(&needed(&no_emoji, false)), [EMOJI_OFFER]);
 
         let nothing = seen(&[], &[], &[]);
         assert_eq!(
-            ids(&needed(&nothing)),
+            ids(&needed(&nothing, false)),
             ["noto-sans-cjk", "noto-sans-thai", EMOJI_OFFER]
         );
+        assert_eq!(
+            ids(&needed(&nothing, true)),
+            [
+                "noto-sans-cjk",
+                "noto-sans-thai",
+                EMOJI_OFFER,
+                COLOUR_EMOJI_OFFER
+            ]
+        );
+    }
+
+    #[test]
+    fn the_colour_font_is_needed_only_where_the_runtime_draws_it_and_the_monochrome_one_beside_it()
+    {
+        let all: &[&str] = &["zh-tw", "zh-cn", "ja", "ko", "th"];
+        let mono = seen(&[("Every", all)], &[], &["Noto Emoji"]);
+        assert!(needed(&mono, false).is_empty());
+        assert_eq!(ids(&needed(&mono, true)), [COLOUR_EMOJI_OFFER]);
+        // A colour font alone leaves the emoji it lacks without a font: the monochrome one is needed.
+        let colour = with_colour(
+            seen(&[("Every", all)], &[], &["Twemoji Mozilla"]),
+            &["Twemoji Mozilla"],
+        );
+        assert_eq!(ids(&needed(&colour, true)), [EMOJI_OFFER]);
+        let both = with_colour(
+            seen(&[("Every", all)], &[], &["Noto Emoji", "Twemoji Mozilla"]),
+            &["Twemoji Mozilla"],
+        );
+        assert!(needed(&both, true).is_empty());
+    }
+
+    #[test]
+    fn a_colour_file_is_shown_to_wine_only_when_accepted_and_never_one_without_outlines() {
+        let listed = "/f/plain.ttf\tFalse\tTrue\n\
+                      /e/fonts/twemoji.ttf\tTrue\tTrue\n\
+                      /f/bitmaps.ttf\tTrue\tFalse\n\
+                      /f/other-colour.ttf\tTrue\tTrue\n";
+        let none = files_wine_may_load(listed, &BTreeSet::new());
+        assert_eq!(none.into_iter().collect::<Vec<_>>(), ["/f/plain.ttf"]);
+        let accepted: BTreeSet<PathBuf> = [
+            PathBuf::from("/e/fonts/twemoji.ttf"),
+            PathBuf::from("/f/bitmaps.ttf"),
+        ]
+        .into();
+        let some = files_wine_may_load(listed, &accepted);
+        assert_eq!(
+            some.into_iter().collect::<Vec<_>>(),
+            ["/e/fonts/twemoji.ttf", "/f/plain.ttf"]
+        );
+    }
+
+    #[test]
+    fn the_rules_accept_the_named_colour_files_and_reject_every_other() {
+        let none = rules(false, &BTreeSet::new());
+        assert!(!none.contains("acceptfont"), "{none}");
+        assert!(none.contains("<rejectfont>"));
+        let accepted: BTreeSet<PathBuf> = [PathBuf::from("/e/a&b/twemoji.ttf")].into();
+        let some = rules(false, &accepted);
+        assert!(
+            some.contains(
+                "<acceptfont>\n      <pattern><patelt name=\"file\"><string>/e/a&amp;b/twemoji.ttf</string></patelt></pattern>\n    </acceptfont>"
+            ),
+            "{some}"
+        );
+        assert!(some.contains("<rejectfont>"));
+    }
+
+    #[test]
+    fn emoji_take_the_colour_font_and_symbols_the_monochrome_one_so_a_missing_emoji_still_shows() {
+        let families: &[(&str, &[&str])] = &[("Noto Emoji", &[]), ("Twemoji Mozilla", &[])];
+        let both = with_colour(
+            seen(families, &[], &["Noto Emoji", "Twemoji Mozilla"]),
+            &["Twemoji Mozilla"],
+        );
+        let map = replacements(&both);
+        assert_eq!(map[EMOJI_FONT], "Twemoji Mozilla");
+        assert_eq!(map[SYMBOL_FONT], "Noto Emoji");
+        // Whatever fontconfig prefers.
+        let preferred: &[(&str, &[&str])] = &[("emoji", &["Twemoji Mozilla", "Noto Emoji"])];
+        let both = with_colour(
+            seen(families, preferred, &["Noto Emoji", "Twemoji Mozilla"]),
+            &["Twemoji Mozilla"],
+        );
+        assert_eq!(replacements(&both)[SYMBOL_FONT], "Noto Emoji");
+        // Only the colour font: it stands in for both; only the monochrome one: so does it.
+        let colour = with_colour(
+            seen(&[("Twemoji Mozilla", &[])], &[], &["Twemoji Mozilla"]),
+            &["Twemoji Mozilla"],
+        );
+        assert_eq!(replacements(&colour)[EMOJI_FONT], "Twemoji Mozilla");
+        assert_eq!(replacements(&colour)[SYMBOL_FONT], "Twemoji Mozilla");
+        let mono = seen(&[("Noto Emoji", &[])], &[], &["Noto Emoji"]);
+        assert_eq!(replacements(&mono)[EMOJI_FONT], "Noto Emoji");
+        assert_eq!(replacements(&mono)[SYMBOL_FONT], "Noto Emoji");
+    }
+
+    #[test]
+    fn the_colour_emoji_record_says_whether_the_runtime_can_draw_it_and_what_does() {
+        let colour_of = |seen: Option<&Seen>, colour: bool| -> Record {
+            records(seen, colour, |_| false)
+                .into_iter()
+                .find(|r| r.is("font") && r.get("language") == Some(COLOUR_EMOJI))
+                .expect("the colour emoji record")
+        };
+        let both = with_colour(
+            seen(
+                &[("Noto Emoji", &[]), ("Twemoji Mozilla", &[])],
+                &[],
+                &["Noto Emoji", "Twemoji Mozilla"],
+            ),
+            &["Twemoji Mozilla"],
+        );
+        let shown = colour_of(Some(&both), true);
+        assert_eq!(shown.get("covered"), Some("yes"));
+        assert_eq!(shown.get("family"), Some("Twemoji Mozilla"));
+        assert_eq!(shown.get("offer"), Some(COLOUR_EMOJI_OFFER));
+        let mono = seen(&[("Noto Emoji", &[])], &[], &["Noto Emoji"]);
+        assert_eq!(colour_of(Some(&mono), true).get("covered"), Some("no"));
+        assert_eq!(
+            colour_of(Some(&mono), false).get("covered"),
+            Some("unavailable")
+        );
+        assert_eq!(colour_of(None, true).get("covered"), Some("unknown"));
+        // The emoji record keeps naming the monochrome font, the one emoji fall back to.
+        let emoji = records(Some(&both), true, |_| false)
+            .into_iter()
+            .find(|r| r.is("font") && r.get("language") == Some(EMOJI))
+            .expect("the emoji record");
+        assert_eq!(emoji.get("family"), Some("Noto Emoji"));
+    }
+
+    #[test]
+    fn the_colour_offer_covers_colour_emoji_and_names_its_attribution_and_the_file_kept() {
+        let colour = offer(COLOUR_EMOJI_OFFER).expect("the colour emoji offer");
+        assert!(colour.emoji && colour.colour);
+        assert_eq!(colour.covers().collect::<Vec<_>>(), [COLOUR_EMOJI]);
+        let kept = colour.kept.expect("a colour font is kept processed");
+        assert_eq!(kept.sha256.len(), 64);
+        assert_eq!(colour.kept_size(), kept.size);
+        assert!(
+            colour
+                .attribution
+                .is_some_and(|a| a.contains("CC BY 4.0") && a.contains("Changed by ya-line"))
+        );
+        // The other offers are kept as downloaded, and only the colour one is in colour.
+        for other in OFFERS.iter().filter(|o| o.id != COLOUR_EMOJI_OFFER) {
+            assert!(!other.colour && other.kept.is_none(), "{}", other.id);
+            assert_eq!(other.kept_size(), other.size);
+        }
+        let records = records(None, true, |_| false);
+        let listed = records
+            .iter()
+            .find(|r| r.is("font-offer") && r.get("id") == Some(COLOUR_EMOJI_OFFER))
+            .expect("its offer record");
+        assert_eq!(listed.get("languages"), Some(COLOUR_EMOJI));
+        assert_eq!(listed.get("attribution"), colour.attribution);
+    }
+
+    #[test]
+    fn a_processed_download_that_is_not_the_pinned_file_is_refused_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let fetched = dir.path().join("font.ttf");
+        let pin = Kept {
+            sha256: "0000000000000000000000000000000000000000000000000000000000000000",
+            size: 1,
+        };
+        // Not a font.
+        std::fs::write(&fetched, b"not a font").unwrap();
+        let failure = keep_processed(&fetched, pin).unwrap_err();
+        assert_eq!(failure.code, codes::FONTS_DOWNLOAD_FAILED);
+        assert!(failure.reason.contains("readied"), "{}", failure.reason);
+        assert!(!fetched.exists());
+        // A font that is readied, into another file than the one pinned.
+        std::fs::write(&fetched, crate::colr::sample_font()).unwrap();
+        let failure = keep_processed(&fetched, pin).unwrap_err();
+        assert!(failure.reason.contains("not the one"), "{}", failure.reason);
+        assert!(!fetched.exists());
+        // The pinned one is put in place of the download.
+        use sha2::{Digest, Sha256};
+        let made = crate::colr::outline_base_glyphs(&crate::colr::sample_font())
+            .unwrap()
+            .font;
+        let sum = format!("{:x}", Sha256::digest(&made));
+        let pin = Kept {
+            sha256: Box::leak(sum.into_boxed_str()),
+            size: made.len() as u64,
+        };
+        std::fs::write(&fetched, crate::colr::sample_font()).unwrap();
+        keep_processed(&fetched, pin).unwrap();
+        assert_eq!(std::fs::read(&fetched).unwrap(), made);
+        assert!(!dir.path().join("font.ready").exists());
+    }
+
+    #[test]
+    fn only_a_whole_colour_font_is_accepted_and_only_on_a_runtime_that_draws_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = dir.path();
+        let colour = offer(COLOUR_EMOJI_OFFER).unwrap();
+        let mono = offer(EMOJI_OFFER).unwrap();
+        fs_write_size(&folder(env).join(mono.file_name()), mono.kept_size());
+        // Not downloaded yet: nothing, either way.
+        assert!(accepted_files(env, true).is_empty());
+        // Downloaded whole: accepted on a Runtime that draws it, else not.
+        let file = folder(env).join(colour.file_name());
+        fs_write_size(&file, colour.kept_size());
+        assert_eq!(accepted_files(env, true), [file.clone()].into());
+        assert!(accepted_files(env, false).is_empty());
+        // A file of another size is not the one ya-line kept.
+        fs_write_size(&file, colour.size);
+        assert!(accepted_files(env, true).is_empty());
+        // Its link, by the file as it is now.
+        fs_write_size(&file, colour.kept_size());
+        let links = accepted_links(env, &accepted_files(env, true));
+        assert_eq!(links.len(), 1);
+        assert!(links.iter().all(
+            |l| l.starts_with(wine_fonts(env)) && l.to_string_lossy().ends_with("-twemoji.ttf")
+        ));
+    }
+
+    fn fs_write_size(path: &Path, size: u64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![0u8; usize::try_from(size).unwrap()]).unwrap();
     }
 }

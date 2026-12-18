@@ -9,13 +9,16 @@
 # - a single archive of about 98 MB that runs from any directory.
 # See ADR 0005 for why ya-line pins a Wine of its own.
 #
-# The recommended one is the same archive with ya-line's overlay: Wine's ntdll.so built from Wine
-# 11.21's source with the patches in packaging/runtime/patches/11.21/, which answer the question
-# LINE asks of its helpers before it trusts them (information class 44). ADR 0009 says why ya-line
-# carries it, and until when; scripts/build-runtime-overlay builds it and prints the lines of its
-# files. The Compatibility list marks it `patched`.
+# The recommended one is the same archive with ya-line's overlay, built from Wine 11.21's source
+# with the patches in packaging/runtime/patches/11.21/: Wine's ntdll.so, which answers the question
+# LINE asks of its helpers before it trusts them (information class 44), and since its second
+# revision Wine's dwrite.dll, which gives the run a colour glyph starts with as Windows does, so
+# that LINE draws emoji in colour (ticket 50). `capabilities` names what each does for LINE that a
+# plain Wine does not (`docs/runtime.md`). ADR 0009 says why ya-line carries it, and until when;
+# scripts/build-runtime-overlay builds it and prints the lines of its files. The Compatibility list
+# marks it `patched`.
 schema = 1
-recommended = "kron4ek-11.21-wow64-ya-line1"
+recommended = "kron4ek-11.21-wow64-ya-line2"
 
 [[runtime]]
 id = "kron4ek-11.21-wow64"
@@ -36,8 +39,36 @@ unpacked = 845216171
 root = "wine-11.21-amd64-wow64"
 overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"
 overlay_source_sha256 = "5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"
+capabilities = ["calls"]
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-unix/ntdll.so"
 sha256 = "68aceba7e4566c1febe82ddaac24cdb215e714843bac33d84924d797bb3a44e6"
 size = 589792
+
+[[runtime]]
+id = "kron4ek-11.21-wow64-ya-line2"
+wine = "11.21"
+url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"
+sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"
+size = 97860312
+unpacked = 845216171
+root = "wine-11.21-amd64-wow64"
+overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"
+overlay_source_sha256 = "5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"
+capabilities = ["calls", "colour-emoji"]
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/ntdll.so"
+sha256 = "68aceba7e4566c1febe82ddaac24cdb215e714843bac33d84924d797bb3a44e6"
+size = 589792
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/dwrite.dll"
+sha256 = "495434f90c6923c15bcc33dffe5f20b739700a30cf1b3dae1cec386ab94108df"
+size = 503949
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/dwrite.dll"
+sha256 = "22cfd9d16efd6768373df8295b8cf353de9570333a70d9d3602cf2a0d8691ea6"
+size = 524701

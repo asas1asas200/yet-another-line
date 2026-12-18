@@ -83,6 +83,9 @@ onMounted(() => {
               {{ t('guide.languages.willDownload', { name: offer.name }) }}
             </div>
             <div class="text-body-small" data-testid="offer-details">{{ detailsOf(offer) }}</div>
+            <div v-if="offer.attribution" class="text-body-small" data-testid="offer-attribution">
+              {{ offer.attribution }}
+            </div>
           </div>
         </div>
       </template>

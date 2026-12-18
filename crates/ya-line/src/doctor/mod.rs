@@ -396,6 +396,13 @@ pub const CHECKS: &[Check] = &[
         run: environment::runtime,
     },
     Check {
+        code: codes::ENVIRONMENT_RUNTIME_FIXES,
+        severity: Severity::Warning,
+        about: "Whether the selected Runtime has ya-line's fixes for the application, as the manifest declares them for ya-line's Runtimes (`docs/runtime.md`): calls, which need information class 44, and emoji in colour. ya-line cannot tell for the System runtime or a Wine at a path.",
+        packages: &[],
+        run: environment::runtime_fixes,
+    },
+    Check {
         code: codes::ENVIRONMENT_RUNTIME_KNOWN,
         severity: Severity::Info,
         about: "Whether the Compatibility list in use knows the selected Runtime (`docs/runtime.md`): it fails for the System runtime, a Wine at a path, and a Managed runtime the list does not name, on which the application's version cannot be judged.",

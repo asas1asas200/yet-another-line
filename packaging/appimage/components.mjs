@@ -292,9 +292,17 @@ export function components({
       problems.push(`${id}: an overlay whose patches ya-line's source does not keep in ${patchDir}`)
       continue
     }
+    // Named by the libraries it holds: `ntdll` for the first revision, `ntdll, dwrite` after it.
+    const libraries = [
+      ...new Set(
+        filesOf(path.join(appdir, OVERLAY, id)).map((file) =>
+          path.basename(file).replace(/\.(so|dll)$/, ''),
+        ),
+      ),
+    ].sort((a, b) => (a === 'ntdll' ? -1 : b === 'ntdll' ? 1 : a.localeCompare(b)))
     add(
       'runtime',
-      'Wine (ntdll, patched by ya-line)',
+      `Wine (${libraries.join(', ')}, patched by ya-line)`,
       entry.wine,
       'LGPL-2.1-or-later',
       `${entry.overlay_source}, with the patches in ${patchDir} of ya-line's source`,

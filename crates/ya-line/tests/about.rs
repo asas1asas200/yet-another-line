@@ -37,6 +37,25 @@ fn a_development_build_says_it_carries_no_list_and_gives_ya_lines_licence() {
     assert_eq!(get(about, "components"), "none");
     assert!(run.of_kind("component").is_empty());
     assert!(run.stdout.contains("MIT License"), "{}", run.stdout);
+    // The credit each font ya-line offers asks for, image or not: the colour emoji font's, which
+    // says what ya-line changed in it.
+    let credits = run.of_kind("attribution");
+    let names: Vec<_> = credits.iter().map(|c| get(c, "name")).collect();
+    let asking: Vec<_> = ya_line::fonts::OFFERS
+        .iter()
+        .filter(|o| o.attribution.is_some())
+        .map(|o| o.name)
+        .collect();
+    assert_eq!(names, asking);
+    assert!(names.contains(&"Twemoji Mozilla"), "{}", run.stdout);
+    for credit in credits {
+        assert!(
+            get(credit, "text").contains("Changed by ya-line"),
+            "{}",
+            run.stdout
+        );
+        assert!(get(credit, "licence.url").starts_with("https://"));
+    }
 }
 
 #[test]

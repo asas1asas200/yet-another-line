@@ -426,6 +426,10 @@
         "message": "The selected Runtime is not there or does not answer.",
         "remedy": "Install it with the Install button or ya-line provision, or select another Runtime."
       },
+      "environment/runtime-fixes": {
+        "message": "The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, and emoji show in one colour.",
+        "remedy": "Select the Runtime ya-line recommends in the Runtime settings, and update to it when it offers one."
+      },
       "environment/runtime-known": {
         "message": "The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.",
         "remedy": "Select the Runtime ya-line recommends, and update to it when it offers one, in the Runtime settings."
@@ -580,11 +584,15 @@
         "ja": "Japanese",
         "ko": "Korean",
         "th": "Thai",
-        "emoji": "Emoji"
+        "emoji": "Emoji",
+        "emoji-colour": "Emoji in colour"
       },
       "noFont": "No font: its text shows as boxes",
       "emojiFont": "{family}, in one colour",
       "noEmojiFont": "No emoji font in one colour",
+      "colourEmojiFont": "{family}, in colour",
+      "noColourEmojiFont": "No emoji font in colour",
+      "colourEmojiUnavailable": "Not on the selected Runtime: it cannot draw emoji in colour",
       "offer": "No font covers {languages}. ya-line can download {name} for the application: it is kept with the application's files and installed nowhere else on this computer.",
       "offerDetails": "{size} · {licence}",
       "download": "Download",
@@ -637,6 +645,13 @@
     "runtime": {
       "selected": "Selected",
       "unlisted": "The Compatibility list does not know this Runtime, so whether the application works on it cannot be told.",
+      "lacks": {
+        "both": "This Runtime lacks ya-line's fixes for the application: calls do not start, and emoji show in one colour.",
+        "calls": "This Runtime lacks one of ya-line's fixes for the application: calls do not start.",
+        "colourEmoji": "This Runtime lacks one of ya-line's fixes for the application: emoji show in one colour.",
+        "unknown": "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them, calls do not start and emoji show in one colour."
+      },
+      "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, calls do not start and emoji show in one colour. The recommended Runtime has them.",
       "offer": "The Compatibility list recommends Wine {version}. Nothing is downloaded until you update.",
       "update": "Update ({size})",
       "updating": "Updating…",
@@ -730,6 +745,7 @@
       "loading": "Reading…",
       "failed": "ya-line could not say what it is made of.",
       "components": "Components",
+      "fonts": "Fonts ya-line can download",
       "none": "This build carries no list of its components; the AppImage does.",
       "unreadable": "The list of components could not be read: {reason}",
       "listed": "{count} components, each with its licence. Their licence texts are in the AppImage, in {texts} and usr/share/doc.",
@@ -874,6 +890,9 @@
     },
     "environment/runtime-known": {
       "name": "Known Runtime"
+    },
+    "environment/runtime-fixes": {
+      "name": "Runtime fixes"
     },
     "environment/stamp": {
       "name": "Installation record"

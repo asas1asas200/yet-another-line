@@ -13,6 +13,8 @@ use crate::records::Record;
 pub const KIND: &str = "about";
 /// The record kind of one component.
 pub const COMPONENT: &str = "component";
+/// The record kind of the credit a font ya-line offers asks for (`docs/fonts.md`).
+pub const ATTRIBUTION: &str = "attribution";
 /// Where the list is, from the root of the tree the programs are in.
 pub const LIST: &str = "usr/share/ya-line/components.tsv";
 /// Where the licence texts of the components are, from the same root.
@@ -83,7 +85,8 @@ pub fn parse(text: &str) -> Result<Vec<Component>, String> {
 
 /// `ya-line about`: a record of ya-line's version and licence and of how many components the list
 /// names (`none` when this ya-line has no list, `unreadable` with the reason when it cannot be
-/// read), a record for each component, and ya-line's licence text.
+/// read), a record for each component, one for the credit each font ya-line offers asks for, and
+/// ya-line's licence text.
 pub fn about(out: &mut Out) -> Result<(), Failure> {
     let list = std::env::current_exe().map_or(List::None, |exe| list_for(&exe));
     let mut record = Record::new(KIND)
@@ -110,6 +113,18 @@ pub fn about(out: &mut Out) -> Result<(), Failure> {
                 record = record.field("source", component.source.as_str());
             }
             out.record(&record);
+        }
+    }
+    // The fonts ya-line downloads are no part of the image, and their licences may ask for credit.
+    for offer in crate::fonts::OFFERS {
+        if let Some(text) = offer.attribution {
+            out.record(
+                &Record::new(ATTRIBUTION)
+                    .field("name", offer.name)
+                    .field("licence", offer.licence)
+                    .field("licence.url", offer.licence_url)
+                    .field("text", text),
+            );
         }
     }
     out.text(LICENCE_TEXT.trim_end());

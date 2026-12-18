@@ -102,11 +102,40 @@ from the project names its own, with the same fields, and ya-line goes by it:
 | `runtime.overlay_source` | For a Runtime ya-line patches (below): the Wine release's source its overlay is built from. HTTPS only. |
 | `runtime.overlay_source_sha256` | That source's SHA-256. |
 | `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
+| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls` and `colour-emoji`, each once; none when absent. |
 
 The overlay's fields are the built-in manifest's alone (or those of the file
 `YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
 an AppImage built with that overlay carries its files. A Runtime such a list names with the
-identifier, address and checksum of one the built-in manifest patches gets that one's overlay.
+identifier, address and checksum of one the built-in manifest patches gets that one's overlay, and
+its capabilities; one the built-in manifest does not name has capabilities ya-line cannot tell.
+
+## What ya-line's Runtime fixes
+
+Wine 11.21 lacks two things the application needs, and the overlay of ya-line's recommended Runtime
+supplies them (ADR 0009). Each is a capability the manifest declares:
+
+| Capability | Without it | The fix |
+|---|---|---|
+| `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
+| `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
+
+`kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has both, and the plain
+build neither. ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed runtime
+only a fetched list names: it does not look into a Wine for the fixes, and an upstream Wine that one
+day answers class 44 would have the fix without ya-line knowing.
+
+What ya-line says of it:
+
+- `ya-line runtime` and `ya-line runtime use` give each Runtime's `capabilities`
+  (`calls,colour-emoji`, `none`, or `unknown`), and `ya-line status` the selected one's
+  (`runtime.capabilities`).
+- `ya-line runtime use` says in one sentence what the application misses on a Runtime that lacks a
+  fix, or that ya-line cannot tell.
+- Doctor's `environment/runtime-fixes` warns of the same, with the remedy: the recommended Runtime.
+- The Runtime settings say it under the selected Runtime, and, before the choice, beside the
+  system's Wine and a Wine at a path.
+- The colour emoji font is shown to Wine only on a Runtime with `colour-emoji` (`docs/fonts.md`).
 
 ### The first pin: `kron4ek-11.21-wow64`
 
@@ -124,10 +153,16 @@ releases on GitHub. It was chosen because:
 It starts a Windows program in both Bench kinds (`crates/ya-line/tests/runtime_pinned.rs`). The
 other options considered are in section 1.5 of the research document.
 
-### The patched pin: `kron4ek-11.21-wow64-ya-line1`
+### The patched pins: `kron4ek-11.21-wow64-ya-line1` and `-ya-line2`
 
-The same archive, with one file of ya-line's in place of the archive's: Wine's `ntdll.so` built from
-Wine 11.21's source with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009).
+The same archive, with files of ya-line's in place of the archive's, built from Wine 11.21's source
+with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): the first revision,
+`ya-line1`, carries Wine's `ntdll.so`; the second, `ya-line2`, which ya-line recommends, carries the
+same `ntdll.so` and Wine's `dwrite.dll` for both of the Runtime's Windows architectures
+(`lib/wine/x86_64-windows/` and `lib/wine/i386-windows/`). An Environment on `ya-line1` moves to
+`ya-line2` by an update, and back by a Rollback.
+
+The `ntdll.so` patch:
 Wine 11.21 does
 not answer `NtQueryInformationProcess` with `ProcessImageFileMapping` (information class 44), with
 which LINE asks whether a helper that connects to it, its updater or its call plug-in, runs the
@@ -140,9 +175,11 @@ moves the pin back to a plain build.
   (`packaging/runtime/overlay.Dockerfile`): Ubuntu 22.04, so that the file needs no glibc newer
   than 2.35, pinned by digest, with its packages from Ubuntu's snapshot of one day, and Wine
   configured as the pinned build was, with its prefix, so that the paths Wine keeps in the library
-  are the build's. Two builds give the same bytes; what was built is checked against the manifest,
-  and a file that is not the one it pins fails the build, which prints each file as the manifest
-  names it.
+  are the build's. It builds each file the overlay names: a Unix library
+  (`lib/wine/x86_64-unix/NAME.so`, stripped) or a Windows library
+  (`lib/wine/{x86_64,i386}-windows/NAME.dll`, linked with no time in its header). Two builds give
+  the same bytes; what was built is checked against the manifest, and a file that is not the one it
+  pins fails the build, which prints each file as the manifest names it.
 - Both AppImages carry each overlay in `usr/share/ya-line/runtime-overlay/<id>/`, each file at its
   path in the Runtime; their build builds it again and fails unless it is the one the manifest pins
   (`docs/appimage.md`). `YA_LINE_RUNTIME_OVERLAY` names another folder of the same layout: the tests

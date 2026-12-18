@@ -434,6 +434,14 @@ test("an overlay of ya-line's is listed in either variant as Wine, with its text
     'LGPL-2.1-or-later',
     "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, with the patches in packaging/runtime/patches/11.21 of ya-line's source",
   ])
+  // An overlay of several libraries, one for each Windows architecture of some, is named by them.
+  const both = patched()
+  lay(both.appdir, {
+    'usr/share/ya-line/runtime-overlay/patched/lib/wine/x86_64-windows/dwrite.dll': 'built',
+    'usr/share/ya-line/runtime-overlay/patched/lib/wine/i386-windows/dwrite.dll': 'built',
+  })
+  assert.deepEqual(components(both).problems, [])
+  assert.equal(list(both.appdir).at(-1)[1], 'Wine (ntdll, dwrite, patched by ya-line)')
   const licences = path.join(options.appdir, 'usr/share/ya-line/licences/runtime/wine-11.21')
   assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
   assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')

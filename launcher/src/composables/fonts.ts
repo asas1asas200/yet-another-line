@@ -7,13 +7,17 @@ import { noteChangeAwaitingRestart } from './setting'
 
 /**
  * The fonts as `ya-line fonts` reports them (`docs/fonts.md`): for each language the application
- * shows, and for emoji, whether a font covers it and which one stands in for Windows' fonts, and
- * the open-licence fonts ya-line offers to download into the Environment.
+ * shows, for emoji in one colour and for emoji in colour, whether a font covers it and which one
+ * stands in for Windows' fonts, and the open-licence fonts ya-line offers to download into the
+ * Environment.
  */
 export interface LanguageFont {
-  /** The language's tag (`zh-tw`, `zh-cn`, `ja`, `ko`, `th`), or `emoji`. */
+  /** The language's tag (`zh-tw`, `zh-cn`, `ja`, `ko`, `th`), `emoji`, or `emoji-colour`. */
   language: string
-  /** `yes`, `no`, or `unknown` when fontconfig gave nothing. */
+  /**
+   * `yes`, `no`, or `unknown` when fontconfig gave nothing; for `emoji-colour`, `unavailable` when
+   * the selected Runtime cannot draw emoji in colour.
+   */
   covered: string
   /** The family that stands in, when one covers it. */
   family: string | undefined
@@ -27,6 +31,8 @@ export interface FontOffer {
   /** Its size in bytes; undefined when the record carried no number. */
   size: number | undefined
   licence: string
+  /** The credit its licence asks for, with what ya-line changes; empty when it asks for none. */
+  attribution: string
   /** Whether it is in the Environment already. */
   downloaded: boolean
 }
@@ -34,8 +40,10 @@ export interface FontOffer {
 export interface FontsState {
   /** The languages, in ya-line's order; empty until ya-line has reported them. */
   languages: LanguageFont[]
-  /** Emoji; undefined until ya-line has reported it. */
+  /** Emoji in one colour; undefined until ya-line has reported it. */
   emoji: LanguageFont | undefined
+  /** Emoji in colour; undefined until ya-line has reported it. */
+  emojiColour: LanguageFont | undefined
   offers: FontOffer[]
   /** True while `ya-line fonts` runs. */
   loading: boolean
@@ -57,7 +65,12 @@ export interface FontsState {
 export function neededOffers(state: FontsState): { offer: FontOffer; covers: string[] }[] {
   const byId = new Map(state.offers.map((offer) => [offer.id, offer]))
   const wanted = new Map<string, { offer: FontOffer; covers: string[] }>()
-  for (const font of [...state.languages, ...(state.emoji ? [state.emoji] : [])]) {
+  const rows = [
+    ...state.languages,
+    ...(state.emoji ? [state.emoji] : []),
+    ...(state.emojiColour ? [state.emojiColour] : []),
+  ]
+  for (const font of rows) {
     if (font.covered !== 'no' || font.offer === undefined) continue
     const offer = byId.get(font.offer)
     if (offer === undefined) continue
@@ -89,6 +102,7 @@ function offerOf(record: YaLineRecord): FontOffer {
     name: get(record, 'name') ?? '',
     size: Number.isFinite(size) && size > 0 ? size : undefined,
     licence: get(record, 'licence') ?? '',
+    attribution: get(record, 'attribution') ?? '',
     downloaded: get(record, 'downloaded') === 'yes',
   }
 }
@@ -101,6 +115,7 @@ export function createFonts(adapter: Adapter): {
   const state = reactive<FontsState>({
     languages: [],
     emoji: undefined,
+    emojiColour: undefined,
     offers: [],
     loading: false,
     failure: null,
@@ -114,11 +129,13 @@ export function createFonts(adapter: Adapter): {
     const languages: LanguageFont[] = []
     const offers: FontOffer[] = []
     let emoji: LanguageFont | undefined
+    let emojiColour: LanguageFont | undefined
     return {
       take(record) {
         if (record.kind === 'font') {
           const font = languageOf(record)
           if (font.language === 'emoji') emoji = font
+          else if (font.language === 'emoji-colour') emojiColour = font
           else languages.push(font)
         } else if (record.kind === 'font-offer') {
           offers.push(offerOf(record))
@@ -127,6 +144,7 @@ export function createFonts(adapter: Adapter): {
       done() {
         state.languages = languages
         state.emoji = emoji
+        state.emojiColour = emojiColour
         state.offers = offers
       },
     }
@@ -135,6 +153,7 @@ export function createFonts(adapter: Adapter): {
   function forget(): void {
     state.languages = []
     state.emoji = undefined
+    state.emojiColour = undefined
     state.offers = []
   }
 

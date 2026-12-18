@@ -26,6 +26,7 @@ const ABOUT = [
   '@@component group=frontend name=vue version=3.5.47 licence=MIT',
   '@@component group=library name=libgtk-3-0 version=3.24.33-1ubuntu2.2 licence="LGPL-2+, LGPL-2.1+"',
   '@@component group=runtime name=Wine version=11.21 licence=LGPL-2.1-or-later source="https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, built by https://github.com/Kron4ek/Wine-Builds/releases/tag/11.21"',
+  '@@attribution name="Twemoji Mozilla" licence="CC BY 4.0 and Apache License 2.0" licence.url=https://creativecommons.org/licenses/by/4.0/ text="Twemoji Mozilla 0.7.0. Emoji art from Twemoji, under CC BY 4.0. Changed by ya-line."',
   'MIT License',
   '',
   'Copyright (c) 2026 yet-another-line contributors',
@@ -101,6 +102,12 @@ for (const language of LANGUAGES) {
       await expect(row).toContainText('libgtk-3-0')
       await expect(row).toContainText('3.24.33-1ubuntu2.2')
       await expect(row).toContainText('LGPL-2+, LGPL-2.1+')
+
+      // The credit a font ya-line offers asks for.
+      await expect(about.getByTestId('about-attribution')).toHaveText(
+        'Twemoji Mozilla 0.7.0. Emoji art from Twemoji, under CC BY 4.0. Changed by ya-line.',
+      )
+      await expect(about).toContainText(t('settings.about.fonts'))
 
       // The terms open from here too.
       await about.getByTestId('about-terms').click()

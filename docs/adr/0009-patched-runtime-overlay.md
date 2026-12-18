@@ -33,3 +33,17 @@ build and the patches leave the repository.
 
 Rejected: building all of Wine (hours per Runtime update, and ya-line would own a whole toolchain);
 waiting for upstream (no calls until then); changing anything inside LINE's processes (ADR 0002).
+
+## Amendment, 2026-12-18: a second patch, for colour emoji
+
+The overlay's second revision, `kron4ek-11.21-wow64-ya-line2`, adds Wine's `dwrite.dll` for both of
+the Runtime's Windows architectures, built from the same source with a second patch: before the
+first `MoveNext`, a colour glyph run enumerator's `GetCurrentRun` gives the run as it was
+translated, as Windows 11 does (measured with a probe of ya-line's own), where Wine 11.21 refuses
+and LINE's Qt draws every emoji of a colour font transparent (ticket 50). The maintainer asked for
+it on the same terms as the first patch: ya-line carries it, written with a language model, and does
+not offer it to Wine; an upstream fix is a person's to write. Each revision is a Runtime of its own,
+so an Environment on `ya-line1` moves to `ya-line2` by an update and back by a Rollback, and the
+manifest names what each does for the application (`capabilities`: `calls` for `ya-line1`, `calls`
+and `colour-emoji` for `ya-line2`), so that ya-line can say what a Runtime without them lacks
+(`docs/runtime.md`).

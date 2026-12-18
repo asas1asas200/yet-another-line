@@ -1002,6 +1002,83 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'fonts download noto-emoji')).toBe(1)
     })
 
+    test('Display says whether emoji can show in colour, and offers the colour font with the credit its licence asks for', async ({
+      page,
+    }) => {
+      const attribution =
+        'Twemoji Mozilla 0.7.0. Emoji art from Twemoji, under CC BY 4.0. Changed by ya-line.'
+      const twemoji = (downloaded: string): string =>
+        `@@font-offer id=twemoji name="Twemoji Mozilla" languages=emoji-colour size=1474284 licence="CC BY 4.0 and Apache License 2.0" licence.url=https://creativecommons.org/licenses/by/4.0/ attribution="${attribution}" url=https://fonts.example/twemoji sha256=${'0'.repeat(64)} downloaded=${downloaded}`
+      const colour = (covered: string, family = ''): string[] => [
+        ...fonts(),
+        fontLine('emoji-colour', covered, family, 'twemoji'),
+        twemoji(covered === 'yes' ? 'yes' : 'no'),
+      ]
+      // A Runtime without the fix: no offer, and why.
+      await open(page, { ...scenario({ fonts: { lines: colour('unavailable') } }) })
+      await openDisplay(page)
+      await expect(page.getByTestId('font-emoji-colour')).toContainText(
+        t('settings.display.languages.emoji-colour'),
+      )
+      await expect(page.getByTestId('font-emoji-colour')).toContainText(
+        t('settings.display.colourEmojiUnavailable'),
+      )
+      await expect(page.getByTestId('offer-twemoji')).toHaveCount(0)
+      // The emoji row keeps the font in one colour, which emoji the colour font lacks show in.
+      await expect(page.getByTestId('font-emoji')).toContainText(
+        t('settings.display.emojiFont', { family: 'Symbola' }),
+      )
+    })
+
+    test('Display offers the colour emoji font on a Runtime that draws it, credits it, and shows it once downloaded', async ({
+      page,
+    }) => {
+      const attribution =
+        'Twemoji Mozilla 0.7.0. Emoji art from Twemoji, under CC BY 4.0. Changed by ya-line.'
+      const twemoji = (downloaded: string): string =>
+        `@@font-offer id=twemoji name="Twemoji Mozilla" languages=emoji-colour size=1474284 licence="CC BY 4.0 and Apache License 2.0" licence.url=https://creativecommons.org/licenses/by/4.0/ attribution="${attribution}" url=https://fonts.example/twemoji sha256=${'0'.repeat(64)} downloaded=${downloaded}`
+      const colour = (covered: string, family = ''): string[] => [
+        ...fonts(),
+        fontLine('emoji-colour', covered, family, 'twemoji'),
+        twemoji(covered === 'yes' ? 'yes' : 'no'),
+      ]
+      await open(page, {
+        ...scenario({
+          fonts: { lines: colour('no') },
+          'fonts download twemoji': {
+            lines: [
+              '@@font-downloaded id=twemoji restart=yes',
+              ...colour('yes', 'Twemoji Mozilla'),
+            ],
+          },
+        }),
+      })
+      await openDisplay(page)
+      await expect(page.getByTestId('font-emoji-colour')).toContainText(
+        t('settings.display.noColourEmojiFont'),
+      )
+      const offer = page.getByTestId('offer-twemoji')
+      await expect(offer).toContainText(
+        t('settings.display.offer', {
+          languages: t('settings.display.languages.emoji-colour'),
+          name: 'Twemoji Mozilla',
+        }),
+      )
+      await expect(offer.getByTestId('offer-details')).toHaveText(
+        t('settings.display.offerDetails', {
+          size: formatBytes(1474284, lang.locale),
+          licence: 'CC BY 4.0 and Apache License 2.0',
+        }),
+      )
+      await expect(offer.getByTestId('offer-attribution')).toHaveText(attribution)
+      await offer.getByTestId('offer-download').click()
+      await expect(page.getByTestId('font-emoji-colour')).toContainText(
+        t('settings.display.colourEmojiFont', { family: 'Twemoji Mozilla' }),
+      )
+      await expect(page.getByTestId('offer-twemoji')).toHaveCount(0)
+      expect(await count(page, 'fonts download twemoji')).toBe(1)
+    })
+
     test('a font downloaded while the application runs shows its progress, then the font, and says it takes effect at a restart', async ({
       page,
     }) => {
@@ -1880,6 +1957,55 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('runtime-unlisted')).toHaveText(t('settings.runtime.unlisted'))
       await page.getByTestId('runtime-use-recommended').click()
       expect(await count(page, 'runtime use recommended')).toBe(1)
+    })
+
+    test("what the selected Runtime lacks of ya-line's fixes is said under it, and before another Wine is chosen", async ({
+      page,
+    }) => {
+      const on = (source: string, capabilities: string): string =>
+        runningOn({
+          'runtime.id': source === 'managed' ? 'kron4ek-11.21-wow64' : source,
+          'runtime.source': source,
+          'runtime.capabilities': capabilities,
+        })
+      await open(page, {
+        ...scenario({
+          'runtime list': { lines: [runtimeLine({ kept: 'current', selected: 'yes' })] },
+        }),
+        status: [on('managed', 'none')],
+      })
+      await openRuntime(page)
+      const lacks = page.getByTestId('runtime-lacks')
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.both'))
+      await expect(page.getByTestId('runtime-other-lacks')).toHaveText(
+        t('settings.runtime.otherLacks'),
+      )
+      await pushStatus(page, on('managed', 'calls'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.colourEmoji'))
+      await pushStatus(page, on('managed', 'colour-emoji'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.calls'))
+      // ya-line's recommended Runtime has every fix: nothing is said.
+      await pushStatus(page, on('managed', 'calls,colour-emoji'))
+      await expect(lacks).toHaveCount(0)
+      // The system's Wine, or one at a path: ya-line cannot tell.
+      await pushStatus(page, on('system', 'unknown'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown'))
+      await pushStatus(page, on('path', 'unknown'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown'))
+      // A selection that cannot be read says nothing of fixes: ya-line reports no source then.
+      await pushStatus(
+        page,
+        statusLine({
+          state: 'unknown',
+          'runtime.id': '',
+          'runtime.source': '',
+          'runtime.state': 'unknown',
+          'runtime.capabilities': 'unknown',
+        }),
+      )
+      await expect(lacks).toHaveCount(0)
+      // The sentence before the choice stays whatever is selected.
+      await expect(page.getByTestId('runtime-other-lacks')).toBeVisible()
     })
 
     test('a system without Wine of its own: the button stays, disabled, and says why', async ({

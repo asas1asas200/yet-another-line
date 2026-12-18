@@ -34,6 +34,7 @@ use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
 use kept::Kept;
+use manifest::Capability;
 use manifest::{Entry, Manifest};
 
 /// The setting that selects the Runtime.
@@ -477,7 +478,13 @@ pub fn check_choice(paths: &Paths, raw: &str) -> Result<(), Failure> {
 }
 
 /// The record that reports one Runtime; `selected` is `yes`, `no` or `unknown`.
-fn record(runtime: &Runtime, selected: &str, recommended: bool, version: Option<&str>) -> Record {
+fn record(
+    paths: &Paths,
+    runtime: &Runtime,
+    selected: &str,
+    recommended: bool,
+    version: Option<&str>,
+) -> Record {
     let yes = |b: bool| if b { "yes" } else { "no" };
     Record::new(RECORD)
         .field("id", &runtime.id)
@@ -494,6 +501,60 @@ fn record(runtime: &Runtime, selected: &str, recommended: bool, version: Option<
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
         )
+        .field(
+            "capabilities",
+            manifest::capabilities_text(capabilities(paths, runtime).as_ref()),
+        )
+}
+
+/// What `runtime` does for the application that a plain Wine does not, as far as this build can
+/// tell: a Managed runtime as the manifest declares it, also when a fetched list names the same
+/// archive; `None` for one only a fetched list names, for the System runtime and for a Wine at a
+/// path, which ya-line does not look into (`docs/runtime.md`).
+pub fn capabilities(paths: &Paths, runtime: &Runtime) -> Option<BTreeSet<Capability>> {
+    match runtime.source {
+        Source::Managed => entry_for(paths, &runtime.id).and_then(|e| e.capabilities),
+        Source::System | Source::Path => None,
+    }
+}
+
+/// What a person misses on a Runtime that lacks a capability.
+fn symptom(capability: Capability) -> &'static str {
+    match capability {
+        Capability::Calls => "calls do not start",
+        Capability::ColourEmoji => "emoji show in one colour",
+    }
+}
+
+/// One sentence on what does not work on a Runtime with these capabilities, `None` when it has
+/// them all: what it lacks, or, when ya-line cannot tell, what a Wine without ya-line's fixes
+/// lacks.
+pub fn lacking(capabilities: Option<&BTreeSet<Capability>>) -> Option<String> {
+    let join = |missing: Vec<&str>| match missing.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
+    };
+    match capabilities {
+        None => Some(format!(
+            "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them \
+             {}.",
+            join(Capability::ALL.into_iter().map(symptom).collect())
+        )),
+        Some(has) => {
+            let missing: Vec<&str> = Capability::ALL
+                .into_iter()
+                .filter(|c| !has.contains(c))
+                .map(symptom)
+                .collect();
+            (!missing.is_empty()).then(|| {
+                format!(
+                    "This Runtime lacks ya-line's fixes for the application: {}.",
+                    join(missing)
+                )
+            })
+        }
+    }
 }
 
 /// The selected Runtime when the configuration can be read; commands that only report use this,
@@ -564,6 +625,7 @@ pub fn list(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
         };
         out.record(
             &record(
+                paths,
                 runtime,
                 is_selected(runtime, chosen.as_ref()),
                 is_recommended,
@@ -629,7 +691,17 @@ pub fn select(paths: &Paths, raw: &str, out: &mut Out) -> Result<(), Failure> {
     let version = chosen.wine.as_deref().and_then(|w| wine_version(w).ok());
     let recommended = chosen.source == Source::Managed
         && offered(paths).is_ok_and(|m| m.recommended == chosen.id);
-    out.record(&record(&chosen, "yes", recommended, version.as_deref()));
+    out.record(&record(
+        paths,
+        &chosen,
+        "yes",
+        recommended,
+        version.as_deref(),
+    ));
+    // What the application misses on it, for the person who chose it.
+    if let Some(sentence) = lacking(capabilities(paths, &chosen).as_ref()) {
+        out.text(&sentence);
+    }
     Ok(())
 }
 
@@ -674,6 +746,7 @@ pub fn update(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
     let version = runtime.wine.as_deref().and_then(|w| wine_version(w).ok());
     let chosen = selected_if_known(paths);
     out.record(&record(
+        paths,
         &runtime,
         is_selected(&runtime, chosen.as_ref()),
         true,
@@ -719,6 +792,7 @@ pub fn rollback(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
     let recommended = offered(paths).is_ok_and(|m| m.recommended == id);
     let chosen = selected_if_known(paths);
     out.record(&record(
+        paths,
         &runtime,
         is_selected(&runtime, chosen.as_ref()),
         recommended,
@@ -1168,11 +1242,12 @@ struct Known {
 }
 
 impl Probe {
-    /// The keys `runtime.id`, `runtime.source`, `runtime.state` and `runtime.version`, and those
-    /// of the update the list in use offers (`runtime.update`, `runtime.update.version`,
-    /// `runtime.update.size`) and of the Previous runtime (`runtime.previous`), every one present
-    /// in every record so a merging reader never keeps a stale value.
-    pub fn fields(&mut self, paths: &Paths) -> [(&'static str, String); 8] {
+    /// The keys `runtime.id`, `runtime.source`, `runtime.state`, `runtime.version` and
+    /// `runtime.capabilities` (as [`capabilities`] tells them), and those of the update the list in
+    /// use offers (`runtime.update`, `runtime.update.version`, `runtime.update.size`) and of the
+    /// Previous runtime (`runtime.previous`), every one present in every record so a merging
+    /// reader never keeps a stale value.
+    pub fn fields(&mut self, paths: &Paths) -> [(&'static str, String); 9] {
         let offered = self.offered(paths);
         let choice = Config::load(paths).and_then(|config| {
             Choice::parse(&config.value(SETTING))
@@ -1188,6 +1263,7 @@ impl Probe {
                 ("runtime.source", String::new()),
                 ("runtime.state", state::UNKNOWN.into()),
                 ("runtime.version", String::new()),
+                ("runtime.capabilities", manifest::capabilities_text(None)),
                 ("runtime.update", String::new()),
                 ("runtime.update.version", String::new()),
                 ("runtime.update.size", String::new()),
@@ -1195,6 +1271,20 @@ impl Probe {
             ];
         };
         let runtime = resolve(paths, &recommended, &choice);
+        // As [`capabilities`] tells them, from what was read already.
+        let capabilities = match runtime.source {
+            Source::Managed => offered
+                .as_ref()
+                .ok()
+                .and_then(|m| m.get(&runtime.id).cloned())
+                .or_else(|| {
+                    Manifest::load()
+                        .ok()
+                        .and_then(|m| m.get(&runtime.id).cloned())
+                })
+                .and_then(|e| e.capabilities),
+            Source::System | Source::Path => None,
+        };
         let offer = offered
             .as_ref()
             .ok()
@@ -1215,6 +1305,10 @@ impl Probe {
             ("runtime.source", runtime.source.name().into()),
             ("runtime.state", state.into()),
             ("runtime.version", version.unwrap_or_default()),
+            (
+                "runtime.capabilities",
+                manifest::capabilities_text(capabilities.as_ref()),
+            ),
             (
                 "runtime.update",
                 offer.as_ref().map(|e| e.id.clone()).unwrap_or_default(),
@@ -1295,6 +1389,7 @@ mod tests {
             unpacked: None,
             root: "o".into(),
             patched: true,
+            capabilities: Some(std::collections::BTreeSet::new()),
             overlay: Some(manifest::Overlay {
                 source: "https://example.org/wine-1.tar.xz".into(),
                 source_sha256: "1".repeat(64),
@@ -1541,5 +1636,35 @@ mod tests {
             Some("wine-b".into())
         );
         assert_eq!(update_offer(&paths, &config(&paths, "wine-b")), None);
+    }
+
+    #[test]
+    fn what_a_runtime_lacks_is_said_in_one_sentence_and_nothing_for_one_with_every_fix() {
+        let all: BTreeSet<Capability> = Capability::ALL.into();
+        assert_eq!(lacking(Some(&all)), None);
+        assert_eq!(
+            lacking(Some(&BTreeSet::new())).as_deref(),
+            Some(
+                "This Runtime lacks ya-line's fixes for the application: calls do not start, and \
+                 emoji show in one colour."
+            )
+        );
+        assert_eq!(
+            lacking(Some(&[Capability::Calls].into())).as_deref(),
+            Some(
+                "This Runtime lacks ya-line's fixes for the application: emoji show in one colour."
+            )
+        );
+        assert_eq!(
+            lacking(Some(&[Capability::ColourEmoji].into())).as_deref(),
+            Some("This Runtime lacks ya-line's fixes for the application: calls do not start.")
+        );
+        assert_eq!(
+            lacking(None).as_deref(),
+            Some(
+                "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without \
+                 them calls do not start, and emoji show in one colour."
+            )
+        );
     }
 }

@@ -1188,6 +1188,102 @@ fn runtime_known(f: &Fixture) -> (String, String) {
     )
 }
 
+/// Doctor's `environment/runtime-fixes` finding: its result, its text and the capabilities it
+/// names.
+fn runtime_fixes(f: &Fixture) -> (String, String, String) {
+    let doctor = f.ya_line(&["doctor"]);
+    let finding = doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/runtime-fixes")
+        .unwrap_or_else(|| panic!("no environment/runtime-fixes:\n{}", doctor.stdout));
+    (
+        get(finding, "result").to_owned(),
+        get(finding, "finding").to_owned(),
+        get(finding, "capabilities").to_owned(),
+    )
+}
+
+#[test]
+fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
+    let f = Fixture::new();
+    // A Managed runtime the test's manifest names with no capabilities, as the plain build.
+    f.publish("test-1", &good_items("test-1", noise(50_000)), None);
+    let update = f.ya_line(&["runtime", "update"]);
+    assert_eq!(update.status, 0, "{}", update.stdout);
+    assert_eq!(get(update.first("runtime"), "capabilities"), "none");
+    let (result, text, capabilities) = runtime_fixes(&f);
+    assert_eq!(
+        (result.as_str(), capabilities.as_str()),
+        ("failed", "none"),
+        "{text}"
+    );
+    assert!(
+        text.contains("calls do not start") && text.contains("emoji show in one colour"),
+        "{text}"
+    );
+    let status = f.ya_line(&["status"]);
+    assert_eq!(get(status.first("status"), "runtime.capabilities"), "none");
+
+    // The manifest declares what ya-line's Runtimes do: with both, nothing is lacking.
+    let mut manifest = fs::read_to_string(&f.manifest).unwrap();
+    manifest.push_str("capabilities = [\"calls\", \"colour-emoji\"]\n");
+    fs::write(&f.manifest, manifest).unwrap();
+    let (result, _, capabilities) = runtime_fixes(&f);
+    assert_eq!(
+        (result.as_str(), capabilities.as_str()),
+        ("passed", "calls,colour-emoji")
+    );
+    let listed = f.ya_line(&["runtime", "list"]);
+    let managed = listed
+        .of_kind("runtime")
+        .into_iter()
+        .find(|r| get(r, "id") == "test-1")
+        .expect("the Managed runtime");
+    assert_eq!(get(managed, "capabilities"), "calls,colour-emoji");
+
+    // A Wine at a path: ya-line cannot tell, and says so when it is selected, naming no path.
+    let wine = wine_dir(&f.bench.dir().join("wine-of-someone"), Some("9.0"));
+    let selected = f.ya_line(&["runtime", "use", &wine.to_string_lossy()]);
+    assert_eq!(selected.status, 0, "{}", selected.stdout);
+    assert_eq!(get(selected.first("runtime"), "capabilities"), "unknown");
+    assert!(
+        selected
+            .stdout
+            .contains("ya-line cannot tell whether this Wine has ya-line's fixes"),
+        "{}",
+        selected.stdout
+    );
+    let (result, text, capabilities) = runtime_fixes(&f);
+    assert_eq!(
+        (result.as_str(), capabilities.as_str()),
+        ("failed", "unknown")
+    );
+    assert!(
+        text.contains("cannot tell") && !text.contains("someone"),
+        "{text}"
+    );
+    // The System runtime, the same.
+    wine_dir(f.bench.dir(), Some("7.0-system"));
+    let selected = f.ya_line(&["runtime", "use", "system"]);
+    assert_eq!(selected.status, 0, "{}", selected.stdout);
+    assert!(
+        selected.stdout.contains("ya-line cannot tell"),
+        "{}",
+        selected.stdout
+    );
+    let status = f.ya_line(&["status"]);
+    assert_eq!(
+        get(status.first("status"), "runtime.capabilities"),
+        "unknown"
+    );
+    // The recommended Runtime has them: selecting it says nothing more.
+    let selected = f.ya_line(&["runtime", "use", "recommended"]);
+    assert_eq!(selected.status, 0, "{}", selected.stdout);
+    assert!(!selected.stdout.contains("fixes"), "{}", selected.stdout);
+    f.bench.stop().unwrap();
+}
+
 #[test]
 fn doctor_says_when_the_list_does_not_know_the_selected_runtime() {
     let f = Fixture::new();

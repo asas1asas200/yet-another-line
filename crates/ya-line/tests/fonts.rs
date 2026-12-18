@@ -28,8 +28,14 @@
 //!   Emoji. Downloaded from the Bench's server, it stands in for Windows' emoji and symbol fonts,
 //!   and the Stand-in draws its emoji with it.
 //!
-//! Needs the built Stand-in, the pinned Runtime's archive, and Noto Sans Thai and Noto Emoji among
-//! the test assets (`scripts/fetch-test-assets`), and the check container's fonts.
+//! - The colour emoji font (ticket 50), downloaded and readied, is shown to Wine on the recommended
+//!   Runtime, which draws it: it stands in for Windows' emoji font, the monochrome one for the
+//!   symbol font, which emoji the colour one lacks fall back to. On the first patched revision,
+//!   which does not draw it, Wine is not shown it again, and `ya-line fonts` says so.
+//!
+//! Needs the built Stand-in, the pinned Runtime's archive, and Noto Sans Thai, Noto Emoji and
+//! Twemoji Mozilla among the test assets (`scripts/fetch-test-assets`), and the check container's
+//! fonts.
 
 mod common;
 
@@ -613,9 +619,14 @@ fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
     );
     let run = f.succeed(&["provision"]);
     let states = font_downloads(&run);
+    // Thai, which no font of the Host's covers, and emoji in colour, which the recommended Runtime
+    // draws and no font of the Host's gives Wine.
     assert_eq!(
         states.first(),
-        Some(&("needed".to_owned(), "Noto Sans Thai to download".to_owned())),
+        Some(&(
+            "needed".to_owned(),
+            "Noto Sans Thai, Twemoji Mozilla to download".to_owned()
+        )),
         "{states:?}"
     );
     assert_eq!(
@@ -628,12 +639,26 @@ fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
         sha256_of(&environment(&f).join("fonts/noto-sans-thai.ttf")),
         offer.sha256
     );
+    let colour =
+        ya_line::fonts::offer(ya_line::fonts::COLOUR_EMOJI_OFFER).expect("the colour emoji offer");
+    assert_eq!(
+        sha256_of(&environment(&f).join("fonts").join(colour.file_name())),
+        colour.kept.expect("a kept file").sha256
+    );
     // Only what the Host's fonts leave uncovered was asked for, once.
     let thai = format!("/{}", offer.url.trim_start_matches("https://"));
-    assert_eq!(font_requests(&f), std::slice::from_ref(&thai));
-    // The fonts step names it in the same run.
-    assert_eq!(replacements(&f)["Leelawadee UI"], "Noto Sans Thai");
-    assert_eq!(fonts(&f)["th"], ("yes".into(), "Noto Sans Thai".into()));
+    let twemoji = format!("/{}", colour.url.trim_start_matches("https://"));
+    assert_eq!(font_requests(&f), [thai.clone(), twemoji.clone()]);
+    // The fonts step names them in the same run.
+    let values = replacements(&f);
+    assert_eq!(values["Leelawadee UI"], "Noto Sans Thai");
+    assert_eq!(values["Segoe UI Emoji"], "Twemoji Mozilla");
+    let shown = fonts(&f);
+    assert_eq!(shown["th"], ("yes".into(), "Noto Sans Thai".into()));
+    assert_eq!(
+        shown[ya_line::fonts::COLOUR_EMOJI],
+        ("yes".into(), "Twemoji Mozilla".into())
+    );
 
     // An Environment made ready before asks for nothing at a start, even for a font it lost.
     fs::remove_file(environment(&f).join("fonts/noto-sans-thai.ttf")).expect("removed");
@@ -644,5 +669,164 @@ fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
         "{}",
         again.stdout
     );
-    assert_eq!(font_requests(&f), [thai]);
+    assert_eq!(font_requests(&f), [thai, twemoji]);
+}
+
+/// Serves the file of the offer `id` from the test assets at its address on the Bench's server.
+fn serve_offer(f: &Fixture, id: &str) -> PathBuf {
+    let offer = ya_line::fonts::offer(id).expect("the offer");
+    let asset = assets().join(offer.url.rsplit('/').next().expect("a file name"));
+    assert!(
+        asset.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        asset.display()
+    );
+    let path = offer
+        .url
+        .trim_start_matches("https://")
+        .replace("%5B", "[")
+        .replace("%5D", "]");
+    let served = f.bench.www().join(path);
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    fs::copy(&asset, &served).expect("served");
+    asset
+}
+
+/// Whether the font file `file` has a glyph for the code point `point`, as fontconfig sees it.
+fn has_code_point(f: &Fixture, file: &Path, point: u32) -> bool {
+    let out = f
+        .bench
+        .command("fc-query")
+        .args(["--format", "%{charset}\n"])
+        .arg(file)
+        .output()
+        .expect("fc-query runs");
+    assert!(out.status.success(), "{out:?}");
+    let charset = String::from_utf8_lossy(&out.stdout);
+    charset.split_whitespace().any(|range| {
+        let (low, high) = range.split_once('-').unwrap_or((range, range));
+        let low = u32::from_str_radix(low, 16).unwrap_or(u32::MAX);
+        let high = u32::from_str_radix(high, 16).unwrap_or(0);
+        (low..=high).contains(&point)
+    })
+}
+
+/// fontconfig's `color` and `outline` of the font file `file`.
+fn colour_and_outline(f: &Fixture, file: &Path) -> String {
+    let out = f
+        .bench
+        .command("fc-query")
+        .args(["--format", "%{color} %{outline}\n"])
+        .arg(file)
+        .output()
+        .expect("fc-query runs");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[test]
+fn the_colour_emoji_font_reaches_wine_only_on_a_runtime_that_draws_it_in_an_x11_bench() {
+    let f = Fixture::new(Kind::X11);
+    // Symbola hidden, so that the monochrome emoji font is the one ya-line offers, as on a desktop
+    // with a colour emoji font alone.
+    let user_config = f.bench.home().join(".config/fontconfig/fonts.conf");
+    fs::create_dir_all(user_config.parent().expect("a folder")).expect("the user's folder");
+    fs::write(&user_config, WITHOUT_SYMBOLA).expect("the user's settings");
+    let colour = ya_line::fonts::COLOUR_EMOJI;
+
+    // The recommended Runtime draws emoji in colour: the colour font is offered, not yet there.
+    let before = fonts(&f);
+    assert_eq!(before[colour].0, "no", "{before:?}");
+    let report = f.succeed(&["fonts"]);
+    let offered = report
+        .of_kind("font-offer")
+        .into_iter()
+        .find(|r| get(r, "id") == ya_line::fonts::COLOUR_EMOJI_OFFER)
+        .expect("the colour emoji offer");
+    assert_eq!(get(offered, "languages"), colour);
+    assert!(get(offered, "attribution").contains("CC BY 4.0"));
+
+    // Both emoji fonts downloaded from the Bench's server; the colour one readied and kept as the
+    // offer pins it, not as it was downloaded.
+    let stock = serve_offer(&f, ya_line::fonts::COLOUR_EMOJI_OFFER);
+    serve_offer(&f, ya_line::fonts::EMOJI_OFFER);
+    f.succeed(&["fonts", "download", ya_line::fonts::COLOUR_EMOJI_OFFER]);
+    f.succeed(&["fonts", "download", ya_line::fonts::EMOJI_OFFER]);
+    let offer = ya_line::fonts::offer(ya_line::fonts::COLOUR_EMOJI_OFFER).expect("the offer");
+    let kept = offer.kept.expect("a kept file");
+    let placed = environment(&f).join("fonts").join(offer.file_name());
+    assert_eq!(sha256_of(&stock), offer.sha256);
+    assert_eq!(sha256_of(&placed), kept.sha256);
+    assert_eq!(fs::metadata(&placed).expect("the font").len(), kept.size);
+    // A colour font with outlines throughout, as Qt needs, which lacks an emoji of Emoji 15 that
+    // the monochrome one has: that one falls back to the monochrome font.
+    assert_eq!(colour_and_outline(&f, &placed), "True True");
+    let noto = environment(&f).join("fonts/noto-emoji.ttf");
+    assert!(has_code_point(&f, &placed, 0x1F600));
+    assert!(has_code_point(&f, &noto, 0x1F600));
+    assert!(
+        !has_code_point(&f, &placed, 0x1FAE8),
+        "U+1FAE8 in the colour font"
+    );
+    assert!(
+        has_code_point(&f, &noto, 0x1FAE8),
+        "U+1FAE8 not in Noto Emoji"
+    );
+
+    let after = fonts(&f);
+    assert_eq!(
+        after[colour],
+        ("yes".into(), "Twemoji Mozilla".into()),
+        "{after:?}"
+    );
+    assert_eq!(
+        after["emoji"],
+        ("yes".into(), "Noto Emoji".into()),
+        "{after:?}"
+    );
+
+    // Provisioning shows Wine the colour font, and no other colour font; it stands in for Windows'
+    // emoji font, and the monochrome one for the symbol font.
+    f.succeed(&["provision"]);
+    let values = replacements(&f);
+    assert_eq!(values["Segoe UI Emoji"], "Twemoji Mozilla", "{values:?}");
+    assert_eq!(values["Segoe UI Symbol"], "Noto Emoji", "{values:?}");
+    let shown = linked(&f);
+    assert!(shown.contains(&placed), "{shown:?}");
+    assert!(
+        !shown
+            .iter()
+            .any(|file| file.to_string_lossy().contains("NotoColorEmoji")),
+        "{shown:?}"
+    );
+    let doctor = doctor_fonts(&f);
+    assert!(
+        doctor
+            .iter()
+            .any(|(result, finding)| result == "passed" && finding.contains("no colour")),
+        "{doctor:?}"
+    );
+
+    // A Wine named by its path is one ya-line knows no fixes of, so it cannot tell that it draws
+    // emoji in colour: here the same Wine, the recommended Runtime's. Wine is not shown the font
+    // again, and emoji take the monochrome one.
+    let recommended = f.root.join("data/runtimes").join(
+        ya_line::runtime::manifest::Manifest::load()
+            .expect("the manifest")
+            .recommended()
+            .id
+            .as_str(),
+    );
+    assert!(
+        recommended.join("bin/wine").exists(),
+        "{}",
+        recommended.display()
+    );
+    f.succeed(&["runtime", "use", &recommended.display().to_string()]);
+    assert_eq!(fonts(&f)[colour].0, "unavailable");
+    f.succeed(&["provision"]);
+    let values = replacements(&f);
+    assert_eq!(values["Segoe UI Emoji"], "Noto Emoji", "{values:?}");
+    assert_eq!(values["Segoe UI Symbol"], "Noto Emoji", "{values:?}");
+    assert!(!linked(&f).contains(&placed));
+    f.bench.stop().expect("the Bench stops");
 }

@@ -96,6 +96,12 @@ pub struct Context<'a> {
 }
 
 impl Context<'_> {
+    /// Whether the selected Runtime draws colour emoji, so that the colour emoji font may be shown
+    /// to Wine (`docs/fonts.md`).
+    pub fn draws_colour(&self) -> bool {
+        fonts::colour_allowed(self.paths, &self.runtime)
+    }
+
     fn wine(&self) -> Result<&Path, Failure> {
         self.runtime.wine.as_deref().ok_or_else(|| {
             Failure::new(
@@ -516,7 +522,7 @@ fn create_prefix(cx: &Context<'_>, partial: &Path) -> Result<(), Failure> {
     // ya-line's font configuration and its links to the Host's fonts first: booting without them,
     // Wine would register every font the Host has, colour emoji fonts too, and load them from its
     // registry ever after.
-    fonts::prepare(&cx.environment.dir)?;
+    fonts::prepare(&cx.environment.dir, cx.draws_colour())?;
     // No Mono and no Gecko: their installers would prompt, and LINE needs neither.
     let mut command = cx.wine_command(partial, "mscoree,mshtml=")?;
     command
@@ -808,7 +814,9 @@ enum FontDownloads {
 
 impl FontDownloadsStep {
     fn wanted(cx: &Context<'_>) -> FontDownloads {
-        Self::wanted_from(cx, || fonts::look_for(&cx.environment.dir))
+        Self::wanted_from(cx, || {
+            fonts::look_for(&cx.environment.dir, cx.draws_colour())
+        })
     }
 
     /// [`Self::wanted`], with what fontconfig shows Wine's processes from `look`, which is asked
@@ -827,7 +835,7 @@ impl FontDownloadsStep {
             return FontDownloads::Nothing;
         };
         let folder = fonts::folder(&cx.environment.dir);
-        let offers: Vec<&'static fonts::Offer> = fonts::needed(&seen)
+        let offers: Vec<&'static fonts::Offer> = fonts::needed(&seen, cx.draws_colour())
             .into_iter()
             .filter(|offer| !fonts::is_downloaded(&folder, offer))
             .collect();
@@ -926,12 +934,12 @@ impl Step for FontsStep {
     fn check(&self, cx: &Context<'_>) -> Check {
         let file = fonts::scope_file(&cx.environment.dir);
         match fs::read_to_string(&file) {
-            Ok(text) if text == fonts::configuration(&cx.environment.dir) => {}
+            Ok(text) if text == fonts::configuration(&cx.environment.dir, cx.draws_colour()) => {}
             Ok(_) => return Check::Needed("the font configuration is out of date".into()),
             Err(_) => return Check::Needed("there is no font configuration".into()),
         }
         // Without fontconfig's answers there is nothing to link or name; Doctor says why.
-        let linked = fonts::fonts_linked(&cx.environment.dir);
+        let linked = fonts::fonts_linked(&cx.environment.dir, cx.draws_colour());
         if linked == Ok(false) {
             return Check::Needed("the fonts changed".into());
         }
@@ -942,7 +950,7 @@ impl Step for FontsStep {
         if linked.is_err() {
             return Check::Satisfied;
         }
-        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+        let Ok(seen) = fonts::look_for(&cx.environment.dir, cx.draws_colour()) else {
             return Check::Satisfied;
         };
         let wanted = fonts::replacements(&seen);
@@ -956,9 +964,9 @@ impl Step for FontsStep {
     }
 
     fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
-        fonts::prepare(&cx.environment.dir)?;
+        fonts::prepare(&cx.environment.dir, cx.draws_colour())?;
         let hidden = hidden_registered_fonts(cx);
-        let Ok(seen) = fonts::look_for(&cx.environment.dir) else {
+        let Ok(seen) = fonts::look_for(&cx.environment.dir, cx.draws_colour()) else {
             return remove_registered(cx, &hidden);
         };
         let wanted = fonts::replacements(&seen);
@@ -2638,13 +2646,37 @@ mod tests {
             );
         };
         Config::edit(&paths, fonts::DOWNLOAD_SETTING, "true").unwrap();
-        assert!(
-            matches!(
-                FontDownloadsStep::wanted_from(&cx, nothing_shown),
-                FontDownloads::Offers(offers) if offers.len() == fonts::OFFERS.len()
-            ),
-            "with the setting on, a new Environment wants every font fontconfig does not show"
+        let wanted = |cx: &Context<'_>| match FontDownloadsStep::wanted_from(cx, nothing_shown) {
+            FontDownloads::Offers(offers) => offers.iter().map(|o| o.id).collect::<Vec<_>>(),
+            other => panic!("with the setting on, a new Environment wants fonts: {other:?}"),
+        };
+        // Every font fontconfig does not show, but the colour emoji font where the Runtime cannot
+        // draw it, as the system's Wine cannot.
+        let every: Vec<&str> = fonts::OFFERS.iter().map(|o| o.id).collect();
+        let but_colour: Vec<&str> = every
+            .iter()
+            .copied()
+            .filter(|id| *id != fonts::COLOUR_EMOJI_OFFER)
+            .collect();
+        assert_eq!(wanted(&cx), but_colour);
+        let system = std::mem::replace(
+            &mut cx.runtime,
+            Runtime {
+                id: runtime::manifest::Manifest::load()
+                    .unwrap()
+                    .recommended()
+                    .id
+                    .clone(),
+                source: runtime::Source::Managed,
+                wine: None,
+            },
         );
+        assert!(
+            cx.draws_colour(),
+            "the recommended Runtime draws colour emoji"
+        );
+        assert_eq!(wanted(&cx), every);
+        cx.runtime = system;
 
         // Off: fontconfig is not asked, the step is satisfied, and applied, as Repair applies
         // every step, it asks no server for anything.

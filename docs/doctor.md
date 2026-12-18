@@ -192,6 +192,14 @@ The selected Runtime: present and answering with its version.
 - **When it fails:** The selected Runtime is not there or does not answer.
 - **What to do:** Run `ya-line provision` to install it, or select another Runtime with `ya-line runtime use`.
 
+## `environment/runtime-fixes`
+
+Whether the selected Runtime has ya-line's fixes for the application, as the manifest declares them for ya-line's Runtimes (`docs/runtime.md`): calls, which need information class 44, and emoji in colour. ya-line cannot tell for the System runtime or a Wine at a path.
+
+- **Severity:** warning
+- **When it fails:** The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, and emoji show in one colour.
+- **What to do:** Select the Runtime ya-line recommends in the Runtime settings, or with `ya-line runtime use recommended`, and update to it when ya-line offers one.
+
 ## `environment/runtime-known`
 
 Whether the Compatibility list in use knows the selected Runtime (`docs/runtime.md`): it fails for the System runtime, a Wine at a path, and a Managed runtime the list does not name, on which the application's version cannot be judged.

@@ -80,18 +80,20 @@ that cover the language (`fc-list` with its languages): the user's own font pref
 Without a serif font for a language, the next font that fontconfig gives for serif text in it and
 that covers it stands in. The name written is the family's English name that Wine knows the font by:
 fontconfig lists a font's typographic family before its family proper, and orders the names by the
-locale. A language no font covers gets no replacement. Windows' emoji fonts, `Segoe UI Emoji` and
-`Segoe UI Symbol`, get the monochrome emoji font when one has all of 😀, 👍, 🎉, 🔥 and ❤; a text font
-with a few emoticons is not taken for one. Windows' fonts for the Latin text of user interfaces, the
-Segoe UI family (`Segoe UI`, `Segoe UI Semibold`, `Segoe UI Semilight`, `Segoe UI Light`, `Segoe UI
-Black`, `Segoe UI Variable`), get Noto Sans when it is among the fonts Wine is shown. The
-application names Segoe UI for its own Latin text, and for a face it lacks Wine takes the first it
-has of Arial, Liberation Sans and Bitstream Vera Sans, and only without them the family fontconfig
-prefers: Liberation Sans set the application's text tight and DejaVu Sans wide and unevenly, Noto
-Sans evenly, seen side by side. Without Noto Sans, Wine's own choice stands, as following fontconfig
-would turn Liberation Sans into DejaVu Sans where that is the user's default. Another family joins
-only after such a comparison. Wine uses a replacement only while it has no font of the Windows
-font's name itself.
+locale. A language no font covers gets no replacement. Windows' emoji fonts get an emoji font, one
+that has all of 😀, 👍, 🎉, 🔥 and ❤ (a text font with a few emoticons is not taken for one): `Segoe UI
+Emoji` the colour emoji font when Wine is shown one (below), else the monochrome one; `Segoe UI
+Symbol` the monochrome one, else the colour one. The application tries `Segoe UI Symbol` for a
+character `Segoe UI Emoji` lacks, so an emoji newer than the colour font shows in one colour rather
+than as a box. Windows' fonts for the Latin text of user interfaces, the Segoe UI family (`Segoe
+UI`, `Segoe UI Semibold`, `Segoe UI Semilight`, `Segoe UI Light`, `Segoe UI Black`, `Segoe UI
+Variable`), get Noto Sans when it is among the fonts Wine is shown. The application names Segoe UI
+for its own Latin text, and for a face it lacks Wine takes the first it has of Arial, Liberation
+Sans and Bitstream Vera Sans, and only without them the family fontconfig prefers: Liberation Sans
+set the application's text tight and DejaVu Sans wide and unevenly, Noto Sans evenly, seen side by
+side. Without Noto Sans, Wine's own choice stands, as following fontconfig would turn Liberation
+Sans into DejaVu Sans where that is the user's default. Another family joins only after such a
+comparison. Wine uses a replacement only while it has no font of the Windows font's name itself.
 
 The choice follows the fonts as they are each time Provisioning runs, which is before every start
 of the application: a font installed or removed on the Host changes the replacements at the next
@@ -110,6 +112,7 @@ Environment:
 | `noto-sans-cjk`, Noto Sans CJK, Regular | Chinese (both), Japanese, Korean | 19.5 MB | SIL Open Font License 1.1 |
 | `noto-sans-thai`, Noto Sans Thai, Regular | Thai | 37.8 kB | SIL Open Font License 1.1 |
 | `noto-emoji`, Noto Emoji, in one colour, variable weight | Emoji | 2.0 MB | SIL Open Font License 1.1 |
+| `twemoji`, Twemoji Mozilla 0.7.0, in colour | Emoji in colour | 1.5 MB | CC BY 4.0 (the art) and Apache License 2.0 (the font's code) |
 
 Each is pinned by its address, a file at a fixed commit of the Noto project's repositories or, for
 Noto Emoji, of Google Fonts', and its SHA-256. Noto Emoji is offered while no emoji font in one
@@ -128,8 +131,10 @@ Installing downloads them by itself while `fonts.download` is on, its default: t
 covers, as `ya-line fonts download` does, before the fonts step names it, so that the application's
 first start shows every language. It does so only when Provisioning makes the Environment ready
 for the first time: an Environment made ready before keeps the offers above, and a newer ya-line
-never downloads at a start. On a Host with Chinese, Japanese and Korean fonts and an emoji font in
-one colour, nothing is downloaded; on one with none, about 21.5 MB. The Launcher window's
+never downloads at a start. The colour emoji font is downloaded only for a Runtime that draws it,
+and then always, as Wine is shown no colour font of the Host's. On a Host with Chinese, Japanese
+and Korean fonts and an emoji font in one colour, the recommended Runtime downloads Twemoji Mozilla
+alone, 1.5 MB, and any other nothing; on a Host with none, about 23 MB. The Launcher window's
 installation guide says what it will download, with sizes and licences, and offers the setting's
 switch (`docs/launcher.md`); `ya-line config set fonts.download false` keeps the command line from
 downloading. A download that fails stops the installation at that step with `fonts/download-failed`,
@@ -139,6 +144,47 @@ setting off the installation goes on without the font.
 Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from
 6.8, may not read Wine's replacements and then looks for fonts by its own fallback, which ya-line's
 configuration still keeps from colour fonts; which way LINE goes is for ticket 36.
+
+## Emoji in colour
+
+LINE 26.7 draws emoji in colour under Wine with two things that Wine 11.21 and the colour fonts
+ya-line can download lack alone (ticket 50):
+
+- **A Runtime that gives a colour glyph's first run as Windows does.** LINE's Qt 6.6.3 asks
+  DirectWrite for the current run of a colour glyph before its first `MoveNext`; Windows 11 gives the
+  base glyphs, Wine 11.21 refuses, and the glyph stays transparent. The `dwrite.dll` of ya-line's
+  recommended Runtime gives it (`docs/runtime.md`, the `colour-emoji` capability; ADR 0009).
+- **A COLR font whose base glyphs have outlines.** Qt measures a colour glyph by its base glyph's ink
+  and draws nothing for an empty one. Twemoji Mozilla's 3,689 base glyphs are empty: after the
+  download, ya-line gives each its own colour layers as a composite outline
+  (`crates/ya-line/src/colr.rs`), so that it has the ink of the whole emoji, and keeps that file,
+  pinned by its own SHA-256 beside the download's. Nothing else in the font changes: its layers and
+  colours are Twemoji's.
+
+On a Runtime with the `colour-emoji` capability, ya-line's font configuration accepts that one file
+among the fonts Wine is shown, by a pattern on its path, while it rejects every other colour font;
+Doctor's check of the fonts Wine is shown (`host/fonts`) leaves it out. A glob would not do:
+fontconfig 2.15 accepts a file by its name and then still rejects its font by the colour rule,
+which only an accepting pattern overrides. On any other Runtime, Wine is shown no colour
+font, and `ya-line fonts` says so (`language=emoji-colour covered=unavailable`), as does the Display tab.
+
+Bitmap colour fonts (CBDT, such as Noto Color Emoji) still crash LINE (bug 53795, and under Qt's
+FreeType engine too), and COLR version 1 fonts are not loaded by Wine 11.21: neither is offered.
+
+**Credit.** Twemoji's art is licensed under CC BY 4.0, which asks for credit, a link to the licence
+and a note of changes. `ya-line fonts` gives the offer's `attribution`, the Display tab shows it with the
+offer, and `ya-line about` and the About tab give it for every font that asks for one: "Emoji art
+from Twemoji, copyright Twitter, Inc and other contributors, under CC BY 4.0; the font's code
+copyright Mozilla Foundation, under the Apache License 2.0. Changed by ya-line: each emoji's base
+glyph is given an outline made of its colour layers." ya-line downloads the font from Mozilla's
+release and changes it on the user's computer; it distributes neither.
+
+**Another colour font.** The offer is data (`OFFERS` in `crates/ya-line/src/fonts.rs`): its address,
+size and SHA-256, the SHA-256 and size of the file ya-line keeps, its licence and its credit.
+Another COLR version 0 font with TrueType outlines takes its place by changing that entry and the
+tests that pin it; one whose base glyphs have outlines already is kept as downloaded. Twemoji
+Mozilla 0.7.0 dates from 2022 (Emoji 14): later emoji, such as U+1FAE8, fall back to the monochrome
+font.
 
 ## What was verified
 

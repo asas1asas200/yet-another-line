@@ -1,0 +1,87 @@
+Let IDWriteColorGlyphRunEnumerator::GetCurrentRun and IDWriteColorGlyphRunEnumerator1::GetCurrentRun
+succeed before the first MoveNext, with the run as it was translated: its base glyphs, their
+advances and offsets, at the origin given, as Windows 11 answers (DWrite.dll 10.0.26100.1,
+measured with a probe of ya-line's own, ticket 50). Wine fails that call with E_NOT_VALID_STATE.
+
+Qt 6.6.3, which LINE bundles, asks for the current run before it moves on and stops drawing a
+colour glyph when that fails, so every emoji of a COLR font stays transparent in LINE under Wine
+(ADR 0009, ticket 50). Windows leaves that first run's palette index unset and its colour
+transparent; here it has palette index 0 and a transparent colour, never 0xffff, so that a caller
+which draws it draws nothing in the text colour. MoveNext and the runs after it do not change.
+ya-line builds only dwrite.dll from this patch, for x86_64-windows and i386-windows.
+
+Against Wine 11.21 (dlls/dwrite/font.c).
+
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -417,6 +417,9 @@
+ 
+     IDWriteFontFace5 *fontface;       /* for convenience */
+     DWRITE_COLOR_GLYPH_RUN1 colorrun; /* returned with GetCurrentRun() */
++    DWRITE_COLOR_GLYPH_RUN1 baserun;  /* returned with GetCurrentRun() before the first MoveNext() */
++    UINT16 *baseglyphs;               /* the base run's glyphs, baserun points to them */
++    BOOL moved;                       /* TRUE once MoveNext() was called */
+     DWRITE_GLYPH_RUN run;             /* base run */
+     UINT32 palette;                   /* palette index to get layer color from */
+     FLOAT *advances;                  /* original or measured advances for base glyphs */
+@@ -6257,6 +6260,7 @@
+         free(glyphenum->offsets);
+         free(glyphenum->color_offsets);
+         free(glyphenum->glyphindices);
++        free(glyphenum->baseglyphs);
+         free(glyphenum->glyphs);
+         if (glyphenum->colr.context)
+             IDWriteFontFace5_ReleaseFontTable(glyphenum->fontface, glyphenum->colr.context);
+@@ -6377,6 +6381,7 @@
+ 
+     *has_run = FALSE;
+ 
++    glyphenum->moved = TRUE;
+     glyphenum->colorrun.glyphRun.glyphCount = 0;
+     while (glyphenum->current_layer < glyphenum->max_layer_num)
+     {
+@@ -6394,6 +6399,14 @@
+ static HRESULT colorglyphenum_get_current_run(const struct dwrite_colorglyphenum *glyphenum,
+         DWRITE_COLOR_GLYPH_RUN1 const **run)
+ {
++    /* Before the first MoveNext() Windows gives the run as it was translated, its base glyphs;
++       callers that draw it, such as Qt, ask for it before they move on. */
++    if (!glyphenum->moved)
++    {
++        *run = &glyphenum->baserun;
++        return S_OK;
++    }
++
+     if (glyphenum->colorrun.glyphRun.glyphCount == 0)
+     {
+         *run = NULL;
+@@ -6535,6 +6548,29 @@
+                     run->fontEmSize, 1.0f, transform, run->glyphIndices[i], run->isSideways);
+     }
+ 
++    /* The run before the first MoveNext(): the base glyphs with their advances and offsets, at the
++       origin given. Windows leaves its palette index unset and its color transparent; palette
++       index 0 with a transparent color, never 0xffff, keeps a caller from drawing the base glyphs
++       in the text color. */
++    if (!(colorglyphenum->baseglyphs = calloc(run->glyphCount, sizeof(*colorglyphenum->baseglyphs))))
++    {
++        IDWriteColorGlyphRunEnumerator1_Release(&colorglyphenum->IDWriteColorGlyphRunEnumerator1_iface);
++        return E_OUTOFMEMORY;
++    }
++    memcpy(colorglyphenum->baseglyphs, run->glyphIndices, run->glyphCount * sizeof(*run->glyphIndices));
++    colorglyphenum->baserun.glyphRun = *run;
++    colorglyphenum->baserun.glyphRun.glyphIndices = colorglyphenum->baseglyphs;
++    colorglyphenum->baserun.glyphRun.glyphAdvances = colorglyphenum->advances;
++    colorglyphenum->baserun.glyphRun.glyphOffsets = colorglyphenum->offsets;
++    colorglyphenum->baserun.glyphRunDescription = NULL;
++    colorglyphenum->baserun.baselineOriginX = origin.x;
++    colorglyphenum->baserun.baselineOriginY = origin.y;
++    colorglyphenum->baserun.paletteIndex = 0;
++    memset(&colorglyphenum->baserun.runColor, 0, sizeof(colorglyphenum->baserun.runColor));
++    colorglyphenum->baserun.glyphImageFormat = fontface->type == DWRITE_FONT_FACE_TYPE_CFF ?
++            DWRITE_GLYPH_IMAGE_FORMATS_CFF : DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE;
++    colorglyphenum->baserun.measuringMode = measuring_mode;
++
+     *ret = &colorglyphenum->IDWriteColorGlyphRunEnumerator1_iface;
+ 
+     return S_OK;

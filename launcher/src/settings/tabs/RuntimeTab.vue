@@ -39,6 +39,24 @@ const inUse = computed(() => selectedRuntime(t, status.value))
 const unlisted = computed(() => ['system', 'path'].includes(status.value['runtime.source'] ?? ''))
 
 /**
+ * What the application misses on the selected Runtime, as the status names its capabilities
+ * (`docs/runtime.md`): what it lacks of ya-line's fixes, that ya-line cannot tell, or nothing;
+ * nothing either while the selection is not known. /
+ */
+const lacks = computed(() => {
+  const named = status.value['runtime.capabilities']
+  if (!status.value['runtime.source'] || named === undefined || named === '') return ''
+  if (named === 'unknown') return t('settings.runtime.lacks.unknown')
+  const has = new Set(named === 'none' ? [] : named.split(','))
+  const calls = !has.has('calls')
+  const colour = !has.has('colour-emoji')
+  if (calls && colour) return t('settings.runtime.lacks.both')
+  if (calls) return t('settings.runtime.lacks.calls')
+  if (colour) return t('settings.runtime.lacks.colourEmoji')
+  return ''
+})
+
+/**
  * Whether the application runs on another Runtime than the selected one, as it does after an
  * update or a Rollback made while it ran: the Environment was made ready with another (`stamp` is
  * `foreign`) until it restarts.
@@ -175,6 +193,16 @@ onMounted(() => {
     <p v-if="unlisted" class="text-body-medium mt-1" data-testid="runtime-unlisted">
       {{ t('settings.runtime.unlisted') }}
     </p>
+    <v-alert
+      v-if="lacks"
+      type="warning"
+      variant="tonal"
+      density="compact"
+      class="mt-2"
+      data-testid="runtime-lacks"
+    >
+      {{ lacks }}
+    </v-alert>
 
     <div v-if="offer" class="mt-4" data-testid="runtime-offer">
       <p class="text-body-medium mb-2">
@@ -307,6 +335,9 @@ onMounted(() => {
         </template>
       </v-tooltip>
     </div>
+    <p class="text-body-medium mt-2" data-testid="runtime-other-lacks">
+      {{ t('settings.runtime.otherLacks') }}
+    </p>
     <p v-if="runtimes.state.restart" class="text-body-medium mt-4" data-testid="runtime-restart">
       {{ t('settings.restart') }}
     </p>

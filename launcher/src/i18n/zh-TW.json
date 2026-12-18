@@ -426,6 +426,10 @@
         "message": "所選的執行環境不存在或沒有回應。",
         "remedy": "請用「安裝」按鈕或 ya-line provision 安裝，或選擇其他執行環境。"
       },
+      "environment/runtime-fixes": {
+        "message": "所選的執行環境缺少 ya-line 為應用程式做的修正，或 ya-line 無法判斷它是否具備：沒有這些修正，通話無法開始，表情符號只會顯示單色。",
+        "remedy": "請在「執行環境」設定中選擇 ya-line 建議的執行環境，有更新時一併更新。"
+      },
       "environment/runtime-known": {
         "message": "所選的執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
         "remedy": "請在「執行環境」設定中選擇 ya-line 建議的執行環境，有更新時一併更新。"
@@ -580,11 +584,15 @@
         "ja": "日文",
         "ko": "韓文",
         "th": "泰文",
-        "emoji": "表情符號"
+        "emoji": "表情符號",
+        "emoji-colour": "彩色表情符號"
       },
       "noFont": "沒有字型：文字會顯示成方框",
       "emojiFont": "{family}（單色）",
       "noEmojiFont": "沒有單色的表情符號字型",
+      "colourEmojiFont": "{family}（彩色）",
+      "noColourEmojiFont": "沒有彩色的表情符號字型",
+      "colourEmojiUnavailable": "所選的執行環境不支援：無法以彩色顯示表情符號",
       "offer": "沒有字型涵蓋{languages}。ya-line 可以為應用程式下載 {name}：它會和應用程式的檔案放在一起，不會安裝到這台電腦的其他地方。",
       "offerDetails": "{size} · {licence}",
       "download": "下載",
@@ -637,6 +645,13 @@
     "runtime": {
       "selected": "已選擇",
       "unlisted": "這個執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
+      "lacks": {
+        "both": "這個執行環境缺少 ya-line 為應用程式做的修正：通話無法開始，表情符號只會顯示單色。",
+        "calls": "這個執行環境缺少 ya-line 為應用程式做的一項修正：通話無法開始。",
+        "colourEmoji": "這個執行環境缺少 ya-line 為應用程式做的一項修正：表情符號只會顯示單色。",
+        "unknown": "ya-line 無法判斷這個 Wine 是否有 ya-line 為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色。"
+      },
+      "otherLacks": "ya-line 無法判斷系統的 Wine 或指定路徑的 Wine 是否有它為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色。建議的執行環境有這些修正。",
       "offer": "相容性清單建議使用 Wine {version}。在您更新之前，不會下載任何東西。",
       "update": "更新（{size}）",
       "updating": "正在更新…",
@@ -730,6 +745,7 @@
       "loading": "讀取中…",
       "failed": "ya-line 無法說明它由哪些元件組成。",
       "components": "元件",
+      "fonts": "ya-line 可以下載的字型",
       "none": "這個版本沒有元件清單；AppImage 才有。",
       "unreadable": "無法讀取元件清單：{reason}",
       "listed": "共 {count} 個元件，各自附上授權。授權條款全文在 AppImage 內的 {texts} 與 usr/share/doc。",
@@ -874,6 +890,9 @@
     },
     "environment/runtime-known": {
       "name": "已知的執行環境"
+    },
+    "environment/runtime-fixes": {
+      "name": "執行環境的修正"
     },
     "environment/stamp": {
       "name": "安裝紀錄"

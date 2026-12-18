@@ -1,10 +1,13 @@
 //! The pinned Runtime, the one the built-in manifest recommends: installed by `ya-line runtime
 //! update` from the Bench's local server, it starts a trivial Windows program in both Bench kinds,
 //! as a 64-bit and as a 32-bit program. The 32-bit one runs through the new WoW64 mode, with no
-//! 32-bit part on the Unix side, which is the reason this build was pinned.
+//! 32-bit part on the Unix side, which is the reason this build was pinned. Its DirectWrite gives
+//! the run a colour glyph starts with before the first `MoveNext`, as Windows 11 does (ticket 50):
+//! a probe of ya-line's own asks it, for one glyph and for two, of Twemoji Mozilla.
 //!
 //! Needs the archive in the test-asset directory (`scripts/fetch-test-assets` puts it there), and
-//! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program. No network is used.
+//! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, and Twemoji Mozilla
+//! among the test assets for the DirectWrite probe. No network is used.
 
 mod common;
 
@@ -109,6 +112,39 @@ fn run_probe(bench: &Bench, wine: &Path, exe: &Path) -> String {
     output
 }
 
+/// What DirectWrite answers in `bench` on `wine` for the font file `font`, case by case, as the
+/// DirectWrite probe (`tests/assets/dwprobe.c`) prints it; the probe shows no window.
+fn directwrite(bench: &Bench, wine: &Path, exe: &Path, font: &Path, case: &str) -> String {
+    let output = bench
+        .command(wine)
+        .arg(exe)
+        .arg("--file")
+        .arg(format!("Z:{}", font.to_string_lossy().replace('/', "\\")))
+        .arg(case)
+        .env("WINEPREFIX", bench.dir().join("prefix"))
+        .env("WINEDEBUG", "-all")
+        .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .expect("wine runs the DirectWrite probe");
+    let text = String::from_utf8_lossy(&output.stdout).replace('\r', "");
+    assert!(
+        output.status.success(),
+        "the DirectWrite probe failed: {text}"
+    );
+    text
+}
+
+/// The line of the probe's output that `what` starts, without its padding.
+fn line_of<'a>(output: &'a str, what: &str) -> &'a str {
+    output
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with(what))
+        .unwrap_or_else(|| panic!("no {what:?} in: {output}"))
+}
+
 /// Runs every probe in `bench`, checking that each reports its own width.
 fn run_probes(bench: &Bench, wine: &Path, probes: &[(PathBuf, &str)]) {
     for (exe, bits) in probes {
@@ -180,6 +216,61 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
         .map(|(compiler, name, bits)| (build_probe(root.path(), compiler, name), *bits))
         .collect();
     run_probes(&x11, &wine, &probes);
+
+    // The run a colour glyph starts with, before the first MoveNext: what Windows 11 gives (the
+    // base glyphs as translated, in the face's outline format, transparent), where Wine 11.21
+    // refuses with E_NOT_VALID_STATE; the layers after it as before.
+    let font = assets().join("Twemoji.Mozilla.ttf");
+    assert!(
+        font.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        font.display()
+    );
+    let dwprobe = {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets/dwprobe.c");
+        let exe = root.path().join("dwprobe.exe");
+        let status = Command::new("x86_64-w64-mingw32-gcc")
+            .args(["-O1", "-municode", "-o"])
+            .arg(&exe)
+            .arg(&source)
+            .arg("-ldwrite")
+            .status()
+            .expect("mingw-w64 builds the DirectWrite probe");
+        assert!(status.success(), "the DirectWrite probe did not build");
+        exe
+    };
+    let one = directwrite(&x11, &wine, &dwprobe, &font, "qt");
+    let before = line_of(&one, "GetCurrentRun before MoveNext");
+    assert!(
+        before.contains("hr=0x00000000 glyphs=1 g0=884 adv=0.00 off=(0.0,0.0) origin=(0.00,0.00) palette=0 rgba=(0.00,0.00,0.00,0.00)")
+            && before.contains("format=0x1"),
+        "{one}"
+    );
+    assert!(
+        line_of(&one, "plain GetCurrentRun before").contains("same-pointer=1"),
+        "{one}"
+    );
+    assert!(
+        line_of(&one, "GetCurrentRun after #1").contains("g0=3150 "),
+        "{one}"
+    );
+    assert!(
+        line_of(&one, "GetCurrentRun at the end").contains("hr=0x8007139f"),
+        "{one}"
+    );
+    let two = directwrite(&x11, &wine, &dwprobe, &font, "two");
+    assert!(
+        line_of(&two, "GetCurrentRun before MoveNext").contains(
+            "hr=0x00000000 glyphs=2 g0=884 g1=167 adv=30.00,40.00 off=(1.0,2.0),(3.0,4.0) origin=(10.00,20.00)"
+        ),
+        "{two}"
+    );
+    let measured = directwrite(&x11, &wine, &dwprobe, &font, "twonull");
+    assert!(
+        line_of(&measured, "GetCurrentRun before MoveNext").contains("glyphs=2 g0=884 g1=167")
+            && line_of(&measured, "GetCurrentRun before MoveNext").contains("off=NULL"),
+        "{measured}"
+    );
     x11.stop().expect("the X11 Bench stops");
 
     let sway = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a sway Bench");

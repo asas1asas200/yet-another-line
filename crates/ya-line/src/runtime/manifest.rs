@@ -4,6 +4,7 @@
 //! ya-line embeds `manifest.toml`. `YA_LINE_RUNTIME_MANIFEST` names another file instead, for
 //! trying a new pin before it is built in, and for tests.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use toml_edit::{DocumentMut, Item};
@@ -44,6 +45,55 @@ pub struct Entry {
     /// Whether ya-line patches this Runtime: it has an overlay, or the list says it needs one. A
     /// patched Runtime is never installed without its overlay.
     pub patched: bool,
+    /// What this Runtime does for the application that a plain Wine of its release does not, as
+    /// this build's manifest declares it (`capabilities`); `None` for a Runtime only a fetched
+    /// Compatibility list names, which this build cannot vouch for.
+    pub capabilities: Option<BTreeSet<Capability>>,
+}
+
+/// Something a Runtime of ya-line's does for the application that Wine does not (ADR 0009): what a
+/// person misses on a Runtime without it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Capability {
+    /// Calls start: Wine answers the question the application asks of its call plug-in before it
+    /// trusts it (information class 44, ticket 41).
+    Calls,
+    /// Emoji show in colour: Wine gives the first run of a colour glyph as Windows does (ticket
+    /// 50).
+    ColourEmoji,
+}
+
+impl Capability {
+    /// Every capability, in the order records list them.
+    pub const ALL: [Capability; 2] = [Capability::Calls, Capability::ColourEmoji];
+
+    /// Its name in the manifest and in records.
+    pub fn name(self) -> &'static str {
+        match self {
+            Capability::Calls => "calls",
+            Capability::ColourEmoji => "colour-emoji",
+        }
+    }
+
+    /// The capability with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+/// How records name a Runtime's capabilities: their names joined by commas in [`Capability::ALL`]'s
+/// order, `none` when it has none, and `unknown` when this build cannot tell.
+pub fn capabilities_text(capabilities: Option<&BTreeSet<Capability>>) -> String {
+    match capabilities {
+        None => "unknown".into(),
+        Some(set) if set.is_empty() => "none".into(),
+        Some(set) => Capability::ALL
+            .into_iter()
+            .filter(|c| set.contains(c))
+            .map(Capability::name)
+            .collect::<Vec<_>>()
+            .join(","),
+    }
 }
 
 /// ya-line's overlay of a Runtime: the source it is built from, and its files.
@@ -163,6 +213,12 @@ impl Manifest {
                         .and_then(|m| m.get(&r.id))
                         .filter(|e| e.sha256 == r.sha256)
                         .and_then(|e| e.overlay.clone());
+                    // What a Runtime does is this build's to say, of the archive it names.
+                    let capabilities = own
+                        .as_ref()
+                        .and_then(|m| m.get(&r.id))
+                        .filter(|e| e.sha256 == r.sha256)
+                        .and_then(|e| e.capabilities.clone());
                     Entry {
                         id: r.id.clone(),
                         wine: r.wine.clone(),
@@ -173,6 +229,7 @@ impl Manifest {
                         root: r.root.clone(),
                         patched: r.patched || overlay.is_some(),
                         overlay,
+                        capabilities,
                     }
                 })
                 .collect(),
@@ -231,17 +288,47 @@ fn entry(item: &Item) -> Result<Entry, String> {
         return Err(format!("{id}: root must be one directory name"));
     }
     let overlay = overlay(item, &id)?;
+    let capabilities = capabilities(item, &id)?;
     Ok(Entry {
         wine: string(item, "wine")?,
         size: size(item, "size")?.ok_or("size is missing: the archive's size in bytes")?,
         unpacked: size(item, "unpacked")?,
         patched: overlay.is_some(),
         overlay,
+        capabilities: Some(capabilities),
         id,
         url,
         sha256,
         root,
     })
+}
+
+/// An entry's `capabilities`: a list of the names of [`Capability`], each once; none when it has
+/// no such key.
+fn capabilities(item: &Item, id: &str) -> Result<BTreeSet<Capability>, String> {
+    let Some(value) = item.get("capabilities") else {
+        return Ok(BTreeSet::new());
+    };
+    let list = value
+        .as_array()
+        .ok_or_else(|| format!("{id}: capabilities must be a list of names"))?;
+    let mut set = BTreeSet::new();
+    for name in list {
+        let name = name
+            .as_str()
+            .ok_or_else(|| format!("{id}: capabilities must be a list of names"))?;
+        let capability = Capability::named(name).ok_or_else(|| {
+            let known: Vec<&str> = Capability::ALL.into_iter().map(Capability::name).collect();
+            format!(
+                "{id}: {name:?} is no capability: {} are",
+                known.join(" and ")
+            )
+        })?;
+        if !set.insert(capability) {
+            return Err(format!("{id}: the capability {name} is named twice"));
+        }
+    }
+    Ok(set)
 }
 
 fn is_sha256(text: &str) -> bool {
@@ -365,7 +452,70 @@ root = "a"
             )
         );
         let files: Vec<&str> = overlay.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(files, ["lib/wine/x86_64-unix/ntdll.so"]);
+        assert_eq!(
+            files,
+            [
+                "lib/wine/x86_64-unix/ntdll.so",
+                "lib/wine/x86_64-windows/dwrite.dll",
+                "lib/wine/i386-windows/dwrite.dll"
+            ]
+        );
+        // What each of ya-line's Runtimes does that the plain build does not (`docs/runtime.md`).
+        let capabilities = |id: &str| manifest.get(id).unwrap().capabilities.clone().unwrap();
+        assert_eq!(capabilities("kron4ek-11.21-wow64"), BTreeSet::new());
+        assert_eq!(
+            capabilities("kron4ek-11.21-wow64-ya-line1"),
+            [Capability::Calls].into()
+        );
+        assert_eq!(
+            capabilities(&pin.id),
+            [Capability::Calls, Capability::ColourEmoji].into()
+        );
+        // Its first revision keeps its overlay, so that an Environment on it can roll back to it.
+        let first = manifest.get("kron4ek-11.21-wow64-ya-line1").unwrap();
+        assert_eq!(
+            first.overlay.as_ref().unwrap().files[0],
+            overlay.files[0],
+            "the same ntdll.so"
+        );
+    }
+
+    #[test]
+    fn capabilities_are_names_of_known_ones_each_once() {
+        let with = |list: &str| Manifest::parse(&format!("{GOOD}capabilities = {list}\n"));
+        assert_eq!(
+            with("[\"calls\", \"colour-emoji\"]")
+                .unwrap()
+                .recommended()
+                .capabilities,
+            Some([Capability::Calls, Capability::ColourEmoji].into())
+        );
+        assert_eq!(
+            with("[]").unwrap().recommended().capabilities,
+            Some(BTreeSet::new())
+        );
+        assert_eq!(
+            Manifest::parse(GOOD).unwrap().recommended().capabilities,
+            Some(BTreeSet::new())
+        );
+        for (list, why) in [
+            ("[\"video\"]", "no capability"),
+            ("[\"calls\", \"calls\"]", "named twice"),
+            ("\"calls\"", "list of names"),
+            ("[1]", "list of names"),
+        ] {
+            let error = with(list).unwrap_err();
+            assert!(error.contains(why), "{list}: {error}");
+        }
+        assert_eq!(
+            capabilities_text(Some(&[Capability::ColourEmoji, Capability::Calls].into())),
+            "calls,colour-emoji"
+        );
+        assert_eq!(capabilities_text(Some(&BTreeSet::new())), "none");
+        assert_eq!(capabilities_text(None), "unknown");
+        for capability in Capability::ALL {
+            assert_eq!(Capability::named(capability.name()), Some(capability));
+        }
     }
 
     /// A list fetched from the project names no overlay: its Runtime gets the built-in manifest's,
@@ -408,7 +558,18 @@ root = "a"
             let got = Manifest::from_list(&list);
             let got = got.get(&id).unwrap();
             assert_eq!((got.overlay.is_none(), got.patched), (true, true), "{id}");
+            // Nor can this build vouch for what it does.
+            assert_eq!(got.capabilities, None, "{id}");
         }
+        // The one this build patches keeps what its manifest declares.
+        assert_eq!(
+            manifest.get(&patched.id).unwrap().capabilities,
+            Manifest::load()
+                .unwrap()
+                .get(&patched.id)
+                .unwrap()
+                .capabilities
+        );
     }
 
     /// GOOD with an overlay of one file.

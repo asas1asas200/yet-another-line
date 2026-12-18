@@ -32,6 +32,25 @@ pub fn runtime(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// Whether the selected Runtime has ya-line's fixes for the application (`docs/runtime.md`): what
+/// it lacks, or that ya-line cannot tell, in one sentence. A Wine at a path is named `path`.
+pub fn runtime_fixes(cx: &Context) -> Vec<Finding> {
+    let survey = match cx.survey() {
+        Ok(survey) => survey,
+        Err(failure) => return vec![Finding::unknown(failure.reason.clone())],
+    };
+    let runtime = &survey.runtime;
+    let capabilities = runtime::capabilities(cx.paths, runtime);
+    let finding = match runtime::lacking(capabilities.as_ref()) {
+        None => Finding::passed(format!("{} has ya-line's fixes", runtime.report_name())),
+        Some(sentence) => Finding::failed(sentence),
+    };
+    vec![finding.about("runtime", runtime.report_name()).about(
+        "capabilities",
+        runtime::manifest::capabilities_text(capabilities.as_ref()),
+    )]
+}
+
 /// Whether the Compatibility list in use knows the selected Runtime. A Wine at a path is not named
 /// by its path, which may hold the user's name, as Doctor's report goes into Diagnostic reports.
 pub fn runtime_known(cx: &Context) -> Vec<Finding> {

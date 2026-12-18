@@ -31,7 +31,7 @@ const ADDRESS: &str = "https://compatibility.ya-line.invalid/compatibility-1.jso
 /// Where the Bench's server serves it, as ya-line asks for it through the mirror.
 const LIST_PATH: &str = "/compatibility.ya-line.invalid/compatibility-1.json";
 /// The identifier of the pinned Runtime, which the Stand-in runs on in these tests.
-const PINNED: &str = "kron4ek-11.21-wow64-ya-line1";
+const PINNED: &str = "kron4ek-11.21-wow64-ya-line2";
 /// How long a Supervisor with no Session takes to end by itself, with a margin.
 const IDLE_END: Duration = Duration::from_secs(40);
 

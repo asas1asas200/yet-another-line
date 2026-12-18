@@ -502,6 +502,12 @@ The selected Runtime is not there or does not answer.
 
 **What to do:** Run `ya-line provision` to install it, or select another Runtime with `ya-line runtime use`.
 
+### `environment/runtime-fixes`
+
+The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, and emoji show in one colour.
+
+**What to do:** Select the Runtime ya-line recommends in the Runtime settings, or with `ya-line runtime use recommended`, and update to it when ya-line offers one.
+
 ### `environment/runtime-known`
 
 The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.

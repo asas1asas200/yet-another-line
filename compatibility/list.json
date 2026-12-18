@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "published": "2026-12-17T00:00:00Z",
-  "recommended": "kron4ek-11.21-wow64-ya-line1",
+  "published": "2026-12-18T00:00:00Z",
+  "recommended": "kron4ek-11.21-wow64-ya-line2",
   "runtimes": [
     {
       "id": "kron4ek-11.21-wow64",
@@ -21,6 +21,16 @@
       "unpacked": 845216171,
       "root": "wine-11.21-amd64-wow64",
       "patched": true
+    },
+    {
+      "id": "kron4ek-11.21-wow64-ya-line2",
+      "wine": "11.21",
+      "url": "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz",
+      "sha256": "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83",
+      "size": 97860312,
+      "unpacked": 845216171,
+      "root": "wine-11.21-amd64-wow64",
+      "patched": true
     }
   ],
   "applications": {
@@ -28,7 +38,11 @@
     "stand-in": [
       {
         "version": "1.0.0",
-        "status": { "kron4ek-11.21-wow64": "works", "kron4ek-11.21-wow64-ya-line1": "works" }
+        "status": {
+          "kron4ek-11.21-wow64": "works",
+          "kron4ek-11.21-wow64-ya-line1": "works",
+          "kron4ek-11.21-wow64-ya-line2": "works"
+        }
       }
     ]
   }

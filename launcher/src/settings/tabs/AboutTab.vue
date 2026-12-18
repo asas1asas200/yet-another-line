@@ -45,6 +45,10 @@ const about = reactive({
   reason: '',
   texts: '',
   list: [] as Component[],
+  /**
+   * The credits the fonts ya-line offers ask for: a font's name with what its licence asks to say.
+   */
+  attributions: [] as { name: string; text: string }[],
   licenceText: [] as string[],
 })
 
@@ -60,6 +64,11 @@ onMounted(async () => {
           about.components = get(record, 'components') ?? ''
           about.reason = get(record, 'reason') ?? ''
           about.texts = get(record, 'texts') ?? ''
+        } else if (record.kind === 'attribution') {
+          about.attributions.push({
+            name: get(record, 'name') ?? '',
+            text: get(record, 'text') ?? '',
+          })
         } else if (record.kind === 'component') {
           about.list.push({
             group: get(record, 'group') ?? '',
@@ -240,5 +249,18 @@ const groups = computed(() =>
         </v-expansion-panel-text>
       </v-expansion-panel>
     </v-expansion-panels>
+
+    <template v-if="about.attributions.length">
+      <v-divider class="my-6" />
+      <div class="text-title-small">{{ t('settings.about.fonts') }}</div>
+      <p
+        v-for="credit in about.attributions"
+        :key="credit.name"
+        class="text-body-medium mt-1"
+        data-testid="about-attribution"
+      >
+        {{ credit.text }}
+      </p>
+    </template>
   </div>
 </template>

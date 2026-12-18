@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the overlays ya-line puts on the Runtimes it patches (ADR 0009, docs/runtime.md). For each
-# Runtime of the manifest that names an overlay: Wine's ntdll.so from that Wine release's source,
-# with that release's patches in packaging/runtime/patches/<release>/, in a container with the
-# oldest supported
-# distribution's C library (packaging/runtime/overlay.Dockerfile), stripped, into OUT/<id>/ at the
-# path the manifest names, the layout YA_LINE_RUNTIME_OVERLAY and the AppImage's
+# Runtime of the manifest that names an overlay: each file of its overlay from that Wine release's
+# source, with that release's patches in packaging/runtime/patches/<release>/, in a container with
+# the oldest supported distribution's C library (packaging/runtime/overlay.Dockerfile): a Unix
+# library (lib/wine/x86_64-unix/NAME.so) and a Windows library
+# (lib/wine/{x86_64,i386}-windows/NAME.dll), stripped, a Windows one with no timestamp in it, into
+# OUT/<id>/ at the path the manifest names, the layout YA_LINE_RUNTIME_OVERLAY and the AppImage's
 # usr/share/ya-line/runtime-overlay have. An overlay whose files in OUT are already the ones the
 # manifest pins is kept. What was built is checked against the manifest: a file that is not the one
 # it pins fails the build. Each file is printed as the manifest names it, `path= sha256= size=`, so
@@ -18,9 +19,26 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 IMAGE=ya-line-runtime-overlay:22.04
 
+# The make target that builds the overlay's file at the path $1 of a Runtime, and the strip
+# command for it, as "TARGET STRIP": nothing for a path no rule here knows. A Windows library is
+# stripped of its debugging information too, by the cross toolchain's strip, as Wine's release
+# builds are: with it the file is four times the size of the one it replaces.
+target_of() {
+    local name
+    name=${1##*/}
+    case $1 in
+    lib/wine/x86_64-unix/*.so) echo "dlls/${name%.so}/$name strip" ;;
+    lib/wine/x86_64-windows/*.dll)
+        echo "dlls/${name%.dll}/x86_64-windows/$name x86_64-w64-mingw32-strip"
+        ;;
+    lib/wine/i386-windows/*.dll) echo "dlls/${name%.dll}/i386-windows/$name i686-w64-mingw32-strip" ;;
+    esac
+}
+
 if [ "${1:-}" = --here ]; then
     # Inside the container: the source at /assets, the checkout at /src, the overlay to /out.
     : "${WINE:?the Wine release}" "${SOURCE_FILE:?the file of the source}"
+    : "${FILES:?the paths of the overlay}"
     # One fixed path, so that two builds compile the same names.
     work=/tmp/overlay
     rm -rf "$work"
@@ -35,8 +53,10 @@ if [ "${1:-}" = --here ]; then
     for patch in "${patches[@]}"; do
         patch -p1 --quiet --forward <"$patch"
     done
-    # The pinned build's own prefix, so that the paths Wine keeps in the library are its.
+    # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
+    # library gets no link time in its header, so that two builds give the same file.
     if ! ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
+        CROSSLDFLAGS=-Wl,--no-insert-timestamp \
         --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
         --without-x --without-freetype --without-wayland --without-alsa --without-pulse \
         --without-gstreamer --without-vulkan --without-opengl --without-cups --without-dbus \
@@ -46,12 +66,24 @@ if [ "${1:-}" = --here ]; then
         tail -n 40 "$work/configure.log" >&2
         exit 1
     fi
-    if ! make -j"$(nproc)" dlls/ntdll/ntdll.so >"$work/make.log" 2>&1; then
+    targets=()
+    for path in $FILES; do
+        read -r target _ <<<"$(target_of "$path")"
+        if [ -z "${target:-}" ]; then
+            echo "no rule builds the overlay's $path" >&2
+            exit 1
+        fi
+        targets+=("$target")
+    done
+    if ! make -j"$(nproc)" "${targets[@]}" >"$work/make.log" 2>&1; then
         tail -n 40 "$work/make.log" >&2
         exit 1
     fi
-    mkdir -p /out/lib/wine/x86_64-unix
-    strip --strip-unneeded -o /out/lib/wine/x86_64-unix/ntdll.so dlls/ntdll/ntdll.so
+    for path in $FILES; do
+        read -r target how <<<"$(target_of "$path")"
+        mkdir -p "/out/${path%/*}"
+        "$how" --strip-unneeded -o "/out/$path" "$target"
+    done
     exit 0
 fi
 
@@ -118,8 +150,10 @@ while read -r kind id wine source sum; do
     mkdir -p "$dir"
     echo "Building the overlay of $id from ${source##*/}"
     # The compile has no network: what it uses was fetched and checked before.
+    files=$(awk -v id="$id" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | tr '\n' ' ')
     docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e WINE="$wine" \
-        -e SOURCE_FILE="${source##*/}" -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" -v "$dir:/out" \
+        -e SOURCE_FILE="${source##*/}" -e FILES="$files" -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" \
+        -v "$dir:/out" \
         -w /src "$IMAGE" bash scripts/build-runtime-overlay --here </dev/null
     # What was built, as the manifest names it, and whether it is what the manifest pins.
     (cd "$dir" && find . -type f | LC_ALL=C sort) | while read -r file; do

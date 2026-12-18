@@ -9,9 +9,9 @@ import { formatBytes } from '../../format/bytes'
 
 /**
  * For each language no font covers, and for emoji, the open-licence font ya-line offers to download
- * into the Environment, with its size, its licence and Download, as `ya-line fonts` reported them.
- * The Display tab shows them, and so does the guide's Languages page for an application installed
- * already. /
+ * into the Environment, with its size, its licence, the credit it asks for and Download, as
+ * `ya-line fonts` reported them. The Display tab shows them, and so does the guide's Languages page
+ * for an application installed already.
  */
 const props = defineProps<{
   fonts: FontsState
@@ -92,6 +92,9 @@ const restart = computed(() =>
         </v-tooltip>
         <span class="text-body-small" data-testid="offer-details">{{ detailsOf(offer) }}</span>
       </div>
+      <p v-if="offer.attribution" class="text-body-small mt-2" data-testid="offer-attribution">
+        {{ offer.attribution }}
+      </p>
       <ProgressLine
         v-if="fonts.downloading === offer.id && fonts.progress"
         :progress="fonts.progress"

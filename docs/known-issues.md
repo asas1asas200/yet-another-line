@@ -38,22 +38,32 @@ X11 Bench or in the sway Bench: text typed into its main window after a first wi
 (`docs/input.md`). Whether LINE meets it is checked with LINE (ticket 36); no remedy is known yet.
 (Ticket 22.)
 
-## Emoji are monochrome
+## Emoji show in colour only on ya-line's recommended Runtime
 
-Emoji show in one colour, drawn from a monochrome emoji font of the Host's, such as Symbola or Noto
-Emoji, where Windows would draw them in colour. Wine's processes see no colour font: Wine gives a Qt
-application, as LINE is, no outline metrics for a colour emoji font made of bitmaps, and the
-application crashes when it draws an emoji (Wine bug 53795). ya-line hides every colour font, those
-made of layers over outlines too.
+On ya-line's recommended Runtime, emoji show in colour once Twemoji Mozilla is downloaded from the
+Display tab of the Launcher window (`ya-line fonts download twemoji`); emoji newer than that font,
+and every emoji on another Runtime, show in one colour, drawn from a monochrome emoji font of the
+Host's, such as Symbola, or Noto Emoji. On another Runtime Wine's processes see no colour font: Wine
+gives a Qt application, as LINE is, no outline metrics for a colour emoji font made of bitmaps, and
+the application crashes when it draws an emoji (Wine bug 53795); a colour font of layers over
+outlines draws nothing there.
 
-A colour font of layers over outlines does not crash it, but draws nothing: no colour font shows
-emoji under Wine 11.21.
-
-What to do: without an emoji font in one colour, emoji the application's other fonts lack show as
-boxes. Download Noto Emoji from the Display tab of the Launcher window, or with
+What to do: select the recommended Runtime for colour. Without an emoji font in one colour, emoji
+the application's other fonts lack show as boxes: download Noto Emoji from the Display tab, or with
 `ya-line fonts download noto-emoji`, and start the application again; or install one on the
-computer, such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font
-shows them. (Ticket 23; `docs/fonts.md`.)
+computer, such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which fonts
+show them. (Tickets 23 and 50; `docs/fonts.md`.)
+
+## Calls do not start, and emoji show in one colour, on another Wine
+
+The system's Wine, a Wine at a path, and ya-line's earlier Runtimes lack ya-line's fixes for LINE:
+on them calls do not start, LINE turning away its call plug-in with no message, and emoji show in
+one colour. ya-line says so where the Runtime is chosen, in `ya-line runtime use` and in Doctor
+(`environment/runtime-fixes`); for a Wine it did not build it cannot tell.
+
+What to do: select the recommended Runtime in the Runtime settings, or with
+`ya-line runtime use recommended`, and update to it when ya-line offers one. (Tickets 40, 41 and 50;
+`docs/runtime.md`.)
 
 ## Windows under a full-screen main window on sway and i3
 
