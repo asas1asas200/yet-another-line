@@ -86,6 +86,7 @@
     "fonts": "Fonts",
     "scale": "Scale",
     "dll-overrides": "Libraries",
+    "winrt-classes": "Video messages",
     "handoff": "Links",
     "folders": "Shared folders",
     "application": "Application",

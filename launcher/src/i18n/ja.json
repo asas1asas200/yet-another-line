@@ -86,6 +86,7 @@
     "fonts": "フォント",
     "scale": "表示倍率",
     "dll-overrides": "ライブラリ",
+    "winrt-classes": "動画メッセージ",
     "handoff": "リンク",
     "folders": "共有フォルダー",
     "application": "アプリケーション",
