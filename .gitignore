@@ -1,5 +1,4 @@
 # Build output
-/target/
-/standin/target/
+target/
 /dist/
 node_modules/
