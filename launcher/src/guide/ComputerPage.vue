@@ -38,7 +38,7 @@ const details = ref(false)
 const copied = ref<string | null>(null)
 const copyFailed = ref(false)
 
-const shown = computed(() => props.doctor.checks.filter((check) => shownOnComputerPage(check.code)))
+const shown = computed(() => props.doctor.checks.filter(shownOnComputerPage))
 const SEVERITY = ['blocker', 'warning', 'info']
 /** The checks that failed, the blockers first. */
 const failed = computed(() =>

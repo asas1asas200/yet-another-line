@@ -67,7 +67,7 @@ watch(installed, (now, before) => {
 const computerWhy = computed(() => {
   if (doctor.state.loading || !doctor.state.ran) return t('guide.why.checking')
   if (doctor.state.failure) return t('guide.why.unchecked')
-  const shown = doctor.state.checks.filter((check) => shownOnComputerPage(check.code))
+  const shown = doctor.state.checks.filter(shownOnComputerPage)
   return blocked(shown) ? t('guide.computer.blocked') : ''
 })
 
@@ -86,8 +86,9 @@ async function acknowledge(): Promise<void> {
 }
 
 async function install(): Promise<void> {
-  await guide.go('install')
+  // Under way at once, so that the Installing page never shows it as not started.
   void props.flow.run('install')
+  await guide.go('install')
 }
 
 async function start(): Promise<void> {

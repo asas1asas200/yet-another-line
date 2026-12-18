@@ -30,8 +30,8 @@ export interface DoctorState {
 }
 
 /**
- * The checks the Your computer page shows: the Host's, but those another page of the guide shows
- * in its own way, as the fonts, the input method, the scale, the Shared folders and the tray.
+ * The checks another page of the guide shows in its own way: the fonts, the input method, the
+ * scale, the Shared folders and the tray.
  */
 export const ELSEWHERE = [
   'host/fonts',
@@ -43,8 +43,14 @@ export const ELSEWHERE = [
   'host/tray',
 ] as const
 
-export function shownOnComputerPage(code: string): boolean {
-  return code.startsWith('host/') && !(ELSEWHERE as readonly string[]).includes(code)
+/**
+ * Whether the Your computer page shows `check`: a check of the Host's, but one another page shows
+ * in its own way, unless it is a blocker that failed, which nothing may hide.
+ */
+export function shownOnComputerPage(check: DoctorCheck): boolean {
+  if (!check.code.startsWith('host/')) return false
+  if (check.severity === 'blocker' && check.result === 'failed') return true
+  return !(ELSEWHERE as readonly string[]).includes(check.code)
 }
 
 const ORDER = ['failed', 'unknown', 'passed', 'skipped']
