@@ -143,7 +143,6 @@ What does not work as on Windows, and what you can do about each, is in
 - [Stopping LINE in a call leaves the other side connected](docs/known-issues.md#stopping-the-application-in-a-call-leaves-the-other-side-connected),
   and [a call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
   until LINE starts again.
-- [LINE's menus may not show with desktop notifications alone](docs/known-issues.md#lines-menus-may-not-show-with-desktop-notifications-alone).
 - [Mail links do not open](docs/known-issues.md#mail-links-the-application-opens).
 
 ## Reporting a problem

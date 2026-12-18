@@ -29,19 +29,6 @@ showed a soft grey shadow, without LINE being started again; in a sway Bench, sw
 itself and the menu showed the shadow too. GNOME and KDE Plasma composite by themselves as well and
 are expected to show it the same way; they are not verified yet (ticket 34). (Ticket 36.)
 
-## LINE's menus may not show with desktop notifications alone
-
-ya-line tells the application's Popups from its other windows by their shape alone
-(`docs/session.md`), and LINE's menus have a Popup's shape: its "..." menu and a chat's call menu
-are taken for Popups. With desktop notifications alone (`notifications.mode` set to `native`),
-ya-line hides each Popup as it shows and sends a desktop notification in its place, and so it hides
-those menus too: with LINE 26.7.0.4043, a click on "..." mapped the menu, ya-line hid it at once
-and sent "Something new has arrived", at every click. With `both`, the menus show, but opening one
-counts as something new and sends a desktop notification.
-
-What to do: keep the application's own popups, the default, in the Notifications settings
-(`notifications.mode` set to `popups`). (Tickets 19, 40 and 62.)
-
 ## Typing after a login window (Wine bug 60447)
 
 Wine bug 60447 reports that text typed with an input method into a window made after an
