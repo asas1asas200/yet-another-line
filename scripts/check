@@ -61,6 +61,10 @@ launcher_deps() {
         [ launcher/package-lock.json -nt "$installed" ]; then
         npm --prefix launcher ci
     fi
+    # Playwright's browser lives in the check container's home volume, which a new machine, or a
+    # volume of a new name, starts without: install the version the lock file names, which does
+    # nothing when it is there already.
+    (cd launcher && npx playwright install --only-shell chromium)
 }
 
 part "launcher packages" launcher_deps
