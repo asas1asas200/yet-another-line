@@ -62,7 +62,9 @@ The build runs in two containers.
    into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
    which breaks the static `ya-line`, and it puts an `AppRun` of its own in front of any other once
    the GTK plugin has added its hook, which would change the environment before `ya-line` records
-   it.
+   it. The Launcher window is built by itself (`cargo build -p ya-line-launcher`); its manifest asks
+   for the features the workspace's other packages turn on in the crates it is made of, so that it
+   is the window the checks build and test, which the quick check compares (`docs/checks.md`).
 
 Both containers work in `/ya-line-build`, a directory no other build uses, so that the image can be
 checked for any path of its build (below). Downloads are kept in `target/appimage-cache/` between
@@ -262,6 +264,10 @@ in the check container, with FUSE so that the image is mounted as on a desktop
   copy of `ya-line` in place; `status` through the AppImage reports the other version, and
   `restart-supervisor` through it replaces the Supervisor while the application runs on, with a
   Supervisor that holds nothing of the image.
+- The image's window, with the WebKit and the `ya-line` it carries, takes a first install through
+  the installation guide (`docs/launcher.md`) with I understand and Next alone, driven through
+  WebDriver as `guide.rs` drives the development build's: the image's `ya-line` installs the
+  Stand-in, Start LINE starts it, and the main view shows.
 - The Launcher window opens on every distribution of `container/desktop/images`, Ubuntu 22.04 and
   Arch Linux, in both kinds of Bench, for a user other than the one who built the image: its
   window is on the screen and its page has asked `ya-line` for the status. Closed through the
@@ -272,6 +278,9 @@ in the check container, with FUSE so that the image is mounted as on a desktop
 - What is left mounted inside a Bench, such as the image of an AppImage whose program was stopped
   before the image was unmounted, is unmounted before the Bench's directory is removed.
 
-The tests start the Session through the AppImage with the window's environment rather than by
-pressing Start: WebDriver cannot drive the WebKit the image carries. The browser tests
-(`launcher/tests/e2e/`) cover the window's notice of another version and its restart.
+The first test starts the Session through the AppImage with the window's environment rather than
+by pressing Start, so that the environment the AppImage is started with is the test's own. WebDriver
+drives the image's window with the check container's WebKitWebDriver, of a newer WebKit than the
+image's (2.52 and 2.50 on 2026-12-18): what the tests ask of it, finding, clicking, running a script
+and taking a screenshot, works across the two. The browser tests (`launcher/tests/e2e/`) cover the
+window's notice of another version and its restart.
