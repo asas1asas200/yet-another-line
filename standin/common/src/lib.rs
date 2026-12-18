@@ -17,6 +17,10 @@ pub const MAIN_EXE: &str = "stand-in.exe";
 /// The launcher's file name.
 pub const LAUNCHER_EXE: &str = "stand-in-launcher.exe";
 
+/// The viewer's file name: a copy of the main program, which shows the viewer when started by this
+/// name, a program of its own as LINE's media plug-in is (ticket 52).
+pub const VIEWER_EXE: &str = "stand-in-viewer.exe";
+
 /// The Stand-in's registry entry, where an installer records what it installed.
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn";
 /// The value that holds the installed version.
@@ -51,6 +55,12 @@ pub fn data_dir() -> PathBuf {
 /// came to something, for a run that reads files and not the control interface.
 pub fn helper_file() -> PathBuf {
     data_dir().join("helper")
+}
+
+/// The file in which the viewer writes, as it starts, whether it could load the library the
+/// Stand-in's App profile has Wine load no copy of for it (`viewer` in the main program's state).
+pub fn viewer_file() -> PathBuf {
+    data_dir().join("viewer")
 }
 
 /// Where the programs are installed.

@@ -55,11 +55,21 @@ key_prefix = "executed_plugin_version_"
 
 # confirmed: LINE.exe and LineLauncher.exe run as the application. confirmed 2026-12-17 (LINE
 # 26.7.0.4043): LineCall.exe, the call plug-in, runs from LINE's start and draws the windows of a
-# call, the Popup for a call coming in among them. LineUpdater.exe and LineConnector.exe ship beside
-# them and run, but show no window; they are left out until ticket 15 confirms which belong to a
-# running Session.
+# call, the Popup for a call coming in among them. confirmed 2026-12-18 (LINE 26.7.0.4043, ticket
+# 52): LineMediaPlayer.exe, the media plug-in, runs from LINE's start and draws the viewer a photo
+# opens in. LineUpdater.exe and LineConnector.exe ship beside them and run, but show no window; they
+# are left out until ticket 15 confirms which belong to a running Session.
 [processes]
-images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe"]
+images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe", "LineMediaPlayer.exe"]
+
+# confirmed 2026-12-18 (LINE 26.7.0.4043, ticket 52): the media plug-in's sound library, OpenAL
+# Soft, needs a function of msvcp140_2 that Wine 11.21 leaves out, and the plug-in ended at every
+# start until Wine loaded the plug-in's own copy of the library, which has it; Wine takes its own
+# copy of a Microsoft library otherwise. For this program alone.
+[[dll_overrides]]
+image = "LineMediaPlayer.exe"
+dll = "msvcp140_2"
+order = "native,builtin"
 
 # confirmed 2026-12-16 (LINE 26.7.0.4043): starting LineLauncher again does not show LINE's window
 # while it is in the tray; a double click on its tray icon does, and a single click does not.
@@ -88,6 +98,31 @@ registry_value = "DisplayVersion"
 # where it did not show; they float at the size and place LineCall gives them. The Popup's Shadow
 # windows are 29 pixels thick, the call window's 11. Anything else of LineCall's is Other, so that
 # no window of a call is taken for a main window or for a Popup a Native notification replaces.
+#
+# LineMediaPlayer.exe's viewer, which a photo opens in, comes next (confirmed 2026-12-18, LINE
+# 26.7.0.4043 in an i3 Bench, ticket 52): 602 by 762, managed and owned by no window, as a Main
+# window is, with eight Shadow windows 11 pixels thick. It floats from its start: when i3 tiled it
+# beside LINE's main window, LINE ended the viewer a second later, and a float asked after it had
+# mapped came too late. Anything else of the plug-in's is Other, as LineCall's is.
+[[windows]]
+class = "shadow"
+images = ["LineMediaPlayer.exe"]
+override_redirect = true
+transient = true
+max_thickness = 11
+min_thickness = 2
+
+[[windows]]
+class = "other"
+images = ["LineMediaPlayer.exe"]
+override_redirect = false
+min_thickness = 2
+float = true
+
+[[windows]]
+class = "other"
+images = ["LineMediaPlayer.exe"]
+
 [[windows]]
 class = "shadow"
 images = ["LineCall.exe"]

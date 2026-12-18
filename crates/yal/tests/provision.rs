@@ -234,6 +234,7 @@ const STEPS: [&str; 11] = [
     "fonts",
     "input",
     "scale",
+    "dll-overrides",
     "handoff",
     "folders",
     "application",
@@ -410,6 +411,21 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
         user.contains("\"InputStyle\"=\"overthespot\""),
         "the input style is not on disk"
     );
+    // The Stand-in's viewer has Wine load no copy of msvcp140_2, for it alone, and the Environment
+    // records the override as yal's (ticket 52).
+    let hive = yal::registry::Hive::parse(&user);
+    assert_eq!(
+        hive.text(
+            r"Software\Wine\AppDefaults\stand-in-viewer.exe\DllOverrides",
+            "msvcp140_2"
+        ),
+        Some(""),
+        "the viewer's override is not on disk"
+    );
+    assert_eq!(
+        fs::read_to_string(f.environment().join("dll-overrides")).expect("the record"),
+        "stand-in-viewer.exe\tmsvcp140_2\n"
+    );
     let graphics = || {
         stdout_of(f.wine(&[
             "reg",
@@ -440,6 +456,68 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
     let _ = busy.wait();
     let again = graphics();
     assert!(again.contains("x11"), "{again}");
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// An override yal set that the profile no longer names goes at the next Provisioning, and one
+/// of the user's own stays, in the same key (ticket 52, `docs/provisioning.md`).
+#[test]
+fn an_override_the_profile_no_longer_names_goes_and_the_users_own_stays() {
+    let f = Fixture::new();
+    let first = f.provision();
+    assert_eq!(first.status, 0, "{}", first.stdout);
+    let key = r"HKCU\Software\Wine\AppDefaults\stand-in-viewer.exe\DllOverrides";
+    // A value yal set earlier for a library the profile names no more, as its record says, and a
+    // value the user set.
+    for (dll, order) in [("ole32", "builtin"), ("oleaut32", "native")] {
+        let added = f
+            .wine(&["reg", "add", key, "/v", dll, "/d", order, "/f"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("reg runs");
+        assert!(added.success(), "reg add {dll}: {added}");
+    }
+    let wineserver = f.wine_binary().with_file_name("wineserver");
+    let ended = f
+        .bench
+        .command(&wineserver)
+        .arg("-w")
+        .env("WINEPREFIX", f.prefix())
+        .env("WINEDEBUG", "-all")
+        .status()
+        .expect("wineserver runs");
+    assert!(ended.success(), "wineserver -w: {ended}");
+    let record = f.environment().join("dll-overrides");
+    fs::write(
+        &record,
+        "stand-in-viewer.exe\tmsvcp140_2\nstand-in-viewer.exe\tole32\n",
+    )
+    .expect("the record");
+
+    let second = f.provision();
+    assert_eq!(second.status, 0, "{}", second.stdout);
+    let seen = steps(&second);
+    for state in ["needed", "applied"] {
+        assert!(
+            seen.contains(&("dll-overrides".to_owned(), state.to_owned())),
+            "{state}: {seen:?}"
+        );
+    }
+    let user = fs::read_to_string(f.prefix().join("user.reg")).expect("user.reg");
+    let hive = yal::registry::Hive::parse(&user);
+    let key = r"Software\Wine\AppDefaults\stand-in-viewer.exe\DllOverrides";
+    assert_eq!(hive.text(key, "msvcp140_2"), Some(""));
+    assert_eq!(hive.text(key, "ole32"), None, "yal's old override stayed");
+    assert_eq!(
+        hive.text(key, "oleaut32"),
+        Some("native"),
+        "the user's override went"
+    );
+    assert_eq!(
+        fs::read_to_string(&record).expect("the record"),
+        "stand-in-viewer.exe\tmsvcp140_2\n"
+    );
     f.bench.stop().expect("the Bench stops");
 }
 

@@ -85,6 +85,7 @@
     "input": "輸入樣式",
     "fonts": "字型",
     "scale": "縮放比例",
+    "dll-overrides": "程式庫",
     "handoff": "連結",
     "folders": "共用資料夾",
     "application": "應用程式",

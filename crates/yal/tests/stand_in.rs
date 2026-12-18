@@ -24,7 +24,11 @@ fn exercise(kind: Kind) {
     // Installed unattended into the user's local application data, with its version recorded.
     si.install();
     let bin = si.local_app_data().join("YalStandIn/bin");
-    for file in ["stand-in.exe", "stand-in-launcher.exe"] {
+    for file in [
+        "stand-in.exe",
+        "stand-in-launcher.exe",
+        "stand-in-viewer.exe",
+    ] {
         assert!(bin.join(file).is_file(), "{file} is not installed");
     }
     assert_eq!(si.registry_version(), "1.0.0");

@@ -40,8 +40,16 @@ settings = '%LOCALAPPDATA%\YalStandIn\data\stand-in.ini'
 section = "global"
 key_prefix = "executed_plugin_version_"
 
+# The viewer, stand-in-viewer.exe, is a program of its own, as LINE's media plug-in is (ticket 52).
 [processes]
-images = ["stand-in.exe", "stand-in-launcher.exe"]
+images = ["stand-in.exe", "stand-in-launcher.exe", "stand-in-viewer.exe"]
+
+# Wine loads no copy of msvcp140_2 for the viewer, so that the tests see Wine apply what yal writes
+# for one program to that program alone: the Stand-in itself loads the library as usual.
+[[dll_overrides]]
+image = "stand-in-viewer.exe"
+dll = "msvcp140_2"
+order = "disabled"
 
 [show]
 method = "start-again"
@@ -49,6 +57,20 @@ method = "start-again"
 [version]
 registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn'
 registry_value = "DisplayVersion"
+
+# The viewer's window: managed and owned by nothing, as the main window is, and as large as LINE's
+# photo viewer; it floats on sway and i3, which would tile it, and is never a main window. Anything
+# else of the viewer's is Other.
+[[windows]]
+class = "other"
+images = ["stand-in-viewer.exe"]
+override_redirect = false
+min_thickness = 2
+float = true
+
+[[windows]]
+class = "other"
+images = ["stand-in-viewer.exe"]
 
 # Shadow windows: override-redirect, owned by their window, 12 pixels wide.
 [[windows]]

@@ -43,8 +43,27 @@ table may be written as `[name]` or inline.
 | `show.method` | How the running application is asked to show itself. `start-again`: run the entry point again, which the application answers by showing its existing window. `tray-double-click`: double-click its tray icon, as a person does, for an application that a second start does not show (LINE); the icon is found among the icons the Prefix's programs docked in a tray, the desktop's or a Tray bridge's, and `session/show-failed` says when it is in none. |
 | `version.registry_key` | The registry key, below `HKEY_CURRENT_USER`, that holds the installed version. |
 | `version.registry_value` | The value in it. |
+| `[[dll_overrides]]` | Optional: libraries Wine is to load in their own way for one of the application's programs; see below. |
 | `[[windows]]` | Window rules, in order; see below. |
 | `[[tray]]` | Tray icon states, in order; see below. |
+
+### Library overrides
+
+Wine takes its own copy of a Microsoft library that an application ships beside a program, and its
+copy may lack what the program needs: LINE's media plug-in, `LineMediaPlayer.exe`, ended at every
+start on a function of `msvcp140_2` that Wine 11.21 leaves out, which the plug-in's own copy has
+(ticket 52). Each `[[dll_overrides]]` table names one library for one program, and the
+`dll-overrides` Provisioning step writes it as a value of
+`HKEY_CURRENT_USER\Software\Wine\AppDefaults\<image>\DllOverrides`, which Wine applies to that
+program alone (`docs/provisioning.md`).
+
+| Field | Meaning |
+|---|---|
+| `image` | The program, one of `processes.images`, without regard to case: a profile changes how Wine loads libraries for its own programs only. |
+| `dll` | The library as Wine's overrides name it: letters, digits, `_`, `-` and `.`, without `.dll` (`msvcp140_2`). |
+| `order` | Which copy Wine loads: `native` (the application's), `builtin` (Wine's), `native,builtin` or `builtin,native` (one, then the other), or `disabled` (none). |
+
+A program and library named twice are refused, as the two orders would contend for one value.
 
 ### Window rules
 

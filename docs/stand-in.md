@@ -24,9 +24,10 @@ the results land in `target/stand-in/`:
 
 | File | What it is |
 |---|---|
-| `stand-in-setup.exe` | The installer. It carries the other two programs. |
+| `stand-in-setup.exe` | The installer. It carries the other two programs, and installs the main program a second time as the viewer. |
 | `stand-in.exe` | The main program. With `--fonts FILE` it writes what it sees of the fonts to FILE, as the three font commands below answer, and ends without a window or the single-instance check, so that a test can ask outside a Session. |
 | `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. With `--helper PIPE` it is the main program's helper instead: it connects to that pipe, trying for ten seconds, and waits for one byte from it. |
+| `stand-in-viewer.exe` | Installed only: the main program under another name, which started by that name is the viewer, a program of its own as LINE's media plug-in is (ticket 52). It writes to `%LOCALAPPDATA%\YalStandIn\viewer` whether it could load `msvcp140_2`, as `msvcp140_2=loaded` or `msvcp140_2=missing`, then shows one window, 602 by 762 like LINE's photo viewer, a popup with a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable; it ends when that window closes. The Stand-in's App profile has Wine load no copy of `msvcp140_2` for it alone. |
 
 The sources are the Rust workspace `standin/`, separate from yal's because it builds for Windows:
 `common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
@@ -34,7 +35,7 @@ The sources are the Rust workspace `standin/`, separate from yal's because it bu
 ## Installing
 
 `stand-in-setup.exe /S` installs without asking, as an unattended install needs; without `/S` it
-asks first. It writes both programs to `%LOCALAPPDATA%\YalStandIn\bin`, records the install under
+asks first. It writes both programs and the viewer to `%LOCALAPPDATA%\YalStandIn\bin`, records the install under
 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn`
 (`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`), and saves a
 shortcut to the launcher in the Start menu (`Programs\Stand-in\Stand-in.lnk`) and one on the
@@ -136,6 +137,9 @@ thread.
 | `close-second` | closes the second window | |
 | `call X Y` | opens the call window at `X`, `Y`: a 304 by 66 popup with a system menu and a sizing frame it draws no part of, a topmost tool window shown without activation, owned by no window, as a call plug-in's Popup for a call coming in is under Wine; the window manager manages it as resizable | |
 | `close-call` | closes the call window | |
+| `viewer` | starts the viewer, `stand-in-viewer.exe`, as LINE starts its media plug-in, after removing the file the viewer writes | `pid`, its Windows process identifier |
+| `close-viewer` | asks the viewer's window to close, as its close button would; fails when there is none | |
+| `library NAME` | loads the library `NAME.dll` in the main program and frees it again | `library`: `loaded`, or `missing` when Wine loads no copy of it |
 | `popup [SECONDS [TEXT]]` | raises a Popup that shows TEXT, or its number without one, closed after SECONDS when that is given and not 0; fails when it cannot be made | `popups`, the number open |
 | `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
@@ -180,7 +184,8 @@ file chosen), `text`, `title`, `links` and `helper` (`waiting` until the helper'
 then `authenticated` when the answer is yes for the launcher's file and no for the other,
 `refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file is
 taken for the client's image too, or `failed:STEP` when the exchange itself did not happen, as
-`failed:connect` for a helper that does not connect within 15 seconds).
+`failed:connect` for a helper that does not connect within 15 seconds) and `viewer` (what the last
+viewer started wrote, `msvcp140_2=loaded` or `msvcp140_2=missing`, empty until it wrote it).
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
