@@ -1,14 +1,16 @@
 //! The built AppImage (ticket 11, `docs/appimage.md`): a Session started from it gets the
 //! environment the AppImage was started with, and outlives the Launcher window and the AppImage
 //! file; a newer AppImage leaves a Supervisor of another version running, reports it and restarts
-//! it on request; the Launcher window opens from it on the oldest supported distribution and on a
-//! current rolling one, in both kinds of Bench, and closing it unmounts the image; and what is left
-//! mounted inside a Bench is unmounted before the Bench's directory is removed.
+//! it on request; its window installs and starts the application through the installation guide
+//! with Next alone (ticket 37); the Launcher window opens from it on the oldest supported
+//! distribution and on a current rolling one, in both kinds of Bench, and closing it unmounts the
+//! image; and what is left mounted inside a Bench is unmounted before the Bench's directory is
+//! removed.
 //!
 //! These need a built AppImage, `YA_LINE_APPIMAGE`, with FUSE to mount it, the built Stand-in, the
-//! pinned Runtime's archive, a static `ya-line-bench` (`YA_LINE_BENCH_STATIC`) and the
-//! distributions' images: `scripts/check-appimage` provides them all and runs these. They are
-//! ignored otherwise.
+//! pinned Runtime's archive, the fonts ya-line offers among the test assets, `tauri-driver` and
+//! WebKitWebDriver, a static `ya-line-bench` (`YA_LINE_BENCH_STATIC`) and the distributions'
+//! images: `scripts/check-appimage` provides them all and runs these. They are ignored otherwise.
 
 mod common;
 
@@ -23,8 +25,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use bench::webdriver::Driver;
 use bench::{Bench, Kind, Options};
-use common::{serve_stand_in, ya_line_binary};
+use common::{
+    attribute_of, click, page_of, press_to, serve_stand_in, wait_until, wait_within, ya_line_binary,
+};
 use serde_json::Value;
 use ya_line::records::{Line, Record, parse_line};
 
@@ -603,6 +608,57 @@ fn a_newer_appimage_leaves_a_supervisor_of_another_version_running_and_restarts_
         mounted(&f.tmp()).is_empty().then_some(())
     });
     f.stop();
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// The AppImage's own window, with the WebKit and the ya-line it carries, takes a first install
+/// through the installation guide as `guide.rs` takes the development build's: I understand and
+/// Next alone install the Stand-in, and Start LINE starts it. WebDriver drives the window the
+/// AppImage opens, with the clicks `guide.rs` makes.
+#[test]
+#[ignore = "needs a built AppImage; scripts/check-appimage runs it"]
+fn next_alone_in_the_appimages_window_installs_and_starts_the_application() {
+    let f = Fixture::new();
+    // A first run: the notice not acknowledged yet, and nothing of the guide kept.
+    let mut unset = f.bench.command(ya_line_binary());
+    unset
+        .args(["config", "set", "notice.acknowledged", "0"])
+        .env("YA_LINE_ROOT", &f.root);
+    f.run(unset, SOON);
+    let driver = Driver::start(&f.bench, &[("YA_LINE_ROOT", f.root.as_os_str())])
+        .expect("tauri-driver starts");
+    let window = driver.open(&f.image).expect("the AppImage's window opens");
+    wait_until(&window, "the guide's first page", "welcome", page_of);
+    click(&window, "[data-testid=notice-acknowledge]");
+    wait_until(&window, "Your computer", "computer", page_of);
+    for (from, to) in [
+        ("computer", "languages"),
+        ("languages", "typing"),
+        ("typing", "display"),
+        ("display", "folders"),
+        ("folders", "login"),
+    ] {
+        press_to(&window, "[data-testid=guide-next]", from, to);
+    }
+    press_to(&window, "[data-testid=guide-install]", "login", "install");
+    wait_within(&window, LONG, "Done", "finish", page_of);
+    click(&window, "[data-testid=guide-start]");
+    wait_within(
+        &window,
+        LONG,
+        "the main view's Show once the application runs",
+        "show",
+        |w| attribute_of(w, "[data-testid=action-primary]", "data-action"),
+    );
+    assert!(window.find("[data-testid=guide]").is_none());
+    assert!(!f.stand_in().is_empty(), "the application runs");
+
+    f.stop();
+    window.close().expect("the window closes");
+    drop(driver);
+    eventually("every image to be unmounted", SOON, || {
+        mounted(&f.tmp()).is_empty().then_some(())
+    });
     f.bench.stop().expect("the Bench stops");
 }
 

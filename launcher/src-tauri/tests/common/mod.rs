@@ -379,3 +379,37 @@ pub fn wait_for(window: &Window, limit: Duration, css: &str) {
         panic!("nothing matched {css}; {}", keep_evidence(window, css));
     }
 }
+
+/// The page the guide shows, by its name.
+pub fn page_of(window: &Window) -> Option<String> {
+    attribute_of(window, "[data-testid=guide]", "data-page")
+}
+
+/// Presses `css` on the page `from` until the guide shows `to`. On a busy machine a page's content
+/// can arrive after the button looked steady and move it, and the press then lands beside the
+/// button and presses nothing, as in ticket 49. These buttons change the page at once, so the
+/// button is pressed again only while the page is still `from` some seconds after a press.
+pub fn press_to(window: &Window, css: &str, from: &str, to: &str) {
+    let what = format!("the page after {from}");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        click(window, css);
+        let again = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < again {
+            let page = page_of(window);
+            if page.as_deref() == Some(to) {
+                return;
+            }
+            if page.as_deref() != Some(from) {
+                wait_until(window, &what, to, page_of);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if Instant::now() > deadline {
+            wait_within(window, Duration::from_secs(1), &what, to, page_of);
+            return;
+        }
+        eprintln!("{what}: still {from} after a press; pressing again");
+    }
+}

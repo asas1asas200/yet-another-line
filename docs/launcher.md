@@ -361,7 +361,8 @@ translation, and every status, advice and fetch outcome of the Compatibility lis
 The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs`, `guide.rs` and
 `settings.rs`, part of the Rust tests. `guide.rs` goes through the guide with I understand and Next
 alone, from a first start to the Stand-in running, closing the window on the fourth page and
-finding it there again; the others keep the guide done and test the main view. They open the built Launcher through
+finding it there again, and the AppImage's tests take the image's window through it with Next alone
+too (`docs/appimage.md`); the others keep the guide done and test the main view. They open the built Launcher through
 `tauri-driver` and `WebKitWebDriver`, with the real `ya-line` and a root inside the Bench:
 `window.rs` and `settings.rs` in a Bench of each kind, `guide.rs` and `flow.rs` in an X11 Bench.
 `window.rs` compares what the window shows with what `ya-line status` reports there: the loading

@@ -2,7 +2,8 @@
 # Runs the tests of a built AppImage (docs/appimage.md, launcher/src-tauri/tests/appimage.rs) in
 # the check container, with FUSE to mount it: a Session started from it gets the environment it
 # was started with and outlives its window and its file, a newer one leaves an older Supervisor
-# running until asked, and its Launcher window opens on every distribution of
+# running until asked, its window installs and starts the application through the installation
+# guide with Next alone, and its Launcher window opens on every distribution of
 # container/desktop/images in both kinds of Bench, each a default desktop installation.
 #
 #   scripts/check-appimage [APPIMAGE]   the newest in target/appimage/ when none is named
