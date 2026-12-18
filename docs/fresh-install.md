@@ -4,8 +4,8 @@ A Fresh-install run plays a new user on a clean machine. A new container of a di
 default desktop installation, with an empty home and no Wine, gets the built AppImage as if just
 downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, meets the first-run
 notice (`docs/notice.md`) when an install stops for it, installs with its acknowledgement
-(`ya-line provision --acknowledge`), starts (`ya-line start`), sees that a Session runs (`ya-line
-status`), opens the Launcher window and closes it, and stops the Session (`ya-line stop`); then
+(`ya-line provision --acknowledge`), starts (`ya-line start`), sees that a Session runs and shows its application's main window
+(`ya-line status`), opens the Launcher window and closes it, and stops the Session (`ya-line stop`); then
 wipes everything ya-line put there, the settings too (`ya-line reset wipe --settings`,
 `docs/reset.md`), meets the notice again, and installs and starts again; with `--no-wipe` the run
 ends once the first Session stopped, and what this list says of the Wipe and after it is not
@@ -18,7 +18,9 @@ checked. The run passes only when all of this holds:
 - after the install, the menu entry is in the desktop's folder of menu entries, runs the downloaded
   AppImage (`TryExec`, and `Exec` with `start`) and names an icon that is there
   (`docs/desktop.md`); the Wipe is to remove it with everything else;
-- a Session runs after Start;
+- a Session runs after Start, and within a minute it shows the application's main window by its App
+  profile's rules (`docs/app-profile.md`), LINE's login window with LINE's profile; the run says the
+  version `ya-line status` reports and what the Compatibility list says of it;
 - with the Stand-in's App profile, the Runtime answers the question LINE asks of the helpers that
   connect to it (information class 44, ADR 0009): the Stand-in asks it of its own helper at its
   start and writes `authenticated` in its data folder (`docs/stand-in.md`);
@@ -27,7 +29,7 @@ checked. The run passes only when all of this holds:
 - the Launcher window comes on the screen, its page asks ya-line for the status, and once closed
   through the compositor its program ends (`window.log` in the evidence);
 - after Stop, `ya-line status` reports the Session stopped with no process, and no process runs any
-  of Wine's executables;
+  of Wine's executables; the run says the level Stop needed (`docs/session.md`);
 - after the Wipe, the user's home holds what it held before ya-line first ran: every folder by its
   path, every link by its path and where it leads, every file by its path and SHA-256, so that a
   file ya-line changed shows as well as one it left; the downloaded AppImage left aside
@@ -168,7 +170,7 @@ failed, was interrupted or timed out leaves its records and logs in
 | File | What it holds |
 |---|---|
 | `steps.log` | The steps of the run, and why it failed. |
-| `NAME.log`, `NAME.err` | The records of each command (`profile`, `install`, `start`, `running`, `stop`, `stopped`), and what else it printed. |
+| `NAME.log`, `NAME.err` | The records of each command (`profile`, `install`, `start`, `running`, `window`, `stop`, `stopped`), and what else it printed. |
 | `doctor.log` | `ya-line doctor` at the failure. |
 | `session-logs/` | ya-line's logs (`docs/session.md`). |
 | `bench-recordings/` | What the Bench's fakes recorded, the requests to the local server among them; with the Stand-in's profile only, since with another one they hold the application's Content (ADR 0006). |

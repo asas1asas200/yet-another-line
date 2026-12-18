@@ -298,6 +298,22 @@ run start start || fail "Start failed: $(why start)"
 run running status || fail "the status could not be read: $(why running)"
 has running state=running || fail "no Session runs after Start: $(record running status)"
 say "A Session runs."
+# The application's first window, its main window by its profile's rules (LINE's login window, the
+# Stand-in's main window), shows within a minute; the status says which version runs and what the
+# Compatibility list says of it.
+shown=no
+for _ in $(seq 1 60); do
+    run window status || fail "the status could not be read: $(why window)"
+    case " $(record window status) " in
+    *" windows.main=0 "*) sleep 1 ;;
+    *" windows.main="[1-9]*) shown=yes; break ;;
+    *) sleep 1 ;;
+    esac
+done
+[ "$shown" = yes ] || fail "the application showed no main window within a minute: $(record window status)"
+version=$(record window status | grep -o 'application\.version=[^ ]*' | cut -d= -f2)
+compatibility=$(record window status | grep -o 'application\.compatibility=[^ ]*' | cut -d= -f2)
+say "The application's main window shows: version ${version:-unknown}, Compatibility list: ${compatibility:-no entry}."
 host_libraries_are_the_desktops
 
 # The Runtime answers the question LINE asks of the helpers that connect to it (ADR 0009): the
@@ -442,7 +458,9 @@ if [ -n "$left" ]; then
     names=$(for pid in $left; do readlink "/proc/$pid/exe"; done | sed 's|.*/||' | sort | uniq -c)
     fail "Wine still runs after Stop: $(echo $names)"
 fi
-say "The Session stopped, and nothing of it runs."
+# The level the Stop needed: end-session, the gentlest, unless the application held out.
+level=$(record stop stop | grep -o ' level=[^ ]*' | cut -d= -f2)
+say "The Session stopped at the ${level:-unnamed} level, and nothing of it runs."
 
 if [ "$wipe" = no ]; then
     say "The Wipe and the second install are left out."
