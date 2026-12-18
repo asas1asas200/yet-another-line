@@ -102,7 +102,7 @@ from the project names its own, with the same fields, and ya-line goes by it:
 | `runtime.overlay_source` | For a Runtime ya-line patches (below): the Wine release's source its overlay is built from. HTTPS only. |
 | `runtime.overlay_source_sha256` | That source's SHA-256. |
 | `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
-| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls` and `colour-emoji`, each once; none when absent. |
+| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls`, `colour-emoji` and `video-messages`, each once; none when absent. |
 
 The overlay's fields are the built-in manifest's alone (or those of the file
 `YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
@@ -112,30 +112,36 @@ its capabilities; one the built-in manifest does not name has capabilities ya-li
 
 ## What ya-line's Runtime fixes
 
-Wine 11.21 lacks two things the application needs, and the overlay of ya-line's recommended Runtime
-supplies them (ADR 0009). Each is a capability the manifest declares:
+Wine 11.21 lacks three things the application needs, and the overlay of ya-line's recommended
+Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 
 | Capability | Without it | The fix |
 |---|---|---|
 | `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
 | `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
+| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, and `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made (`docs/provisioning.md`). |
 
-`kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has both, and the plain
-build neither. ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed runtime
-only a fetched list names: it does not look into a Wine for the fixes, and an upstream Wine that one
-day answers class 44 would have the fix without ya-line knowing.
+`kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
+`colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has all three, and the plain build none. The classes
+answer the calls LINE 26.7.0.4043 was traced making, in that order; what it asks after the picture,
+and whether it then sends a video message, is to be proven with LINE (ticket 59). ya-line cannot
+tell for the system's Wine, a Wine at a path, or a Managed runtime only a fetched list names: it
+does not look into a Wine for the fixes, and an upstream Wine that one day answers class 44 would
+have the fix without ya-line knowing.
 
 What ya-line says of it:
 
 - `ya-line runtime` and `ya-line runtime use` give each Runtime's `capabilities`
-  (`calls,colour-emoji`, `none`, or `unknown`), and `ya-line status` the selected one's
-  (`runtime.capabilities`).
+  (`calls,colour-emoji,video-messages`, `none`, or `unknown`), and `ya-line status` the selected
+  one's (`runtime.capabilities`).
 - `ya-line runtime use` says in one sentence what the application misses on a Runtime that lacks a
   fix, or that ya-line cannot tell.
 - Doctor's `environment/runtime-fixes` warns of the same, with the remedy: the recommended Runtime.
 - The Runtime settings say it under the selected Runtime, and, before the choice, beside the
   system's Wine and a Wine at a path.
 - The colour emoji font is shown to Wine only on a Runtime with `colour-emoji` (`docs/fonts.md`).
+- The classes of video messages are registered in the Prefix only on a Runtime with
+  `video-messages`; on another, the registrations ya-line made go (`docs/provisioning.md`).
 
 ### The first pin: `kron4ek-11.21-wow64`
 
@@ -153,14 +159,29 @@ releases on GitHub. It was chosen because:
 It starts a Windows program in both Bench kinds (`crates/ya-line/tests/runtime_pinned.rs`). The
 other options considered are in section 1.5 of the research document.
 
-### The patched pins: `kron4ek-11.21-wow64-ya-line1` and `-ya-line2`
+### The patched pins: `kron4ek-11.21-wow64-ya-line1`, `-ya-line2` and `-ya-line3`
 
 The same archive, with files of ya-line's in place of the archive's, built from Wine 11.21's source
 with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): the first revision,
-`ya-line1`, carries Wine's `ntdll.so`; the second, `ya-line2`, which ya-line recommends, carries the
-same `ntdll.so` and Wine's `dwrite.dll` for both of the Runtime's Windows architectures
-(`lib/wine/x86_64-windows/` and `lib/wine/i386-windows/`). An Environment on `ya-line1` moves to
-`ya-line2` by an update, and back by a Rollback.
+`ya-line1`, carries Wine's `ntdll.so`; the second, `ya-line2`, carries the same `ntdll.so` and
+Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x86_64-windows/` and
+`lib/wine/i386-windows/`); the third, `ya-line3`, which ya-line recommends, carries the same files
+and Wine's `windows.storage.dll` for both architectures. An Environment on an earlier revision moves
+to a later one by an update, and back by a Rollback.
+
+The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
+order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
+the file's name, path, type, content type, attributes and date), and
+`Windows.Media.Editing.MediaClip` (`CreateFromFileAsync`, its durations and trims) and
+`MediaComposition` (its `Clips`, its `Duration`, and `GetThumbnailAsync`). The picture is the frame
+shown at the time asked, decoded and converted to RGB by Media Foundation's source reader (through
+the Host's GStreamer, as Wine plays any video), scaled into the size asked keeping its shape, black
+where it does not reach, as a composition shows a clip of another shape, and encoded as JPEG by WIC;
+it comes as a stream with its content type, `image/jpeg`. What else these classes have answers
+`E_NOTIMPL` and says so in Wine's log (`FIXME`). Wine registers a library's classes when it makes a
+Prefix or brings one up to another Wine, which a change between ya-line's Runtimes, sharing one
+`wine.inf`, does not do: the `winrt-classes` Provisioning step registers them
+(`docs/provisioning.md`).
 
 The `ntdll.so` patch:
 Wine 11.21 does

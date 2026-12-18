@@ -82,6 +82,28 @@ fn drop_user_value(f: &Fixture, name: &str) {
     fs::write(&path, kept).expect("user.reg written");
 }
 
+/// Takes the key `key`, named as Wine writes it in `system.reg`, with its values out of the Prefix's
+/// machine hive.
+fn drop_machine_key(f: &Fixture, key: &str) {
+    wait_until_idle(f);
+    let path = f.prefix().join("system.reg");
+    let text = fs::read_to_string(&path).expect("system.reg");
+    let header = format!("[{key}]");
+    let mut kept = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            inside = line.starts_with(&header);
+        }
+        if !inside {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    assert_ne!(kept.len(), text.len(), "{key} was not in system.reg");
+    fs::write(&path, kept).expect("system.reg written");
+}
+
 /// The steps whose check Doctor finds not satisfied, in their order.
 fn steps_doctor_finds_needed(f: &Fixture) -> Vec<String> {
     let run = f.ya_line(&["doctor"]);
@@ -199,6 +221,11 @@ fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
     let overridden = hive.replace("\"msvcp140_2\"=\"\"", "\"msvcp140_2\"=\"builtin\"");
     assert_ne!(overridden, hive, "the viewer's override is not in user.reg");
     fs::write(&user, overridden).expect("user.reg changes");
+    // The recommended Runtime's class of video messages, as Wine registered it in the Prefix.
+    drop_machine_key(
+        &f,
+        r"Software\\Microsoft\\WindowsRuntime\\ActivatableClassId\\Windows.Storage.StorageFile",
+    );
     fs::remove_file(environment(&f).join("fonts.conf")).expect("fonts.conf goes");
     fs::remove_file(f.root.join("data/bin/ya-line-open-url")).expect("the handler goes");
     std::os::unix::fs::symlink("/", f.prefix().join("dosdevices/z:")).expect("Z:");
@@ -214,6 +241,7 @@ fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
             "input",
             "scale",
             "dll-overrides",
+            "winrt-classes",
             "handoff",
             "folders",
             "application"

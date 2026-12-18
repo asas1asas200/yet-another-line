@@ -227,7 +227,7 @@ fn steps(run: &Run) -> Vec<(String, String)> {
         .collect()
 }
 
-const STEPS: [&str; 12] = [
+const STEPS: [&str; 13] = [
     "runtime",
     // The check container has no font for Thai: installing downloads Noto Sans Thai.
     "font-downloads",
@@ -237,6 +237,7 @@ const STEPS: [&str; 12] = [
     "input",
     "scale",
     "dll-overrides",
+    "winrt-classes",
     "handoff",
     "folders",
     "application",
