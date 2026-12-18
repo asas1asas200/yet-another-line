@@ -131,6 +131,7 @@ thread.
 | `hide` | hides the main window | |
 | `close` | closes the main window, as its close button does (it hides) | |
 | `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
+| `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for | |
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
@@ -201,6 +202,7 @@ it against LINE itself:
 | puts shortcuts in the Start menu and on the desktop, as Windows installers do (not yet checked against LINE's installer) | the same, as shell links |
 | keeps one instance: starting it again shows the running one's window | the same, by a named mutex and a registered window message |
 | hides to its tray icon when its window is closed | the same |
+| draws its main window's frame itself, so that Wine asks the window manager for none | the same when told (`frameless on`); with a frame otherwise |
 | opens further top-level windows (chats) | one second window |
 | shows notifications as windows it draws itself, without taking the focus | Popups |
 | places borderless layered windows around its windows to draw shadows | four Shadow windows around each window, Popups included |
