@@ -507,6 +507,18 @@
         "zh-TW": "繁體中文",
         "ja": "日本語"
       },
+      "locale": "應用程式的語言與地區",
+      "localeHint": "應用程式顯示的語言，以及日期與數字的寫法；變更會在應用程式下次啟動時生效。",
+      "locales": {
+        "system": "系統的地區設定",
+        "en": "English",
+        "ja": "日本語",
+        "zh-TW": "繁體中文",
+        "zh-CN": "简体中文",
+        "ko": "한국어",
+        "th": "ไทย",
+        "id": "Bahasa Indonesia"
+      },
       "compatibility": "相容性清單",
       "compatibilityHint": "應用程式執行期間，ya-line 每天會向專案詢問一次：應用程式的哪些版本可以運作，以及是否已推出新版 ya-line。這個請求不含任何可辨識您身分的資訊。",
       "compatibilityInUse": "使用中的清單：{date}",

@@ -10,16 +10,18 @@ import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 import CompatibilitySetting from '../CompatibilitySetting.vue'
 import LanguageSetting from '../sections/LanguageSetting.vue'
+import LocaleSetting from '../sections/LocaleSetting.vue'
 import StartOnLogin from '../sections/StartOnLogin.vue'
 
 /**
- * General: the installation guide, run again from its first page; the window's language; whether
- * the application starts, hidden, when the user logs in, which says how to show it where the status
- * finds no tray (these two are the guide's sections too); the Compatibility list and its daily
- * fetch (`CompatibilitySetting.vue`); whether the Tray bridge presents the application's tray
- * icon; whether ya-line asks a tiling compositor to bring the application's window into view and
- * keep its popups from the keyboard; whether it hides the shadow frames the application draws
- * around its windows; and where ya-line keeps its files with the space each takes.
+ * General: the installation guide, run again from its first page; the window's language; the
+ * application's language and region (`LocaleSetting.vue`); whether the application starts, hidden,
+ * when the user logs in, which says how to show it where the status finds no tray (this and the
+ * window's language are the guide's sections too); the Compatibility list and its daily fetch
+ * (`CompatibilitySetting.vue`); whether the Tray bridge presents the application's tray icon;
+ * whether ya-line asks a tiling compositor to bring the application's window into view and keep its
+ * popups from the keyboard; whether it hides the shadow frames the application draws around its
+ * windows; and where ya-line keeps its files with the space each takes.
  */
 // `status` is the dialog's for every tab; General reads where the application's tray icon shows.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -133,6 +135,10 @@ onMounted(() => {
     </v-tooltip>
 
     <LanguageSetting :adapter="adapter" />
+
+    <div class="mt-2">
+      <LocaleSetting :adapter="adapter" />
+    </div>
 
     <div class="mt-2">
       <StartOnLogin :adapter="adapter" :status="status" />

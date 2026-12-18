@@ -42,6 +42,11 @@ function settings(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get general.language': {
         lines: ['@@config key=general.language value=system default=system set=no restart=no'],
       },
+      'config get environment.default.locale': {
+        lines: [
+          '@@config key=environment.default.locale value=system default=system set=no restart=yes',
+        ],
+      },
       'config get general.start_on_login': {
         lines: ['@@config key=general.start_on_login value=false default=false set=no restart=no'],
       },

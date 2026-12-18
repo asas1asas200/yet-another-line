@@ -40,6 +40,21 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
 
+/** The application's language and region, which reaches it at its next start. */
+const localeSetting = (value: string): string =>
+  `@@config key=environment.default.locale value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} restart=yes`
+
+/** The locales the General tab offers, each by its language's own name and the locale's name. */
+const OFFERED_LOCALES: [string, string][] = [
+  ['en', 'en_US.UTF-8'],
+  ['ja', 'ja_JP.UTF-8'],
+  ['zh-TW', 'zh_TW.UTF-8'],
+  ['zh-CN', 'zh_CN.UTF-8'],
+  ['ko', 'ko_KR.UTF-8'],
+  ['th', 'th_TH.UTF-8'],
+  ['id', 'id_ID.UTF-8'],
+]
+
 const runtimeSelected = (value: string): string =>
   `@@config key=runtime.selected value=${value} default=recommended set=${value === 'recommended' ? 'no' : 'yes'} restart=no`
 
@@ -171,6 +186,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     status: [STATUS.stopped],
     responses: {
       'config get general.language': { lines: [language('system')] },
+      'config get environment.default.locale': { lines: [localeSetting('system')] },
       'config get general.start_on_login': { lines: [startOnLogin('false')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
       'config get compatibility.fetch': { lines: [compatibilityFetch('true')] },
@@ -202,6 +218,7 @@ async function choose(page: Page, title: string): Promise<void> {
 }
 
 const messagesOf = (page: Page) => page.getByTestId('setting-language').locator('.v-messages')
+const localeMessagesOf = (page: Page) => page.getByTestId('setting-locale').locator('.v-messages')
 const trayMessagesOf = (page: Page) =>
   page.getByTestId('setting-tray-bridge').locator('.v-messages')
 const traySwitch = (page: Page) => page.getByTestId('setting-tray-bridge').locator('input')
@@ -431,6 +448,115 @@ for (const lang of LANGUAGES) {
       )
       await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
       await expect(page.locator('html')).toHaveAttribute('lang', code)
+    })
+
+    test("General offers the application's language and region, each locale by its name, and sets it through ya-line config set", async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config set environment.default.locale ja_JP.UTF-8': {
+            lines: [localeSetting('ja_JP.UTF-8')],
+          },
+          'config set environment.default.locale system': { lines: [localeSetting('system')] },
+        }),
+      )
+      await openSettings(page)
+      const select = page.getByTestId('setting-locale')
+      await expect(select).toContainText(t('settings.general.locale'))
+      await expect(select).toContainText(t('settings.general.locales.system'))
+      // One sentence says what it changes and that it takes effect at the next start.
+      await expect(localeMessagesOf(page)).toHaveText(t('settings.general.localeHint'))
+      await select.click()
+      const offered = [
+        t('settings.general.locales.system'),
+        ...OFFERED_LOCALES.map(([id, name]) => `${t(`settings.general.locales.${id}`)} (${name})`),
+      ]
+      await expect(page.getByRole('option')).toHaveText(offered)
+      const japanese = `${t('settings.general.locales.ja')} (ja_JP.UTF-8)`
+      await page.getByRole('option', { name: japanese, exact: true }).click()
+      expect(await count(page, 'config set environment.default.locale ja_JP.UTF-8')).toBe(1)
+      await expect(select).toContainText(japanese)
+      // The window's own language is another setting: it stays as it was.
+      await expect(page.locator('html')).toHaveAttribute('lang', code)
+      // The application does not run, so its next start takes the change: no note of a restart.
+      await expect(localeMessagesOf(page)).toHaveText(t('settings.general.localeHint'))
+      await chooseIn(page, 'setting-locale', t('settings.general.locales.system'))
+      expect(await count(page, 'config set environment.default.locale system')).toBe(1)
+      await expect(select).toContainText(t('settings.general.locales.system'))
+    })
+
+    test('a language and region chosen while the application runs says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set environment.default.locale zh_TW.UTF-8': {
+            lines: [localeSetting('zh_TW.UTF-8')],
+          },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await chooseIn(page, 'setting-locale', `${t('settings.general.locales.zh-TW')} (zh_TW.UTF-8)`)
+      await expect(localeMessagesOf(page)).toContainText(t('settings.general.localeHint'))
+      await expect(localeMessagesOf(page)).toContainText(t('settings.restart'))
+      await pushStatus(page, STATUS.stopped)
+      await expect(localeMessagesOf(page)).not.toContainText(t('settings.restart'))
+    })
+
+    test('a locale chosen another way shows by its name, and one ya-line refuses says why and changes nothing', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get environment.default.locale': { lines: [localeSetting('fr_FR.UTF-8')] },
+          'config set environment.default.locale ko_KR.UTF-8': {
+            exitCode: 1,
+            lines: [
+              '@@error code=config/invalid-value message="That value is not allowed for this setting." reason="ko_KR.UTF-8 is no locale: the Host has neither it nor a source of that name to compile it from"',
+            ],
+          },
+        }),
+      )
+      await openSettings(page)
+      const select = page.getByTestId('setting-locale')
+      await expect(select).toContainText('fr_FR.UTF-8')
+      await chooseIn(page, 'setting-locale', `${t('settings.general.locales.ko')} (ko_KR.UTF-8)`)
+      await expect(localeMessagesOf(page)).toHaveText(t('error.codes.config/invalid-value.message'))
+      await expect(select).toContainText('fr_FR.UTF-8')
+    })
+
+    test('while the language and region is read the select is disabled and says why', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config get environment.default.locale': {
+            script: [{ hold: 'locale' }, { out: localeSetting('th_TH.UTF-8') }],
+          },
+        }),
+      )
+      await openSettings(page)
+      const area = page.getByTestId('setting-locale-area')
+      await reached(page, 'locale')
+      await expect(
+        page.getByTestId('setting-locale').locator('input[role=combobox]'),
+      ).toBeDisabled()
+      await expect(localeMessagesOf(page)).toHaveText(t('settings.loading'))
+      await page.mouse.move(0, 0)
+      await area.hover()
+      const id = await area.getAttribute('aria-describedby')
+      expect(id).not.toBeNull()
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.loading'))
+      await release(page, 'locale')
+      await expect(page.getByTestId('setting-locale')).toContainText(
+        `${t('settings.general.locales.th')} (th_TH.UTF-8)`,
+      )
+      await expect(localeMessagesOf(page)).toHaveText(t('settings.general.localeHint'))
     })
 
     test('General switches start on login through ya-line config set', async ({ page }) => {

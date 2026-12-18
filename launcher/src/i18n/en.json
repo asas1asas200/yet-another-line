@@ -507,6 +507,18 @@
         "zh-TW": "繁體中文",
         "ja": "日本語"
       },
+      "locale": "Application language and region",
+      "localeHint": "The language the application shows, and how it writes dates and numbers; a change takes effect when the application starts again.",
+      "locales": {
+        "system": "System locale",
+        "en": "English",
+        "ja": "日本語",
+        "zh-TW": "繁體中文",
+        "zh-CN": "简体中文",
+        "ko": "한국어",
+        "th": "ไทย",
+        "id": "Bahasa Indonesia"
+      },
       "compatibility": "Compatibility list",
       "compatibilityHint": "While the application runs, ya-line asks the project once a day which versions of the application work and whether a newer ya-line is out. The request carries nothing that identifies you.",
       "compatibilityInUse": "List in use: {date}",
