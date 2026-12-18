@@ -1,0 +1,11 @@
+# The issue chooser offers the two forms alone: a bug report needs the Diagnostic report, which a
+# blank issue does not ask for.
+blank_issues_enabled: false
+# A link to the known issues needs the repository's public address, which GitHub requires in full;
+# the address is decided when the repository becomes public. Until then each form names the file.
+# Then, with the address in place of OWNER/REPOSITORY:
+#
+# contact_links:
+#   - name: Known issues
+#     url: https://github.com/OWNER/REPOSITORY/blob/HEAD/docs/known-issues.md
+#     about: What does not work as on Windows, and what to do about each.

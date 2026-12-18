@@ -1,0 +1,31 @@
+name: Feature request
+description: Something you would like ya-line to do.
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ya-line installs LINE for Windows and makes it at home on a Linux desktop, from outside
+        LINE: nothing of ya-line's runs inside LINE, and it changes none of LINE's files. What LINE
+        itself does is LY Corporation's to change.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: What you are trying to do, and what stops you now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What ya-line could do
+      description: How you would like ya-line to help, and what you tried meanwhile.
+    validations:
+      required: true
+  - type: textarea
+    id: desktop
+    attributes:
+      label: Your desktop
+      description: The desktop and distribution it matters on, such as GNOME on Fedora, or sway on Arch Linux.
+    validations:
+      required: false
