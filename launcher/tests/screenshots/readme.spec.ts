@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import type { FakeScenario } from '../../src/adapter/fake'
-import { THIS_VERSION, compatibilityLine, open, statusLine } from '../e2e/fake'
+import { THIS_VERSION, compatibilityLine, localeLine, open, statusLine } from '../e2e/fake'
 
 /**
  * The README's screenshots of the Launcher window, made by `scripts/readme-screenshots`: its pages
@@ -107,6 +107,7 @@ function scenario(step: string, status: string): FakeScenario {
     status: [status],
     responses: {
       'config get general.language': { lines: [cfg('general.language', 'system', 'system')] },
+      'config get environment.default.locale': { lines: [localeLine('system')] },
       'config get guide.step': { lines: [cfg('guide.step', step, 'welcome')] },
       doctor: { lines: DOCTOR },
       'config get general.start_on_login': {

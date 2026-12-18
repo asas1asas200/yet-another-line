@@ -2,9 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import {
   LANGUAGES,
+  OFFERED_LOCALES,
   STATUS,
   count,
   history,
+  localeLine,
   noticeLine,
   open,
   pushStatus,
@@ -130,6 +132,7 @@ const inputRecord = (found: string, method: string): string =>
 function responses(step: string, more: FakeScenario['responses'] = {}): FakeScenario['responses'] {
   return {
     'config get general.language': { lines: [cfg('general.language', 'system', 'system')] },
+    'config get environment.default.locale': { lines: [localeLine('system')] },
     'config get guide.step': { lines: [stepLine(step)] },
     ...STEP_WRITES,
     doctor: { lines: passed() },
@@ -435,6 +438,74 @@ for (const language of LANGUAGES) {
       await onPage(page, 'languages')
       await expect(page.getByTestId('offer-noto-sans-thai')).toBeVisible()
       await expect(page.getByTestId('offer-download')).toBeEnabled()
+    })
+
+    test("Languages: the application's language and region, the system's unless changed, says LINE takes its language from it at its first start, and Change writes it", async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario('languages', {
+          'config set environment.default.locale zh_TW.UTF-8': {
+            lines: [localeLine('zh_TW.UTF-8')],
+          },
+        }),
+      )
+      await onPage(page, 'languages')
+      await expect(page.getByTestId('setting-locale-summary')).toHaveText(
+        t('guide.valueOf', {
+          name: t('settings.general.locale'),
+          value: t('settings.general.locales.system'),
+        }),
+      )
+      await expect(page.getByTestId('setting-locale-sentence')).toHaveText(
+        t('guide.languages.locale'),
+      )
+      // Change offers the General tab's choice, its locales and its setting.
+      await page.getByTestId('guide-change-locale').click()
+      await expect(page.getByTestId('guide-change-locale')).toHaveCount(0)
+      const select = page.getByTestId('setting-locale')
+      await expect(select.locator('.v-messages')).toHaveText(t('guide.languages.locale'))
+      await select.click()
+      await expect(page.getByRole('option')).toHaveText([
+        t('settings.general.locales.system'),
+        ...OFFERED_LOCALES.map(([id, name]) => `${t(`settings.general.locales.${id}`)} (${name})`),
+      ])
+      const traditional = `${t('settings.general.locales.zh-TW')} (zh_TW.UTF-8)`
+      await page.getByRole('option', { name: traditional, exact: true }).click()
+      await expect
+        .poll(() => history(page))
+        .toContain('config set environment.default.locale zh_TW.UTF-8')
+      await expect(select).toContainText(traditional)
+      // Before the first start, nothing waits for a restart.
+      await expect(select.locator('.v-messages')).toHaveText(t('guide.languages.locale'))
+      await forward(page, 'guide-next').click()
+      await onPage(page, 'typing')
+    })
+
+    test("Languages: Next alone writes no locale; run again once installed, the sentence is the General tab's", async ({
+      page,
+    }) => {
+      await open(page, scenario('languages'))
+      await expect(page.getByTestId('setting-locale-sentence')).toHaveText(
+        t('guide.languages.locale'),
+      )
+      await forward(page, 'guide-next').click()
+      await onPage(page, 'typing')
+      const asked = await history(page)
+      expect(asked.filter((c) => c.startsWith('config set environment.default.locale'))).toEqual([])
+
+      // Installed, LINE may have chosen its language already: the General tab's sentence says what
+      // a change reaches then.
+      await open(page, scenario('done', {}, [INSTALLED]))
+      await page.getByTestId('open-settings').click()
+      await page.getByTestId('guide-again').click()
+      await page.getByTestId('guide-skip').click()
+      await forward(page, 'guide-next').click()
+      await onPage(page, 'languages')
+      await expect(page.getByTestId('setting-locale-sentence')).toHaveText(
+        t('settings.general.localeHint'),
+      )
     })
 
     test('Languages: fonts that cannot be told are unknown, and Next goes on', async ({ page }) => {

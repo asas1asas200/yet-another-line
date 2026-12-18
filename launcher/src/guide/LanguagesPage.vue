@@ -9,18 +9,24 @@ import { createSetting } from '../composables/setting'
 import { formatBytes } from '../format/bytes'
 import FontList from '../settings/sections/FontList.vue'
 import FontOffers from '../settings/sections/FontOffers.vue'
+import LocaleSetting from '../settings/sections/LocaleSetting.vue'
 
 /**
- * Languages: the font that shows each language and emoji, as `ya-line fonts` reports it. Before the
- * application is installed, the fonts ya-line will download for what no font covers, each with its
- * size and licence, while `fonts.download` is on; Change shows that switch. Once it is installed,
- * the Display tab's offers, each downloaded with its button.
+ * Languages: first the application's language and region, the General tab's choice
+ * (`environment.default.locale`), its value with Change and one sentence: before the application is
+ * installed, that LINE takes its language from it at its first start, which is why it is asked here;
+ * once installed, the General tab's sentence. Then the font that shows each language and emoji, as
+ * `ya-line fonts` reports it. Before the application is installed, the fonts ya-line will download
+ * for what no font covers, each with its size and licence, while `fonts.download` is on; Change
+ * shows that switch. Once it is installed, the Display tab's offers, each downloaded with its
+ * button.
  */
 const props = defineProps<{ adapter: Adapter; installed: boolean }>()
 const { t, te, locale } = useI18n()
 const fonts = createFonts(props.adapter)
 const download = createSetting(props.adapter, 'fonts.download')
 const changing = ref(false)
+const changingLocale = ref(false)
 
 function languageName(id: string): string {
   const key = `settings.display.languages.${id}`
@@ -63,6 +69,24 @@ onMounted(() => {
 
 <template>
   <div data-testid="guide-languages">
+    <div class="mb-6">
+      <LocaleSetting
+        :adapter="adapter"
+        :summary="!changingLocale"
+        :hint="installed ? undefined : t('guide.languages.locale')"
+      />
+      <v-btn
+        v-if="!changingLocale"
+        class="mt-2"
+        variant="tonal"
+        :prepend-icon="mdiPencilOutline"
+        data-testid="guide-change-locale"
+        @click="changingLocale = true"
+      >
+        {{ t('guide.change') }}
+      </v-btn>
+    </div>
+
     <p class="text-body-medium mb-2">{{ t('guide.languages.hint') }}</p>
     <FontList :fonts="fonts.state" />
 

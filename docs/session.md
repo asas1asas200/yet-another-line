@@ -589,10 +589,13 @@ administrator: `localedef`, the locale's source and the UTF-8 character map (`/u
 launch environment's locale, and Doctor's `environment/locale` says what is missing and which
 packages give it (`docs/doctor.md`). Wipe takes the compiled locales with the data folder.
 
-The setting reaches the application at its next start (`restart=yes`). The Supervisor chooses the
-locale as it starts the Session and keeps it until the Session ends; one that adopts a running
-Session keeps that Session's, as its processes have it (`LC_ALL` and `LOCPATH`), and so does a stop
-made without a Supervisor. The session log notes it as the Supervisor starts: `event=locale
+The setting reaches the application at its next start (`restart=yes`). LINE takes its interface's
+language from the locale at its first start and keeps it in its data folder, so a locale chosen
+after that changes dates, numbers and the code page, not LINE's language (`docs/known-issues.md`):
+the installation guide offers the choice before that start (`docs/launcher.md`). The Supervisor
+chooses the locale as it starts the Session and keeps it until the Session ends; one that adopts a
+running Session keeps that Session's, as its processes have it (`LC_ALL` and `LOCPATH`), and so does
+a stop made without a Supervisor. The session log notes it as the Supervisor starts: `event=locale
 setting=... locale=... source=...`, the source being `launch` for `system`, `host`, `data` for a
 locale ya-line compiled before, `compiled` for one it compiled now, `session` for an adopted
 Session's, or `unavailable`, with `code=environment/locale` and the reason, when the Host can give

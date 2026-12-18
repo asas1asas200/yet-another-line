@@ -118,7 +118,7 @@ terms), Shared folders and Menu and login ask, and Next alone gives a working in
 |---|---|---|
 | Welcome | The first-run notice and its terms of use; the window's language, with Change. Its forward button is I understand. | `ya-line notice --acknowledge` |
 | Your computer | Doctor's Host checks but those another page shows: one line when no blocker failed, each check on Details; a failed one with its message and remedy in the window's language (the code's own words), and the command that installs what is missing, with Copy. A failed blocker holds Next, with why; Check again asks again. | `ya-line doctor` |
-| Languages | The font of each language and emoji; before an install, the fonts ya-line will download for what no font covers, with size and licence, and Change for `fonts.download`; once installed, the Display tab's offers. | `ya-line fonts` |
+| Languages | The application's language and region, General's choice (`environment.default.locale`), with Change and one sentence: before an install, that LINE takes its language from it at its first start, as LINE keeps the language it chose then (`docs/known-issues.md`); once installed, General's sentence. Then the font of each language and emoji; before an install, the fonts ya-line will download for what no font covers, with size and licence, and Change for `fonts.download`; once installed, the Display tab's offers. | `ya-line config`, `ya-line fonts` |
 | Typing | The input method found, the method and style, with Change for the Input tab's choices. | `ya-line input` |
 | Display | The scale, with Change for the Display tab's choice. | `ya-line scale` |
 | Shared folders | The five personal folders with their switches, as the Files tab shows them. | `ya-line folders` |
@@ -144,9 +144,9 @@ terms), Shared folders and Menu and login ask, and Next alone gives a working in
   choices as they are, keeps nothing in `guide.step`, and can be left: it is a detour of the user's
   own. Installed, its Languages page offers the downloads, and Installing offers Skip.
 - **Shared controls:** the pages show the settings tabs' controls, made sections in
-  `launcher/src/settings/sections/`: the language, start on login, the personal folders, the input
-  method and style, the scale, the fonts and their offers. A section shows its value in one line
-  where a page asks nothing, until Change asks for the control.
+  `launcher/src/settings/sections/`: the language, the application's language and region, start on
+  login, the personal folders, the input method and style, the scale, the fonts and their offers. A
+  section shows its value in one line where a page asks nothing, until Change asks for the control.
 
 ## The settings dialog
 
@@ -183,13 +183,15 @@ General holds:
 - The language: the system's, English, Traditional Chinese or Japanese (`general.language`). A
   change takes effect in the whole window at once.
 - The application's language and region (`environment.default.locale`, `docs/session.md`): the
-  system's locale, or English, Japanese, Traditional Chinese, Simplified Chinese, Korean, Thai or
-  Indonesian, each named in its own language and by its locale's name (`日本語 (ja_JP.UTF-8)`); a
-  locale set another way, such as with `ya-line config set`, shows by its name. A sentence says it
-  sets the language the application shows and how it writes dates and numbers, and that a change
-  takes effect when the application starts again; one made while the application runs also says so
-  beside the control until it has stopped. A locale ya-line refuses keeps the old one and shows the
-  error code's message.
+  system's locale, or English, Japanese, Traditional Chinese, Traditional Chinese as in Hong Kong,
+  Simplified Chinese, Korean, Thai or Indonesian, each named in its own language and by its
+  locale's name (`日本語 (ja_JP.UTF-8)`); a locale set another way, such as with `ya-line config
+  set`, shows by its name. A sentence says that LINE takes its interface language from it at its
+  first start and keeps it, so that a later change reaches dates, numbers and the code page, not
+  its language, from LINE's next start (`docs/known-issues.md`); a change made while the
+  application runs also says so beside the control until it has stopped. A locale ya-line refuses
+  keeps the old one and shows the error code's message. The installation guide's Languages page
+  offers the same choice, before LINE's first start.
 - Start on login (`general.start_on_login`, `docs/desktop.md`), a switch with a sentence that says
   what it does: when the user logs in, the application starts hidden and the window stays closed.
   Where the status finds no tray (`tray=none`), a second sentence says how to show the application
