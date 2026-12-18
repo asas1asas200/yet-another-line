@@ -126,9 +126,12 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3` it read the file,
 the clip, its duration and the picture, then asked for `BitmapDecoder`, which `ya-line3` serves
 since it was amended (below); what LINE asks after the decoder, and whether it then sends a video
-message, is to be proven with LINE (ticket 59). ya-line cannot tell for the system's Wine, a Wine at
-a path, or a Managed runtime only a fetched list names: it does not look into a Wine for the fixes,
-and an upstream Wine that one day answers class 44 would have the fix without ya-line knowing.
+message, is to be proven with LINE (ticket 59). LINE reads the video through Media Foundation, and
+the classes decode it through Media Foundation's source reader, both through the Host's GStreamer:
+without its libav plugin, LINE sends the video as a file (Doctor's `host/media-decoders`,
+`docs/known-issues.md`). ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed
+runtime only a fetched list names: it does not look into a Wine for the fixes, and an upstream Wine
+that one day answers class 44 would have the fix without ya-line knowing.
 
 What ya-line says of it:
 

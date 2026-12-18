@@ -131,11 +131,14 @@ and AAC sound; without such a decoder the viewer says "Unable to play due to a t
 warns (`host/media-decoders`). On a Runtime without the `video-messages` capability, LINE for the
 computer sends a video you attach as a file rather than as a video message: Wine 11.21 lacks the
 Windows Runtime classes LINE makes the video's picture with (ticket 59). The recommended Runtime has
-them, and makes the picture through the same GStreamer, which needs the same decoder; that LINE then
-sends a video message is to be proven with LINE (ticket 59). A video that went as a file opens with
-the desktop's player when you press it, since ticket 60 (`docs/handoff.md`, "Files"). Photos open in
-LINE's viewer since ya-line has Wine load the viewer's own `msvcp140_2` and floats the viewer on
-sway and i3 (ticket 52, proven on i3).
+them. Sending a video message needs the same decoder: LINE reads the video through Media Foundation,
+and the classes decode it through Media Foundation's source reader, both through GStreamer; without
+the libav plugin, LINE sent the video as a file, having asked for none of the classes (LINE
+26.7.0.4043, ticket 59). That LINE sends a video message on the recommended Runtime is to be proven
+with LINE (ticket 59). A video that went as a file opens with the desktop's player when you press
+it, since ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line has
+Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on
+i3).
 
 What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
 on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.
