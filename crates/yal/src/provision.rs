@@ -24,7 +24,7 @@ use crate::line_signing;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs;
-use crate::profile::Profile;
+use crate::profile::{DllOverride, Profile};
 use crate::progress::{self, Progress};
 use crate::records::Record;
 use crate::registry::{Hive, Value};
@@ -1050,6 +1050,175 @@ fn import_values(cx: &Context<'_>, sections: &[RegSection<'_>]) -> Result<(), Fa
     wait_until_written(&prefix, codes::PROVISION_REGISTRY_FAILED)
 }
 
+/// The libraries the App profile has Wine load in their own way for some of the application's
+/// programs (ticket 52, `docs/app-profile.md`): a value of
+/// `HKCU\Software\Wine\AppDefaults\<image>\DllOverrides` for each, which applies to that program
+/// alone. The Environment records the values yal set, in `dll-overrides`, so that one the profile
+/// no longer names goes and nothing else does: a value of the user's own, or one for another
+/// program, is left alone.
+#[derive(Debug)]
+pub struct DllOverridesStep;
+
+const APP_DEFAULTS: &str = r"Software\Wine\AppDefaults";
+
+/// The key of a program's library overrides, under `HKEY_CURRENT_USER`.
+fn overrides_key(image: &str) -> String {
+    format!(r"{APP_DEFAULTS}\{image}\DllOverrides")
+}
+
+/// The file of the Environment that records the overrides yal set: a line `image<TAB>library`
+/// each.
+pub fn overrides_record(environment_dir: &Path) -> PathBuf {
+    environment_dir.join("dll-overrides")
+}
+
+/// The overrides yal set, as recorded, by program and library; none when nothing is recorded.
+fn recorded_overrides(environment_dir: &Path) -> Vec<(String, String)> {
+    fs::read_to_string(overrides_record(environment_dir))
+        .map(|text| {
+            text.lines()
+                .filter_map(|line| line.split_once('\t'))
+                .filter(|(image, dll)| !image.is_empty() && !dll.is_empty())
+                .map(|(image, dll)| (image.to_owned(), dll.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Records `overrides` as the ones yal set.
+fn record_overrides<'a>(
+    environment_dir: &Path,
+    overrides: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<(), Failure> {
+    let mut lines: Vec<String> = overrides
+        .into_iter()
+        .map(|(image, dll)| format!("{image}\t{dll}\n"))
+        .collect();
+    lines.sort();
+    lines.dedup();
+    crate::environment::write_atomically(&overrides_record(environment_dir), &lines.concat())
+}
+
+/// Whether the profile names this program's library.
+fn names(wanted: &[DllOverride], image: &str, dll: &str) -> bool {
+    wanted
+        .iter()
+        .any(|o| o.image.eq_ignore_ascii_case(image) && o.dll.eq_ignore_ascii_case(dll))
+}
+
+/// What the Prefix needs for its overrides to be as `wanted` says, given the ones `recorded`: the
+/// first override that is missing or another order, or a recorded one the profile no longer names
+/// that is still set. `None` when nothing is needed.
+fn overrides_needed(
+    hive: &Hive,
+    wanted: &[DllOverride],
+    recorded: &[(String, String)],
+) -> Option<String> {
+    for o in wanted {
+        let key = overrides_key(&o.image);
+        match hive.value(&key, &o.dll) {
+            Some(Value::Text(order)) if order.eq_ignore_ascii_case(o.order.registry_value()) => {}
+            Some(Value::Text(order)) => {
+                return Some(format!(
+                    "Wine loads {} for {} as {order:?}, not {}",
+                    o.dll,
+                    o.image,
+                    o.order.name()
+                ));
+            }
+            Some(_) => {
+                return Some(format!(
+                    "the override of {} for {} is not text",
+                    o.dll, o.image
+                ));
+            }
+            None => return Some(format!("{} has no override of {}", o.image, o.dll)),
+        }
+    }
+    recorded
+        .iter()
+        .find(|(image, dll)| {
+            !names(wanted, image, dll) && hive.value(&overrides_key(image), dll).is_some()
+        })
+        .map(|(image, dll)| format!("{image} keeps an override of {dll} that yal set earlier"))
+}
+
+/// The `.reg` sections that set each of `wanted` and remove each recorded override the profile no
+/// longer names that `hive` still holds: removing one that is not there would make its key.
+fn override_sections<'a>(
+    hive: &Hive,
+    wanted: &'a [DllOverride],
+    recorded: &'a [(String, String)],
+) -> Vec<RegSection<'a>> {
+    let mut sections: Vec<RegSection<'a>> = Vec::new();
+    let mut add = |image: &str, dll: &'a str, data: Option<&'a str>| {
+        let key = format!(r"HKEY_CURRENT_USER\{}", overrides_key(image));
+        match sections
+            .iter_mut()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+        {
+            Some((_, values)) => values.push((dll, data)),
+            None => sections.push((key, vec![(dll, data)])),
+        }
+    };
+    for o in wanted {
+        add(&o.image, &o.dll, Some(o.order.registry_value()));
+    }
+    for (image, dll) in recorded {
+        if !names(wanted, image, dll) && hive.value(&overrides_key(image), dll).is_some() {
+            add(image, dll, None);
+        }
+    }
+    sections
+}
+
+impl Step for DllOverridesStep {
+    fn id(&self) -> &'static str {
+        "dll-overrides"
+    }
+
+    fn check(&self, cx: &Context<'_>) -> Check {
+        let recorded = recorded_overrides(&cx.environment.dir);
+        match overrides_needed(
+            &cx.environment.user_hive(),
+            &cx.profile.dll_overrides,
+            &recorded,
+        ) {
+            None => Check::Satisfied,
+            Some(why) => Check::Needed(why),
+        }
+    }
+
+    fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
+        let dir = cx.environment.dir.clone();
+        let wanted = cx.profile.dll_overrides.clone();
+        let recorded = recorded_overrides(&dir);
+        let sections = override_sections(&cx.environment.user_hive(), &wanted, &recorded);
+        if sections.is_empty() {
+            // Nothing to set: what the record still names is gone from the Prefix already.
+            return if recorded.is_empty() {
+                Ok(())
+            } else {
+                record_overrides(&dir, std::iter::empty())
+            };
+        }
+        // What is about to be set is recorded first, beside what was, so that a run cut short
+        // leaves no value of yal's that it would not know as its own.
+        record_overrides(
+            &dir,
+            wanted
+                .iter()
+                .map(|o| (o.image.as_str(), o.dll.as_str()))
+                .chain(recorded.iter().map(|(i, d)| (i.as_str(), d.as_str()))),
+        )?;
+        import_values(cx, &sections)?;
+        record_overrides(
+            &dir,
+            wanted.iter().map(|o| (o.image.as_str(), o.dll.as_str())),
+        )
+    }
+}
+
 /// The Prefix's DPI is the scale the settings name, or yal's guess at what the desktop wants
 /// (ticket 24, `docs/scale.md`): `LogPixels` under `HKCU\Control Panel\Desktop`.
 #[derive(Debug)]
@@ -1498,6 +1667,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
         Box::new(FontsStep),
         Box::new(InputStep),
         Box::new(ScaleStep),
+        Box::new(DllOverridesStep),
         Box::new(HandoffStep),
         Box::new(FoldersStep),
         Box::new(ApplicationStep),
@@ -2467,6 +2637,176 @@ mod tests {
             "\"noto color emoji (truetype)\"=-\r\n",
         );
         assert_eq!(text, expected);
+    }
+
+    fn viewer_override(order: crate::profile::LoadOrder) -> DllOverride {
+        DllOverride {
+            image: "LineMediaPlayer.exe".into(),
+            dll: "msvcp140_2".into(),
+            order,
+        }
+    }
+
+    /// `user.reg` as Wine writes it, with the given values of the viewer's overrides key.
+    fn hive_with(values: &str) -> Hive {
+        Hive::parse(&format!(
+            "WINE REGISTRY Version 2\n#arch=win64\n\n\
+             [Software\\\\Wine\\\\AppDefaults\\\\LineMediaPlayer.exe\\\\DllOverrides] 1734213742\n\
+             {values}\n\n\
+             [Software\\\\Wine\\\\Drivers] 1734213742\n\"Graphics\"=\"x11\"\n"
+        ))
+    }
+
+    #[test]
+    fn a_library_override_is_needed_until_wine_holds_it_with_the_profiles_order() {
+        use crate::profile::LoadOrder;
+        let wanted = [viewer_override(LoadOrder::NativeBuiltin)];
+        let empty = Hive::parse("WINE REGISTRY Version 2\n");
+        assert_eq!(
+            overrides_needed(&empty, &wanted, &[]).as_deref(),
+            Some("LineMediaPlayer.exe has no override of msvcp140_2")
+        );
+        let builtin = hive_with("\"msvcp140_2\"=\"builtin\"");
+        assert_eq!(
+            overrides_needed(&builtin, &wanted, &[]).as_deref(),
+            Some(
+                "Wine loads msvcp140_2 for LineMediaPlayer.exe as \"builtin\", not native,builtin"
+            )
+        );
+        let number = hive_with("\"msvcp140_2\"=dword:00000001");
+        assert!(overrides_needed(&number, &wanted, &[]).is_some());
+        // As the profile says, whatever the case of the names and of the order.
+        for values in [
+            "\"msvcp140_2\"=\"native,builtin\"",
+            "\"MSVCP140_2\"=\"Native,Builtin\"",
+        ] {
+            assert_eq!(overrides_needed(&hive_with(values), &wanted, &[]), None);
+        }
+        // An empty value is Wine's way to disable a library.
+        let disabled = [viewer_override(LoadOrder::Disabled)];
+        assert_eq!(
+            overrides_needed(&hive_with("\"msvcp140_2\"=\"\""), &disabled, &[]),
+            None
+        );
+        assert!(
+            overrides_needed(&hive_with("\"msvcp140_2\"=\"native\""), &disabled, &[]).is_some()
+        );
+        // Another program's override, or another library's, is not the one asked for.
+        let other = hive_with("\"msvcp140\"=\"native,builtin\"");
+        assert!(overrides_needed(&other, &wanted, &[]).is_some());
+    }
+
+    #[test]
+    fn an_override_yal_set_goes_when_the_profile_stops_naming_it_and_no_other_does() {
+        use crate::profile::LoadOrder;
+        let recorded = vec![("LineMediaPlayer.exe".to_owned(), "msvcp140_2".to_owned())];
+        let set = hive_with("\"msvcp140_2\"=\"native,builtin\"\n\"ole32\"=\"builtin\"");
+        // The profile names it no longer: it is needed until it is gone.
+        assert_eq!(
+            overrides_needed(&set, &[], &recorded).as_deref(),
+            Some("LineMediaPlayer.exe keeps an override of msvcp140_2 that yal set earlier")
+        );
+        let sections = override_sections(&set, &[], &recorded);
+        assert_eq!(
+            sections,
+            [(
+                r"HKEY_CURRENT_USER\Software\Wine\AppDefaults\LineMediaPlayer.exe\DllOverrides"
+                    .to_owned(),
+                vec![("msvcp140_2", None)],
+            )]
+        );
+        // Gone already: nothing to do, and the user's own value of that key stays.
+        let gone = hive_with("\"ole32\"=\"builtin\"");
+        assert_eq!(overrides_needed(&gone, &[], &recorded), None);
+        assert!(override_sections(&gone, &[], &recorded).is_empty());
+        // Not recorded: the user's, never touched.
+        assert_eq!(overrides_needed(&set, &[], &[]), None);
+        assert!(override_sections(&set, &[], &[]).is_empty());
+        // Still named, by any case: set again, never removed.
+        let wanted = [viewer_override(LoadOrder::NativeBuiltin)];
+        let shouting = vec![("LINEMEDIAPLAYER.EXE".to_owned(), "MSVCP140_2".to_owned())];
+        assert_eq!(
+            override_sections(&set, &wanted, &shouting),
+            [(
+                r"HKEY_CURRENT_USER\Software\Wine\AppDefaults\LineMediaPlayer.exe\DllOverrides"
+                    .to_owned(),
+                vec![("msvcp140_2", Some("native,builtin"))],
+            )]
+        );
+    }
+
+    #[test]
+    fn overrides_of_one_program_share_a_section_and_each_program_has_its_own() {
+        use crate::profile::LoadOrder;
+        let wanted = [
+            viewer_override(LoadOrder::NativeBuiltin),
+            DllOverride {
+                image: "LineMediaPlayer.exe".into(),
+                dll: "openal32".into(),
+                order: LoadOrder::Native,
+            },
+            DllOverride {
+                image: "LineCall.exe".into(),
+                dll: "msvcp140_2".into(),
+                order: LoadOrder::Disabled,
+            },
+        ];
+        let empty = Hive::parse("WINE REGISTRY Version 2\n");
+        let sections = override_sections(&empty, &wanted, &[]);
+        assert_eq!(
+            sections,
+            [
+                (
+                    r"HKEY_CURRENT_USER\Software\Wine\AppDefaults\LineMediaPlayer.exe\DllOverrides"
+                        .to_owned(),
+                    vec![
+                        ("msvcp140_2", Some("native,builtin")),
+                        ("openal32", Some("native"))
+                    ],
+                ),
+                (
+                    r"HKEY_CURRENT_USER\Software\Wine\AppDefaults\LineCall.exe\DllOverrides"
+                        .to_owned(),
+                    vec![("msvcp140_2", Some(""))],
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_record_of_overrides_names_each_once_and_survives_a_read() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(recorded_overrides(dir.path()).is_empty());
+        record_overrides(
+            dir.path(),
+            [
+                ("LineMediaPlayer.exe", "msvcp140_2"),
+                ("LineCall.exe", "ole32"),
+                ("LineMediaPlayer.exe", "msvcp140_2"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(overrides_record(dir.path())).unwrap(),
+            "LineCall.exe\tole32\nLineMediaPlayer.exe\tmsvcp140_2\n"
+        );
+        assert_eq!(
+            recorded_overrides(dir.path()),
+            [
+                ("LineCall.exe".to_owned(), "ole32".to_owned()),
+                ("LineMediaPlayer.exe".to_owned(), "msvcp140_2".to_owned()),
+            ]
+        );
+        // A line that is not two names is not a record.
+        fs::write(
+            overrides_record(dir.path()),
+            "garbage\n\tx\ny\t\nA.exe\tb\n",
+        )
+        .unwrap();
+        assert_eq!(
+            recorded_overrides(dir.path()),
+            [("A.exe".to_owned(), "b".to_owned())]
+        );
     }
 
     #[derive(Clone, Default)]

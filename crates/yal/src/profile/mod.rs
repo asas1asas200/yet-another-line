@@ -58,6 +58,68 @@ pub struct Profile {
     /// for an application that has such plug-ins: what Repair clears of a download that did not
     /// finish.
     pub plugins: Option<Plugins>,
+    /// The libraries Wine is to load in their own way for some of the application's programs:
+    /// what the `dll-overrides` Provisioning step writes.
+    pub dll_overrides: Vec<DllOverride>,
+}
+
+/// One library that Wine is to load in its own way for one of the application's programs (ticket
+/// 52): a value of `HKCU\Software\Wine\AppDefaults\<image>\DllOverrides`, which applies to that
+/// program alone. Wine takes its own copy of a Microsoft library that an application ships beside
+/// itself, and its copy may lack what the application's needs: LINE's media plug-in ends at its
+/// start on a function Wine's `msvcp140_2` leaves out, which the plug-in's own copy has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DllOverride {
+    /// The program's image name, one of the application's (`[processes]`).
+    pub image: String,
+    /// The library's name as Wine's overrides name it: without `.dll`.
+    pub dll: String,
+    /// Which copy Wine loads.
+    pub order: LoadOrder,
+}
+
+/// The orders Wine's `DllOverrides` know: the application's copy (`native`), Wine's own
+/// (`builtin`), one and then the other, or none (`disabled`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadOrder {
+    Native,
+    Builtin,
+    NativeBuiltin,
+    BuiltinNative,
+    Disabled,
+}
+
+impl LoadOrder {
+    const ALL: [Self; 5] = [
+        Self::Native,
+        Self::Builtin,
+        Self::NativeBuiltin,
+        Self::BuiltinNative,
+        Self::Disabled,
+    ];
+
+    /// As the profile writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Builtin => "builtin",
+            Self::NativeBuiltin => "native,builtin",
+            Self::BuiltinNative => "builtin,native",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    /// As Wine reads it from the registry, where an empty value disables the library.
+    pub fn registry_value(self) -> &'static str {
+        match self {
+            Self::Disabled => "",
+            other => other.name(),
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|order| order.name() == name)
+    }
 }
 
 /// The plug-ins an application downloads by itself (ticket 40), as LINE does its call and media
@@ -543,6 +605,7 @@ impl Profile {
                 "space",
                 "files",
                 "plugins",
+                "dll_overrides",
             ],
         )?;
         let id = text_of(root, "id")?;
@@ -628,6 +691,7 @@ impl Profile {
         if processes.is_empty() {
             return Err("processes.images names no image".into());
         }
+        let dll_overrides = dll_overrides(root, &processes)?;
         Ok(Self {
             name: text_of(root, "name")?,
             installer: Installer {
@@ -651,9 +715,68 @@ impl Profile {
             space,
             files,
             plugins,
+            dll_overrides,
             id,
         })
     }
+}
+
+/// The profile's `[[dll_overrides]]`, none when it has none. Each names one of the application's
+/// programs, so that a profile changes how Wine loads libraries for its own programs alone, and a
+/// library by the name Wine's overrides use; a program and library named twice is refused, as
+/// the two orders would contend for one value.
+fn dll_overrides(root: &dyn TableLike, processes: &[String]) -> Result<Vec<DllOverride>, String> {
+    let Some(item) = root.get("dll_overrides") else {
+        return Ok(Vec::new());
+    };
+    let tables = item
+        .as_array_of_tables()
+        .ok_or("dll_overrides must be written as [[dll_overrides]]")?;
+    let mut overrides: Vec<DllOverride> = Vec::new();
+    for table in tables {
+        only(table, "[[dll_overrides]]", &["image", "dll", "order"])?;
+        let image = text_of(table, "image")?;
+        if image
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | '/' | '[' | ']'))
+        {
+            return Err(format!(
+                "image {image:?} must be a program's name, as a registry key names it"
+            ));
+        }
+        if !processes.iter().any(|p| p.eq_ignore_ascii_case(&image)) {
+            return Err(format!(
+                "the override for {image:?} names no image of [processes]"
+            ));
+        }
+        let dll = text_of(table, "dll")?;
+        if dll.is_empty()
+            || dll.to_ascii_lowercase().ends_with(".dll")
+            || !dll
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        {
+            return Err(format!(
+                "dll {dll:?} must name a library as Wine's overrides do: letters, digits, _, - and \
+                 ., without .dll"
+            ));
+        }
+        let order = text_of(table, "order")?;
+        let order = LoadOrder::from_name(&order).ok_or_else(|| {
+            format!(
+                "order {order:?} is not one of {}",
+                LoadOrder::ALL.map(LoadOrder::name).join(", ")
+            )
+        })?;
+        if overrides
+            .iter()
+            .any(|o| o.image.eq_ignore_ascii_case(&image) && o.dll.eq_ignore_ascii_case(&dll))
+        {
+            return Err(format!("{dll} is overridden twice for {image}"));
+        }
+        overrides.push(DllOverride { image, dll, order });
+    }
+    Ok(overrides)
 }
 
 /// Refuses keys the format does not have, so that a misspelt condition is not left out silently,
@@ -879,7 +1002,14 @@ mod tests {
         assert!(p.installer.timeout > Duration::ZERO);
         assert!(p.entry.path.ends_with(r"\stand-in-launcher.exe"));
         assert!(p.entry.arguments.is_empty());
-        assert_eq!(p.processes, ["stand-in.exe", "stand-in-launcher.exe"]);
+        assert_eq!(
+            p.processes,
+            [
+                "stand-in.exe",
+                "stand-in-launcher.exe",
+                "stand-in-viewer.exe"
+            ]
+        );
         assert_eq!(p.show, Show::StartAgain);
         assert_eq!(p.version.registry_value, "DisplayVersion");
         assert!(p.space.installer > 0 && p.space.installed > 0);
@@ -895,6 +1025,14 @@ mod tests {
         );
         let floats: Vec<bool> = p.windows.iter().map(|r| r.float).collect();
         assert_eq!(floats, [false, false, true, false]);
+        assert_eq!(
+            p.dll_overrides,
+            [DllOverride {
+                image: "stand-in-viewer.exe".into(),
+                dll: "msvcp140_2".into(),
+                order: LoadOrder::Disabled,
+            }]
+        );
         let states: Vec<(&str, Unread)> = p
             .tray
             .iter()
@@ -1107,6 +1245,40 @@ mod tests {
             assert_eq!(p.classify(&facts), class, "{facts:?}");
             assert_eq!(p.floats(&facts), floats, "{facts:?}");
         }
+    }
+
+    #[test]
+    fn library_orders_read_as_wine_writes_them() {
+        let orders: Vec<(&str, &str)> = LoadOrder::ALL
+            .iter()
+            .map(|o| (o.name(), o.registry_value()))
+            .collect();
+        assert_eq!(
+            orders,
+            [
+                ("native", "native"),
+                ("builtin", "builtin"),
+                ("native,builtin", "native,builtin"),
+                ("builtin,native", "builtin,native"),
+                ("disabled", ""),
+            ]
+        );
+        for order in LoadOrder::ALL {
+            assert_eq!(LoadOrder::from_name(order.name()), Some(order));
+        }
+        assert_eq!(LoadOrder::from_name("n,b"), None);
+        assert_eq!(LoadOrder::from_name(""), None);
+    }
+
+    #[test]
+    fn a_profile_may_name_no_library_override() {
+        let good = BUILT_IN[0].1;
+        let start = good
+            .find("[[dll_overrides]]")
+            .expect("the Stand-in's override");
+        let end = good[start..].find("\n\n").map_or(good.len(), |n| start + n);
+        let without = format!("{}{}", &good[..start], &good[end..]);
+        assert!(Profile::parse(&without).unwrap().dll_overrides.is_empty());
     }
 
     #[test]
@@ -1337,6 +1509,51 @@ mod tests {
     fn bad_profiles_are_refused_with_a_reason() {
         let good = BUILT_IN[0].1;
         let cases = [
+            (
+                good.replace(
+                    "image = \"stand-in-viewer.exe\"",
+                    "image = \"explorer.exe\"",
+                ),
+                "names no image of [processes]",
+            ),
+            (
+                good.replace(
+                    "image = \"stand-in-viewer.exe\"",
+                    "image = 'bin\\stand-in-viewer.exe'",
+                ),
+                "as a registry key names it",
+            ),
+            (
+                good.replace("dll = \"msvcp140_2\"", "dll = \"msvcp140_2.dll\""),
+                "without .dll",
+            ),
+            (
+                good.replace("dll = \"msvcp140_2\"", "dll = \"*msvcp140_2\""),
+                "without .dll",
+            ),
+            (
+                good.replace("dll = \"msvcp140_2\"", "dll = \"\""),
+                "without .dll",
+            ),
+            (
+                good.replace("order = \"disabled\"", "order = \"native, builtin\""),
+                "is not one of native, builtin, native,builtin, builtin,native, disabled",
+            ),
+            (
+                good.replace(
+                    "order = \"disabled\"",
+                    "order = \"disabled\"\n\n[[dll_overrides]]\nimage = \"STAND-IN-VIEWER.EXE\"\ndll = \"MSVCP140_2\"\norder = \"native\"",
+                ),
+                "overridden twice",
+            ),
+            (
+                good.replace("order = \"disabled\"", "order = \"disabled\"\nwhen = \"always\""),
+                "[[dll_overrides]] has no field \"when\"",
+            ),
+            (
+                good.replace("[[dll_overrides]]", "[dll_overrides]"),
+                "dll_overrides must be written as [[dll_overrides]]",
+            ),
             (good.replace("schema = 1", "schema = 2"), "schema 2"),
             (
                 good.replace("https://stand-in", "http://stand-in"),

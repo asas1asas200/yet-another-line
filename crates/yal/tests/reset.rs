@@ -198,7 +198,17 @@ type Damage = Box<dyn Fn(&Fixture)>;
 fn repair_restores_each_steps_files_in_turn() {
     let f = Fixture::new(Kind::X11);
     f.succeed(&["provision"]);
-    let damages: [(&str, Damage); 5] = [
+    let damages: [(&str, Damage); 6] = [
+        (
+            "dll-overrides",
+            Box::new(|f: &Fixture| {
+                let file = f.prefix().join("user.reg");
+                let user = fs::read_to_string(&file).expect("user.reg");
+                let changed = user.replace("\"msvcp140_2\"=\"\"", "\"msvcp140_2\"=\"builtin\"");
+                assert_ne!(changed, user, "the viewer's override is not in user.reg");
+                fs::write(&file, changed).expect("user.reg changes");
+            }),
+        ),
         (
             "fonts",
             Box::new(|f: &Fixture| {

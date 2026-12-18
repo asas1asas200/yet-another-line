@@ -84,6 +84,7 @@
     "input": "入力スタイル",
     "fonts": "フォント",
     "scale": "表示倍率",
+    "dll-overrides": "ライブラリ",
     "handoff": "リンク",
     "folders": "共有フォルダー",
     "application": "アプリケーション",
