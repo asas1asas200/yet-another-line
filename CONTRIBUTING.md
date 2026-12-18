@@ -132,13 +132,13 @@ is written only for what no cheaper test proves. A new test file of ya-line goes
 `scripts/check`'s two lists, `QUICK_TESTS` or `WINE_TESTS`, which the check enforces, and gets a
 line in `scripts/check-map` when a narrower area than all of ya-line selects it.
 
-Three documents are generated, and the quick check fails while one differs from what makes it:
+These documents are generated, and the quick check fails while one differs from what makes it:
 
 | Document | Made by | Run after a change to |
 |---|---|---|
 | `docs/error-codes.md` | `cargo run -q -p ya-line -- codes --markdown > docs/error-codes.md` | `crates/ya-line/src/codes.rs` |
 | `docs/doctor.md` | `cargo run -q -p ya-line -- doctor --markdown > docs/doctor.md` | `crates/ya-line/src/doctor/` or a code a check uses |
-| The README's table of desktops | `scripts/desktop-table --write` | the matrix in `docs/desktops.md` |
+| The table of desktops in `README.md`, `README.zh-TW.md` and `README.ja.md` | `scripts/desktop-table --write` | the matrix in `docs/desktops.md` |
 
 The READMEs' screenshots of the Launcher window, in `docs/images/`, are made again by
 `scripts/check-in-container scripts/readme-screenshots`, from the window against the fake adapter

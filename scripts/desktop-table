@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# The README's table of supported desktops (ticket 35), made from the matrix of docs/desktops.md,
+# The READMEs' tables of supported desktops (ticket 35), made from the matrix of docs/desktops.md,
 # which records what ya-line's suites proved on each desktop's own Bench (ticket 34). It keeps the
 # matrix's rows and its columns but the Compositor rules, and of each cell its verdict: the words
 # before its first comma, semicolon, colon or opening parenthesis. A verdict a column does not allow
-# stops it, naming the cell, so that the README claims nothing the matrix does not.
+# stops it, naming the cell, so that no README claims anything the matrix does not.
 #
-#   scripts/desktop-table            prints the table
-#   scripts/desktop-table --write    puts it into README.md, between its two markers
-#   scripts/desktop-table --check    fails unless README.md holds it as the matrix is now; the quick
-#                                    check runs this
+# Each README holds the table in its own language, between its two markers: README.md in
+# English, README.zh-TW.md in Traditional Chinese and README.ja.md in Japanese. A fixed list below
+# puts the columns' names and the verdicts into Chinese and Japanese, with words for every verdict a
+# column allows; the desktops' names stay as the matrix writes them.
+#
+#   scripts/desktop-table            prints the table, in English
+#   scripts/desktop-table --write    puts it into each README, between its two markers
+#   scripts/desktop-table --check    fails unless each README holds it as the matrix is now; the
+#                                    quick check runs this
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MATRIX=docs/desktops.md
-README=README.md
+# Each README, and the language of its table.
+READMES=(README.md:en README.zh-TW.md:zh-TW README.ja.md:ja)
 BEGIN='<!-- BEGIN desktops: scripts/desktop-table makes this table from docs/desktops.md -->'
 END='<!-- END desktops -->'
 
-# The table, from the matrix: the first table after its heading.
+# The table in one language, from the matrix: the first table after its heading.
 table() {
-    awk -v matrix="$MATRIX" '
+    awk -v matrix="$MATRIX" -v language="$1" '
     function trim(s) {
         sub(/^[ \t]+/, "", s)
         sub(/[ \t]+$/, "", s)
@@ -39,12 +45,53 @@ table() {
         }
         return trim(substr(cell, 1, cut - 1))
     }
+    # The words of the table in its language: the English ones, or those the list below gives.
+    function say(english) {
+        if (language == "en") return english
+        if (!((language, english) in translated)) {
+            print "scripts/desktop-table: no words in " language " for \"" english "\"" \
+                > "/dev/stderr"
+            failed = 1
+            exit 1
+        }
+        return translated[language, english]
+    }
     BEGIN {
         split(", |; |: | (", stop, "|")
         # The columns the README shows, in order, and the verdicts each allows.
         ncolumns = split("Desktop|Session|Tray|Native notifications|Shadow windows hidden|Popups take no focus", wanted, "|")
         for (i = 2; i <= ncolumns; i++) allowed[wanted[i]] = "|proven|failed|not verified|"
         allowed["Tray"] = "|docks natively|bridged by ya-line|docks natively or bridged by ya-line|none|failed|not verified|"
+
+        # Traditional Chinese, as Taiwan writes it, in the words of the Launcher window.
+        translated["zh-TW", "Desktop"] = "桌面環境"
+        translated["zh-TW", "Session"] = "工作階段"
+        translated["zh-TW", "Tray"] = "系統匣"
+        translated["zh-TW", "Native notifications"] = "桌面通知"
+        translated["zh-TW", "Shadow windows hidden"] = "隱藏陰影框"
+        translated["zh-TW", "Popups take no focus"] = "彈出視窗不搶焦點"
+        translated["zh-TW", "proven"] = "已驗證"
+        translated["zh-TW", "failed"] = "失敗"
+        translated["zh-TW", "not verified"] = "尚未驗證"
+        translated["zh-TW", "docks natively"] = "原生系統匣"
+        translated["zh-TW", "bridged by ya-line"] = "經 ya-line 橋接"
+        translated["zh-TW", "docks natively or bridged by ya-line"] = "原生系統匣或經 ya-line 橋接"
+        translated["zh-TW", "none"] = "無"
+
+        # Japanese.
+        translated["ja", "Desktop"] = "デスクトップ"
+        translated["ja", "Session"] = "セッション"
+        translated["ja", "Tray"] = "トレイ"
+        translated["ja", "Native notifications"] = "デスクトップ通知"
+        translated["ja", "Shadow windows hidden"] = "影の枠を隠す"
+        translated["ja", "Popups take no focus"] = "ポップアップがフォーカスを奪わない"
+        translated["ja", "proven"] = "確認済み"
+        translated["ja", "failed"] = "失敗"
+        translated["ja", "not verified"] = "未確認"
+        translated["ja", "docks natively"] = "デスクトップのトレイ"
+        translated["ja", "bridged by ya-line"] = "ya-line のブリッジ経由"
+        translated["ja", "docks natively or bridged by ya-line"] = "デスクトップのトレイまたは ya-line のブリッジ経由"
+        translated["ja", "none"] = "なし"
     }
     !inside && /^## The matrix[ \t]*$/ { inside = 1; next }
     inside == 1 && /^\|/ { inside = 2 }
@@ -61,7 +108,7 @@ table() {
                 column[i] = 0
                 for (j = 2; j < n; j++) if (trim(field[j]) == wanted[i]) column[i] = j
                 if (!column[i]) fail("its matrix has no column \"" wanted[i] "\"")
-                line = line " " wanted[i] " |"
+                line = line " " say(wanted[i]) " |"
                 rule = rule "---|"
             }
             print line
@@ -78,7 +125,7 @@ table() {
                 gsub(/\|/, ", ", words)
                 fail("the cell \"" wanted[i] "\" of " desktop " begins with \"" word "\", none of " words)
             }
-            line = line " " word " |"
+            line = line " " say(word) " |"
         }
         print line
         desktops++
@@ -91,9 +138,9 @@ table() {
     ' "$MATRIX"
 }
 
-# README.md with the table between its markers, each marker on a line of its own, once, in order.
+# A README with the table between its markers, each marker on a line of its own, once, in order.
 readme_with() {
-    awk -v begin="$BEGIN" -v end="$END" -v readme="$README" '
+    awk -v begin="$BEGIN" -v end="$END" -v readme="$2" '
     function fail(message) {
         print "scripts/desktop-table: " readme ": " message > "/dev/stderr"
         failed = 1
@@ -118,25 +165,35 @@ readme_with() {
         if (failed) exit 1
         if (!begun || !ended) fail("it lacks the markers between which the table goes:\n" begin "\n" end)
     }
-    ' "$1" "$README"
+    ' "$1" "$2"
 }
 
 case "${1:-}" in
 "")
-    table
+    table en
     ;;
 --write | --check)
-    made=$(mktemp)
-    trap 'rm -f "$made" "$made.readme"' EXIT
-    table >"$made"
-    readme_with "$made" >"$made.readme"
-    if [ "$1" = --write ]; then
-        cat "$made.readme" >"$README"
-    elif ! cmp -s "$made.readme" "$README"; then
-        echo "scripts/desktop-table: README.md's table of desktops is not the one docs/desktops.md makes; run scripts/desktop-table --write" >&2
-        diff -u "$README" "$made.readme" >&2 || true
-        exit 1
-    fi
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    differ=0
+    for entry in "${READMES[@]}"; do
+        readme=${entry%%:*}
+        language=${entry#*:}
+        if [ ! -f "$readme" ]; then
+            echo "scripts/desktop-table: there is no $readme to hold the table" >&2
+            exit 1
+        fi
+        table "$language" >"$work/table"
+        readme_with "$work/table" "$readme" >"$work/readme"
+        if [ "$1" = --write ]; then
+            cat "$work/readme" >"$readme"
+        elif ! cmp -s "$work/readme" "$readme"; then
+            echo "scripts/desktop-table: $readme's table of desktops is not the one docs/desktops.md makes; run scripts/desktop-table --write" >&2
+            diff -u "$readme" "$work/readme" >&2 || true
+            differ=1
+        fi
+    done
+    exit "$differ"
     ;;
 *)
     echo "usage: scripts/desktop-table [--write | --check]" >&2
