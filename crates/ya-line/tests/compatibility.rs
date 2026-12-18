@@ -1,9 +1,9 @@
 //! The Compatibility list (ticket 28) at the command seam, in Benches whose local HTTP server
 //! stands in for the project's: what `ya-line compatibility fetch` and the Supervisor's daily fetch
 //! send, which lists they take and which they ignore, the setting that turns fetching off, the
-//! download page of a newer ya-line, and, with the Stand-in on the pinned Runtime in both Bench
-//! kinds, the application's version as it is read at each Session's start and end and judged by the
-//! list.
+//! download page of a newer ya-line, and, with the Stand-in on the pinned Runtime in an X11 Bench,
+//! the application's version as it is read at each Session's start and end and judged by the list:
+//! nothing of that depends on the kind of Bench, whose Sessions `session.rs` runs in both.
 //!
 //! The development build fetches from an address under `.invalid` (`crates/ya-line/build.rs`),
 //! which only a mirror on this machine answers: the Bench's server, through
@@ -573,8 +573,9 @@ fn version_events(f: &Fixture) -> Vec<Record> {
         .collect()
 }
 
-fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
-    let f = Fixture::new(kind);
+#[test]
+fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
+    let f = Fixture::new(Kind::X11);
     let serve = |text: &str| {
         let served = f.bench.www().join(LIST_PATH.trim_start_matches('/'));
         fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
@@ -768,14 +769,4 @@ fn the_version_is_read_as_each_session_starts_and_ends(kind: Kind) {
     assert_eq!(list_requests(), 2);
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
-    the_version_is_read_as_each_session_starts_and_ends(Kind::X11);
-}
-
-#[test]
-fn the_version_is_read_as_each_session_starts_and_ends_in_a_sway_bench() {
-    the_version_is_read_as_each_session_starts_and_ends(Kind::Sway);
 }
