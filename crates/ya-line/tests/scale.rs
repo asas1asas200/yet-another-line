@@ -2,8 +2,10 @@
 //!
 //! - In an X11 Bench whose X server declares 192 DPI, Automatic guesses 200 percent from it;
 //!   Provisioning sets the Prefix's DPI, and the Stand-in sees 192. With `Xft.dpi` of 144 in the
-//!   display's resources, the desktop's declared DPI comes first: 150 percent. Each percentage the
-//!   settings name reaches the Stand-in as its DPI. Doctor reports the scale as information.
+//!   display's resources, the desktop's declared DPI comes first: 150 percent. A percentage the
+//!   settings name, 300, reaches the Stand-in as its DPI; that each of the others has its DPI and
+//!   is read from the settings is a unit test of `src/scale.rs`, as the way from the setting to the
+//!   Stand-in is the same for each. Doctor reports the scale as information.
 //! - In the sway Bench with an output scale of 2, sway enlarges XWayland windows itself, so
 //!   Automatic stays at 100 percent and the Stand-in sees 96.
 //! - In the sway Bench without a scale, whose headless output reports no physical size, nothing
@@ -19,7 +21,7 @@ use std::process::Stdio;
 
 use bench::{Kind, Options};
 use common::fixture::{Fixture, get};
-use ya_line::scale::{PERCENTS, log_pixels};
+use ya_line::scale::log_pixels;
 
 /// `ya-line scale`'s record: the scale in use, the guess, its DPI and where it came from.
 fn scale(f: &Fixture) -> (String, String, String, String) {
@@ -89,17 +91,11 @@ fn the_scale_in_an_x11_bench_whose_x_server_declares_its_dpi() {
     );
     assert_eq!(stand_in_dpi(&f), 144);
 
-    // Each percentage the settings name.
-    for percent in PERCENTS {
-        f.succeed(&["config", "set", "display.scale", &percent.to_string()]);
-        let (in_use, guess, _, _) = scale(&f);
-        assert_eq!((in_use, guess), (percent.to_string(), "150".to_owned()));
-        assert_eq!(
-            stand_in_dpi(&f),
-            u64::from(log_pixels(percent)),
-            "{percent}%"
-        );
-    }
+    // A percentage the settings name, the largest.
+    f.succeed(&["config", "set", "display.scale", "300"]);
+    let (in_use, guess, _, _) = scale(&f);
+    assert_eq!((in_use.as_str(), guess.as_str()), ("300", "150"));
+    assert_eq!(stand_in_dpi(&f), u64::from(log_pixels(300)));
     let (result, text) = doctor_scale(&f);
     assert_eq!(result, "passed", "{text}");
     assert!(text.contains("300%, as display.scale says"), "{text}");

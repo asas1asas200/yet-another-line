@@ -534,9 +534,22 @@ mod tests {
     fn every_percentage_has_its_dpi() {
         let dpis: Vec<u32> = PERCENTS.iter().map(|p| log_pixels(*p)).collect();
         assert_eq!(dpis, [96, 120, 144, 168, 192, 216, 240, 288]);
+        // Each is a value the setting takes, which Provisioning reads as that percentage.
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths::under(dir.path());
+        assert_eq!(chosen(&Config::load(&paths).unwrap()), None);
+        assert_eq!(CHOICES.len(), PERCENTS.len() + 1);
         for (choice, percent) in CHOICES[1..].iter().zip(PERCENTS) {
             assert_eq!(choice.parse::<u32>().ok(), Some(percent));
+            Config::edit(&paths, SETTING, choice).unwrap();
+            assert_eq!(
+                chosen(&Config::load(&paths).unwrap()),
+                Some(percent),
+                "{choice}"
+            );
         }
+        Config::edit(&paths, SETTING, AUTO).unwrap();
+        assert_eq!(chosen(&Config::load(&paths).unwrap()), None);
     }
 
     #[test]
