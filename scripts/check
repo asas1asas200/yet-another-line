@@ -6,6 +6,9 @@
 #   scripts/check --changed [BASE]  every part but ya-line's test files whole: of those, the ones
 #                                   the changes since BASE can affect (scripts/check-map), BASE
 #                                   being the branch's upstream unless named (docs/checks.md)
+#
+# With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
+# install the Stand-in from nothing instead (docs/checks.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,6 +39,14 @@ unset YA_LINE_COMPATIBILITY_URL
 # Every part reads build output from one place, even when the caller set its own target dir.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YA_LINE="$CARGO_TARGET_DIR/$MUSL_TARGET/release/ya-line"
+# The prepared Environments the tests copy (docs/checks.md): the whole check makes its own, once,
+# in a store it empties first and removes as it ends, so that it never uses a template an earlier
+# run made. `--changed` uses the one in the target directory, as `cargo test` does, which persists.
+if [ "$SELECTED" = ALL ]; then
+    export YA_LINE_TEST_ENVIRONMENTS="$CARGO_TARGET_DIR/test-environments-check"
+    rm -rf "$YA_LINE_TEST_ENVIRONMENTS"
+    trap 'rm -rf "$YA_LINE_TEST_ENVIRONMENTS"' EXIT
+fi
 
 # How long each part took, for the summary at the end.
 times=()
