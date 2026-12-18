@@ -16,7 +16,8 @@
 # one you trust.
 #
 # YA_LINE_TEST_FRESH reaches the command as it is set: set and not empty, the tests that start from
-# the prepared Environment install the Stand-in from nothing (docs/checks.md).
+# the prepared Environment install the Stand-in from nothing (docs/checks.md). So does
+# YA_LINE_CHECK_LANES, how many of ya-line's test files scripts/check runs at once.
 #
 # The checkout is mounted at its own path, so a path that a test gives to a container it starts
 # through the Host's Docker names the same file there. Cargo builds into target/container, apart
@@ -49,7 +50,8 @@ args=()
 if [ -t 0 ] && [ -t 1 ]; then
     args+=(-it)
 fi
-for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy YA_LINE_TEST_FRESH; do
+for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy YA_LINE_TEST_FRESH \
+    YA_LINE_CHECK_LANES; do
     if [ -n "${!var:-}" ]; then
         args+=(-e "$var")
     fi
