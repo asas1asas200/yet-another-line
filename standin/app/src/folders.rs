@@ -1,12 +1,14 @@
 //! What the Stand-in sees of the Host's folders (ticket 25): its drives, Windows' personal folders,
 //! a file it saves into Downloads, the places its file dialog lists, whether a path opens, and
-//! the files dropped onto its main window.
+//! the files dropped onto its main window; and Wine's file browser started as LINE's "Open folder"
+//! starts it (ticket 47).
 
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HWND};
 use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW};
 use windows_sys::Win32::UI::Controls::cmb2;
 use windows_sys::Win32::UI::Shell::{
     DragFinish, DragQueryFileW, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
@@ -79,6 +81,45 @@ pub fn save_download(name: &str) -> Result<String, String> {
     std::fs::write(&path, "saved by the Stand-in\n")
         .map_err(|e| format!("{path} could not be written: {e}"))?;
     Ok(path)
+}
+
+/// Starts Wine's file browser as LINE 26.7's "Open folder" starts it: `CreateProcessW` with no
+/// program named, so that the bare `explorer` the command line begins with is looked for on the
+/// search path, and the command line `explorer /select, PATH` (`select`) or `explorer PATH`
+/// (`folder`), the path unquoted. Gives the new process's Windows id.
+pub fn explore(how: &str, path: &str) -> Result<u32, String> {
+    let line = match (how, path.is_empty()) {
+        ("select", false) => format!("explorer /select, {path}"),
+        ("folder", false) => format!("explorer {path}"),
+        _ => return Err("explore takes select or folder, and a path".into()),
+    };
+    let mut line: Vec<u16> = line.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: the structures are zeroed and then filled; the command line is a writable,
+    // NUL-terminated buffer that outlives the call, as CreateProcessW requires; the handles it
+    // gives are closed.
+    unsafe {
+        let mut startup: STARTUPINFOW = std::mem::zeroed();
+        startup.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+        let started = CreateProcessW(
+            null(),
+            line.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            0,
+            null(),
+            null(),
+            &startup,
+            &mut info,
+        );
+        if started == 0 {
+            return Err(format!("CreateProcessW failed with {}", GetLastError()));
+        }
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+        Ok(info.dwProcessId)
+    }
 }
 
 /// Whether the file at the Windows path `path` opens for reading.

@@ -1743,6 +1743,11 @@ fn run(
         "folders" => done(Answer::new().raw("folders", &folders::folders_json())),
         "save-download" => done(Answer::new().text("path", &folders::save_download(word)?)),
         "open" => done(Answer::new().flag("opens", folders::opens(argument))),
+        "explore" => {
+            let (how, path) = word.split_once(' ').unwrap_or((word, ""));
+            let process = folders::explore(how, path.trim())?;
+            done(Answer::new().number("process", process))
+        }
         "dropped" => {
             let paths = with(|s| std::mem::take(&mut s.dropped));
             let list: Vec<String> = paths.iter().map(|p| control::quote(p)).collect();
