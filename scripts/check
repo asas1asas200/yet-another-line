@@ -30,6 +30,13 @@ elif [ -n "${1:-}" ]; then
     echo "usage: scripts/check [--changed [BASE]]" >&2
     exit 2
 fi
+# How many of ya-line's test files run at once (LANES below), when the caller says: anything but a
+# positive whole number would start every file at once, so it is refused before any work.
+if [ -n "${YA_LINE_CHECK_LANES:-}" ] && ! [[ $YA_LINE_CHECK_LANES =~ ^[1-9][0-9]*$ ]]; then
+    printf 'scripts/check: YA_LINE_CHECK_LANES is "%s", not a positive whole number\n' \
+        "$YA_LINE_CHECK_LANES" >&2
+    exit 2
+fi
 
 MUSL_TARGET=x86_64-unknown-linux-musl
 # The builds the check tests are a development build, which fetches the Compatibility list from an
