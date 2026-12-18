@@ -607,7 +607,24 @@
       "path": "要共用的資料夾",
       "pathHint": "完整路徑，例如 /home/me/Projects。應用程式會把它看成一個磁碟機。",
       "add": "新增",
-      "remove": "停止共用"
+      "remove": "停止共用",
+      "opening": "開啟資料夾",
+      "openWith": "應用程式開啟的資料夾",
+      "openModes": {
+        "native": "用您的檔案管理員",
+        "wine": "用 Wine 的檔案瀏覽器",
+        "command": "用指令"
+      },
+      "openHints": {
+        "native": "共用資料夾會在桌面的檔案管理員中開啟，並選取應用程式指定的檔案；其他資料夾則在 Wine 自己的檔案瀏覽器中開啟。",
+        "wine": "所有資料夾都在 Wine 自己的檔案瀏覽器中開啟。",
+        "command": "共用資料夾交給下方的指令開啟；其他資料夾則在 Wine 自己的檔案瀏覽器中開啟。"
+      },
+      "command": "指令",
+      "commandHint": "不經過 shell 執行。%f 代表選取的檔案，%d 代表它所在的資料夾；兩者都沒有時，資料夾會加在最後。例如：dolphin --select %f",
+      "commandNone": "還沒有指令，所以資料夾會在 Wine 自己的檔案瀏覽器中開啟。",
+      "save": "儲存",
+      "saveNeedsChange": "請先修改指令。"
     },
     "runtime": {
       "selected": "已選擇",
