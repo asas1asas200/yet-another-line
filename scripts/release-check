@@ -20,12 +20,13 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 PLAIN=target/appimage/ya-line-$version-x86_64.AppImage
 FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
 
-# The parts, in order: name, then the command, run from the checkout's root.
+# The parts, in order: name, then the command, run from the checkout's root. The AppImage's tests
+# run on the plain variant: the full one holds the same programs, and what it has of its own, the
+# Runtime's archive, is its Fresh-install run's to prove.
 parts=(
     "check" "scripts/check-in-container scripts/check"
     "appimages" "scripts/build-appimage"
     "appimage-tests-plain" "scripts/check-appimage $PLAIN"
-    "appimage-tests-full" "scripts/check-appimage $FULL"
 )
 # The Fresh-install runs (docs/fresh-install.md): the plain AppImage on every distribution; the
 # Wipe and the install after it, which depend neither on the distribution nor on the variant, on

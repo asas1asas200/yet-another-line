@@ -7,7 +7,7 @@ Which check to run when, and how long each takes on the machine the project is c
 |---|---|---|---|
 | While working on a change | `scripts/check --changed [BASE]` | every part but ya-line's test files whole: formatting, lints, unit tests, the browser tests, the builds; of ya-line's test files, the ones the changes since BASE can affect | about 4 minutes, plus the selected files |
 | Before a push | `scripts/check` | everything, every test file | about 17 minutes |
-| Before a release, and after a change to packaging, startup or the Runtime | `scripts/check`, then `scripts/build-appimage`, `scripts/check-appimage` on both images and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | about 30 minutes |
+| Before a release, and after a change to packaging, startup or the Runtime | `scripts/check`, then `scripts/build-appimage`, `scripts/check-appimage` on the plain image and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | about 30 minutes |
 | Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's suites on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | about 10 minutes each |
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | under a minute each, past the image |
 | Before a release | `scripts/release-check` | every row above but the first, in order, stopping at the first failure; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove, and the versions it applies to (below) | about 90 minutes |
@@ -31,16 +31,18 @@ unknown path selects every file, and writing alone none.
 ## The release check
 
 `scripts/release-check` runs, from the Host, the whole check in the check container, builds both
-AppImages, runs their window tests, a Fresh-install run of the plain AppImage on every distribution
-of `container/desktop/images`, and each desktop's own Bench tests and ya-line's suites on it. The
-Wipe and the install after it run in one of the Fresh-install runs alone, Ubuntu 22.04's, as what
-they prove depends neither on the distribution nor on the variant (`--no-wipe` leaves them out of
-the others); the full AppImage, which differs from the plain one only in the Runtime's archive it
-carries, runs on Ubuntu 22.04 alone, with no route to the Runtime. It stops at the first part that
-fails, with the part's name and its log, and writes `target/release-check/<UTC time>/summary.md`:
-each part proven, failed or not run, with its time and its log; the commit, ya-line's version, the
-recommended Runtime and each desktop image the result applies to; and, as pending with the ticket
-that owns each, what no part proves: real LINE from a new Environment (`scripts/check-line`, ticket
-13) and in a Fresh-install run (ticket 15), real LINE after a person logs in (ticket 36), calls
-(tickets 40 and 41), and Hyprland, which has no Bench yet (ticket 34). `--list` names the parts;
-`--from PART` starts at one, the parts before it counted as not run.
+AppImages, runs the plain one's tests (`scripts/check-appimage`), a Fresh-install run of the plain
+AppImage on every distribution of `container/desktop/images`, and each desktop's own Bench tests and
+ya-line's suites on it. The Wipe and the install after it run in one of the Fresh-install runs
+alone, Ubuntu 22.04's, as what they prove depends neither on the distribution nor on the variant
+(`--no-wipe` leaves them out of the others). The full AppImage holds the same programs as the plain
+one and the Runtime's archive besides: what is its own, the Runtime installed from that archive with
+no route to its address and a Session that outlives the deleted AppImage, its Fresh-install run on
+Ubuntu 22.04 proves, the one run of it. It stops at the first part that fails, with the part's name
+and its log, and writes `target/release-check/<UTC time>/summary.md`: each part proven, failed or
+not run, with its time and its log; the commit, ya-line's version, the recommended Runtime and each
+desktop image the result applies to; and, as pending with the ticket that owns each, what no part
+proves: real LINE from a new Environment (`scripts/check-line`, ticket 13) and in a Fresh-install
+run (ticket 15), real LINE after a person logs in (ticket 36), calls (tickets 40 and 41), and
+Hyprland, which has no Bench yet (ticket 34). `--list` names the parts; `--from PART` starts at one,
+the parts before it counted as not run.

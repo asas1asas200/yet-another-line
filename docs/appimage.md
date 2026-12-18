@@ -234,13 +234,16 @@ restart, and `ya-line restart-supervisor` restarts it (`docs/session.md`).
 ```bash
 scripts/build-appimage
 scripts/check-appimage target/appimage/ya-line-VERSION-x86_64.AppImage
-scripts/check-appimage target/appimage/ya-line-VERSION-full-x86_64.AppImage
+scripts/fresh-install-run ubuntu-22.04 target/appimage/ya-line-VERSION-x86_64.AppImage
 scripts/fresh-install-run ubuntu-22.04 target/appimage/ya-line-VERSION-full-x86_64.AppImage --no-runtime-route
 ```
 
-The two variants are tested alike, each named; without one, the newest image is taken, which after
-a build is the plain variant. The full variant's Fresh-install run serves no Runtime archive: its
-install must take the one the image carries (`docs/fresh-install.md`).
+Each command takes the image it is named, or else the newest, which after a build is the plain
+variant. The tests of `scripts/check-appimage` run on the plain variant: the full one holds the same
+programs, built once for both, and the Runtime's archive besides, which its Fresh-install run
+proves: that run serves no Runtime archive, so its install must take the one the image carries, and
+the Session must outlive the deleted image (`docs/fresh-install.md`). The release check runs these,
+and the plain variant's Fresh-install runs on the other distributions (`docs/checks.md`).
 
 `scripts/check-appimage` runs the tests of a built AppImage (`launcher/src-tauri/tests/appimage.rs`)
 in the check container, with FUSE so that the image is mounted as on a desktop
