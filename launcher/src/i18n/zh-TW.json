@@ -524,7 +524,9 @@
       "size": {
         "measuring": "正在計算…",
         "absent": "尚無內容"
-      }
+      },
+      "guideAgain": "重新執行安裝導覽",
+      "guideShown": "安裝導覽已經開著。"
     },
     "notifications": {
       "mode": "新訊息的提示方式",
@@ -720,6 +722,151 @@
         "runtime": "AppImage 內附的 Wine（{count}）"
       },
       "source": "原始碼：{source}"
+    }
+  },
+  "guide": {
+    "of": "{n} / {total}",
+    "valueOf": "{name}：{value}",
+    "change": "變更",
+    "next": "下一步",
+    "back": "上一步",
+    "skip": "略過",
+    "leave": "離開導覽",
+    "continue": "繼續",
+    "notKept": "無法記住導覽進度，下次開啟視窗時會從第一頁重新開始：{reason}",
+    "why": {
+      "checking": "yal 正在檢查這台電腦。",
+      "unchecked": "yal 無法檢查這台電腦，請按「再檢查一次」。",
+      "installing": "請等安裝完成。"
+    },
+    "welcome": {
+      "title": "歡迎",
+      "acknowledged": "您已閱讀過這則說明。"
+    },
+    "computer": {
+      "title": "您的電腦",
+      "checking": "正在檢查這台電腦…",
+      "ready": "可以安裝 LINE 了。",
+      "blocked": "請先解決上面的問題。",
+      "details": "詳細資訊",
+      "hideDetails": "隱藏詳細資訊",
+      "checkAgain": "再檢查一次",
+      "copy": "複製",
+      "copied": "已複製",
+      "copyFailed": "無法複製指令，請自行選取後複製。"
+    },
+    "languages": {
+      "title": "語言",
+      "hint": "LINE 顯示各語言所用的字型。",
+      "willDownload": "yal 會為 LINE 下載 {name}。",
+      "notDownloaded": "yal 不會下載字型：在有字型涵蓋之前，{languages}會顯示成方框。之後可以在設定的「顯示」分頁下載。",
+      "download": "為沒有字型涵蓋的語言下載字型",
+      "downloadHint": "在安裝 LINE 時下載，和 LINE 的檔案放在一起，不會安裝到這台電腦的其他地方。"
+    },
+    "typing": {
+      "title": "輸入"
+    },
+    "display": {
+      "title": "顯示"
+    },
+    "folders": {
+      "title": "共用資料夾",
+      "text": "LINE 看得到您的這些資料夾。"
+    },
+    "login": {
+      "title": "選單與登入",
+      "menu": "yal 會把 LINE 加到應用程式選單。"
+    },
+    "install": {
+      "title": "安裝",
+      "interrupted": "安裝沒有完成。按「繼續」會從中斷的地方接著安裝。",
+      "installed": "LINE 已經安裝好了。"
+    },
+    "finish": {
+      "title": "完成",
+      "text": "LINE 已安裝好。",
+      "start": "啟動 LINE",
+      "done": "完成"
+    }
+  },
+  "doctor": {
+    "host/architecture": {
+      "name": "處理器"
+    },
+    "host/c-library": {
+      "name": "C 函式庫"
+    },
+    "host/display": {
+      "name": "X 顯示"
+    },
+    "host/xwayland": {
+      "name": "XWayland"
+    },
+    "host/origin-output": {
+      "name": "螢幕配置"
+    },
+    "host/libraries": {
+      "name": "Wine 需要的函式庫"
+    },
+    "host/optional-libraries": {
+      "name": "選用函式庫"
+    },
+    "host/session-bus": {
+      "name": "工作階段匯流排"
+    },
+    "host/notifications": {
+      "name": "通知"
+    },
+    "host/tray": {
+      "name": "系統匣"
+    },
+    "host/input-method": {
+      "name": "輸入法"
+    },
+    "host/xim": {
+      "name": "輸入法的 XIM"
+    },
+    "host/ibus-xim": {
+      "name": "IBus 的 XIM"
+    },
+    "host/opener": {
+      "name": "開啟連結"
+    },
+    "host/shared-folders": {
+      "name": "共用資料夾"
+    },
+    "host/scale": {
+      "name": "縮放比例"
+    },
+    "host/fonts": {
+      "name": "字型"
+    },
+    "host/disk-space": {
+      "name": "磁碟空間"
+    },
+    "environment/runtime": {
+      "name": "執行環境"
+    },
+    "environment/runtime-known": {
+      "name": "已知的執行環境"
+    },
+    "environment/stamp": {
+      "name": "安裝紀錄"
+    },
+    "environment/step": {
+      "name": "安裝步驟"
+    },
+    "environment/application": {
+      "name": "應用程式"
+    },
+    "environment/compatibility": {
+      "name": "相容性"
+    },
+    "environment/desktop-entry": {
+      "name": "選單項目"
+    },
+    "environment/compatibility-list": {
+      "name": "相容性清單"
     }
   }
 }

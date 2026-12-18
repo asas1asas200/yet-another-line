@@ -13,8 +13,10 @@ import { useI18n } from 'vue-i18n'
 import { mdiCogOutline } from '@mdi/js'
 import { createAdapter, type Adapter } from './adapter'
 import StatusCard from './components/StatusCard.vue'
+import GuideCard from './guide/GuideCard.vue'
 import SettingsDialog from './settings/SettingsDialog.vue'
 import { createFlow } from './composables/flow'
+import { guideFor, type Guide } from './composables/guide'
 import { noteApplicationState } from './composables/setting'
 import { createYalState, followStatus, readSetting } from './composables/yal'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
@@ -26,7 +28,22 @@ const flow = createFlow(yal)
 const ui = reactive({ languageSettled: false })
 /** The adapter, once made; the settings dialog needs it. */
 const adapter = shallowRef<Adapter | null>(null)
+/** The installation guide (`docs/launcher.md`), once there is an adapter. */
+const guide = shallowRef<Guide | null>(null)
 const settingsOpen = ref(false)
+/**
+ * Whether the window knows whether the guide shows in place of the main view; until it does, the
+ * main view offers no action, so that its Install does not show before the guide.
+ */
+const guideSettled = computed(
+  () =>
+    !guide.value ||
+    guide.value.state.decided ||
+    yal.unavailable ||
+    yal.lost ||
+    yal.error !== null ||
+    yal.status.state === 'unknown',
+)
 /** The settings button's tooltip: what it does, or why it cannot be used yet. */
 const settingsWhy = computed(() => {
   if (yal.unavailable) return t('action.why.noYal')
@@ -41,6 +58,31 @@ watchEffect(() => {
 // The settings say a change needs a restart only while the application runs.
 watch(() => yal.status.state, noteApplicationState, { immediate: true })
 
+// The guide decides where it shows once it has read its place and a status has said the state.
+watch(
+  () => [yal.status.state, guide.value] as const,
+  () => guide.value?.decide(yal.status),
+)
+// An installation removed while the window is open, as by a Wipe, has the guide decide again: a
+// Wipe that removed the settings brings it back, one that kept them leaves the main view's Install.
+watch(
+  () => yal.status.state,
+  async (now, before) => {
+    const shown = guide.value
+    if (!shown || shown.state.shown || now !== 'not-installed') return
+    if (before === undefined || before === 'not-installed' || before === 'unknown') return
+    await shown.load()
+    shown.decide(yal.status)
+  },
+)
+// The guide run again from the settings takes the window: the settings close.
+watch(
+  () => guide.value?.state.shown,
+  (shown) => {
+    if (shown) settingsOpen.value = false
+  },
+)
+
 onMounted(async () => {
   let made: Adapter
   try {
@@ -52,6 +94,9 @@ onMounted(async () => {
     return
   }
   adapter.value = made
+  const madeGuide = guideFor(made)
+  guide.value = madeGuide
+  void madeGuide.load().then(() => madeGuide.decide(yal.status))
   const language = readSetting(made, 'general.language')
     .then(({ value, error }) => {
       setLocale(resolveLocale(value, systemLanguages()))
@@ -97,10 +142,18 @@ window.addEventListener('pagehide', () => unsubscribe?.())
     <SettingsDialog v-if="adapter" v-model="settingsOpen" :adapter="adapter" :status="yal.status" />
     <v-main>
       <v-container class="pa-6" style="max-width: 560px">
+        <GuideCard
+          v-if="adapter && guide?.state.shown"
+          :yal="yal"
+          :flow="flow"
+          :adapter="adapter"
+        />
         <StatusCard
+          v-else
           :yal="yal"
           :flow="flow.state"
           :settled="ui.languageSettled"
+          :waiting="!guideSettled"
           :adapter="adapter"
           @run="(activity) => flow.run(activity)"
         />

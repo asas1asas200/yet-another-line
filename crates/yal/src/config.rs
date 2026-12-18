@@ -222,6 +222,32 @@ pub const SETTINGS: &[Setting] = &[
         summary: "Whether yal fetches the Compatibility list from the project, once a day and when \
                   asked: one HTTPS request that carries nothing that identifies the user.",
     },
+    Setting {
+        key: GUIDE_SETTING,
+        kind: Kind::Choice(GUIDE_PAGES),
+        default: "welcome",
+        restart: false,
+        summary: "Where the Launcher window's installation guide stands: the page it shows, or \
+                  done once the application was installed through it or another way \
+                  (`docs/launcher.md`).",
+    },
+];
+
+/// The setting that keeps the Launcher window's place in its installation guide.
+pub const GUIDE_SETTING: &str = "guide.step";
+
+/// The pages of the Launcher window's installation guide, in their order, then `done`.
+pub const GUIDE_PAGES: &[&str] = &[
+    "welcome",
+    "computer",
+    "languages",
+    "typing",
+    "display",
+    "folders",
+    "login",
+    "install",
+    "finish",
+    "done",
 ];
 
 /// The names a `*` segment stands for that `config get` lists even when the file has none.
@@ -642,6 +668,26 @@ mod tests {
         let e = c.get("general.language").unwrap();
         assert_eq!((e.value.as_str(), e.is_set), ("ja", true));
         assert!(c.doc.to_string().contains("[general]\nlanguage = \"ja\""));
+    }
+
+    #[test]
+    fn the_guide_starts_on_its_first_page_and_takes_its_pages_and_done_alone() {
+        let mut c = config("schema = 1\n");
+        let e = c.get(GUIDE_SETTING).unwrap();
+        assert_eq!((e.value.as_str(), e.is_set), ("welcome", false));
+        for page in GUIDE_PAGES {
+            assert_eq!(c.set(GUIDE_SETTING, page).unwrap().value, *page);
+        }
+        assert_eq!(GUIDE_PAGES.first(), Some(&"welcome"));
+        assert_eq!(GUIDE_PAGES.last(), Some(&"done"));
+        assert_eq!(
+            c.set(GUIDE_SETTING, "elsewhere").unwrap_err().code,
+            codes::CONFIG_INVALID_VALUE
+        );
+        // Installing downloads the fonts no font covers unless it is switched off.
+        let e = c.get(crate::fonts::DOWNLOAD_SETTING).unwrap();
+        assert_eq!((e.value.as_str(), e.is_set), ("true", false));
+        assert!(!lookup(crate::fonts::DOWNLOAD_SETTING).unwrap().restart);
     }
 
     #[test]

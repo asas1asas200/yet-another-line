@@ -79,6 +79,20 @@ pub fn built(file: &str) -> PathBuf {
     path
 }
 
+/// Keeps the installation guide done in `root`, so that the window opens on its main view: for the
+/// tests of the main view, which the guide takes the place of on a first install
+/// (`docs/launcher.md`).
+pub fn guide_done(bench: &Bench, yal: &Path, root: &Path) {
+    let set = bench
+        .command(yal)
+        .args(["config", "set", "guide.step", "done"])
+        .env("YAL_ROOT", root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("yal config set runs");
+    assert!(set.status.success(), "{set:?}");
+}
+
 /// Makes `bench` serve each font yal offers from where it downloads them, as installing downloads
 /// those that cover what no font of the Host covers (`docs/fonts.md`): copies, which a test may
 /// replace, but for the large one, a link to the test asset. The server serves the path it is

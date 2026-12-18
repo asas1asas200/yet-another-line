@@ -5,12 +5,13 @@ import { mdiDelete } from '@mdi/js'
 import type { Adapter } from '../../adapter/types'
 import { failureText } from '../../composables/failureText'
 import { createFolders, type SharedFolder } from '../../composables/folders'
+import PersonalFolders from '../sections/PersonalFolders.vue'
 
 /**
  * Files: the Shared folders. Windows' personal folders, each the Host's own while shared and a
  * folder of the application's own otherwise, and further folders shared as drives, with add and
  * remove. One sentence says this is tidiness, not a security boundary. A change reaches a running
- * application when it restarts.
+ * application when it restarts. The guide's Shared folders page shows the same personal folders.
  */
 // `status` is the dialog's for every tab; Files does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -19,22 +20,7 @@ const { t, te } = useI18n()
 const folders = createFolders(props.adapter)
 const newPath = ref('')
 
-const personal = computed(() => (folders.state.folders ?? []).filter((f) => f.kind !== 'drive'))
 const drives = computed(() => (folders.state.folders ?? []).filter((f) => f.kind === 'drive'))
-
-/** What a personal folder is now, in sentences: where it leads, and where files from before went. */
-function about(folder: SharedFolder): string[] {
-  const kept =
-    folder.kept.length > 0 ? [t('settings.files.kept', { names: folder.kept.join('”, “') })] : []
-  if (!folder.shared) return [t('settings.files.notShared'), ...kept]
-  if (folder.host === '') return [t('settings.files.notLocated'), ...kept]
-  if (!folder.exists) return [t('settings.files.missing', { path: folder.host }), ...kept]
-  if (folder.refused === 'root') return [t('settings.files.refusedRoot'), ...kept]
-  if (folder.refused === 'prefix') {
-    return [t('settings.files.refusedPrefix', { path: folder.host }), ...kept]
-  }
-  return [folder.host, ...kept]
-}
 
 /** What a drive is now: its folder, or why the application has no drive for it. */
 function aboutDrive(drive: SharedFolder): string {
@@ -100,24 +86,7 @@ onMounted(() => {
     </p>
 
     <template v-if="folders.state.folders !== undefined">
-      <v-tooltip :text="busy" :disabled="!busy" location="bottom">
-        <template #activator="{ props: activator }">
-          <div v-bind="activator">
-            <v-switch
-              v-for="folder in personal"
-              :key="folder.kind"
-              :label="t(`settings.files.personal.${folder.kind}`)"
-              :model-value="folder.shared"
-              :messages="about(folder)"
-              :disabled="!!busy"
-              color="primary"
-              density="compact"
-              :data-testid="`folder-${folder.kind}`"
-              @update:model-value="(value) => folders.share(folder.kind, !!value)"
-            />
-          </div>
-        </template>
-      </v-tooltip>
+      <PersonalFolders :folders="folders" />
 
       <h3 class="text-title-small mt-6 mb-2">{{ t('settings.files.drives') }}</h3>
       <p v-if="drives.length === 0" class="text-body-medium" data-testid="drives-none">
