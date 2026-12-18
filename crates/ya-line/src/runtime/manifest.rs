@@ -61,17 +61,26 @@ pub enum Capability {
     /// Emoji show in colour: Wine gives the first run of a colour glyph as Windows does (ticket
     /// 50).
     ColourEmoji,
+    /// A video sent goes as a video message, with its picture: Wine has the Windows Runtime classes
+    /// the application asks for a video's preview (`StorageFile`, `MediaClip`, `MediaComposition`,
+    /// ticket 59).
+    VideoMessages,
 }
 
 impl Capability {
     /// Every capability, in the order records list them.
-    pub const ALL: [Capability; 2] = [Capability::Calls, Capability::ColourEmoji];
+    pub const ALL: [Capability; 3] = [
+        Capability::Calls,
+        Capability::ColourEmoji,
+        Capability::VideoMessages,
+    ];
 
     /// Its name in the manifest and in records.
     pub fn name(self) -> &'static str {
         match self {
             Capability::Calls => "calls",
             Capability::ColourEmoji => "colour-emoji",
+            Capability::VideoMessages => "video-messages",
         }
     }
 

@@ -301,7 +301,7 @@ registry! {
         "Run `ya-line provision` to install it, or select another Runtime with `ya-line runtime \
          use`.";
     ENVIRONMENT_RUNTIME_FIXES: "environment/runtime-fixes" =>
-        "The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, and emoji show in one colour.",
+        "The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, emoji show in one colour, and videos are sent as files.",
         "Select the Runtime ya-line recommends in the Runtime settings, or with `ya-line runtime use recommended`, and update to it when ya-line offers one.";
     ENVIRONMENT_RUNTIME_KNOWN: "environment/runtime-known" =>
         "The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.",
