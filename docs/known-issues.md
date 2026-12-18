@@ -175,15 +175,6 @@ other end, never did it. The cause is not known.
 What to do: stop the application and start it again (Stop, then Start, in the Launcher window, or
 `ya-line stop` and `ya-line start`): both times it was tried, that ended it. (Ticket 40.)
 
-## Stopping the application in a call leaves the other side connected
-
-Stopping the application from ya-line, with Stop in the Launcher window, Quit in the tray's menu or
-`ya-line stop`, ends LINE's call program without hanging up: the other person's LINE goes on showing
-the call as connected until they hang up there. On Windows, quitting LINE in a call ends it for
-both.
-
-What to do: end the call in LINE before you stop the application. (Tickets 40 and 61.)
-
 ## No call without a microphone and a speaker
 
 LINE starts no call when it finds no microphone or speaker: it says "No microphone or speakers

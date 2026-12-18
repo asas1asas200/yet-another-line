@@ -140,8 +140,7 @@ What does not work as on Windows, and what you can do about each, is in
   without them LINE's main window goes full screen and hides its other windows.
 - [No tray icon on GNOME without an AppIndicator extension](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension).
 - [A black frame around LINE's menus on X11 without a compositor](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor).
-- [Stopping LINE in a call leaves the other side connected](docs/known-issues.md#stopping-the-application-in-a-call-leaves-the-other-side-connected),
-  and [a call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
+- [A call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
   until LINE starts again.
 - [Mail links do not open](docs/known-issues.md#mail-links-the-application-opens).
 
