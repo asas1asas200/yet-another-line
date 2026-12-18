@@ -1,29 +1,90 @@
 # Checks
 
-Which check to run when, and how long each takes on the machine the project is checked on
-(16 cores; timings of 2026-12-17).
+Which check to run when, and how long each takes on the machine the project is checked on (16
+cores; timings of 2026-12-18 unless a row says otherwise). The maintainer decided on 2026-12-18 that
+the check a ticket runs takes minutes: tests on real Wine and real desktops are for reproducing a
+bug, for settling what is uncertain and for a release, not for every run.
 
 | When | Command | What it runs | Time |
 |---|---|---|---|
-| While working on a change | `scripts/check --changed [BASE]` | every part but ya-line's test files whole: formatting, lints, unit tests, the browser tests, the builds; of ya-line's test files, the ones the changes since BASE can affect | about 4 minutes, plus the selected files |
-| Before a push | `scripts/check` | everything, every test file | about 17 minutes |
-| Before a release, and after a change to packaging, startup or the Runtime | `scripts/check`, then `scripts/build-appimage`, `scripts/check-appimage` on the plain image and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | about 30 minutes |
-| Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's suites on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | about 10 minutes each |
+| For each ticket | `scripts/check`, then `scripts/check --test FILE...` with the ticket's own test files | the quick check (below); then the named test files of ya-line whole, those that start real Wine among them, with what they need | under ten minutes together |
+| Before a push | `scripts/check` | the quick check | 120 seconds with a warm build; 178 seconds after an edit in `crates/ya-line/src` |
+| While working on a change | `scripts/check --changed [BASE]` | the quick check, then the test files the changes since BASE can affect, as `--test` runs them | the quick check, plus the selected files |
+| Before a release, and when a batch changed broadly how ya-line meets Wine or a desktop | `scripts/check --whole` | everything: every part, every test file whole, the static build and the container tests; what `scripts/check` ran until 2026-12-18 | about 19 minutes on 2026-12-17; not measured on a quiet machine since |
+| Before a release, and after a change to packaging, startup or the Runtime | `scripts/build-appimage`, `scripts/check-appimage` on the plain image and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | the build about 3.5 minutes, the image's tests about 4.5; a Fresh-install run 157 seconds with the Wipe, 74 to 82 without |
+| Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's suites on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | 281, 186 and 206 seconds |
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | under a minute each, past the image |
-| Before a release | `scripts/release-check` | every row above but the first, in order, stopping at the first failure; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove, and the versions it applies to (below) | about 90 minutes |
+| Before a release | `scripts/release-check` | the whole check and every row after it, in order, stopping at the first failure; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove listed as pending, and the commit, version, Runtime and desktop images the result applies to | about 47 minutes, added up from its parts' times above; not run as a whole since it took 78 on 2026-12-18 with eight Fresh-install runs, the full image's tests and the Session's suite on each desktop |
+
+`scripts/check --plan` before any mode prints the parts it would run, the test files, and what each
+quick file leaves out, and runs nothing.
+
+Most of the whole check is ya-line's test files, and most of those are the tests that start real
+Wine: 60 to 350 seconds each, where a test that does not takes under 4. Such a test is written only
+for what no cheaper test proves; a property a unit test proves is not proven again through Wine for
+every step, option, kind of Bench or distribution (journal D253). Before ticket 53 (c402368) the
+test files took 10,812 test-seconds over 194 tests; after it 8,254 over 182, derived from the run of
+the files it changed.
+
+## The quick check
+
+`scripts/check` with no argument runs every part that starts no real Wine: the Launcher's packages,
+formatting, lints, types, unit tests, build and browser tests; Rust formatting and lints; the
+Stand-in's formatting and lints; the packaging checks; the test selection map; the unit tests of
+every crate, the Bench crate's tests and the Launcher crate's but `flow` and `guide`, which install
+the Stand-in; and ya-line's quick test files. It makes no static build and runs no container tests.
+It builds the Stand-in and fetches the test assets only because quick tests need them:
+`provision.rs`'s serve the Stand-in's installer and the pinned Runtime's archive from a Bench, and
+`line_signing.rs`'s unpacks the archive's libraries. It builds the test programs it runs, no others.
+
+A test that starts real Wine, an install, a Session, a Prefix or the Stand-in, is not quick. The
+script keeps two lists, the quick files (`QUICK_TESTS`) and the files that start real Wine
+(`WINE_TESTS`), and a table of what a quick file leaves out by the test's exact name (`LEAVE_OUT`):
+
+| Quick file | Leaves out |
+|---|---|
+| about, appimage, cli, launcher_words, notice, paths, records_vectors, runtime | nothing |
+| static_binary, doctor_containers | nothing here: their tests are ignored, and run in the whole check's static and container parts |
+| compatibility | the version read at each Session's start and end (a Session); the Supervisor's daily fetch, which waits 40 seconds for an idle Supervisor to end |
+| desktop | the entry that runs the AppImage, the start on login, the Wipe of the desktop's folders: the three that install |
+| doctor | the environment checks through a first Provisioning, the blockers under the provisioning lock: both install |
+| line_signing | every library the step signs, verified (61 seconds) |
+| provision | all but the registry changes that fail or do not hold (on a fake `wine`), the profile as configuration, and an Environment that cannot be written |
+
+Every other test file starts real Wine and runs only with `--test`, `--changed` or `--whole`. Three
+guards keep the lists from rotting unseen: every test program Cargo would build is in one of the two
+lists and in only one (`cargo metadata`, before any mode runs, `--plan` too); a name in `LEAVE_OUT`
+that is no test of its file fails the quick check (the program's `--list`); and the quick check ends
+by naming, as a warning, any quick file that took over 60 seconds.
+
+The quick files run half the cores' worth at a time (eight here) with four tests each: eight at once
+measured no shorter, as the longest single test, Doctor's display or bus that never answers (16
+seconds), sets the part's length.
+
+Measured on 2026-12-18 on a quiet machine: 120 seconds with a warm build (the browser tests 49, the
+unit tests and the other crates' tests 38, ya-line's quick test files 16, the Launcher's other parts
+13, the rest 4); after a source file of ya-line's was touched, 178 seconds by the clock, 154 of them
+in the parts (the browser tests 48, the unit tests and the other crates' tests 45, the quick test
+files 40 with their build, the Launcher's other parts 13, the rest 8). The browser tests and the
+unit tests are most of it: the first are Playwright's, the second ya-line's unit tests and the
+Launcher's window and settings tests in Benches; neither has a cheap remedy found yet (for later:
+Playwright's number of workers, and the unit tests that wait). A watcher of the check container's
+processes saw no Wine executable and no Windows program in a quick check, only the shell script
+`provision.rs` uses as a fake `wine`.
 
 ## The selection
 
-`scripts/check --changed` takes the paths changed since BASE (the branch's upstream unless named),
-committed or not, untracked ones included, and asks `scripts/check-select` which of
-`crates/ya-line/tests/*.rs` they can affect. `scripts/check-map` says it, a path prefix a line, with
+After the quick check, `scripts/check --changed` takes the paths changed since BASE (the branch's
+upstream unless named), committed or not, untracked ones included, and asks `scripts/check-select`
+which of `crates/ya-line/tests/*.rs` they can affect; it runs those whole, but the quick files the
+quick check ran whole already. `scripts/check-map` says it, a path prefix a line, with
 the test files a change under it can affect: the longest prefix that matches a path decides, a path
 no line matches selects every file, and a changed test file selects itself. Writing alone (`docs/`,
 `.scratch/`) selects none; the rest of ya-line, the Bench, the Stand-in and the build select every
 file.
 
 The map is narrow only where an area is exercised by a few files, and it never leaves a file
-unselected for good: the whole check runs every file, before every push. A new test file is
+unselected for good: the whole check runs every file, before a release. A new test file is
 selected by every change under `crates/ya-line/` until a line names it for a narrower area. The
 check tests the map (`scripts/check-select --self-test`): every name it gives is a test file, an
 unknown path selects every file, and writing alone none.
@@ -71,9 +132,9 @@ Runtime, those that read what a first install leaves (the installer's and the fo
   side; making a template takes it alone, and a template is used only once whole: one that a run cut
   short left half made is thrown away. The whole check starts from an empty store of its own and
   removes it as it ends, so it never uses a template an earlier run made; the store in the target
-  directory serves `scripts/check --changed` and `cargo test`. `scripts/check-desktop-suites` shares
-  one store, and the Managed runtime, between the containers of a run, made in the desktop's own
-  image and Bench (`docs/desktops.md`).
+  directory serves the other modes of `scripts/check` and `cargo test`.
+  `scripts/check-desktop-suites` shares one store, and the Managed runtime, between the containers
+  of a run, made in the desktop's own image and Bench (`docs/desktops.md`).
 - **The key**: a template is made again when anything changes that it depends on and a copy's
   Provisioning would not put right: the binary under test and the Stand-in's installer, by their
   SHA-256; the Runtime its Prefix was made with, by its `wine.inf`, which a Prefix is brought up to;
@@ -85,7 +146,8 @@ Runtime, those that read what a first install leaves (the installer's and the fo
 
 ## The release check
 
-`scripts/release-check` runs, from the Host, the whole check in the check container, builds both
+`scripts/release-check` runs, from the Host, the whole check (`scripts/check --whole`) in the check
+container, builds both
 AppImages, runs the plain one's tests (`scripts/check-appimage`), a Fresh-install run of the plain
 AppImage on every distribution of `container/desktop/images`, and each desktop's own Bench tests and
 ya-line's suites on it. The Wipe and the install after it run in one of the Fresh-install runs
