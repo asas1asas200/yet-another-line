@@ -35,10 +35,10 @@ const PAGES = [
 const cfg = (key: string, value: string, dflt: string, extra = 'restart=no'): string =>
   `@@config key=${key} value=${value} default=${dflt} set=${value === dflt ? 'no' : 'yes'} ${extra}`
 
-/** `guide.step` as yal reports it. */
+/** `guide.step` as ya-line reports it. */
 const stepLine = (value: string): string => cfg('guide.step', value, 'welcome')
 
-/** Every place the guide keeps, as yal confirms it. */
+/** Every place the guide keeps, as ya-line confirms it. */
 const STEP_WRITES: Record<string, FakeResponse> = Object.fromEntries(
   [...PAGES, 'done'].map((page) => [`config set guide.step ${page}`, { lines: [stepLine(page)] }]),
 )
@@ -47,11 +47,11 @@ const NOT_INSTALLED = statusLine({ notice: 'yes', 'runtime.state': 'missing' })
 const NOT_ACKNOWLEDGED = statusLine({ notice: 'no' })
 const INSTALLED = STATUS.stopped
 
-/** One check of `yal doctor`. */
+/** One check of `ya-line doctor`. */
 const check = (code: string, severity: string, result: string, extra = ''): string =>
   `@@check code=${code} severity=${severity} result=${result} finding="what was found"${extra}`
 
-/** The Host's checks of a computer that has what yal needs. */
+/** The Host's checks of a computer that has what ya-line needs. */
 const HOST: [string, string][] = [
   ['host/architecture', 'blocker'],
   ['host/c-library', 'blocker'],
@@ -94,7 +94,7 @@ const CJK = [
   fontLine('ja', 'yes', 'Noto Sans CJK JP', 'noto-sans-cjk'),
   fontLine('ko', 'yes', 'Noto Sans CJK KR', 'noto-sans-cjk'),
 ]
-/** No font for Thai: yal offers Noto Sans Thai. */
+/** No font for Thai: ya-line offers Noto Sans Thai. */
 const NO_THAI = [
   ...CJK,
   fontLine('th', 'no', '', 'noto-sans-thai'),
@@ -126,7 +126,7 @@ const folders = (change: Record<string, string> = {}): string[] =>
 const inputRecord = (found: string, method: string): string =>
   `@@input found=${found} method=${method} xim=yes style=over-the-spot style.default=over-the-spot`
 
-/** Every command the guide's pages run, answered as on a computer that has what yal needs. */
+/** Every command the guide's pages run, answered as on a computer that has what ya-line needs. */
 function responses(step: string, more: FakeScenario['responses'] = {}): FakeScenario['responses'] {
   return {
     'config get general.language': { lines: [cfg('general.language', 'system', 'system')] },
@@ -196,7 +196,7 @@ for (const language of LANGUAGES) {
       expect(await count(page, 'provision')).toBe(0)
     })
 
-    test('an installed application, a guide done, or a setting yal cannot read show the main view', async ({
+    test('an installed application, a guide done, or a setting ya-line cannot read show the main view', async ({
       page,
     }) => {
       await open(page, scenario('done'))
@@ -260,7 +260,7 @@ for (const language of LANGUAGES) {
       await expect.poll(() => history(page)).toContain('config set guide.step computer')
     })
 
-    test('Welcome: an acknowledgement yal refuses keeps the page and says why', async ({
+    test('Welcome: an acknowledgement ya-line refuses keeps the page and says why', async ({
       page,
     }) => {
       await open(
@@ -373,7 +373,7 @@ for (const language of LANGUAGES) {
       await expect(forward(page, 'guide-next')).toBeDisabled()
       expect(await tooltipOf(page, 'guide-forward-area')).toBe(t('guide.computer.blocked'))
       await problem.getByTestId('problem-copy').click()
-      expect(await page.evaluate(() => window.__yalFake!.copied)).toEqual([install])
+      expect(await page.evaluate(() => window.__yaLineFake!.copied)).toEqual([install])
       await expect(problem.getByTestId('problem-copy')).toHaveText(t('guide.computer.copied'))
 
       await page.getByTestId('computer-check-again').click()
@@ -391,7 +391,7 @@ for (const language of LANGUAGES) {
       expect(await tooltipOf(page, 'guide-forward-area')).toBe(t('guide.why.unchecked'))
     })
 
-    test('Languages: the font yal will download with its size and licence, and Change switches it off', async ({
+    test('Languages: the font ya-line will download with its size and licence, and Change switches it off', async ({
       page,
     }) => {
       await open(
@@ -626,7 +626,7 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId('guide-back')).toHaveCount(0)
     })
 
-    test('Installing: an installation another yal runs is waited for, and its end moves on', async ({
+    test('Installing: an installation another ya-line runs is waited for, and its end moves on', async ({
       page,
     }) => {
       await open(page, scenario('install', {}, [STATUS.provisioning]))

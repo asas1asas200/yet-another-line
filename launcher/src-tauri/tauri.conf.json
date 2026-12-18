@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "yal",
+  "productName": "ya-line",
   "version": "0.1.0",
-  "identifier": "app.yal.launcher",
+  "identifier": "app.ya-line.launcher",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "yal",
+        "title": "ya-line",
         "width": 520,
         "height": 600,
         "minWidth": 400,

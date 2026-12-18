@@ -1,13 +1,13 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /**
- * The input method as `yal input` reports it (`docs/input.md`): what the desktop runs, and what
- * Wine is set up for. Each is undefined until yal has reported it, and again after a report that
- * failed, so that nothing stale shows.
+ * The input method as `ya-line input` reports it (`docs/input.md`): what the desktop runs, and what
+ * Wine is set up for. Each is undefined until ya-line has reported it, and again after a report
+ * that failed, so that nothing stale shows. /
  */
 export interface InputState {
   /** The input method the desktop runs: `fcitx5`, `ibus`, `other` or `none`. */
@@ -21,11 +21,11 @@ export interface InputState {
   xim: string | undefined
   /** The input style Wine asks for. */
   style: string | undefined
-  /** The input style yal chooses when the setting leaves it to yal. */
+  /** The input style ya-line chooses when the setting leaves it to ya-line. */
   styleDefault: string | undefined
-  /** True while `yal input` runs. */
+  /** True while `ya-line input` runs. */
   loading: boolean
-  /** Why `yal input` failed; null when it did not. */
+  /** Why `ya-line input` failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
 }
 

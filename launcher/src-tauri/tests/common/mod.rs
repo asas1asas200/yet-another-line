@@ -15,41 +15,41 @@ use serde_json::Value;
 /// How long the window may take to show something.
 pub const WAIT: Duration = Duration::from_secs(30);
 
-/// How long, in seconds, the wrapped `yal` waits before it runs, so that the loading state stays
-/// on screen long enough to be seen.
+/// How long, in seconds, the wrapped `ya-line` waits before it runs, so that the loading state
+/// stays on screen long enough to be seen.
 pub const DELAY: &str = "3";
 
 /// The directory of this build profile's programs (`target/debug`): the nearest one above this
-/// test's own path that holds `yal`, inside Cargo's target directory. How deep below it Cargo puts
-/// a test program differs between versions (`deps/`, or `build/<package>/<hash>/out/`), so the
-/// levels are not counted; the search ends at the target directory, so that no `yal` above it is
-/// ever taken for this build's.
+/// test's own path that holds `ya-line`, inside Cargo's target directory. How deep below it Cargo
+/// puts a test program differs between versions (`deps/`, or `build/<package>/<hash>/out/`), so the
+/// levels are not counted; the search ends at the target directory, so that no `ya-line` above it
+/// is ever taken for this build's.
 fn profile_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().expect("the test's own path");
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent()?;
     exe.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(target) && *dir != target)
-        .find(|dir| dir.join("yal").is_file())
+        .find(|dir| dir.join("ya-line").is_file())
         .map(Path::to_owned)
 }
 
-/// The `yal` the window runs: `YAL_TEST_BINARY`, else the one Cargo built for this profile.
-pub fn yal_binary() -> PathBuf {
-    if let Some(path) = std::env::var_os("YAL_TEST_BINARY") {
+/// The `ya-line` the window runs: `YA_LINE_TEST_BINARY`, else the one Cargo built for this profile.
+pub fn ya_line_binary() -> PathBuf {
+    if let Some(path) = std::env::var_os("YA_LINE_TEST_BINARY") {
         return path.into();
     }
-    profile_dir().map(|dir| dir.join("yal")).unwrap_or_else(|| {
-        panic!("no yal built for this test's profile: build it first (cargo build -p yal) or set YAL_TEST_BINARY")
+    profile_dir().map(|dir| dir.join("ya-line")).unwrap_or_else(|| {
+        panic!("no ya-line built for this test's profile: build it first (cargo build -p ya-line) or set YA_LINE_TEST_BINARY")
     })
 }
 
 pub fn launcher_binary() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_yal-launcher"))
+    Path::new(env!("CARGO_BIN_EXE_ya-line-launcher"))
 }
 
 /// The address the Stand-in's profile downloads its installer from.
-pub const INSTALLER: &str = "stand-in.yal.invalid/stand-in-setup.exe";
+pub const INSTALLER: &str = "stand-in.ya-line.invalid/stand-in-setup.exe";
 
 /// The directory Cargo builds into.
 pub fn target_dir() -> PathBuf {
@@ -60,7 +60,7 @@ pub fn target_dir() -> PathBuf {
 
 /// The downloaded test assets (`scripts/fetch-test-assets`).
 pub fn assets() -> PathBuf {
-    std::env::var_os("YAL_TEST_ASSETS")
+    std::env::var_os("YA_LINE_TEST_ASSETS")
         .map(PathBuf::from)
         .unwrap_or_else(|| target_dir().join("test-assets"))
 }
@@ -82,23 +82,23 @@ pub fn built(file: &str) -> PathBuf {
 /// Keeps the installation guide done in `root`, so that the window opens on its main view: for the
 /// tests of the main view, which the guide takes the place of on a first install
 /// (`docs/launcher.md`).
-pub fn guide_done(bench: &Bench, yal: &Path, root: &Path) {
+pub fn guide_done(bench: &Bench, ya_line: &Path, root: &Path) {
     let set = bench
-        .command(yal)
+        .command(ya_line)
         .args(["config", "set", "guide.step", "done"])
-        .env("YAL_ROOT", root)
+        .env("YA_LINE_ROOT", root)
         .stdin(std::process::Stdio::null())
         .output()
-        .expect("yal config set runs");
+        .expect("ya-line config set runs");
     assert!(set.status.success(), "{set:?}");
 }
 
-/// Makes `bench` serve each font yal offers from where it downloads them, as installing downloads
-/// those that cover what no font of the Host covers (`docs/fonts.md`): copies, which a test may
-/// replace, but for the large one, a link to the test asset. The server serves the path it is
-/// asked for decoded.
+/// Makes `bench` serve each font ya-line offers from where it downloads them, as installing
+/// downloads those that cover what no font of the Host covers (`docs/fonts.md`): copies, which a
+/// test may replace, but for the large one, a link to the test asset. The server serves the path it
+/// is asked for decoded.
 pub fn serve_fonts(bench: &Bench) {
-    for offer in yal::fonts::OFFERS {
+    for offer in ya_line::fonts::OFFERS {
         let asset = assets().join(offer.url.rsplit('/').next().expect("a file name"));
         assert!(
             asset.is_file(),
@@ -124,13 +124,13 @@ pub fn serve_fonts(bench: &Bench) {
     }
 }
 
-/// Makes `bench` serve the pinned Runtime's archive, the Stand-in's installer and the fonts yal
-/// offers from where their manifest, App profile and yal download them, and returns a yal root in
-/// the Bench whose data directory has the pinned Runtime installed already: it is installed once,
-/// with `yal`, for every test that shares it (a run that finds it installed changes nothing), so
-/// that Provisioning finds its step satisfied.
-pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
-    use yal::runtime::manifest::{BUILT_IN, Manifest};
+/// Makes `bench` serve the pinned Runtime's archive, the Stand-in's installer and the fonts ya-line
+/// offers from where their manifest, App profile and ya-line download them, and returns a ya-line
+/// root in the Bench whose data directory has the pinned Runtime installed already: it is installed
+/// once, with `ya-line`, for every test that shares it (a run that finds it installed changes
+/// nothing), so that Provisioning finds its step satisfied.
+pub fn serve_stand_in(bench: &Bench, ya_line: &Path) -> PathBuf {
+    use ya_line::runtime::manifest::{BUILT_IN, Manifest};
     let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
     let pin = manifest.recommended();
     let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
@@ -147,25 +147,25 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
     fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
     serve_fonts(bench);
     let installed = bench
-        .command(yal)
+        .command(ya_line)
         .args(["runtime", "update"])
-        .env("YAL_ROOT", target_dir().join("test-runtime"))
-        // yal's overlay of the pinned Runtime, as scripts/fetch-test-assets builds it (ADR 0009):
-        // a yal that is not the AppImage finds it only here.
-        .env("YAL_RUNTIME_OVERLAY", assets().join("runtime-overlay"))
+        .env("YA_LINE_ROOT", target_dir().join("test-runtime"))
+        // ya-line's overlay of the pinned Runtime, as scripts/fetch-test-assets builds it (ADR
+        // 0009): a ya-line that is not the AppImage finds it only here.
+        .env("YA_LINE_RUNTIME_OVERLAY", assets().join("runtime-overlay"))
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
-        .expect("yal runtime update runs");
+        .expect("ya-line runtime update runs");
     assert!(
         installed.status.success(),
         "the pinned Runtime: {}",
         String::from_utf8_lossy(&installed.stdout)
     );
-    // Runtimes of the root's own, each a link into the store every run shares, as yal's own tests
-    // have them: what yal records of the Runtimes it keeps, and what an update removes, stay the
-    // root's.
-    let root = bench.dir().join("yal-root");
+    // Runtimes of the root's own, each a link into the store every run shares, as ya-line's own
+    // tests have them: what ya-line records of the Runtimes it keeps, and what an update removes,
+    // stay the root's.
+    let root = bench.dir().join("ya-line-root");
     let store = target_dir().join("test-runtime/data/runtimes");
     let own = root.join("data/runtimes");
     fs::create_dir_all(&own).expect("the root's Runtimes");
@@ -175,7 +175,7 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
     {
         let path = entry.path();
         if entry.file_name().to_string_lossy().starts_with('.')
-            || !path.join("yal-runtime.toml").is_file()
+            || !path.join("ya-line-runtime.toml").is_file()
         {
             continue;
         }
@@ -183,12 +183,12 @@ pub fn serve_stand_in(bench: &Bench, yal: &Path) -> PathBuf {
     }
     // The first-run notice acknowledged, as a test that installs is not about the notice.
     let acknowledged = bench
-        .command(yal)
+        .command(ya_line)
         .args(["notice", "--acknowledge"])
-        .env("YAL_ROOT", &root)
+        .env("YA_LINE_ROOT", &root)
         .stdin(std::process::Stdio::null())
         .output()
-        .expect("yal notice runs");
+        .expect("ya-line notice runs");
     assert!(acknowledged.status.success(), "{acknowledged:?}");
     root
 }
@@ -209,13 +209,13 @@ pub fn translated<'a>(messages: &'a Value, path: &[&str]) -> &'a str {
         .unwrap_or_else(|| panic!("no translation at {path:?}"))
 }
 
-/// A `yal` that waits [`DELAY`] seconds and then runs the real one, named by `YAL_REAL`.
-pub fn slow_yal(bench: &Bench) -> PathBuf {
-    let path = bench.dir().join("bin/yal-slow");
+/// A `ya-line` that waits [`DELAY`] seconds and then runs the real one, named by `YA_LINE_REAL`.
+pub fn slow_ya_line(bench: &Bench) -> PathBuf {
+    let path = bench.dir().join("bin/ya-line-slow");
     fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
     fs::write(
         &path,
-        format!("#!/bin/sh\nsleep {DELAY}\nexec \"$YAL_REAL\" \"$@\"\n"),
+        format!("#!/bin/sh\nsleep {DELAY}\nexec \"$YA_LINE_REAL\" \"$@\"\n"),
     )
     .expect("the wrapper");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("an executable wrapper");

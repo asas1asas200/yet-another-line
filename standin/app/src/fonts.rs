@@ -1,6 +1,6 @@
 //! What the Stand-in sees of the fonts (ticket 23): the families Windows lists, how a text in
-//! each language yal sees to draws in the Windows font an application of that language asks for,
-//! and which TrueType families give no outline metrics, which is what crashes a Qt application
+//! each language ya-line sees to draws in the Windows font an application of that language asks
+//! for, and which TrueType families give no outline metrics, which is what crashes a Qt application
 //! such as LINE (Wine bug 53795). The same answers come from the control interface (`fonts`,
 //! `glyphs`, `outline-failures`) and from `stand-in.exe --fonts FILE`, which writes them to a file
 //! and ends without opening a window, so that a test can ask outside a Session.

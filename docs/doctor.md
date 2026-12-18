@@ -1,16 +1,16 @@
 # Doctor's checks
 
-Generated from the registry in `crates/yal/src/doctor/mod.rs` by `yal doctor --markdown`. Do not edit by hand.
+Generated from the registry in `crates/ya-line/src/doctor/mod.rs` by `ya-line doctor --markdown`. Do not edit by hand.
 
-`yal doctor` runs every check and prints one `check` record for each finding as soon as the check has run: its `code`, its `severity`, its `result` (`passed`, `failed`, `unknown` when the check could not tell, or `skipped` when it does not apply here), a one-line `finding` and, when it failed, the `remedy`. When the remedy is to install something, the record also carries the command that installs it (`install`) for the Host's distribution family, and the family (`family`) and the packages' names there (`packages`); when the family cannot be told, `install` gives the command for each family instead. A blocker that fails makes `yal doctor` fail with its code. `yal provision`, and `yal start` when it provisions, run the blockers first and stop at one that failed, before they download or install anything.
+`ya-line doctor` runs every check and prints one `check` record for each finding as soon as the check has run: its `code`, its `severity`, its `result` (`passed`, `failed`, `unknown` when the check could not tell, or `skipped` when it does not apply here), a one-line `finding` and, when it failed, the `remedy`. When the remedy is to install something, the record also carries the command that installs it (`install`) for the Host's distribution family, and the family (`family`) and the packages' names there (`packages`); when the family cannot be told, `install` gives the command for each family instead. A blocker that fails makes `ya-line doctor` fail with its code. `ya-line provision`, and `ya-line start` when it provisions, run the blockers first and stop at one that failed, before they download or install anything.
 
 ## `host/architecture`
 
-The processor architecture: yal and its Wine Runtime run on x86_64.
+The processor architecture: ya-line and its Wine Runtime run on x86_64.
 
 - **Severity:** blocker
-- **When it fails:** This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).
-- **What to do:** Use yal on a computer with a 64-bit x86 processor.
+- **When it fails:** This computer's processor is not one ya-line runs on: ya-line needs a 64-bit x86 processor (x86_64).
+- **What to do:** Use ya-line on a computer with a 64-bit x86 processor.
 
 ## `host/c-library`
 
@@ -26,7 +26,7 @@ Outside a Wayland session, an X display that answers, named by `DISPLAY`. On a W
 
 - **Severity:** blocker
 - **When it fails:** No X display answers, so the application has nowhere to show its windows.
-- **What to do:** Run yal from your desktop session, where `DISPLAY` names the display.
+- **What to do:** Run ya-line from your desktop session, where `DISPLAY` names the display.
 
 ## `host/xwayland`
 
@@ -90,7 +90,7 @@ A D-Bus session bus, which notifications and the tray use.
 
 - **Severity:** warning
 - **When it fails:** There is no D-Bus session bus, which notifications and the tray use.
-- **What to do:** Run yal from a desktop session that starts a D-Bus session bus.
+- **What to do:** Run ya-line from a desktop session that starts a D-Bus session bus.
 
 ## `host/notifications`
 
@@ -106,19 +106,19 @@ A system tray: an XEmbed tray of the Host's on the X display (a Tray bridge that
 
 - **Severity:** info
 - **When it fails:** The desktop has no system tray, so the application's icon has nowhere to appear.
-- **What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.
+- **What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `ya-line show` or the Launcher window.
 
 ## `host/input-method`
 
-An input method of the desktop's, fcitx5 or ibus or one yal does not know, by its XIM server on the X display or its process there, or the one `input.method` names, running: the one yal sets Wine up for (`docs/input.md`).
+An input method of the desktop's, fcitx5 or ibus or one ya-line does not know, by its XIM server on the X display or its process there, or the one `input.method` names, running: the one ya-line sets Wine up for (`docs/input.md`).
 
 - **Severity:** info
 - **When it fails:** No input method runs, so text can be typed in the application only as the keyboard's layout gives it.
-- **What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); yal sets Wine up for it at the next start of the application.
+- **What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); ya-line sets Wine up for it at the next start of the application.
 
 ## `host/xim`
 
-The XIM server of the input method yal sets Wine up for: its selection on the X display has an owner. Wine's X11 driver reaches input methods through XIM only. Unknown when the display does not answer in time.
+The XIM server of the input method ya-line sets Wine up for: its selection on the X display has an owner. Wine's X11 driver reaches input methods through XIM only. Unknown when the display does not answer in time.
 
 - **Severity:** warning
 - **When it fails:** The input method's XIM server does not answer, so the application cannot use the input method.
@@ -126,7 +126,7 @@ The XIM server of the input method yal sets Wine up for: its selection on the X 
 
 ## `host/ibus-xim`
 
-While ibus is the input method yal sets Wine up for: ibus-daemon was started with its XIM server (`--xim`).
+While ibus is the input method ya-line sets Wine up for: ibus-daemon was started with its XIM server (`--xim`).
 
 - **Severity:** warning
 - **When it fails:** ibus runs without its XIM server, which the application needs to use it.
@@ -134,11 +134,11 @@ While ibus is the input method yal sets Wine up for: ibus-daemon was started wit
 
 ## `host/opener`
 
-The Host's opener, `xdg-open` on the launch environment's `PATH`, which yal hands the web links the application opens to (`docs/handoff.md`).
+The Host's opener, `xdg-open` on the launch environment's `PATH`, which ya-line hands the web links the application opens to (`docs/handoff.md`).
 
 - **Severity:** warning
-- **When it fails:** Links the application opens cannot reach your browser the way yal hands them on.
-- **What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
+- **When it fails:** Links the application opens cannot reach your browser the way ya-line hands them on.
+- **What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep ya-line's data directory on a path without a comma or a quote.
 
 ## `host/media-decoders`
 
@@ -158,15 +158,15 @@ Each Shared folder on the Host: Windows' personal folders the settings share, as
 
 - **Severity:** warning
 - **When it fails:** A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
-- **What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `yal folders share`; or stop sharing it there or with `yal config set folders.downloads false` (`yal config unset folders.drive.d` for a drive). The application sees the change from its next start.
+- **What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `ya-line folders share`; or stop sharing it there or with `ya-line config set folders.downloads false` (`ya-line config unset folders.drive.d` for a drive). The application sees the change from its next start.
 
 ## `host/scale`
 
-The scale the application draws at: the one `display.scale` names, else yal's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).
+The scale the application draws at: the one `display.scale` names, else ya-line's guess at what the desktop wants, from its declared DPI, a compositor that enlarges XWayland windows itself, the X server's declared DPI or the screens' physical density (`docs/scale.md`).
 
 - **Severity:** info
-- **When it fails:** yal could not tell how large the desktop shows things, so the application draws at 100 percent.
-- **What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.
+- **When it fails:** ya-line could not tell how large the desktop shows things, so the application draws at 100 percent.
+- **What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `ya-line config set display.scale 150`.
 
 ## `host/fonts`
 
@@ -178,11 +178,11 @@ A font for each language the application shows, Chinese, Japanese, Korean and Th
 
 ## `host/disk-space`
 
-Free disk space where yal keeps its data, for what Provisioning still has to download and install.
+Free disk space where ya-line keeps its data, for what Provisioning still has to download and install.
 
 - **Severity:** blocker
 - **When it fails:** There is not enough free disk space to install what the application needs.
-- **What to do:** Free disk space where yal keeps its data, then try again.
+- **What to do:** Free disk space where ya-line keeps its data, then try again.
 
 ## `environment/runtime`
 
@@ -190,7 +190,7 @@ The selected Runtime: present and answering with its version.
 
 - **Severity:** warning
 - **When it fails:** The selected Runtime is not there or does not answer.
-- **What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
+- **What to do:** Run `ya-line provision` to install it, or select another Runtime with `ya-line runtime use`.
 
 ## `environment/runtime-known`
 
@@ -198,15 +198,15 @@ Whether the Compatibility list in use knows the selected Runtime (`docs/runtime.
 
 - **Severity:** info
 - **When it fails:** The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.
-- **What to do:** Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings, or with `yal runtime use recommended` and `yal runtime update`.
+- **What to do:** Select the Runtime ya-line recommends, and update to it when it offers one, in the Runtime settings, or with `ya-line runtime use recommended` and `ya-line runtime update`.
 
 ## `environment/stamp`
 
-The Prefix stamp: which build of yal and which Runtime made the Environment ready (fresh, current, refreshed, foreign or unknown).
+The Prefix stamp: which build of ya-line and which Runtime made the Environment ready (fresh, current, refreshed, foreign or unknown).
 
 - **Severity:** info
-- **When it fails:** The Environment was not made ready by this build of yal with the selected Runtime.
-- **What to do:** Run `yal provision` to make it ready.
+- **When it fails:** The Environment was not made ready by this build of ya-line with the selected Runtime.
+- **What to do:** Run `ya-line provision` to make it ready.
 
 ## `environment/step`
 
@@ -214,7 +214,7 @@ Each Provisioning step's check, one finding per step (`step`).
 
 - **Severity:** warning
 - **When it fails:** A Provisioning step is not satisfied.
-- **What to do:** Run `yal provision` to apply it; while the application runs, it is applied when the application starts again.
+- **What to do:** Run `ya-line provision` to apply it; while the application runs, it is applied when the application starts again.
 
 ## `environment/application`
 
@@ -222,7 +222,7 @@ The application of the Environment's App profile: installed, and its version.
 
 - **Severity:** warning
 - **When it fails:** The application is not installed, or its version cannot be read.
-- **What to do:** Install it with `yal provision` or the Install button of the Launcher window.
+- **What to do:** Install it with `ya-line provision` or the Install button of the Launcher window.
 
 ## `environment/compatibility`
 
@@ -230,20 +230,20 @@ The installed application's version as the Compatibility list in use judges it w
 
 - **Severity:** warning
 - **When it fails:** The installed application's version is known not to work with the selected Runtime.
-- **What to do:** Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.
+- **What to do:** Follow the advice in the finding: update ya-line, select the Runtime ya-line recommends, or wait for a fix.
 
 ## `environment/desktop-entry`
 
-The menu entry yal made, and the file that starts the application on login while that is on: each runs an AppImage that is there (`docs/desktop.md`). Skipped while yal made neither.
+The menu entry ya-line made, and the file that starts the application on login while that is on: each runs an AppImage that is there (`docs/desktop.md`). Skipped while ya-line made neither.
 
 - **Severity:** warning
 - **When it fails:** The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.
-- **What to do:** Start yal once from the AppImage where it is now: it points the menu entry and start on login there.
+- **What to do:** Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there.
 
 ## `environment/compatibility-list`
 
-The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether yal fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.
+The Compatibility list in use: where it comes from, when it was published and how many days ago, and whether ya-line fetches it. It fails when the last fetch, with fetching on, received no list or one that cannot be used.
 
 - **Severity:** info
 - **When it fails:** The Compatibility list could not be brought up to date.
-- **What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.
+- **What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update ya-line. Meanwhile ya-line goes by the list it has.

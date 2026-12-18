@@ -1,10 +1,10 @@
 //! The real Launcher window, opened in a Bench and driven through WebDriver (`tauri-driver` with
-//! `WebKitWebDriver`). The window runs the real `yal` against a root inside the Bench, so what it
-//! shows is compared with what `yal status` itself reports there.
+//! `WebKitWebDriver`). The window runs the real `ya-line` against a root inside the Bench, so what
+//! it shows is compared with what `ya-line status` itself reports there.
 //!
 //! Needs `tauri-driver` (from `cargo install tauri-driver`), `WebKitWebDriver` and the tools a
-//! Bench needs; see `docs/bench.md`. The `yal` it runs is `YAL_TEST_BINARY`, else the one Cargo
-//! built beside this test.
+//! Bench needs; see `docs/bench.md`. The `ya-line` it runs is `YA_LINE_TEST_BINARY`, else the one
+//! Cargo built beside this test.
 
 mod common;
 
@@ -15,19 +15,19 @@ use std::path::Path;
 use bench::webdriver::Driver;
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, click, guide_done, launcher_binary, slow_yal, state_of, state_text, translated,
-    translations, wait_until, yal_binary,
+    WAIT, click, guide_done, launcher_binary, slow_ya_line, state_of, state_text, translated,
+    translations, wait_until, ya_line_binary,
 };
-use yal::records::{Line, kind, parse_line};
+use ya_line::records::{Line, kind, parse_line};
 
-/// The fields of the status record the real `yal status` prints with this root.
-fn reported_state(bench: &Bench, yal: &Path, root: &OsStr) -> String {
+/// The fields of the status record the real `ya-line status` prints with this root.
+fn reported_state(bench: &Bench, ya_line: &Path, root: &OsStr) -> String {
     let output = bench
-        .command(yal)
+        .command(ya_line)
         .arg("status")
-        .env("YAL_ROOT", root)
+        .env("YA_LINE_ROOT", root)
         .output()
-        .expect("yal status runs");
+        .expect("ya-line status runs");
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 output");
     stdout
         .lines()
@@ -37,26 +37,26 @@ fn reported_state(bench: &Bench, yal: &Path, root: &OsStr) -> String {
             }
             _ => None,
         })
-        .unwrap_or_else(|| panic!("no state in the output of yal status: {stdout}"))
+        .unwrap_or_else(|| panic!("no state in the output of ya-line status: {stdout}"))
 }
 
-/// One window in a Bench of `kind`: loading first, then what `yal status` reports, then the
+/// One window in a Bench of `kind`: loading first, then what `ya-line status` reports, then the
 /// change when an application appears in the Environment.
-fn shows_what_yal_status_reports(kind: Kind) {
+fn shows_what_ya_line_status_reports(kind: Kind) {
     let bench = Bench::start(&Options::new(kind).only(&[])).expect("a Bench");
-    let yal = yal_binary();
+    let ya_line = ya_line_binary();
     let root = bench.dir().join("root");
-    let reported = reported_state(&bench, &yal, root.as_os_str());
+    let reported = reported_state(&bench, &ya_line, root.as_os_str());
     assert_eq!(reported, "not-installed");
-    guide_done(&bench, &yal, &root);
+    guide_done(&bench, &ya_line, &root);
 
-    let wrapper = slow_yal(&bench);
+    let wrapper = slow_ya_line(&bench);
     let driver = Driver::start(
         &bench,
         &[
-            ("YAL_BIN", wrapper.as_os_str()),
-            ("YAL_REAL", yal.as_os_str()),
-            ("YAL_ROOT", root.as_os_str()),
+            ("YA_LINE_BIN", wrapper.as_os_str()),
+            ("YA_LINE_REAL", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", root.as_os_str()),
         ],
     )
     .expect("tauri-driver starts");
@@ -72,14 +72,14 @@ fn shows_what_yal_status_reports(kind: Kind) {
         Some(translated(&en, &["status", "state", "not-installed"]))
     );
 
-    // An application appears in the Environment; `yal status` and the window both follow.
+    // An application appears in the Environment; `ya-line status` and the window both follow.
     let bin = root
         .join("data/environments/default/prefix/drive_c/users")
-        .join(yal::environment::WINDOWS_USER)
-        .join("AppData/Local/YalStandIn/bin");
+        .join(ya_line::environment::WINDOWS_USER)
+        .join("AppData/Local/YaLineStandIn/bin");
     fs::create_dir_all(&bin).expect("the application's directory");
     fs::write(bin.join("stand-in-launcher.exe"), "MZ").expect("an entry point");
-    let reported = reported_state(&bench, &yal, root.as_os_str());
+    let reported = reported_state(&bench, &ya_line, root.as_os_str());
     assert_eq!(reported, "stopped");
     wait_until(&window, "the state after the change", &reported, state_of);
 
@@ -94,37 +94,40 @@ fn shows_what_yal_status_reports(kind: Kind) {
 }
 
 #[test]
-fn window_shows_what_yal_status_reports_on_x11() {
-    shows_what_yal_status_reports(Kind::X11);
+fn window_shows_what_ya_line_status_reports_on_x11() {
+    shows_what_ya_line_status_reports(Kind::X11);
 }
 
 #[test]
-fn window_shows_what_yal_status_reports_on_sway() {
-    shows_what_yal_status_reports(Kind::Sway);
+fn window_shows_what_ya_line_status_reports_on_sway() {
+    shows_what_ya_line_status_reports(Kind::Sway);
 }
 
-/// The language: the setting wins over the system's; a real failure of `yal` shows its code and
+/// The language: the setting wins over the system's; a real failure of `ya-line` shows its code and
 /// translated message in the system's language.
 #[test]
 fn window_language_and_a_real_failure() {
     let mut bench = Bench::start(&Options::new(Kind::X11).only(&[])).expect("a Bench");
     bench.add_locale("ja_JP.UTF-8").expect("a Japanese locale");
-    let yal = yal_binary();
+    let ya_line = ya_line_binary();
     let ja = translations("ja");
 
     // The setting overrides the system's language (the Bench's is C.UTF-8, so English).
     let root = bench.dir().join("root");
     let set = bench
-        .command(&yal)
+        .command(&ya_line)
         .args(["config", "set", "general.language", "ja"])
-        .env("YAL_ROOT", &root)
+        .env("YA_LINE_ROOT", &root)
         .output()
-        .expect("yal config set runs");
+        .expect("ya-line config set runs");
     assert!(set.status.success(), "{set:?}");
-    guide_done(&bench, &yal, &root);
+    guide_done(&bench, &ya_line, &root);
     let driver = Driver::start(
         &bench,
-        &[("YAL_BIN", yal.as_os_str()), ("YAL_ROOT", root.as_os_str())],
+        &[
+            ("YA_LINE_BIN", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", root.as_os_str()),
+        ],
     )
     .expect("tauri-driver starts");
     let window = driver.open(launcher_binary()).expect("the window opens");
@@ -137,13 +140,13 @@ fn window_language_and_a_real_failure() {
     window.close().expect("the window closes");
     drop(driver);
 
-    // With a root yal refuses, every command fails with paths/relative-root; the window shows
+    // With a root ya-line refuses, every command fails with paths/relative-root; the window shows
     // the code and the message in the system's language, Japanese here.
     let driver = Driver::start(
         &bench,
         &[
-            ("YAL_BIN", yal.as_os_str()),
-            ("YAL_ROOT", OsStr::new("relative/root")),
+            ("YA_LINE_BIN", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", OsStr::new("relative/root")),
             ("LANG", OsStr::new("ja_JP.UTF-8")),
         ],
     )
@@ -177,39 +180,39 @@ fn window_language_and_a_real_failure() {
     );
 }
 
-/// A `yal` that writes what `yal report` prints to `$YAL_TEE` as well, so that a test sees the
-/// text the window was given; every other command is the real `yal`'s.
-fn teeing_yal(bench: &Bench) -> std::path::PathBuf {
+/// A `ya-line` that writes what `ya-line report` prints to `$YA_LINE_TEE` as well, so that a test
+/// sees the text the window was given; every other command is the real `ya-line`'s.
+fn teeing_ya_line(bench: &Bench) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
-    let path = bench.dir().join("bin/yal-tee");
+    let path = bench.dir().join("bin/ya-line-tee");
     fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
     fs::write(
         &path,
         "#!/bin/sh\n\
          if [ \"$1\" = report ]; then\n\
-         \"$YAL_REAL\" \"$@\" >\"$YAL_TEE\"\n\
+         \"$YA_LINE_REAL\" \"$@\" >\"$YA_LINE_TEE\"\n\
          status=$?\n\
-         cat \"$YAL_TEE\"\n\
+         cat \"$YA_LINE_TEE\"\n\
          exit \"$status\"\n\
          fi\n\
-         exec \"$YAL_REAL\" \"$@\"\n",
+         exec \"$YA_LINE_REAL\" \"$@\"\n",
     )
     .expect("the wrapper");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("an executable wrapper");
     path
 }
 
-/// The Diagnostic report in the real window: built, then shown exactly as `yal report` printed it;
-/// copied onto the X display's clipboard and saved where the user chose in GTK's file chooser,
+/// The Diagnostic report in the real window: built, then shown exactly as `ya-line report` printed
+/// it; copied onto the X display's clipboard and saved where the user chose in GTK's file chooser,
 /// both exactly as shown; and no request reached the Bench's server meanwhile.
 #[test]
-fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
+fn window_report_is_shown_copied_and_saved_as_ya_line_printed_it() {
     let bench = Bench::start(&Options::new(Kind::X11).only(&[bench::Fake::Http])).expect("a Bench");
-    let yal = yal_binary();
+    let ya_line = ya_line_binary();
     let root = bench.dir().join("root");
-    guide_done(&bench, &yal, &root);
+    guide_done(&bench, &ya_line, &root);
     let printed = bench.dir().join("printed.txt");
-    let wrapper = teeing_yal(&bench);
+    let wrapper = teeing_ya_line(&bench);
     // The user's Documents folder, as the desktop names it; the window starts in the home, where a
     // dialog opened on the working directory would save.
     let documents = bench.home().join("Documents");
@@ -222,10 +225,10 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
     let driver = Driver::start(
         &bench,
         &[
-            ("YAL_BIN", wrapper.as_os_str()),
-            ("YAL_REAL", yal.as_os_str()),
-            ("YAL_ROOT", root.as_os_str()),
-            ("YAL_TEE", printed.as_os_str()),
+            ("YA_LINE_BIN", wrapper.as_os_str()),
+            ("YA_LINE_REAL", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", root.as_os_str()),
+            ("YA_LINE_TEE", printed.as_os_str()),
         ],
     )
     .expect("tauri-driver starts");
@@ -242,13 +245,13 @@ fn window_report_is_shown_copied_and_saved_as_yal_printed_it() {
         .execute("return document.querySelector('[data-testid=report-preview]').textContent")
         .expect("the preview's text");
     let shown = shown.as_str().expect("text").to_owned();
-    let printed = fs::read_to_string(&printed).expect("what yal report printed");
+    let printed = fs::read_to_string(&printed).expect("what ya-line report printed");
     assert_eq!(
         shown,
         printed.trim_end_matches('\n'),
         "the window shows another text"
     );
-    assert!(shown.starts_with(yal::report::FIRST_LINE), "{shown}");
+    assert!(shown.starts_with(ya_line::report::FIRST_LINE), "{shown}");
 
     // Copy: the text on the display's clipboard, as a program pasting it gets it.
     click(&window, "[data-testid=report-copy]");

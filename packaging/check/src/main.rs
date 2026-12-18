@@ -1,20 +1,21 @@
-//! `yal-package`: the checks the AppImage's build runs.
+//! `ya-line-package`: the checks the AppImage's build runs.
 //!
 //! ```text
-//! yal-package inputs CHECKOUT   lists every place the build fetches from, and fails when one is
-//!                               not allowed or is LINE's
-//! yal-package appdir APPDIR [--forbid PATH]...
-//!                               fails when a file needs a glibc newer than 2.35, is a library of
-//!                               the Host's graphics stack, or is not for every user; when a link
-//!                               leads out of the AppDir; or when a file or link names a PATH, a
-//!                               path of the machine that builds it
-//! yal-package excludes          prints the graphics stack's file name patterns, one a line, for
-//!                               linuxdeploy's --exclude-library
-//! yal-package host-libraries APPDIR
-//!                               prints the libraries the AppDir takes from the Host, one a line
-//! yal-package runtime CHECKOUT  prints the Runtime the manifest recommends, which the full
-//!                               AppImage carries: its identifier, Wine version, address, SHA-256,
-//!                               size and file name, separated by tabs
+//! ya-line-package inputs CHECKOUT   lists every place the build fetches from, and fails when one
+//!                                   is not allowed or is LINE's
+//! ya-line-package appdir APPDIR [--forbid PATH]...
+//!                                   fails when a file needs a glibc newer than 2.35, is a library
+//!                                   of the Host's graphics stack, or is not for every user; when a
+//!                                   link leads out of the AppDir; or when a file or link names a
+//!                                   PATH, a path of the machine that builds it
+//! ya-line-package excludes          prints the graphics stack's file name patterns, one a line,
+//!                                   for linuxdeploy's --exclude-library
+//! ya-line-package host-libraries APPDIR
+//!                                   prints the libraries the AppDir takes from the Host, one a
+//!                                   line
+//! ya-line-package runtime CHECKOUT  prints the Runtime the manifest recommends, which the full
+//!                                   AppImage carries: its identifier, Wine version, address,
+//!                                   SHA-256, size and file name, separated by tabs
 //! ```
 //!
 //! Exit status 1 means a check failed, 2 that it could not run.
@@ -24,7 +25,7 @@ use std::process::ExitCode;
 
 use package::{appdir, inputs, runtime};
 
-const USAGE: &str = "usage: yal-package inputs CHECKOUT | appdir APPDIR [--forbid PATH]... \
+const USAGE: &str = "usage: ya-line-package inputs CHECKOUT | appdir APPDIR [--forbid PATH]... \
                      | excludes | host-libraries APPDIR | runtime CHECKOUT | overlay CHECKOUT";
 
 fn main() -> ExitCode {
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(e) => {
-                eprintln!("yal-package: cannot read {dir}: {e}");
+                eprintln!("ya-line-package: cannot read {dir}: {e}");
                 ExitCode::from(2)
             }
         },
@@ -70,15 +71,15 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(why) => {
-                    eprintln!("yal-package: {why}");
+                    eprintln!("ya-line-package: {why}");
                     ExitCode::from(2)
                 }
             }
         }
         ["overlay", checkout] => {
-            // The overlay of each Runtime the manifest names that yal patches (ADR 0009), for the
-            // build to fetch its source and check what each image carries: `source ID URL SHA256`,
-            // then `file ID PATH SHA256 SIZE` for each of its files.
+            // The overlay of each Runtime the manifest names that ya-line patches (ADR 0009), for
+            // the build to fetch its source and check what each image carries: `source ID URL
+            // SHA256`, then `file ID PATH SHA256 SIZE` for each of its files.
             let path = Path::new(checkout).join(runtime::MANIFEST);
             match std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read {}: {e}", path.display()))
@@ -101,7 +102,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(why) => {
-                    eprintln!("yal-package: {why}");
+                    eprintln!("ya-line-package: {why}");
                     ExitCode::from(2)
                 }
             }
@@ -123,7 +124,7 @@ fn check_inputs(checkout: &Path) -> ExitCode {
     let found = match inputs::read(checkout) {
         Ok(found) => found,
         Err(e) => {
-            eprintln!("yal-package: cannot read what the build fetches: {e}");
+            eprintln!("ya-line-package: cannot read what the build fetches: {e}");
             return ExitCode::from(2);
         }
     };
@@ -134,7 +135,7 @@ fn check_inputs(checkout: &Path) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         eprintln!(
-            "yal-package: the build would fetch from {}",
+            "ya-line-package: the build would fetch from {}",
             refused.join(", ")
         );
         ExitCode::from(1)
@@ -164,7 +165,7 @@ fn check_appdir(dir: &Path, machine: &[String]) -> ExitCode {
     let problems = match appdir::check(dir, &rules) {
         Ok(problems) => problems,
         Err(e) => {
-            eprintln!("yal-package: cannot read {}: {e}", dir.display());
+            eprintln!("ya-line-package: cannot read {}: {e}", dir.display());
             return ExitCode::from(2);
         }
     };
@@ -183,7 +184,7 @@ fn check_appdir(dir: &Path, machine: &[String]) -> ExitCode {
         eprintln!("{problem}");
     }
     eprintln!(
-        "yal-package: {} problems in {}",
+        "ya-line-package: {} problems in {}",
         problems.len(),
         dir.display()
     );

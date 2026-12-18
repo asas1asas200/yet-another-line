@@ -12,7 +12,7 @@ import {
 } from './fake'
 
 /**
- * A Supervisor of another version of yal looks after the running application, as after the
+ * A Supervisor of another version of ya-line looks after the running application, as after the
  * AppImage was replaced while it ran (docs/appimage.md): the window says so and offers a restart,
  * which leaves the application running. In each language.
  */

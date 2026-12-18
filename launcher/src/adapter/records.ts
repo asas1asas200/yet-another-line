@@ -1,19 +1,19 @@
 /**
  * The record protocol, read side. See docs/records.md; the test vectors in
- * crates/yal/tests/vectors/records.json are shared with the Rust implementation.
+ * crates/ya-line/tests/vectors/records.json are shared with the Rust implementation.
  */
 
-export interface YalRecord {
+export interface YaLineRecord {
   kind: string
   fields: [string, string][]
 }
 
-export type Line = { type: 'record'; record: YalRecord } | { type: 'text'; text: string }
+export type Line = { type: 'record'; record: YaLineRecord } | { type: 'text'; text: string }
 
 const KIND = /^[a-z][a-z0-9-]*$/
 const KEY = /^[a-z0-9][a-z0-9._-]*$/
 
-export function get(record: YalRecord, key: string): string | undefined {
+export function get(record: YaLineRecord, key: string): string | undefined {
   for (let i = record.fields.length - 1; i >= 0; i--) {
     if (record.fields[i][0] === key) return record.fields[i][1]
   }
@@ -74,7 +74,7 @@ function readValue(input: string): [string, string] | null {
 }
 
 /** Parses a record line; returns null when the line is not a well-formed record. */
-export function parseRecord(line: string): YalRecord | null {
+export function parseRecord(line: string): YaLineRecord | null {
   line = trimNewline(line)
   if (!line.startsWith('@@')) return null
   let rest = line.slice(2)
@@ -112,7 +112,7 @@ export function parseLine(line: string): Line {
 export class StatusView {
   readonly values = new Map<string, string>()
 
-  apply(record: YalRecord): boolean {
+  apply(record: YaLineRecord): boolean {
     if (record.kind !== 'status') return false
     if (get(record, 'reason') === undefined) this.values.delete('reason')
     for (const [key, value] of record.fields) this.values.set(key, value)
@@ -124,14 +124,14 @@ export class StatusView {
   }
 }
 
-/** One failure reported by `yal`. */
-export interface YalError {
+/** One failure reported by `ya-line`. */
+export interface YaLineError {
   code: string
   message: string
   reason?: string
 }
 
-export function errorOf(record: YalRecord): YalError | null {
+export function errorOf(record: YaLineRecord): YaLineError | null {
   if (record.kind !== 'error') return null
   const code = get(record, 'code')
   if (!code) return null

@@ -132,7 +132,12 @@ impl Service {
     }
 
     fn get_server_information(&self) -> (String, String, String, String) {
-        ("yal-bench".into(), "yal".into(), "1".into(), "1.2".into())
+        (
+            "ya-line-bench".into(),
+            "ya-line".into(),
+            "1".into(),
+            "1.2".into(),
+        )
     }
 
     #[zbus(signal)]

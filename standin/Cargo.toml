@@ -1,4 +1,4 @@
-# The Stand-in: yal's own Windows test program (see docs/stand-in.md). A workspace of its own,
+# The Stand-in: ya-line's own Windows test program (see docs/stand-in.md). A workspace of its own,
 # built for x86_64-pc-windows-gnu by scripts/build-stand-in.
 [workspace]
 resolver = "3"

@@ -20,8 +20,8 @@ ticket 36.)
 
 On an X11 desktop without a compositor, such as i3 on its own, LINE's menus show a solid black frame
 where their shadow should be. That shadow is a translucent margin inside the menu's own window, and
-only a compositor blends it with what lies beneath; yal cannot hide it without hiding the menu. (The
-shadow frames around LINE's other windows are windows of their own, which yal hides.)
+only a compositor blends it with what lies beneath; ya-line cannot hide it without hiding the menu.
+(The shadow frames around LINE's other windows are windows of their own, which ya-line hides.)
 
 What to do: run a compositor, such as picom on i3. Shown with LINE 26.7.0.4043: in an i3 Bench the
 menu's frame was black; with picom running (its `xrender` backend, no configuration), the same menu
@@ -43,17 +43,17 @@ X11 Bench or in the sway Bench: text typed into its main window after a first wi
 Emoji show in one colour, drawn from a monochrome emoji font of the Host's, such as Symbola or Noto
 Emoji, where Windows would draw them in colour. Wine's processes see no colour font: Wine gives a Qt
 application, as LINE is, no outline metrics for a colour emoji font made of bitmaps, and the
-application crashes when it draws an emoji (Wine bug 53795). yal hides every colour font, those made
-of layers over outlines too.
+application crashes when it draws an emoji (Wine bug 53795). ya-line hides every colour font, those
+made of layers over outlines too.
 
 A colour font of layers over outlines does not crash it, but draws nothing: no colour font shows
 emoji under Wine 11.21.
 
 What to do: without an emoji font in one colour, emoji the application's other fonts lack show as
 boxes. Download Noto Emoji from the Display tab of the Launcher window, or with
-`yal fonts download noto-emoji`, and start the application again; or install one on the computer,
-such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font shows them.
-(Ticket 23; `docs/fonts.md`.)
+`ya-line fonts download noto-emoji`, and start the application again; or install one on the
+computer, such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which font
+shows them. (Ticket 23; `docs/fonts.md`.)
 
 ## Windows under a full-screen main window on sway and i3
 
@@ -63,9 +63,9 @@ in an i3 Bench, its main window hid a call's Popup, a chat popped out into a win
 Wine's file browser. LINE's main window has no caption. i3 gives it no frame and tiles it alone on
 an output without a bar or gaps over the whole output; sway gives such a window a title bar, but
 tells every window it tiles that it is maximized, and Wine maximizes a window without a caption over
-the whole monitor (seen with the Stand-in). With the Compositor rules on, yal gives such a window a
-frame of a pixel and takes back the full screen Wine puts it in as it maps (`docs/session.md`,
-ticket 48). What remains:
+the whole monitor (seen with the Stand-in). With the Compositor rules on, ya-line gives such a
+window a frame of a pixel and takes back the full screen Wine puts it in as it maps
+(`docs/session.md`, ticket 48). What remains:
 
 - With the rules off, the main window goes full screen as it maps: on i3 where its output has no bar
   and no gaps, on sway every time. What to do: switch the rules on. On i3, a bar or gaps on that
@@ -79,21 +79,21 @@ ticket 48). What remains:
   alone, and Wine puts it in full screen (tried with the Stand-in). What to do: switch that setting
   off.
 - On i3, a dialog of the application's has Wine set the main window's motif hints anew, from which
-  i3 takes the window's frame away; yal gives it back at once, but a full screen Wine asks for in
-  that moment it leaves, as it cannot tell it from one the application asks for. No Bench has shown
-  it. What to do: i3's full-screen key (`fullscreen toggle`) takes the window out, and the frame
-  keeps it out after.
+  i3 takes the window's frame away; ya-line gives it back at once, but a full screen Wine asks for
+  in that moment it leaves, as it cannot tell it from one the application asks for. No Bench has
+  shown it. What to do: i3's full-screen key (`fullscreen toggle`) takes the window out, and the
+  frame keeps it out after.
 
-## A `:Zone.Identifier` file beside a file LINE saved where yal does not look
+## A `:Zone.Identifier` file beside a file LINE saved where ya-line does not look
 
 LINE marks each file it saves with Windows' zone information, a hidden part of the file on
 Windows. Wine has no such hidden parts and makes it a small file of its own beside the saved one,
 `NAME:Zone.Identifier`; Windows' policy against keeping zone information did not stop LINE
-26.7.0.4043 from writing it. yal deletes these Zone marks while LINE runs, in the folders LINE
+26.7.0.4043 from writing it. ya-line deletes these Zone marks while LINE runs, in the folders LINE
 saves into and the folders inside them (`docs/folders.md`). One stays when LINE saved the file
 elsewhere, into a folder whose name begins with a dot, or into a folder deeper than the 1,024
-nearest the top that yal looks after; and so would one whose name differs from its file's in case
-alone, as yal matches names exactly.
+nearest the top that ya-line looks after; and so would one whose name differs from its file's in
+case alone, as ya-line matches names exactly.
 
 What to do: delete it; it holds nothing but the mark. (Ticket 46.)
 
@@ -105,9 +105,9 @@ never fetches them again: pressing "Voice call", or opening a photo, shows "Unab
 in". Seen with LINE 26.7.0.4043; what cut the download short is not known, and a stop in LINE's first
 minute is suspected.
 
-What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repair`. It clears what
-the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
-same made LINE fetch its plug-ins again at its next start.
+What to do: Repair, in the Launcher window's Maintenance tab or `ya-line reset repair`. It clears
+what the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by
+hand, the same made LINE fetch its plug-ins again at its next start.
 
 ## Video messages need GStreamer's libav plugin, and a video sent from the computer arrives as a file
 
@@ -117,9 +117,9 @@ AAC sound; without such a decoder the viewer says "Unable to play due to a tempo
 with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52). Doctor warns
 (`host/media-decoders`). Under Wine, LINE for the computer sends a video you attach as a file rather
 than as a video message, and pressing "Open file" on such a file only shows Wine's message "There is
-no Windows program configured to open this type of file". Photos open in LINE's viewer since yal has
-Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on
-i3).
+no Windows program configured to open this type of file". Photos open in LINE's viewer since ya-line
+has Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven
+on i3).
 
 What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
 on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.
@@ -144,9 +144,9 @@ No way is proven yet for a camera only PipeWire offers.
 ## Mail links and files the application opens
 
 A mail link, or a file the application opens with Wine's browser, such as a PDF, an HTML page or an
-XML file, does not open: yal hands the Host only web links (`http` and `https`), so that nothing the
-application names, a file or a program, reaches the Host's programs (`docs/handoff.md`). The session
-log notes each refusal by its kind, `mailto` or `file`.
+XML file, does not open: ya-line hands the Host only web links (`http` and `https`), so that nothing
+the application names, a file or a program, reaches the Host's programs (`docs/handoff.md`). The
+session log notes each refusal by its kind, `mailto` or `file`.
 
 What to do: open the file from its folder with the Host's own programs; for a mail address, copy it
 into your mail program. (Ticket 26.)
@@ -165,5 +165,5 @@ only and the personal folders are links inside drive C:: all of it was seen with
 The installer runs with folders of the Prefix's own, so the desktop shortcut it writes stays out
 of the Host's desktop (`docs/folders.md`). While the application runs, its Desktop folder leads to
 the Host's desktop when it is shared: a shortcut the application writes then, as an updater may,
-lands there, as a Windows shortcut no Linux desktop opens. yal removes nothing from a Host folder.
-What to do: delete it; or stop sharing Desktop in the Files settings. (Ticket 25.)
+lands there, as a Windows shortcut no Linux desktop opens. ya-line removes nothing from a Host
+folder. What to do: delete it; or stop sharing Desktop in the Files settings. (Ticket 25.)

@@ -2,8 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type { Adapter, SaveLabels, StreamMessage } from './types'
 
 /**
- * The adapter inside the Tauri window: the Rust side spawns `yal` and streams its lines. The end
- * of the output travels on the same channel as the lines, so nothing is lost or reordered.
+ * The adapter inside the Tauri window: the Rust side spawns `ya-line` and streams its lines. The
+ * end of the output travels on the same channel as the lines, so nothing is lost or reordered. /
  */
 export class TauriAdapter implements Adapter {
   run(args: string[], onLine: (line: string) => void): Promise<number> {

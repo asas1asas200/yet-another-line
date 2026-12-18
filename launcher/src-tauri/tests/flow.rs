@@ -1,9 +1,9 @@
 //! The main flow in the real Launcher window (ticket 08), driven through WebDriver in a Bench of
-//! each kind, with the real `yal` and the Stand-in in LINE's place: Install shows the
+//! each kind, with the real `ya-line` and the Stand-in in LINE's place: Install shows the
 //! Provisioning steps by name with their progress; Start, then Show with Stop beside it; closing
 //! the window leaves the Session running, and the window opened again shows it running without a
-//! flash of another state; Show and Stop with the real `yal`; and Stop while a start waits for the
-//! application's window, which ends both for good.
+//! flash of another state; Show and Stop with the real `ya-line`; and Stop while a start waits for
+//! the application's window, which ends both for good.
 //!
 //! Needs what `window.rs` needs, the built Stand-in (`scripts/build-stand-in --here`) and the
 //! pinned Runtime's archive (`scripts/fetch-test-assets`); `scripts/check` provides them all.
@@ -22,11 +22,11 @@ use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
     INSTALLER, WAIT, attribute_of, click, content_of, guide_done, keep_evidence, launcher_binary,
-    serve_stand_in, slow_yal, text_of, translated, translations, wait_for, wait_until, wait_within,
-    yal_binary,
+    serve_stand_in, slow_ya_line, text_of, translated, translations, wait_for, wait_until,
+    wait_within, ya_line_binary,
 };
 use serde_json::Value;
-use yal::records::{Line, Record, parse_line};
+use ya_line::records::{Line, Record, parse_line};
 
 /// How fast the installer is served, in bytes a second: slow enough to watch its download.
 const INSTALLER_RATE: u64 = 150_000;
@@ -70,43 +70,47 @@ new MutationObserver(look).observe(document, {
 return true;
 "#;
 
-/// A Bench that serves the pinned Runtime and the Stand-in's installer, with a yal root inside.
+/// A Bench that serves the pinned Runtime and the Stand-in's installer, with a ya-line root inside.
 struct Fixture {
     bench: Bench,
     root: PathBuf,
-    yal: PathBuf,
+    ya_line: PathBuf,
 }
 
 impl Fixture {
     fn new(kind: Kind) -> Self {
         let bench = Bench::start(&Options::new(kind)).expect("a Bench");
-        let yal = yal_binary();
-        let root = serve_stand_in(&bench, &yal);
+        let ya_line = ya_line_binary();
+        let root = serve_stand_in(&bench, &ya_line);
         // The main view's flow; the guide's is tests/guide.rs.
-        guide_done(&bench, &yal, &root);
-        Self { bench, root, yal }
+        guide_done(&bench, &ya_line, &root);
+        Self {
+            bench,
+            root,
+            ya_line,
+        }
     }
 
-    /// The status record the real `yal status` prints. Its output goes to a file: a program it
+    /// The status record the real `ya-line status` prints. Its output goes to a file: a program it
     /// starts, such as a Supervisor that adopts the Session, must not hold a pipe open.
     fn status(&self) -> Record {
         let path = self.bench.dir().join("status.out");
         let file = fs::File::create(&path).expect("a file for the output");
         let status = self
             .bench
-            .command(&self.yal)
+            .command(&self.ya_line)
             .arg("status")
-            .env("YAL_ROOT", &self.root)
+            .env("YA_LINE_ROOT", &self.root)
             .stdin(Stdio::null())
             .stdout(file)
             .stderr(Stdio::null())
             .status()
-            .expect("yal status runs");
+            .expect("ya-line status runs");
         let mut text = String::new();
         fs::File::open(&path)
             .and_then(|mut f| f.read_to_string(&mut text))
             .expect("its output");
-        assert!(status.success(), "yal status failed: {text}");
+        assert!(status.success(), "ya-line status failed: {text}");
         text.lines()
             .find_map(|line| match parse_line(line) {
                 Line::Record(record) if record.kind() == "status" => Some(record),
@@ -115,19 +119,19 @@ impl Fixture {
             .unwrap_or_else(|| panic!("no status record in {text}"))
     }
 
-    /// Runs the real `yal` with `args` in the root, and returns the first record of `kind` it
+    /// Runs the real `ya-line` with `args` in the root, and returns the first record of `kind` it
     /// printed.
-    fn yal_record(&self, args: &[&str], kind: &str) -> Record {
+    fn ya_line_record(&self, args: &[&str], kind: &str) -> Record {
         let output = self
             .bench
-            .command(&self.yal)
+            .command(&self.ya_line)
             .args(args)
-            .env("YAL_ROOT", &self.root)
+            .env("YA_LINE_ROOT", &self.root)
             .stdin(Stdio::null())
             .output()
-            .expect("yal runs");
+            .expect("ya-line runs");
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
-        assert!(output.status.success(), "yal {args:?} failed: {text}");
+        assert!(output.status.success(), "ya-line {args:?} failed: {text}");
         text.lines()
             .find_map(|line| match parse_line(line) {
                 Line::Record(record) if record.kind() == kind => Some(record),
@@ -136,13 +140,13 @@ impl Fixture {
             .unwrap_or_else(|| panic!("no {kind} record in {text}"))
     }
 
-    /// A WebDriver for windows that run `yal_bin` (the real `yal`, or a wrapper that runs it),
-    /// with `extra` in their environment and so in the application's.
-    fn driver(&self, yal_bin: &Path, extra: &[(&str, &OsStr)]) -> Driver {
+    /// A WebDriver for windows that run `ya_line_bin` (the real `ya-line`, or a wrapper that runs
+    /// it), with `extra` in their environment and so in the application's.
+    fn driver(&self, ya_line_bin: &Path, extra: &[(&str, &OsStr)]) -> Driver {
         let mut env = vec![
-            ("YAL_BIN", yal_bin.as_os_str()),
-            ("YAL_REAL", self.yal.as_os_str()),
-            ("YAL_ROOT", self.root.as_os_str()),
+            ("YA_LINE_BIN", ya_line_bin.as_os_str()),
+            ("YA_LINE_REAL", self.ya_line.as_os_str()),
+            ("YA_LINE_ROOT", self.root.as_os_str()),
         ];
         env.extend_from_slice(extra);
         Driver::start(&self.bench, &env).expect("tauri-driver starts")
@@ -167,8 +171,8 @@ impl Fixture {
         let launchers = self.launchers();
         assert_eq!(launchers.len(), 1, "one Launcher window: {launchers:?}");
         let criterion = match self.bench.kind() {
-            Kind::X11 => "[class=\"^Yal-launcher$\"] kill",
-            Kind::Sway => "[app_id=\"^yal-launcher$\"] kill",
+            Kind::X11 => "[class=\"^Ya-line-launcher$\"] kill",
+            Kind::Sway => "[app_id=\"^ya-line-launcher$\"] kill",
             Kind::Gnome | Kind::Xfce | Kind::Kde => {
                 unreachable!("these tests start no Bench of a desktop's own")
             }
@@ -251,10 +255,10 @@ fn install_start_close_reopen_stop(kind: Kind) {
         .http_trouble(&format!("/{INSTALLER}"), Trouble::Slow(INSTALLER_RATE));
     assert_eq!(get(&fixture.status(), "state"), "not-installed");
     // A first run: the first-run notice not acknowledged yet.
-    fixture.yal_record(&["config", "set", "notice.acknowledged", "0"], "config");
+    fixture.ya_line_record(&["config", "set", "notice.acknowledged", "0"], "config");
 
-    // The notice comes before Install can be pressed; its one acknowledgement, through yal, lets it.
-    let driver = fixture.driver(&fixture.yal, &[]);
+    // The notice comes before Install can be pressed; its one acknowledgement, through ya-line, lets it.
+    let driver = fixture.driver(&fixture.ya_line, &[]);
     let window = driver.open(launcher_binary()).expect("the window opens");
     observe(&window);
     wait_until(
@@ -285,7 +289,10 @@ fn install_start_close_reopen_stop(kind: Kind) {
         )
     });
     assert_eq!(
-        get(&fixture.yal_record(&["notice"], "notice"), "acknowledged"),
+        get(
+            &fixture.ya_line_record(&["notice"], "notice"),
+            "acknowledged"
+        ),
         "yes"
     );
 
@@ -384,7 +391,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
     assert_eq!(get(&running, "state"), "running");
     assert_eq!(get(&running, "supervisor"), "running");
     assert_eq!(get(&running, "windows.main"), "1");
-    // The observer may come after the window's first status, which the real yal sends at once:
+    // The observer may come after the window's first status, which the real ya-line sends at once:
     // the loading state's `none` is then not among what it saw.
     let mut actions = strings(&seen(&window)["actions"]);
     if actions.first().map(String::as_str) == Some("none") {
@@ -410,7 +417,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
     assert_eq!(get(&still, "windows.main"), "1");
 
     // Opened again, it says it is loading, then shows the running state and nothing else.
-    let wrapper = slow_yal(&fixture.bench);
+    let wrapper = slow_ya_line(&fixture.bench);
     let driver = fixture.driver(&wrapper, &[]);
     let window = driver
         .open(launcher_binary())
@@ -457,7 +464,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
     });
     assert!(
         window.find("[data-testid=action-error]").is_none(),
-        "yal show failed"
+        "ya-line show failed"
     );
 
     // Stop: it says so while stopping, then Start.
@@ -493,8 +500,8 @@ fn install_start_close_reopen_stop(kind: Kind) {
     // Stop while a start waits for the application's window: the Stand-in starts hidden, so its
     // start waits; Stop ends both, and nothing starts the application again.
     let driver = fixture.driver(
-        &fixture.yal,
-        &[("YAL_STANDIN_START_HIDDEN", OsStr::new("1"))],
+        &fixture.ya_line,
+        &[("YA_LINE_STANDIN_START_HIDDEN", OsStr::new("1"))],
     );
     let window = driver.open(launcher_binary()).expect("the window opens");
     wait_until(&window, "the primary action", "start", primary_action);

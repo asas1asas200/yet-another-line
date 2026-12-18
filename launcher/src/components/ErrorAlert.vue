@@ -2,13 +2,13 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiAlertCircleOutline } from '@mdi/js'
-import type { YalError } from '../adapter/records'
+import type { YaLineError } from '../adapter/records'
 
 /**
- * A failure yal reported: its translated message and remedy, its code and its details, and what
+ * A failure ya-line reported: its translated message and remedy, its code and its details, and what
  * the slot holds, such as a retry.
  */
-const props = defineProps<{ error: YalError; testid: string }>()
+const props = defineProps<{ error: YaLineError; testid: string }>()
 const { t, te } = useI18n()
 
 const message = computed(() => {

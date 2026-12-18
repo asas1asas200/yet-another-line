@@ -1,7 +1,7 @@
-# yal runs LINE on a pinned Wine build of its own
+# ya-line runs LINE on a pinned Wine build of its own
 
 LINE updates itself on every launch and has stopped working on particular Wine versions within a
-day of a release, while each distribution ships whatever Wine it has. So yal downloads a pinned,
+day of a release, while each distribution ships whatever Wine it has. So ya-line downloads a pinned,
 checksummed Wine build (the Managed runtime) into the user's data directory, and the Compatibility
 list names the build to use. The System runtime stays available as an opt-in.
 

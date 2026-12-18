@@ -1,19 +1,19 @@
 # Desktops
 
-What yal is proven to do on each desktop, from its suites run on that desktop's own Bench (ticket
-34). The Benches of i3 and sway run in the check container with fakes for the tray and the
+What ya-line is proven to do on each desktop, from its suites run on that desktop's own Bench
+(ticket 34). The Benches of i3 and sway run in the check container with fakes for the tray and the
 notification service (`docs/bench.md`); GNOME's runs in a desktop image with the desktop's own.
 
 ## The matrix
 
 | Desktop | Session | Tray | Native notifications | Shadow windows hidden | Popups take no focus | Compositor rules |
 |---|---|---|---|---|---|---|
-| i3 4.23 (X11) | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
-| sway 1.9 | proven | bridged by yal, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
-| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives GNOME no rules |
-| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `yal show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: yal gives GNOME no rules |
-| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives KDE Plasma no rules |
-| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: yal gives Xfce no rules |
+| i3 4.23 (X11) | proven | bridged by ya-line, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
+| sway 1.9 | proven | bridged by ya-line, to a StatusNotifierItem host; docks natively in an XEmbed tray | proven | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives GNOME no rules |
+| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `ya-line show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | none: ya-line gives GNOME no rules |
+| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives KDE Plasma no rules |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively, in the panel's status tray (`tray=xembed`) | proven, to xfce4-notifyd | proven, as X shows them | proven, keys typed while Popups come all reach the focused window | none: ya-line gives Xfce no rules |
 | Hyprland | not verified | not verified | not verified | not verified | not verified | told apart, not commanded |
 
 "Proven" means the suite passed on that desktop's Bench on 2026-12-18: on i3 and sway in
@@ -25,30 +25,30 @@ xfwm4. The KDE tests hold the same against Plasma's: the icon embedded in a wind
 xembedsniproxy's, which Plasma's system tray shows as an item, the notification at Plasma's shell,
 and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 
-- Session (`crates/yal/tests/session.rs`): start, show, stop and Adoption, as on i3 and sway.
-- Tray (`crates/yal/tests/tray.rs`): `yal status` says `tray=xembed`, and the Stand-in's icon is
-  embedded in a window of the tray's; the Tray bridge stays out of the way (ADR 0007).
-- Native notifications (`crates/yal/tests/notifications.rs`): Popups mode sends none; native
+- Session (`crates/ya-line/tests/session.rs`): start, show, stop and Adoption, as on i3 and sway.
+- Tray (`crates/ya-line/tests/tray.rs`): `ya-line status` says `tray=xembed`, and the Stand-in's
+  icon is embedded in a window of the tray's; the Tray bridge stays out of the way (ADR 0007).
+- Native notifications (`crates/ya-line/tests/notifications.rs`): Popups mode sends none; native
   mode sends one for a burst of three Popups to GNOME Shell's service, as `dbus-monitor` hears the
-  call (yal, Stand-in, "Something new has arrived.", no word of the Popup's), and the Popups stay
-  hidden. GNOME Shell 42 serves the service from a process of its own, which relays each call to
-  the shell: the monitor hears that as a second call, to a unique name, which is no second
+  call (ya-line, Stand-in, "Something new has arrived.", no word of the Popup's), and the Popups
+  stay hidden. GNOME Shell 42 serves the service from a process of its own, which relays each call
+  to the shell: the monitor hears that as a second call, to a unique name, which is no second
   notification.
-- Shadow windows (`crates/yal/tests/shadows.rs`): the twelve Shadow windows of a main window, a
+- Shadow windows (`crates/ya-line/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.
 
-Popups take no focus (`crates/yal/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
-managers yal gives no rules: a window of the test's own, made active as a pager asks
+Popups take no focus (`crates/ya-line/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
+managers ya-line gives no rules: a window of the test's own, made active as a pager asks
 (`_NET_ACTIVE_WINDOW`), gets every key typed while the Stand-in raises six Popups, three of which
 close on their own meanwhile, and the desktop still names it active afterwards.
 
 GNOME's own session, as Fedora's and Arch Linux's GNOME run it, has no tray at all. Its Bench runs
 GNOME's own session in Ubuntu's image (`Options::gnome_own_session`): there, a show request has the
 Tray bridge keep the application's icon, and a double click on it then shows the application
-(`crates/yal/tests/tray_double_click.rs`; `docs/session.md`). With LINE 26.7.0.4043, which a double
-click on its icon shows, the same was run by hand in an i3 Bench with no tray at all: shown within
-a second after it closed to the tray, four times in a row.
+(`crates/ya-line/tests/tray_double_click.rs`; `docs/session.md`). With LINE 26.7.0.4043, which a
+double click on its icon shows, the same was run by hand in an i3 Bench with no tray at all: shown
+within a second after it closed to the tray, four times in a row.
 
 ## Running the desktop suites
 
@@ -57,7 +57,7 @@ scripts/check-desktop-suites gnome            # every desktop suite
 scripts/check-desktop-suites gnome session    # one test file
 ```
 
-With `YAL_DESKTOP_SHOTS` naming a folder inside the checkout, the GNOME tests save what GNOME
+With `YA_LINE_DESKTOP_SHOTS` naming a folder inside the checkout, the GNOME tests save what GNOME
 Shell shows at each proof point there (`gnome-tray-docked.png`, `gnome-native-notification.png`,
 `gnome-shadows-hidden.png`), for a person to look at; GNOME Shell takes a screenshot for a caller
 that owns one of a few names on the session bus, `org.gnome.Screenshot` among them, which the test

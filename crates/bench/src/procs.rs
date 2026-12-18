@@ -239,7 +239,7 @@ mod tests {
         let pid = child.id();
         assert!(!runs_own_program(pid, own.as_deref()));
         let scope = Scope {
-            marker: b"YAL_BENCH_TEST=none",
+            marker: b"YA_LINE_BENCH_TEST=none",
             dir: &dir,
         };
         assert!(members(scope).contains(&pid));
@@ -274,7 +274,7 @@ mod tests {
     }
 
     /// Set for the run of this program that the test above starts.
-    const SLEEP_ASKED: &str = "YAL_BENCH_PROCS_SLEEP";
+    const SLEEP_ASKED: &str = "YA_LINE_BENCH_PROCS_SLEEP";
 
     /// Sleeps when the test above runs this program again, and does nothing otherwise.
     #[test]

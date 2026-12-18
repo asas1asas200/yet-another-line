@@ -1,12 +1,12 @@
 #!/bin/sh
 # Opens the AppImage's Launcher window in the Bench this runs in, and waits until the window is on
-# the screen and its page has asked yal for the status, which only the page's own script does:
+# the screen and its page has asked ya-line for the status, which only the page's own script does:
 # the page loaded in WebKit's web process and reached the window's Rust side. Then it closes the
 # window as a person does, through the compositor, and waits until the window's program has ended
 # and nothing of the image is mounted any more. Exits 0 when all of it happens in time.
 # launcher/src-tauri/tests/appimage.rs runs this in containers of several distributions.
 #
-#   window-opens APPIMAGE YAL_BENCH
+#   window-opens APPIMAGE YA_LINE_BENCH
 set -u
 appimage=$1
 bench=$2
@@ -21,12 +21,12 @@ process_of() {
     return 1
 }
 
-# Whether a child of process $1 runs `yal status --watch`.
+# Whether a child of process $1 runs `ya-line status --watch`.
 watches_status() {
     for dir in /proc/[0-9]*; do
         [ "$(sed -n 's/^PPid:[[:space:]]*//p' "$dir/status" 2>/dev/null)" = "$1" ] || continue
         case "$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null)" in
-        */usr/bin/yal\ status\ --watch*) return 0 ;;
+        */usr/bin/ya-line\ status\ --watch*) return 0 ;;
         esac
     done
     return 1
@@ -83,7 +83,7 @@ while [ "$i" -lt 240 ]; do
         cat "${TMPDIR:-/tmp}/appimage.log" >&2
         exit 1
     fi
-    [ -n "$launcher" ] || launcher=$(process_of usr/bin/yal-launcher) || launcher=
+    [ -n "$launcher" ] || launcher=$(process_of usr/bin/ya-line-launcher) || launcher=
     if [ -n "$launcher" ]; then
         if "$bench" windows | grep -q "pid=$launcher .*viewable=yes"; then
             window=yes

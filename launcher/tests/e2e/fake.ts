@@ -4,12 +4,12 @@ import { HISTORY_KEY, type FakeAdapter, type FakeScenario } from '../../src/adap
 
 declare global {
   interface Window {
-    __yalFakeScenario?: FakeScenario
-    __yalFake?: FakeAdapter
+    __yaLineFakeScenario?: FakeScenario
+    __yaLineFake?: FakeAdapter
   }
 }
 
-/** `yal notice` as yal reports it: whether the first-run notice is acknowledged. */
+/** `ya-line notice` as ya-line reports it: whether the first-run notice is acknowledged. */
 export function noticeLine(acknowledged: boolean): string {
   return `@@notice version=1 acknowledged=${acknowledged ? 'yes' : 'no'} terms=https://terms.line.me/line_terms?lang=en`
 }
@@ -17,33 +17,33 @@ export function noticeLine(acknowledged: boolean): string {
 /** Loads the window with the fake adapter set up for this scenario. */
 export async function open(page: Page, scenario: FakeScenario): Promise<void> {
   await page.addInitScript((s) => {
-    window.__yalFakeScenario = s
+    window.__yaLineFakeScenario = s
   }, scenario)
   await page.goto('/')
 }
 
 export async function pushStatus(page: Page, line: string): Promise<void> {
-  await page.waitForFunction(() => (window.__yalFake?.statusSubscribers ?? 0) > 0)
-  await page.evaluate((l) => window.__yalFake!.pushStatus(l), line)
+  await page.waitForFunction(() => (window.__yaLineFake?.statusSubscribers ?? 0) > 0)
+  await page.evaluate((l) => window.__yaLineFake!.pushStatus(l), line)
 }
 
 export async function endStatus(page: Page): Promise<void> {
-  await page.evaluate(() => window.__yalFake!.endStatus())
+  await page.evaluate(() => window.__yaLineFake!.endStatus())
 }
 
 /** Waits until a command waits at `hold: name`. */
 export async function reached(page: Page, name: string): Promise<void> {
-  await page.waitForFunction((n) => (window.__yalFake?.waiting(n) ?? 0) > 0, name)
+  await page.waitForFunction((n) => (window.__yaLineFake?.waiting(n) ?? 0) > 0, name)
 }
 
 /** Lets the commands waiting at `hold: name` go on. */
 export async function release(page: Page, name: string): Promise<void> {
-  await page.evaluate((n) => window.__yalFake!.release(n), name)
+  await page.evaluate((n) => window.__yaLineFake!.release(n), name)
 }
 
 /** Waits until a run of a command line has ended. */
 export async function ended(page: Page, command: string): Promise<void> {
-  await page.waitForFunction((c) => window.__yalFake?.ended.includes(c) ?? false, command)
+  await page.waitForFunction((c) => window.__yaLineFake?.ended.includes(c) ?? false, command)
 }
 
 /** Every command line the window asked for in this tab, across reloads. */
@@ -56,7 +56,7 @@ export async function history(page: Page): Promise<string[]> {
 
 /** How many times the window ran a command line. */
 export async function count(page: Page, command: string): Promise<number> {
-  return page.evaluate((c) => window.__yalFake!.count(c), command)
+  return page.evaluate((c) => window.__yaLineFake!.count(c), command)
 }
 
 const DEFAULTS: Record<string, string> = {
@@ -80,8 +80,8 @@ const DEFAULTS: Record<string, string> = {
   'application.version': '',
   'application.compatibility': '',
   'application.advisory': '',
-  'yal.newest': '',
-  'yal.newer': '',
+  'ya-line.newest': '',
+  'ya-line.newer': '',
   notice: 'yes',
   'runtime.id': 'kron4ek-11.21-wow64',
   'runtime.source': 'managed',
@@ -93,7 +93,7 @@ const DEFAULTS: Record<string, string> = {
   'runtime.previous': '',
 }
 
-/** A status record as `yal status` writes one: every key, these values over the defaults. */
+/** A status record as `ya-line status` writes one: every key, these values over the defaults. */
 export function statusLine(fields: Record<string, string> = {}): string {
   const all = { ...DEFAULTS, ...fields }
   const pairs = Object.entries(all).map(([key, value]) => `${key}=${value === '' ? '""' : value}`)
@@ -102,7 +102,9 @@ export function statusLine(fields: Record<string, string> = {}): string {
 
 const READY = { 'runtime.state': 'ready', 'runtime.version': '11.21' }
 
-/** The version of the yal the window runs, as the fake's Supervisor of that yal names it. */
+/**
+ * The version of the ya-line the window runs, as the fake's Supervisor of that ya-line names it.
+ */
 export const THIS_VERSION = '0.1.0+1a2b3c4d5e6f'
 const INSTALLED = {
   ...READY,
@@ -128,13 +130,13 @@ export const STATUS = {
   }),
 }
 
-/** `yal compatibility` as a build that fetches the list reports it, with these values over those. */
+/** `ya-line compatibility` as a build that fetches the list reports it, with these values over those. */
 export function compatibilityLine(fields: Record<string, string> = {}): string {
   const all: Record<string, string> = {
     source: 'built-in',
     published: '2026-12-16T00:00:00Z',
     age: '0',
-    address: 'https://compatibility.yal.invalid/compatibility-1.json',
+    address: 'https://compatibility.ya-line.invalid/compatibility-1.json',
     fetch: 'on',
     checked: '',
     outcome: '',
@@ -144,7 +146,7 @@ export function compatibilityLine(fields: Record<string, string> = {}): string {
     download: '',
     ...fields,
   }
-  // A value with spaces or quotes is written between quotes, as yal writes it.
+  // A value with spaces or quotes is written between quotes, as ya-line writes it.
   const quoted = (value: string) =>
     value === '' || /[\s"\\]/.test(value) ? `"${value.replace(/["\\]/g, '\\$&')}"` : value
   const pairs = Object.entries(all).map(([key, value]) => `${key}=${quoted(value)}`)

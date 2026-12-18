@@ -73,9 +73,9 @@ const normal = (pkg) => ({ pkg: pkg.id, dep_kinds: [{ kind: null, target: null }
 
 /** A machine, a checkout and an AppDir that the list can be made of; `change` alters them. */
 function setting(change = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yal-components-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-components-'))
   const host = path.join(dir, 'host')
-  const appdir = path.join(dir, 'yal.AppDir')
+  const appdir = path.join(dir, 'ya-line.AppDir')
   const checkout = path.join(dir, 'checkout')
   lay(checkout, {
     LICENSE: 'MIT License\n',
@@ -92,7 +92,7 @@ function setting(change = {}) {
     'packaging/appimage/licences/runtime/wine-version': '11.21\n',
     'packaging/appimage/licences/runtime/libs/zlib/LICENSE': 'zlib (Wine)\n',
     'packaging/appimage/licences/runtime/libs/png/LICENSE': 'libpng (Wine)\n',
-    'crates/yal/src/runtime/manifest.toml':
+    'crates/ya-line/src/runtime/manifest.toml':
       '# The Runtimes.\nschema = 1\nrecommended = "kron4ek-11.21-wow64"\n\n[[runtime]]\n' +
       'id = "kron4ek-11.21-wow64"\nwine = "11.21"\n' +
       'url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"\n' +
@@ -129,11 +129,11 @@ function setting(change = {}) {
     'usr/share/doc/musl/copyright': 'musl (MIT)\n',
   })
   lay(appdir, {
-    AppRun: 'yal',
-    'usr/bin/yal': 'yal',
-    'usr/bin/yal-launcher': 'window',
-    'usr/libexec/yal/start-window': 'start',
-    'yal.desktop': '',
+    AppRun: 'ya-line',
+    'usr/bin/ya-line': 'ya-line',
+    'usr/bin/ya-line-launcher': 'window',
+    'usr/libexec/ya-line/start-window': 'start',
+    'ya-line.desktop': '',
     'apprun-hooks/linuxdeploy-plugin-gtk.sh': 'hook',
     'usr/lib/libgtk-3.so.0': elf(GTK_ID, 'with the AppDir library path'),
     'usr/lib/libz.so.1': 'zlib',
@@ -155,12 +155,15 @@ function setting(change = {}) {
   // One that keeps its texts as REUSE does.
   const reuse = crate(dir, 'reused', '0.1.0', 'MIT')
   lay(path.dirname(reuse.manifest_path), { 'LICENSES/MIT.txt': 'MIT (reused)' })
-  const yal = { ...crate(dir, 'yal', '0.1.0', 'MIT'), id: 'path#yal@0.1.0' }
-  const launcher = { ...crate(dir, 'yal-launcher', '0.1.0', 'MIT'), id: 'path#yal-launcher@0.1.0' }
-  const packages = [anyhow, derive, syn, cc, tempfile, tauri, reuse, yal, launcher]
+  const yaLine = { ...crate(dir, 'ya-line', '0.1.0', 'MIT'), id: 'path#ya-line@0.1.0' }
+  const launcher = {
+    ...crate(dir, 'ya-line-launcher', '0.1.0', 'MIT'),
+    id: 'path#ya-line-launcher@0.1.0',
+  }
+  const packages = [anyhow, derive, syn, cc, tempfile, tauri, reuse, yaLine, launcher]
   const nodes = [
     {
-      id: yal.id,
+      id: yaLine.id,
       deps: [
         normal(anyhow),
         normal(derive),
@@ -169,9 +172,9 @@ function setting(change = {}) {
       ],
     },
     { id: derive.id, deps: [normal(syn)] },
-    { id: launcher.id, deps: [normal(yal), normal(tauri), normal(reuse)] },
+    { id: launcher.id, deps: [normal(yaLine), normal(tauri), normal(reuse)] },
   ]
-  const metadata = { packages, workspace_members: [yal.id, launcher.id], resolve: { nodes } }
+  const metadata = { packages, workspace_members: [yaLine.id, launcher.id], resolve: { nodes } }
   const frontendDir = path.join(dir, 'node_modules/vue')
   lay(frontendDir, { LICENSE: 'MIT (vue)' })
   const frontend = [{ name: 'vue', version: '3.5.47', license: 'MIT', dir: frontendDir }]
@@ -191,7 +194,7 @@ function setting(change = {}) {
   }
   return {
     ...options,
-    yalMetadata: write('metadata-yal.json', metadata),
+    yaLineMetadata: write('metadata-ya-line.json', metadata),
     windowMetadata: write('metadata-window.json', metadata),
     frontend: write('frontend.json', frontend),
   }
@@ -199,7 +202,7 @@ function setting(change = {}) {
 
 const list = (appdir) =>
   fs
-    .readFileSync(path.join(appdir, 'usr/share/yal/components.tsv'), 'utf8')
+    .readFileSync(path.join(appdir, 'usr/share/ya-line/components.tsv'), 'utf8')
     .trimEnd()
     .split('\n')
     .map((line) => line.split('\t'))
@@ -212,13 +215,13 @@ test('the list names every component the AppDir carries, by group, with its lice
   const names = (group) => rows.filter((row) => row[0] === group).map((row) => row[1])
   // The crates a program is made of: no procedural macro, nor what only one reaches, nor build or
   // development dependencies.
-  assert.deepEqual(names('yal'), ['anyhow', 'yal', 'Rust standard library', 'musl'])
+  assert.deepEqual(names('ya-line'), ['anyhow', 'ya-line', 'Rust standard library', 'musl'])
   assert.deepEqual(names('window'), [
     'anyhow',
     'reused',
     'tauri',
-    'yal',
-    'yal-launcher',
+    'ya-line',
+    'ya-line-launcher',
     'Rust standard library',
   ])
   assert.deepEqual(names('frontend'), ['vue'])
@@ -227,7 +230,7 @@ test('the list names every component the AppDir carries, by group, with its lice
   // In the groups' order, each row with its four fields.
   assert.deepEqual(
     [...new Set(rows.map((row) => row[0]))],
-    ['yal', 'window', 'frontend', 'library', 'image'],
+    ['ya-line', 'window', 'frontend', 'library', 'image'],
   )
   const row = (name) => rows.find((r) => r[1] === name)
   assert.deepEqual(row('libgtk-3-0'), ['library', 'libgtk-3-0', '3.24.33-1ubuntu2.2', 'LGPL-2+, LGPL-2.1+'])
@@ -237,22 +240,22 @@ test('the list names every component the AppDir carries, by group, with its lice
   assert.deepEqual(row('linuxdeploy-plugin-gtk'), ['image', 'linuxdeploy-plugin-gtk', 'dda522bce373', 'MIT'])
   assert.equal(row('AppImage runtime')[2], '20251108')
   // The texts: each crate's from its source, its REUSE folder's too, the standard ones for one
-  // that has none, yal's own licence for the workspace's, Rust's for programs and not the
+  // that has none, ya-line's own licence for the workspace's, Rust's for programs and not the
   // toolchain's, the runtime's with those of what is linked into it, and every package's copyright
   // file where linuxdeploy puts them, the one it put there left as it was.
-  const licences = path.join(options.appdir, 'usr/share/yal/licences')
+  const licences = path.join(options.appdir, 'usr/share/ya-line/licences')
   const read = (file) => fs.readFileSync(path.join(licences, file), 'utf8')
-  assert.equal(read('yal/anyhow-1.0.98/LICENSE-MIT'), 'MIT (anyhow)')
-  assert.ok(!fs.existsSync(path.join(licences, 'yal/anyhow-1.0.98/README.md')))
+  assert.equal(read('ya-line/anyhow-1.0.98/LICENSE-MIT'), 'MIT (anyhow)')
+  assert.ok(!fs.existsSync(path.join(licences, 'ya-line/anyhow-1.0.98/README.md')))
   assert.equal(read('window/reused-0.1.0/MIT.txt'), 'MIT (reused)')
   assert.equal(read('window/tauri-2.11.6/MIT.txt'), 'MIT (standard)\n')
   assert.equal(read('window/tauri-2.11.6/Apache-2.0.txt'), 'Apache-2.0 (standard)\n')
-  assert.equal(read('window/yal-launcher-0.1.0/LICENSE'), 'MIT License\n')
+  assert.equal(read('window/ya-line-launcher-0.1.0/LICENSE'), 'MIT License\n')
   assert.equal(read('rust-1.100.1/COPYRIGHT-library.html'), '<p>library</p>')
   assert.equal(read('rust-1.100.1/MIT.txt'), 'MIT (rust)')
   assert.equal(read('rust-1.100.1/Apache-2.0.txt'), 'Apache (rust, the older place)')
   assert.ok(!fs.existsSync(path.join(licences, 'rust-1.100.1/COPYRIGHT.html')))
-  assert.equal(read('yal/musl/copyright'), 'musl (MIT)\n')
+  assert.equal(read('ya-line/musl/copyright'), 'musl (MIT)\n')
   assert.equal(read('frontend/vue-3.5.47/LICENSE'), 'MIT (vue)')
   assert.equal(read('image/appimage-runtime/LICENSE'), 'MIT License (runtime)\n')
   assert.equal(read('image/appimage-runtime/zlib-LICENSE'), 'zlib licence\n')
@@ -260,7 +263,7 @@ test('the list names every component the AppDir carries, by group, with its lice
   const doc = (pkg) => fs.readFileSync(path.join(options.appdir, 'usr/share/doc', pkg, 'copyright'), 'utf8')
   assert.equal(doc('zlib1g'), `${DEP5}Files: *\nLicense: Zlib\n`)
   assert.equal(doc('libgtk-3-0'), 'as linuxdeploy copied it')
-  for (const file of ['usr/share/yal/components.tsv', 'usr/share/doc/zlib1g/copyright']) {
+  for (const file of ['usr/share/ya-line/components.tsv', 'usr/share/doc/zlib1g/copyright']) {
     assert.equal(fs.statSync(path.join(options.appdir, file)).mode & 0o777, 0o644, file)
   }
 })
@@ -283,7 +286,7 @@ test('a file of no package, or not the file a package installed, fails it, as mi
   has('usr/lib/libz.so.1: no package dpkg knows has this file')
   has('libfree0: no copyright file')
   has('Rust: no licence text at')
-  has('yal anyhow: no licence')
+  has('ya-line anyhow: no licence')
   has('window anyhow: no licence')
   has('window tauri: no licence text of its own, and no standard text kept for BSL-1.0')
 })
@@ -298,7 +301,7 @@ test('a group without any component fails it', () => {
 })
 
 test('a file belongs to the package whose file of its name it is, at its path or most of it', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yal-owners-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-owners-'))
   lay(dir, {
     'var/lib/dpkg/info/a.list': '/usr/lib/x86_64-linux-gnu/gtk-3.0/modules/libm.so\n',
     'var/lib/dpkg/info/b.list': '/usr/lib/x86_64-linux-gnu/gtk-2.0/modules/libm.so\n',
@@ -322,7 +325,7 @@ test('a file belongs to the package whose file of its name it is, at its path or
 })
 
 test('a copy is its original by build ID for a program or library, by bytes for anything else', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yal-same-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-same-'))
   lay(dir, {
     original: elf(GTK_ID, 'as built'),
     patched: elf(GTK_ID, 'with another library path'),
@@ -360,7 +363,7 @@ test('an SPDX expression names its licences, in either of the forms crates use, 
 test('the full variant lists the Runtime it carries, with its texts and the source of its build', () => {
   const options = setting({
     apply({ appdir }) {
-      lay(appdir, { 'usr/share/yal/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
+      lay(appdir, { 'usr/share/ya-line/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
     },
   })
   const { problems } = components(options)
@@ -375,7 +378,7 @@ test('the full variant lists the Runtime it carries, with its texts and the sour
   ])
   // Every other row has its four fields alone.
   assert.ok(rows.slice(0, -1).every((row) => row.length === 4))
-  const licences = path.join(options.appdir, 'usr/share/yal/licences/runtime/wine-11.21')
+  const licences = path.join(options.appdir, 'usr/share/ya-line/licences/runtime/wine-11.21')
   assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
   assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')
   assert.equal(fs.readFileSync(path.join(licences, 'libs/zlib/LICENSE'), 'utf8'), 'zlib (Wine)\n')
@@ -385,16 +388,16 @@ test('the full variant lists the Runtime it carries, with its texts and the sour
 test('a carried archive the manifest does not name, or texts of another Wine, fail it', () => {
   const unnamed = setting({
     apply({ appdir }) {
-      lay(appdir, { 'usr/share/yal/runtimes/wine-9.0-amd64.tar.xz': 'another archive' })
+      lay(appdir, { 'usr/share/ya-line/runtimes/wine-9.0-amd64.tar.xz': 'another archive' })
     },
   })
   assert.deepEqual(components(unnamed).problems, [
-    'usr/share/yal/runtimes/wine-9.0-amd64.tar.xz: no Runtime of the manifest has this archive',
+    'usr/share/ya-line/runtimes/wine-9.0-amd64.tar.xz: no Runtime of the manifest has this archive',
     'no component of runtime is listed',
   ])
   const older = setting({
     apply({ appdir, checkout }) {
-      lay(appdir, { 'usr/share/yal/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
+      lay(appdir, { 'usr/share/ya-line/runtimes/wine-11.21-amd64-wow64.tar.xz': 'the archive' })
       lay(checkout, { 'packaging/appimage/licences/runtime/wine-version': '11.20\n' })
     },
   })
@@ -403,15 +406,15 @@ test('a carried archive the manifest does not name, or texts of another Wine, fa
   ])
 })
 
-test("an overlay of yal's is listed in either variant as Wine, with its texts and its source", () => {
-  // The manifest names a patched Runtime with its overlay, and yal's source keeps the patches.
+test("an overlay of ya-line's is listed in either variant as Wine, with its texts and its source", () => {
+  // The manifest names a patched Runtime with its overlay, and ya-line's source keeps the patches.
   const patched = (extra = {}) =>
     setting({
       apply({ appdir, checkout }) {
-        lay(appdir, { 'usr/share/yal/runtime-overlay/patched/lib/wine/x86_64-unix/ntdll.so': 'built' })
+        lay(appdir, { 'usr/share/ya-line/runtime-overlay/patched/lib/wine/x86_64-unix/ntdll.so': 'built' })
         lay(checkout, {
           'packaging/runtime/patches/11.21/0001-a.patch': 'a patch\n',
-          'crates/yal/src/runtime/manifest.toml':
+          'crates/ya-line/src/runtime/manifest.toml':
             'schema = 1\nrecommended = "patched"\n\n[[runtime]]\nid = "patched"\nwine = "11.21"\n' +
             'url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"\n' +
             'sha256 = "archive"\nsize = 3\n' +
@@ -426,12 +429,12 @@ test("an overlay of yal's is listed in either variant as Wine, with its texts an
   assert.deepEqual(components(options).problems, [])
   assert.deepEqual(list(options.appdir).at(-1), [
     'runtime',
-    'Wine (ntdll, patched by yal)',
+    'Wine (ntdll, patched by ya-line)',
     '11.21',
     'LGPL-2.1-or-later',
-    "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, with the patches in packaging/runtime/patches/11.21 of yal's source",
+    "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz, with the patches in packaging/runtime/patches/11.21 of ya-line's source",
   ])
-  const licences = path.join(options.appdir, 'usr/share/yal/licences/runtime/wine-11.21')
+  const licences = path.join(options.appdir, 'usr/share/ya-line/licences/runtime/wine-11.21')
   assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
   assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')
 
@@ -439,17 +442,17 @@ test("an overlay of yal's is listed in either variant as Wine, with its texts an
   // another Wine each fail it.
   const unnamed = setting({
     apply({ appdir }) {
-      lay(appdir, { 'usr/share/yal/runtime-overlay/other/lib/x.so': 'built' })
+      lay(appdir, { 'usr/share/ya-line/runtime-overlay/other/lib/x.so': 'built' })
     },
   })
   assert.deepEqual(components(unnamed).problems, [
-    'usr/share/yal/runtime-overlay/other: no Runtime of the manifest has this overlay',
+    'usr/share/ya-line/runtime-overlay/other: no Runtime of the manifest has this overlay',
     'no component of runtime is listed',
   ])
   const unkept = patched()
   fs.rmSync(path.join(unkept.checkout, 'packaging/runtime/patches'), { recursive: true })
   assert.deepEqual(components(unkept).problems, [
-    'patched: an overlay whose patches yal\'s source does not keep in packaging/runtime/patches/11.21',
+    'patched: an overlay whose patches ya-line\'s source does not keep in packaging/runtime/patches/11.21',
     'no component of runtime is listed',
   ])
   const older = patched({ 'packaging/appimage/licences/runtime/wine-version': '11.20\n' })

@@ -81,7 +81,7 @@ fn probe_window(conn: &RustConnection, root: Window) -> Window {
         window,
         AtomEnum::WM_CLASS,
         AtomEnum::STRING,
-        b"yal-bench-probe\0Yal-bench-probe\0",
+        b"ya-line-bench-probe\0Ya-line-bench-probe\0",
     )
     .unwrap();
     let pid = atom(conn, "_NET_WM_PID");
@@ -160,11 +160,9 @@ fn a_gnome_bench_shows_x_windows_and_has_the_desktops_own_tray_and_notification_
     let root = conn.setup().roots[screen].root;
     let window = probe_window(&conn, root);
     eventually("the probe window to show", || {
-        bench
-            .x11_windows()
-            .unwrap()
-            .iter()
-            .any(|w| w.id == window && w.viewable && w.class.as_deref() == Some("Yal-bench-probe"))
+        bench.x11_windows().unwrap().iter().any(|w| {
+            w.id == window && w.viewable && w.class.as_deref() == Some("Ya-line-bench-probe")
+        })
     });
     eventually("the window manager to manage the probe window", || {
         root_windows(&conn, root, "_NET_CLIENT_LIST").contains(&window)
@@ -243,7 +241,7 @@ fn a_gnome_bench_shows_x_windows_and_has_the_desktops_own_tray_and_notification_
         .call(
             "Notify",
             &(
-                "yal-bench",
+                "ya-line-bench",
                 0u32,
                 "",
                 "Bench probe",
@@ -271,15 +269,16 @@ fn a_gnome_bench_shows_x_windows_and_has_the_desktops_own_tray_and_notification_
     assert!(!dir.exists());
 }
 
-/// `yal-bench run --kind gnome` runs a command in the session and tears it down, as for the other
-/// kinds: the exit status is the command's, which teardown would have replaced with 125 had it
-/// left a process behind.
+/// `ya-line-bench run --kind gnome` runs a command in the session and tears it down, as for the
+/// other kinds: the exit status is the command's, which teardown would have replaced with 125 had
+/// it left a process behind.
 #[test]
 #[ignore = "needs GNOME Shell: scripts/check-gnome-bench runs it in a desktop image"]
 fn the_command_line_starts_and_tears_down_a_gnome_bench() {
     let script = r#"xmessage -name bench-probe probe & sleep 2
-yal-bench windows; echo "@@$XDG_SESSION_TYPE@@$XDG_CURRENT_DESKTOP@@$WAYLAND_DISPLAY@@"; exit 3"#;
-    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_yal-bench"));
+ya-line-bench windows
+echo "@@$XDG_SESSION_TYPE@@$XDG_CURRENT_DESKTOP@@$WAYLAND_DISPLAY@@"; exit 3"#;
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_ya-line-bench"));
     let out = Command::new(bin)
         .args(["run", "--kind", "gnome", "--", "sh", "-c", script])
         .env("PATH", {

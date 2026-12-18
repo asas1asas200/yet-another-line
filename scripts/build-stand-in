@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE=yal-build:22.04
+IMAGE=ya-line-build:22.04
 TARGET=x86_64-pc-windows-gnu
 OUT=target/stand-in
 

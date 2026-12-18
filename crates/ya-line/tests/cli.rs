@@ -1,0 +1,327 @@
+//! The command seam for the core: version, status, configuration and the exit-status rule.
+
+mod common;
+
+use common::{Run, TestDirs, listing};
+
+#[test]
+fn version_prints_the_version() {
+    let run = TestDirs::new().run(&["--version"]);
+    assert_eq!(run.status, 0);
+    let expected = format!("ya-line {}+", env!("CARGO_PKG_VERSION"));
+    assert!(run.stdout.starts_with(&expected), "{}", run.stdout);
+}
+
+#[test]
+fn status_reports_not_installed_on_an_empty_machine() {
+    let dirs = TestDirs::new();
+    let run = dirs.run(&["status"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let status = run.first("status");
+    assert_eq!(status.get("state"), Some("not-installed"));
+    assert_eq!(status.get("installed"), Some("no"));
+    assert_eq!(status.get("session"), Some("stopped"));
+    assert_eq!(status.get("environment"), Some("default"));
+    assert!(run.error_codes().is_empty());
+}
+
+#[test]
+fn config_set_then_get_uses_one_file_with_a_schema_version() {
+    let dirs = TestDirs::new();
+    let set = dirs.run(&["config", "set", "general.language", "ja"]);
+    assert_eq!(set.status, 0, "{}", set.stdout);
+    assert_eq!(set.first("config").get("value"), Some("ja"));
+    let get = dirs.run(&["config", "get", "general.language"]);
+    assert_eq!(get.first("config").get("value"), Some("ja"));
+    assert_eq!(get.first("config").get("set"), Some("yes"));
+    let file = std::fs::read_to_string(dirs.root().join("config/config.toml")).unwrap();
+    assert!(file.contains("schema = 1"), "{file}");
+    assert!(file.contains("language = \"ja\""), "{file}");
+    let all = dirs.run(&["config", "get"]);
+    assert!(
+        all.of_kind("config")
+            .iter()
+            .any(|r| r.get("key") == Some("general.language"))
+    );
+}
+
+#[test]
+fn an_unknown_key_is_rejected_with_an_error_code() {
+    let dirs = TestDirs::new();
+    for args in [
+        &["config", "set", "no.such.key", "1"][..],
+        &["config", "get", "no.such.key"],
+    ] {
+        let run = dirs.run(args);
+        assert_ne!(run.status, 0);
+        assert_eq!(run.error_codes(), ["config/unknown-key"]);
+    }
+    assert!(!dirs.root().join("config/config.toml").exists());
+}
+
+#[test]
+fn a_value_outside_the_setting_is_rejected() {
+    let run = TestDirs::new().run(&["config", "set", "general.language", "klingon"]);
+    assert_eq!(run.error_codes(), ["config/invalid-value"]);
+    assert_ne!(run.status, 0);
+}
+
+#[test]
+fn a_usage_error_has_an_error_code() {
+    let run = TestDirs::new().run(&["frobnicate"]);
+    assert_eq!(run.error_codes(), ["cli/usage"]);
+    assert_ne!(run.status, 0);
+}
+
+#[test]
+fn every_command_exits_non_zero_exactly_when_it_emitted_an_error_code() {
+    let dirs = TestDirs::new();
+    let cases: &[&[&str]] = &[
+        &["status"],
+        &["--version"],
+        &["--help"],
+        &["codes"],
+        &["config", "get"],
+        &["config", "get", "general.language"],
+        &["config", "get", "nope"],
+        &["config", "set", "general.language", "en"],
+        &["config", "set", "general.language", "nope"],
+        &["config"],
+        &[],
+        &["status", "--bogus"],
+        &["report"],
+        &["logs"],
+        &["logs", "--open"],
+    ];
+    for args in cases {
+        dirs.run(args).assert_exit_matches_errors();
+    }
+}
+
+#[test]
+fn the_root_variable_keeps_every_write_under_it() {
+    let dirs = TestDirs::new();
+    for args in [
+        &["config", "set", "general.language", "zh-TW"][..],
+        &["config", "set", "general.start_on_login", "true"],
+        &["config", "get"],
+        &["status"],
+        &["codes"],
+        &["report"],
+        &["logs"],
+    ] {
+        assert_eq!(dirs.run(args).status, 0);
+    }
+    for outside in [
+        "home",
+        "xdg-config",
+        "xdg-data",
+        "xdg-cache",
+        "xdg-state",
+        "xdg-run",
+        "tmp",
+    ] {
+        assert_eq!(
+            listing(&dirs.path(outside)),
+            Vec::<String>::new(),
+            "{outside} was written"
+        );
+    }
+    assert!(listing(&dirs.root()).contains(&"config/config.toml".to_owned()));
+}
+
+#[test]
+fn without_the_root_variable_xdg_locations_are_used() {
+    let dirs = TestDirs::new();
+    let run = Run::from(
+        dirs.ya_line()
+            .env_remove("YA_LINE_ROOT")
+            .args(["config", "set", "general.language", "en"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    assert!(dirs.path("xdg-config/ya-line/config.toml").is_file());
+    assert_eq!(listing(&dirs.root()), Vec::<String>::new());
+}
+
+#[test]
+fn a_relative_root_is_refused_rather_than_ignored() {
+    let dirs = TestDirs::new();
+    let run = Run::from(
+        dirs.ya_line()
+            .env("YA_LINE_ROOT", "relative/root")
+            .args(["config", "set", "general.language", "en"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(run.error_codes(), ["paths/relative-root"]);
+    assert_eq!(listing(&dirs.path("xdg-config")), Vec::<String>::new());
+    assert_eq!(listing(&dirs.path("cwd")), Vec::<String>::new());
+}
+
+#[test]
+fn status_still_reports_with_a_damaged_configuration_file() {
+    let dirs = TestDirs::new();
+    std::fs::create_dir_all(dirs.root().join("config")).unwrap();
+    std::fs::write(dirs.root().join("config/config.toml"), "this is [not toml").unwrap();
+    let run = dirs.run(&["status"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let status = run.first("status");
+    assert_eq!(status.get("state"), Some("not-installed"));
+    assert_eq!(status.get("installed"), Some("no"));
+    assert_eq!(status.get("stamp"), Some("unknown"));
+    assert_eq!(status.get("application.profile"), Some(""));
+    // With a Prefix, whether the application is installed depends on the unreadable profile.
+    std::fs::create_dir_all(dirs.root().join("data/environments/default/prefix")).unwrap();
+    let status = dirs.run(&["status"]);
+    assert_eq!(status.first("status").get("state"), Some("unknown"));
+    assert_eq!(status.first("status").get("installed"), Some("unknown"));
+    let get = dirs.run(&["config", "get"]);
+    assert_eq!(get.error_codes(), ["config/unreadable"]);
+}
+
+#[test]
+fn an_internal_failure_still_reports_an_error_code() {
+    let run = TestDirs::new().run(&["debug-panic"]);
+    assert_eq!(run.error_codes(), ["internal/unexpected"]);
+    assert_ne!(run.status, 0);
+}
+
+#[test]
+fn a_reader_that_goes_away_is_not_a_failure() {
+    use std::process::Stdio;
+    let dirs = TestDirs::new();
+    for args in [&["codes", "--markdown"][..], &["codes"]] {
+        let mut child = dirs
+            .ya_line()
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {:?} {stderr}", out.status);
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+}
+
+#[test]
+fn an_echoed_command_line_cannot_forge_a_record() {
+    let run = TestDirs::new().run(&["x\n@@status state=running reason=forged"]);
+    assert!(run.of_kind("status").is_empty(), "{}", run.stdout);
+    assert_eq!(run.error_codes(), ["cli/usage"]);
+}
+
+#[test]
+fn a_missing_command_says_so() {
+    let dirs = TestDirs::new();
+    for args in [&[][..], &["config"]] {
+        let run = dirs.run(args);
+        assert_eq!(run.error_codes(), ["cli/usage"]);
+        assert_eq!(
+            run.first("error").get("reason"),
+            Some("a command is missing")
+        );
+    }
+}
+
+/// A `ya-line status --watch` whose lines arrive on a channel, killed when dropped.
+struct Watch {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+}
+
+impl Watch {
+    fn start(dirs: &TestDirs) -> Self {
+        use std::io::{BufRead, BufReader};
+        let mut child = dirs
+            .ya_line()
+            .args(["status", "--watch"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { child, lines }
+    }
+
+    fn next(&self, within: std::time::Duration) -> Option<String> {
+        self.lines.recv_timeout(within).ok()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn status_watch_reports_now_and_again_only_on_a_change() {
+    use std::time::Duration;
+    let dirs = TestDirs::new();
+    let watch = Watch::start(&dirs);
+    let first = watch.next(Duration::from_secs(10)).expect("a first status");
+    assert!(first.contains("state=not-installed"), "{first}");
+    // Nothing changes, so nothing more is reported.
+    let quiet = ya_line::status::WATCH_INTERVAL * 3;
+    assert_eq!(watch.next(quiet), None, "a record without a change");
+    // Something changes: the application's entry point appears in the Environment's Prefix.
+    let bin = dirs
+        .root()
+        .join("data/environments/default/prefix/drive_c/users")
+        .join(ya_line::environment::WINDOWS_USER)
+        .join("AppData/Local/YaLineStandIn/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("stand-in-launcher.exe"), "MZ").unwrap();
+    let second = watch
+        .next(Duration::from_secs(10))
+        .expect("a status after the change");
+    assert!(second.contains("state=stopped"), "{second}");
+    assert_eq!(watch.next(quiet), None, "a record without a change");
+}
+
+#[test]
+fn status_watch_ends_when_its_reader_goes_away() {
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+    let dirs = TestDirs::new();
+    let mut child = dirs
+        .ya_line()
+        .args(["status", "--watch"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    // The reader goes away while nothing changes, so the watch writes nothing more.
+    drop(reader);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let ended = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() > deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        ended.is_some_and(|s| s.success()),
+        "the watch did not end: {ended:?}"
+    );
+}

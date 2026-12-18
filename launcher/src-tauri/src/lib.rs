@@ -1,8 +1,8 @@
-//! The Launcher window's adapter between the frontend and the `yal` command.
+//! The Launcher window's adapter between the frontend and the `ya-line` command.
 //!
 //! It offers the frontend two operations, "run a command and stream its records" and "subscribe
 //! to status", and contains no product logic: which command to run and what its lines mean is
-//! decided by the frontend and by `yal` (ADR 0001). Besides, it reaches the two things of the
+//! decided by the frontend and by `ya-line` (ADR 0001). Besides, it reaches the two things of the
 //! desktop a page cannot, for the Diagnostic report (ticket 31): the clipboard, and the file
 //! chooser that asks where to save a text.
 
@@ -19,8 +19,8 @@ use tauri::ipc::Channel;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, RunEvent, State};
 
-/// The variable that names the `yal` binary to run, for development and tests.
-pub const YAL_BIN_VAR: &str = "YAL_BIN";
+/// The variable that names the `ya-line` binary to run, for development and tests.
+pub const YA_LINE_BIN_VAR: &str = "YA_LINE_BIN";
 
 /// What travels on a channel to the frontend: a line of output, then the end of the output with
 /// the exit status. Sending the end on the same channel keeps it behind every line.
@@ -60,29 +60,29 @@ impl Subscriptions {
     }
 }
 
-/// The `yal` to run: the one `YAL_BIN` names, else the one beside this program, else `yal` on
-/// the search path.
-fn yal_path() -> PathBuf {
-    if let Some(path) = std::env::var_os(YAL_BIN_VAR) {
+/// The `ya-line` to run: the one `YA_LINE_BIN` names, else the one beside this program, else
+/// `ya-line` on the search path.
+fn ya_line_path() -> PathBuf {
+    if let Some(path) = std::env::var_os(YA_LINE_BIN_VAR) {
         return path.into();
     }
     let beside = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("yal")));
+        .and_then(|exe| exe.parent().map(|dir| dir.join("ya-line")));
     match beside {
         Some(path) if path.is_file() => path,
-        _ => PathBuf::from("yal"),
+        _ => PathBuf::from("ya-line"),
     }
 }
 
 fn spawn(args: &[String]) -> Result<Child, String> {
-    Command::new(yal_path())
+    Command::new(ya_line_path())
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| format!("cannot run yal: {e}"))
+        .map_err(|e| format!("cannot run ya-line: {e}"))
 }
 
 /// Passes every line to the frontend until the output ends or the frontend is gone.
@@ -95,7 +95,7 @@ fn forward(stdout: ChildStdout, on_line: &Channel<StreamMessage>) {
     }
 }
 
-/// Runs `yal` with `args` and streams its standard output line by line, then its exit status.
+/// Runs `ya-line` with `args` and streams its standard output line by line, then its exit status.
 #[tauri::command]
 async fn run(args: Vec<String>, on_line: Channel<StreamMessage>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -113,7 +113,7 @@ async fn run(args: Vec<String>, on_line: Channel<StreamMessage>) -> Result<(), S
     .map_err(|e| e.to_string())?
 }
 
-/// Starts `yal status --watch` and streams its lines, and its end if it ends by itself; returns
+/// Starts `ya-line status --watch` and streams its lines, and its end if it ends by itself; returns
 /// the subscription's id.
 #[tauri::command]
 fn subscribe_status(
@@ -257,9 +257,10 @@ mod tests {
 
     #[test]
     fn a_saved_text_is_written_whole_and_a_failed_write_leaves_nothing() {
-        let dir = std::env::temp_dir().join(format!("yal-launcher-save-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ya-line-launcher-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("yal-report.txt");
+        let path = dir.join("ya-line-report.txt");
         write_text(&path, "a report\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a report\n");
         // Written again over the first.
@@ -271,7 +272,7 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(left.len(), 1, "{left:?}");
-        let err = write_text(&dir.join("missing/yal-report.txt"), "x").unwrap_err();
+        let err = write_text(&dir.join("missing/ya-line-report.txt"), "x").unwrap_err();
         assert!(!err.contains('/'), "a path in {err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -1,10 +1,11 @@
 # LINE is sealed: nothing of ours runs inside it, nothing of it ships with us
 
-yal treats LINE as a sealed program. It ships no LINE files (the official installer is downloaded
-on the user's machine), changes none of LINE's files, loads no code into LINE's processes, reads
-none of LINE's stored data and does not speak LINE's network protocol. All integration happens from
-outside, through what the window system and the Prefix expose. This keeps the project on the
-cautious side of LINE's terms and away from hooks that break whenever LINE updates itself.
+ya-line treats LINE as a sealed program. It ships no LINE files (the official installer is
+downloaded on the user's machine), changes none of LINE's files, loads no code into LINE's
+processes, reads none of LINE's stored data and does not speak LINE's network protocol. All
+integration happens from outside, through what the window system and the Prefix expose. This keeps
+the project on the cautious side of LINE's terms and away from hooks that break whenever LINE
+updates itself.
 
 ## Consequences
 

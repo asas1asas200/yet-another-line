@@ -1,15 +1,15 @@
 import { reactive } from 'vue'
 import type { Adapter, SaveLabels } from '../adapter/types'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /** What the Diagnostic report has done last, after it was built. */
 export type ReportDone = 'copied' | 'saved' | 'cancelled'
 
 export interface ReportState {
-  /** The report as `yal report` printed it, line by line; null until one is built. */
+  /** The report as `ya-line report` printed it, line by line; null until one is built. */
   text: string | null
-  /** True while `yal report` runs. */
+  /** True while `ya-line report` runs. */
   building: boolean
   /** Why the last build failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
@@ -19,7 +19,7 @@ export interface ReportState {
   actionFailed: 'copy' | 'save' | null
   /** Why, in the desktop's few words; '' when it did not say. */
   actionReason: string
-  /** True while `yal logs --open` runs. */
+  /** True while `ya-line logs --open` runs. */
   opening: boolean
   /** Why the logs' folder could not be opened; null when it could. */
   openFailure: Omit<Failure, 'activity'> | null
@@ -27,13 +27,13 @@ export interface ReportState {
 
 export interface Report {
   readonly state: ReportState
-  /** Builds the report anew with `yal report`. */
+  /** Builds the report anew with `ya-line report`. */
   build(): Promise<void>
   /** Puts the report shown on the clipboard. */
   copy(): Promise<void>
   /** Saves the report shown where the user chooses. */
   save(labels: SaveLabels): Promise<void>
-  /** Opens the folder of the logs with the desktop's file manager (`yal logs --open`). */
+  /** Opens the folder of the logs with the desktop's file manager (`ya-line logs --open`). */
   openLogs(): Promise<void>
 }
 
@@ -59,7 +59,7 @@ export function reportFor(adapter: Adapter): Report {
 }
 
 /**
- * The Diagnostic report (`docs/report.md`): the text `yal report` prints, which the user reads
+ * The Diagnostic report (`docs/report.md`): the text `ya-line report` prints, which the user reads
  * before anything else can be done with it, then copies or saves, exactly as shown.
  */
 export function createReport(adapter: Adapter): Report {

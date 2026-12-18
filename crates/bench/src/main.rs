@@ -1,8 +1,8 @@
-//! `yal-bench`: starts a Bench, runs a command in it and tears it down.
+//! `ya-line-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! yal-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
-//! yal-bench windows
+//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
+//! ya-line-bench windows
 //! ```
 //!
 //! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
@@ -17,8 +17,8 @@
 //! command's. Without one, the Bench stays up until Enter is pressed at a terminal or the
 //! program is interrupted, so that a person can attach by VNC. An interrupt (SIGINT, SIGTERM or
 //! SIGHUP) is passed on to the command, and the Bench is torn down either way. Exit status 125
-//! means `yal-bench` itself failed: a usage error, a Bench that did not start, or processes left
-//! after teardown.
+//! means `ya-line-bench` itself failed: a usage error, a Bench that did not start, or processes
+//! left after teardown.
 
 use std::io::{BufRead, IsTerminal};
 use std::process::ExitCode;
@@ -29,12 +29,13 @@ use std::time::Duration;
 use bench::{Bench, Fake, Kind, Options};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-const USAGE: &str = "usage: yal-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
+const USAGE: &str =
+    "usage: ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
 [--without FAKE,...] [-- COMMAND ARGS...]
-       yal-bench windows
+       ya-line-bench windows
 fakes: notifications, sni, xembed, opener, http";
 
-/// The exit status for a failure of `yal-bench` itself, as `env` and `timeout` use it.
+/// The exit status for a failure of `ya-line-bench` itself, as `env` and `timeout` use it.
 const FAILED: u8 = 125;
 
 fn main() -> ExitCode {
@@ -42,7 +43,7 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("yal-bench: {message}\n{USAGE}");
+            eprintln!("ya-line-bench: {message}\n{USAGE}");
             ExitCode::from(FAILED)
         }
     }
@@ -149,7 +150,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             match cmd.spawn() {
                 Ok(child) => wait_for_command(child, own_group, &interrupted),
                 Err(e) => {
-                    eprintln!("yal-bench: cannot run {program}: {e}");
+                    eprintln!("ya-line-bench: cannot run {program}: {e}");
                     ExitCode::from(if e.kind() == std::io::ErrorKind::NotFound {
                         127
                     } else {
@@ -166,7 +167,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let teardown = bench.stop().map_err(|e| e.to_string())?;
     if !teardown.left.is_empty() {
         eprintln!(
-            "yal-bench: processes left after teardown: {:?}",
+            "ya-line-bench: processes left after teardown: {:?}",
             teardown.left
         );
         return Ok(ExitCode::from(FAILED));
@@ -240,7 +241,7 @@ fn wait_for_stop(interrupted: &AtomicUsize) {
     }
 }
 
-/// `yal-bench windows`.
+/// `ya-line-bench windows`.
 fn windows() -> Result<ExitCode, String> {
     let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
     let windows = bench::x11::windows(&display).map_err(|e| e.to_string())?;

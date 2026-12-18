@@ -1,12 +1,12 @@
 # The Stand-in
 
-The Stand-in is yal's own Windows test program. It shows a desktop what LINE shows it, so that
-every part of yal can be developed and tested without LINE: in a Bench, on the Managed runtime,
+The Stand-in is ya-line's own Windows test program. It shows a desktop what LINE shows it, so that
+every part of ya-line can be developed and tested without LINE: in a Bench, on the Managed runtime,
 through the same install and start paths LINE takes. Tests drive it through a control interface.
 It carries no LINE name, artwork or behaviour beyond those desktop-visible shapes; its icons are
 plain shapes drawn at run time.
 
-Its App profile is `crates/yal/src/profile/stand-in.toml` (format: `docs/app-profile.md`).
+Its App profile is `crates/ya-line/src/profile/stand-in.toml` (format: `docs/app-profile.md`).
 
 ## Building
 
@@ -16,27 +16,27 @@ scripts/build-stand-in
 
 builds it from source inside the build container (`scripts/build-container` makes that image the
 first time, and again when the Dockerfile or the certificate authority below changes). Behind an
-intercepting proxy, set `YAL_BUILD_EXTRA_CA` to the proxy's certificate authority (a PEM file): the
-image trusts it, and so does the build's download of crates. `scripts/build-stand-in --here` builds
-with this machine's Rust, which needs the `x86_64-pc-windows-gnu` target and MinGW-w64 (`rustup
-target add x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64`); `scripts/check` does that. Either way
-the results land in `target/stand-in/`:
+intercepting proxy, set `YA_LINE_BUILD_EXTRA_CA` to the proxy's certificate authority (a PEM file):
+the image trusts it, and so does the build's download of crates. `scripts/build-stand-in --here`
+builds with this machine's Rust, which needs the `x86_64-pc-windows-gnu` target and MinGW-w64
+(`rustup target add x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64`); `scripts/check` does that.
+Either way the results land in `target/stand-in/`:
 
 | File | What it is |
 |---|---|
 | `stand-in-setup.exe` | The installer. It carries the other two programs, and installs the main program a second time as the viewer. |
 | `stand-in.exe` | The main program. With `--fonts FILE` it writes what it sees of the fonts to FILE, as the three font commands below answer, and ends without a window or the single-instance check, so that a test can ask outside a Session. |
 | `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. With `--helper PIPE` it is the main program's helper instead: it connects to that pipe, trying for ten seconds, and waits for one byte from it. |
-| `stand-in-viewer.exe` | Installed only: the main program under another name, which started by that name is the viewer, a program of its own as LINE's media plug-in is (ticket 52). It writes to `%LOCALAPPDATA%\YalStandIn\viewer` whether it could load `msvcp140_2`, as `msvcp140_2=loaded` or `msvcp140_2=missing`, then shows one window, 602 by 762 like LINE's photo viewer, a popup with a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable; it ends when that window closes. The Stand-in's App profile has Wine load no copy of `msvcp140_2` for it alone. |
+| `stand-in-viewer.exe` | Installed only: the main program under another name, which started by that name is the viewer, a program of its own as LINE's media plug-in is (ticket 52). It writes to `%LOCALAPPDATA%\YaLineStandIn\viewer` whether it could load `msvcp140_2`, as `msvcp140_2=loaded` or `msvcp140_2=missing`, then shows one window, 602 by 762 like LINE's photo viewer, a popup with a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable; it ends when that window closes. The Stand-in's App profile has Wine load no copy of `msvcp140_2` for it alone. |
 
-The sources are the Rust workspace `standin/`, separate from yal's because it builds for Windows:
-`common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
+The sources are the Rust workspace `standin/`, separate from ya-line's because it builds for
+Windows: `common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
 
 ## Installing
 
 `stand-in-setup.exe /S` installs without asking, as an unattended install needs; without `/S` it
-asks first. It writes both programs and the viewer to `%LOCALAPPDATA%\YalStandIn\bin`, records the install under
-`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn`
+asks first. It writes both programs and the viewer to `%LOCALAPPDATA%\YaLineStandIn\bin`, records the install under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\YaLineStandIn`
 (`DisplayName`, `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`), and saves a
 shortcut to the launcher in the Start menu (`Programs\Stand-in\Stand-in.lnk`) and one on the
 desktop, the way installers do: a shell link object saved to a file. Under Wine, saving a link
@@ -47,7 +47,7 @@ was built without its programs, 5 a shortcut could not be made, 6 it was started
 drive, such as Wine's `\\?\unix\` name for a file outside the Prefix's drives, which LINE's
 installer does not run from either (it ends with 2).
 
-With `YAL_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the installer waits that
+With `YA_LINE_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the installer waits that
 long before it writes anything, so that a test can act while it runs: without it, an install takes
 well under a second, and a test that looks for the installer's process every so often can miss it.
 
@@ -58,7 +58,7 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
 
 ## What it shows
 
-- **A main window** with a text field, a link (`https://example.com/yal-stand-in`) that opens
+- **A main window** with a text field, a link (`https://example.com/ya-line-stand-in`) that opens
   through the shell, and a button that opens the file dialog; the chosen file's path appears
   under it. Closing the window hides the Stand-in to its tray icon.
 - **One instance.** Starting it again while it runs (through the launcher or directly) makes the
@@ -70,9 +70,9 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
   pipe runs the launcher's file, `NtQueryInformationProcess` with `ProcessImageFileMapping`
   (information class 44), as LINE asks of its updater and its call plug-in before it trusts them
   (ticket 40), and asks again of another file, its own, which the answer must tell apart. Wine
-  11.21 does not answer that question, and yal's overlay of the pinned Runtime does
+  11.21 does not answer that question, and ya-line's overlay of the pinned Runtime does
   (`docs/runtime.md`, ADR 0009). What came of it is `helper` in the state, and is written to
-  `%LOCALAPPDATA%\YalStandIn\helper`, which a start removes first, for a run that reads files.
+  `%LOCALAPPDATA%\YaLineStandIn\helper`, which a start removes first, for a run that reads files.
 - **A second top-level window** on request, closed by its close button.
 - **Popups**: borderless windows at the bottom right of the work area, stacked upwards in the lowest
   free place, so one never covers another, on top, never activated, owned by nothing. Clicking one
@@ -103,23 +103,22 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
   and at the end of a Windows session (`WM_ENDSESSION`), removing its tray icon each time. Told to
   (`end-session refuse`), it refuses the end of a session instead, as a program with unsaved work
   does.
-- Started with `YAL_STANDIN_START_HIDDEN=1` in its environment, it shows only its tray icon, as an
-  application started on login does; its main window comes when it is shown.
-- Started with `YAL_STANDIN_TRAY=double-click`, only a double click on its tray icon shows the main
-  window, as LINE's does; a single click is counted and does nothing else. A double click counts
-  in `tray_double_clicks` whatever the mode.
+- Started with `YA_LINE_STANDIN_START_HIDDEN=1` in its environment, it shows only its tray icon, as
+  an application started on login does; its main window comes when it is shown.
+- Started with `YA_LINE_STANDIN_TRAY=double-click`, only a double click on its tray icon shows the
+  main window, as LINE's does; a single click is counted and does nothing else. A double click
+  counts in `tray_double_clicks` whatever the mode.
 
 ## The control interface
 
 A TCP server on `127.0.0.1`, which Wine opens on the Host's loopback interface. Its port is
-`YAL_STANDIN_CONTROL_PORT` when that variable is set, else one the system chooses; either way the
-port is written to `%LOCALAPPDATA%\YalStandIn\control.port`. Send one command per line: its name,
-then, after one space, its argument, spaces included. Each gets one line back, a JSON object with
-`"ok":true` and the command's values, or `"ok":false` and an `error`. Commands are carried out on
-the window thread, in order, and answer once what they asked for has happened; one that cannot get
-there within twenty seconds answers with an error. The queue between the server and the window
-thread carries no pointers, so another program that posts its message only wakes the window
-thread.
+`YA_LINE_STANDIN_CONTROL_PORT` when that variable is set, else one the system chooses; either way
+the port is written to `%LOCALAPPDATA%\YaLineStandIn\control.port`. Send one command per line: its
+name, then, after one space, its argument, spaces included. Each gets one line back, a JSON object
+with `"ok":true` and the command's values, or `"ok":false` and an `error`. Commands are carried out
+on the window thread, in order, and answer once what they asked for has happened; one that cannot
+get there within twenty seconds answers with an error. The queue between the server and the window
+thread carries no pointers, so another program that posts its message only wakes the window thread.
 
 | Command | Does | Answers with |
 |---|---|---|

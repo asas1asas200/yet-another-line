@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Builds the overlays yal puts on the Runtimes it patches (ADR 0009, docs/runtime.md). For each
+# Builds the overlays ya-line puts on the Runtimes it patches (ADR 0009, docs/runtime.md). For each
 # Runtime of the manifest that names an overlay: Wine's ntdll.so from that Wine release's source,
 # with that release's patches in packaging/runtime/patches/<release>/, in a container with the
 # oldest supported
 # distribution's C library (packaging/runtime/overlay.Dockerfile), stripped, into OUT/<id>/ at the
-# path the manifest names, the layout YAL_RUNTIME_OVERLAY and the AppImage's
-# usr/share/yal/runtime-overlay have. An overlay whose files in OUT are already the ones the
+# path the manifest names, the layout YA_LINE_RUNTIME_OVERLAY and the AppImage's
+# usr/share/ya-line/runtime-overlay have. An overlay whose files in OUT are already the ones the
 # manifest pins is kept. What was built is checked against the manifest: a file that is not the one
 # it pins fails the build. Each file is printed as the manifest names it, `path= sha256= size=`, so
 # that a new overlay's entry is written from what this prints.
 #
 #   scripts/build-runtime-overlay [OUT]    OUT is target/runtime-overlay unless named
 #
-# The source comes from YAL_TEST_ASSETS, else test-assets in Cargo's target directory, where
+# The source comes from YA_LINE_TEST_ASSETS, else test-assets in Cargo's target directory, where
 # scripts/fetch-test-assets puts it. Docker is all the Host needs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-IMAGE=yal-runtime-overlay:22.04
+IMAGE=ya-line-runtime-overlay:22.04
 
 if [ "${1:-}" = --here ]; then
     # Inside the container: the source at /assets, the checkout at /src, the overlay to /out.
@@ -57,7 +57,7 @@ fi
 
 ROOT=$PWD
 OUT=$(realpath -m "${1:-target/runtime-overlay}")
-ASSETS=${YAL_TEST_ASSETS:-${CARGO_TARGET_DIR:-$ROOT/target}/test-assets}
+ASSETS=${YA_LINE_TEST_ASSETS:-${CARGO_TARGET_DIR:-$ROOT/target}/test-assets}
 # One line for each Runtime with an overlay, `runtime ID WINE SOURCE SHA256`, and one for each file
 # of its overlay, `file ID PATH SHA256 SIZE`, from the manifest's `key = value` lines.
 listing=$(awk '
@@ -80,7 +80,7 @@ listing=$(awk '
         else if (key == "overlay_source") src = value
         else if (key == "overlay_source_sha256") sum = value
     }
-    END { flush() }' crates/yal/src/runtime/manifest.toml)
+    END { flush() }' crates/ya-line/src/runtime/manifest.toml)
 
 # Whether every file the manifest pins for ID is in DIR as it pins it.
 pinned_files_there() {
@@ -107,10 +107,11 @@ while read -r kind id wine source sum; do
         exit 1
     fi
     recipe=$(sha256sum packaging/runtime/overlay.Dockerfile | cut -d' ' -f1)
-    have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" 2>/dev/null ||
+    have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" \
+        2>/dev/null ||
         true)
     if [ "$have" != "$recipe" ]; then
-        docker build -q --label "yal.recipe=$recipe" -t "$IMAGE" \
+        docker build -q --label "ya-line.recipe=$recipe" -t "$IMAGE" \
             -f packaging/runtime/overlay.Dockerfile packaging/runtime >/dev/null
     fi
     rm -rf "$dir"

@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
-# Builds `yal-build:22.04`, the container release builds run in: Ubuntu 22.04, so whatever is built
-# there needs nothing newer than its glibc 2.35. The base image is Ubuntu's own `ubuntu:22.04`;
-# when the registry refuses the pull (registries limit anonymous pulls), it is made here with
-# debootstrap and imported instead, which needs root. The build tools are added with Docker's
-# classic builder.
+# Builds `ya-line-build:22.04`, the container release builds run in: Ubuntu 22.04, so whatever is
+# built there needs nothing newer than its glibc 2.35. The base image is Ubuntu's own
+# `ubuntu:22.04`; when the registry refuses the pull (registries limit anonymous pulls), it is made
+# here with debootstrap and imported instead, which needs root. The build tools are added with
+# Docker's classic builder.
 #
 #   scripts/build-container             builds the image
 #   scripts/build-container --if-stale  builds it only when it is missing or was made from another
 #                                       Dockerfile or another extra certificate authority
 #
-# Behind an intercepting proxy, set YAL_BUILD_EXTRA_CA to a PEM file of the certificate authority
-# the build must trust as well, for the image's own downloads and for every build made in it; the
-# usual proxy variables are passed on to the build.
+# Behind an intercepting proxy, set YA_LINE_BUILD_EXTRA_CA to a PEM file of the certificate
+# authority the build must trust as well, for the image's own downloads and for every build made in
+# it; the usual proxy variables are passed on to the build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BASE=yal-base:22.04
-IMAGE=yal-build:22.04
+BASE=ya-line-base:22.04
+IMAGE=ya-line-build:22.04
 MIRROR=${UBUNTU_MIRROR:-http://archive.ubuntu.com/ubuntu}
 
 # What the image is made from. Its label tells an image made from something else.
 recipe=$(
     {
         cat container/Dockerfile
-        if [ -n "${YAL_BUILD_EXTRA_CA:-}" ]; then cat "$YAL_BUILD_EXTRA_CA"; fi
+        if [ -n "${YA_LINE_BUILD_EXTRA_CA:-}" ]; then cat "$YA_LINE_BUILD_EXTRA_CA"; fi
     } | sha256sum | cut -d' ' -f1
 )
 if [ "${1:-}" = "--if-stale" ]; then
-    have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" \
+    have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" \
         2>/dev/null || true)
     if [ "$have" = "$recipe" ]; then
         exit 0
@@ -58,8 +58,8 @@ fi
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 cp container/Dockerfile "$context/"
-if [ -n "${YAL_BUILD_EXTRA_CA:-}" ]; then
-    cp "$YAL_BUILD_EXTRA_CA" "$context/extra-ca.crt"
+if [ -n "${YA_LINE_BUILD_EXTRA_CA:-}" ]; then
+    cp "$YA_LINE_BUILD_EXTRA_CA" "$context/extra-ca.crt"
 else
     : >"$context/extra-ca.crt"
 fi
@@ -69,6 +69,6 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
         args+=(--build-arg "$var")
     fi
 done
-DOCKER_BUILDKIT=0 docker build --network host "${args[@]}" --label "yal.recipe=$recipe" \
+DOCKER_BUILDKIT=0 docker build --network host "${args[@]}" --label "ya-line.recipe=$recipe" \
     -t "$IMAGE" "$context"
 echo "Built $IMAGE"

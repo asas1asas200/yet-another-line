@@ -3,8 +3,8 @@
 An App profile is the data that describes the Windows application an Environment hosts. Two
 profiles ship: LINE's (ticket 13) and the Stand-in's (`docs/stand-in.md`). Everything above a
 profile is profile-agnostic, so a test that passes with the Stand-in has exercised the code LINE
-uses. Profiles are built into yal from `crates/yal/src/profile/<id>.toml`; the code that reads
-them is `crates/yal/src/profile/mod.rs`.
+uses. Profiles are built into ya-line from `crates/ya-line/src/profile/<id>.toml`; the code that
+reads them is `crates/ya-line/src/profile/mod.rs`.
 
 Which profile an Environment uses is configuration: `environment.<name>.profile`, for v1's one
 Environment `environment.default.profile`.
@@ -23,8 +23,8 @@ table may be written as `[name]` or inline.
 |---|---|
 | `schema` | The format's version, `1`. |
 | `id` | The identifier configuration names the profile by: lowercase letters, digits and dashes. |
-| `name` | The application's name, as yal shows it. |
-| `installer.url` | Where the installer is downloaded from, `https://` only. Downloads honour `YAL_DOWNLOAD_MIRROR` like every other download; how the download is made and kept is in `docs/provisioning.md`. |
+| `name` | The application's name, as ya-line shows it. |
+| `installer.url` | Where the installer is downloaded from, `https://` only. Downloads honour `YA_LINE_DOWNLOAD_MIRROR` like every other download; how the download is made and kept is in `docs/provisioning.md`. |
 | `installer.redirect_hosts` | Hosts a download may be redirected to besides the address's own; a redirect anywhere else is refused. Empty for none. |
 | `installer.arguments` | The installer's arguments for an unattended install. |
 | `installer.timeout_seconds` | How long the install may take before it is counted as failed. |
@@ -115,8 +115,8 @@ the square around what shows of the icon, a pixel that does not show at all bein
 
 ## Adding or changing a profile
 
-Put the file in `crates/yal/src/profile/`, add it to `BUILT_IN` and `IDS` in `mod.rs`, and give
+Put the file in `crates/ya-line/src/profile/`, add it to `BUILT_IN` and `IDS` in `mod.rs`, and give
 each value the observation that supports it: a test that exercises it, or, for LINE, a note that
-marks it confirmed or unconfirmed. For the Stand-in, `crates/yal/tests/stand_in.rs` exercises the
-entry point, the process images, the activation method, the version probe and the window and tray
-rules, and `crates/yal/tests/provision.rs` the installer's fields.
+marks it confirmed or unconfirmed. For the Stand-in, `crates/ya-line/tests/stand_in.rs` exercises
+the entry point, the process images, the activation method, the version probe and the window and
+tray rules, and `crates/ya-line/tests/provision.rs` the installer's fields.

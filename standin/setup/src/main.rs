@@ -1,4 +1,4 @@
-//! `stand-in-setup.exe`: installs the Stand-in into `%LOCALAPPDATA%\YalStandIn\bin`, records it
+//! `stand-in-setup.exe`: installs the Stand-in into `%LOCALAPPDATA%\YaLineStandIn\bin`, records it
 //! in the registry and puts shortcuts in the Start menu and on the desktop, as LINE's installer
 //! does for LINE. `/S` installs without asking, as an unattended install needs; without it, the
 //! installer asks first. Exit status: 0 installed, 1 cancelled, 2 a file could not be written,
@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{IDOK, MB_OKCANCEL, MessageBoxW
 
 /// Set to a number of seconds, at most [`MAX_HOLD`], the installer waits that long before it
 /// writes anything, so that a test can act while it runs (`docs/stand-in.md`).
-const HOLD_VAR: &str = "YAL_STANDIN_SETUP_HOLD";
+const HOLD_VAR: &str = "YA_LINE_STANDIN_SETUP_HOLD";
 const MAX_HOLD: u64 = 60;
 
 const MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in.exe"));
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     }
     // LINE's installer ends at once, with exit status 2, when it is started by a path on no
     // drive, the `\\?\unix\` path Wine gives a file outside the Prefix's drives; the Stand-in's
-    // ends too, so that yal's tests see an installer given such a path (D209).
+    // ends too, so that ya-line's tests see an installer given such a path (D209).
     if !std::env::current_exe().is_ok_and(|exe| on_a_drive(&exe)) {
         return ExitCode::from(6);
     }
@@ -67,7 +67,7 @@ fn main() -> ExitCode {
     };
     let recorded = key.set_string("DisplayName", "Stand-in")
         && key.set_string(VERSION_VALUE, VERSION)
-        && key.set_string("Publisher", "yal")
+        && key.set_string("Publisher", "ya-line")
         && key.set_string("InstallLocation", &dir.display().to_string())
         && key.set_string("DisplayIcon", &dir.join(MAIN_EXE).display().to_string())
         && key.set_dword("NoModify", 1)
@@ -101,7 +101,7 @@ fn write_with_retries(path: &std::path::Path, bytes: &[u8]) -> bool {
 }
 
 fn confirm() -> bool {
-    let text = wide("Install the Stand-in, yal's test program?");
+    let text = wide("Install the Stand-in, ya-line's test program?");
     let title = wide("Stand-in setup");
     // SAFETY: both strings are terminated UTF-16; no owner window.
     let answer = unsafe {

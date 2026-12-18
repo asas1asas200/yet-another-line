@@ -1,15 +1,15 @@
-# yal's build container: Ubuntu 22.04 (glibc 2.35, the oldest C library yal supports) with Rust,
-# the musl and Windows targets, MinGW for the Windows-side programs, and what the AppImage is
-# built with: WebKitGTK, Node.js, and pinned AppImage tools. scripts/build-container makes the
-# base image and builds this one.
-FROM yal-base:22.04
+# ya-line's build container: Ubuntu 22.04 (glibc 2.35, the oldest C library ya-line supports) with
+# Rust, the musl and Windows targets, MinGW for the Windows-side programs, and what the AppImage is
+# built with: WebKitGTK, Node.js, and pinned AppImage tools. scripts/build-container makes the base
+# image and builds this one.
+FROM ya-line-base:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 # A certificate authority to trust as well, for networks with an intercepting proxy; empty
 # otherwise.
 COPY extra-ca.crt /usr/local/share/ca-certificates/extra-ca.crt
-# In order: building (Rust's C toolchain, musl for the static yal, MinGW for Windows programs);
+# In order: building (Rust's C toolchain, musl for the static ya-line, MinGW for Windows programs);
 # the Launcher window's libraries, whose copies the AppImage carries; what the GTK plugin of
 # linuxdeploy runs and asks pkg-config about.
 RUN apt-get update \

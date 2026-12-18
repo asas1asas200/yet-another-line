@@ -2,10 +2,11 @@
 
 A Session is the application running in an Environment. Its processes are Wine's processes whose
 environment names the Environment's Prefix in `WINEPREFIX`, exactly, and that Provisioning did not
-start. Its Supervisor is a `yal` process that starts the application, watches it, answers the
-commands that control it and writes its log. The code is `crates/yal/src/session.rs` (windows,
-starting, showing, stopping), `crates/yal/src/procs.rs` (membership),
-`crates/yal/src/supervisor.rs` (the Supervisor) and `crates/yal/src/control.rs` (the commands).
+start. Its Supervisor is a `ya-line` process that starts the application, watches it, answers the
+commands that control it and writes its log. The code is `crates/ya-line/src/session.rs` (windows,
+starting, showing, stopping), `crates/ya-line/src/procs.rs` (membership),
+`crates/ya-line/src/supervisor.rs` (the Supervisor) and `crates/ya-line/src/control.rs` (the
+commands).
 
 ## Membership
 
@@ -14,16 +15,16 @@ A process belongs to the Session when all three hold:
 - its environment has `WINEPREFIX` equal to the Prefix's path, byte for byte (a Prefix whose path
   merely begins the same way is another Prefix);
 - it runs one of Wine's own executables: a loader (`wine`, `wine64`, `wine-preloader` and the
-  like) or a wine server. A shell where a person exported `WINEPREFIX`, yal itself, and Host
+  like) or a wine server. A shell where a person exported `WINEPREFIX`, ya-line itself, and Host
   programs the application started, such as the browser a link opened, are not the Session's:
   they are neither counted nor ended;
-- it does not carry `YAL_PROVISIONING`, which every Wine process Provisioning starts gets. What
+- it does not carry `YA_LINE_PROVISIONING`, which every Wine process Provisioning starts gets. What
   Provisioning runs, and what an interrupted run of it left, is never taken for a Session.
 
 ## The commands
 
 ```bash
-yal start
+ya-line start
 ```
 
 Provisions the Environment unless the application runs (`docs/provisioning.md`), starts a
@@ -33,19 +34,19 @@ main window comes within `session.start_timeout` seconds (120 unless set), the S
 nothing of it is left running, and the command fails with `session/no-window`; when stopping it
 fails too, the command fails with `session/stop-failed` and the Supervisor goes on looking after
 what is left. An application that ends before it shows a window fails it with
-`session/exited-early`. A `yal start` while the application runs starts nothing and asks it to show
-its window (`event=shown`). `yal start --hidden`, which start on login runs (`docs/desktop.md`),
-brings no window into view and closes the application's main windows once the start is answered,
-as their close buttons would (`event=hide start=hidden windows=N` in the session log); while the
-application runs it starts nothing and shows nothing. A start that asks for the window, made while
-a hidden one is under way, makes it show the window instead. The Supervisor starts the application only while no Provisioning and no
-reset holds the Environment's Provisioning lock, which it holds itself for the moment the
-application starts: one that came between the start's Provisioning and the Supervisor fails the
-start with `session/environment-busy`, and one that comes after finds the application running
-(`docs/reset.md`).
+`session/exited-early`. A `ya-line start` while the application runs starts nothing and asks it to
+show its window (`event=shown`). `ya-line start --hidden`, which start on login runs
+(`docs/desktop.md`), brings no window into view and closes the application's main windows once the
+start is answered, as their close buttons would (`event=hide start=hidden windows=N` in the session
+log); while the application runs it starts nothing and shows nothing. A start that asks for the
+window, made while a hidden one is under way, makes it show the window instead. The Supervisor
+starts the application only while no Provisioning and no reset holds the Environment's Provisioning
+lock, which it holds itself for the moment the application starts: one that came between the start's
+Provisioning and the Supervisor fails the start with `session/environment-busy`, and one that comes
+after finds the application running (`docs/reset.md`).
 
 ```bash
-yal show
+ya-line show
 ```
 
 Asks the running application to show its window, the way its App profile says: for the Stand-in
@@ -55,7 +56,7 @@ window. It answers with the `status` record and `event=shown` once a main window
 Session runs.
 
 ```bash
-yal stop
+ya-line stop
 ```
 
 Ends the Session by the gentlest level that works, each with a time limit, and says which was
@@ -69,34 +70,34 @@ nothing ran):
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
 
-A stop that ends the Session also ends a `yal start` or `yal show` still waiting for the
+A stop that ends the Session also ends a `ya-line start` or `ya-line show` still waiting for the
 application's window: each fails with `session/stopped`, and nothing starts the application again.
 `end-session` is skipped when no wine server runs or the selected Runtime has no `wine`, and
 `wineserver` when no wine server runs. What remains after `force` is reported as
 `session/stop-failed`. A process is signalled only while it is still the Session's, through a
 process file descriptor, so a process id the system gave to another program meanwhile is never
 signalled. The Supervisor ends with the Session, and answers only after it has let go of the
-Environment, so a command run after `yal stop` returns never meets it.
+Environment, so a command run after `ya-line stop` returns never meets it.
 
-`yal status` reports the Session (below). A Session that runs without a Supervisor, because its
-Supervisor was killed, is adopted by the next `yal start`, `yal show` or `yal status`: a new
-Supervisor takes it over, and the application is not started again.
+`ya-line status` reports the Session (below). A Session that runs without a Supervisor, because its
+Supervisor was killed, is adopted by the next `ya-line start`, `ya-line show` or `ya-line status`: a
+new Supervisor takes it over, and the application is not started again.
 
-`yal provision` does not change an Environment while its application runs: it fails with
-`provision/prefix-busy` at once. While a Provisioning runs, `yal status` reports
-`state=provisioning`, and a `yal start` waits for it to end.
+`ya-line provision` does not change an Environment while its application runs: it fails with
+`provision/prefix-busy` at once. While a Provisioning runs, `ya-line status` reports
+`state=provisioning`, and a `ya-line start` waits for it to end.
 
 ## The Supervisor
 
 One Supervisor per Environment, enforced by locks that the live process holds:
-`<runtime>/<environment>.lock`, beside its socket, where `<runtime>` is `$XDG_RUNTIME_DIR/yal`, or
-`$XDG_STATE_HOME/yal/run` without `XDG_RUNTIME_DIR` (`<root>/run` under `YAL_ROOT`); and
+`<runtime>/<environment>.lock`, beside its socket, where `<runtime>` is `$XDG_RUNTIME_DIR/ya-line`,
+or `$XDG_STATE_HOME/ya-line/run` without `XDG_RUNTIME_DIR` (`<root>/run` under `YA_LINE_ROOT`); and
 `.supervisor.lock` in the Environment's directory, so that a command run with another runtime
 directory still finds the Environment supervised. A second Supervisor finds a lock taken, reports
 `supervisor state=elsewhere` and ends. A Supervisor that cannot read the configuration or the
 Runtime it needs ends before it opens its socket, so that no client waits on it.
 
-It runs from the copy of `yal` in the data directory (`<data>/bin/yal`, ADR 0003), without
+It runs from the copy of `ya-line` in the data directory (`<data>/bin/ya-line`, ADR 0003), without
 standard streams, in the root directory, and in a process group of its own, so it outlives the
 command, the terminal and the Launcher window that started it, and keeps no directory busy. The
 application starts in its entry point's directory, as a Windows shortcut would start it. The
@@ -133,8 +134,8 @@ the wine server long before the files show it; and from the files again as the S
 the wine server has written them out. A start is answered once that read is done, so that its
 status and the next tell the version the Session runs; the start's time limit stops counting when
 its first main window shows. The read runs on a thread of its own, at most ten seconds, marked as
-yal's own like Provisioning's programs, so that it is never a member of the Session. Each change of
-the version is noted in the session log with what the Compatibility list in use says of the new
+ya-line's own like Provisioning's programs, so that it is never a member of the Session. Each change
+of the version is noted in the session log with what the Compatibility list in use says of the new
 one (`event=version read=start|end version=... previous=... compatibility=... advisory=...`), and
 the status the Supervisor publishes carries the version it read last; a read that failed is noted
 too (`event=version read=start failed=...`), without a path.
@@ -162,39 +163,39 @@ the icon could show nowhere, and the selection held would only keep a panel's tr
 it holds the selection, it keeps it until it ends or a tray takes it; a tray that takes it gets
 the icon.
 
-The item's title is the application's name and its id `yal-<profile>`, the same in every Session;
-its picture is the icon's, the one part of the application's windows yal reads (ADR 0006), and the
-App profile's tray rules tell what it shows (below). Activating it hides the application when a main
-window is shown, by asking each main window to close, as its close button does, which an application
-that lives in the tray takes as hiding there; otherwise it shows the application as `yal show` does.
-A window in a modal state ignores the request, as it ignores its close button, and stays shown. A
-main window on a workspace that is not shown counts as shown. Its menu offers three entries, in the
-Launcher window's language (`general.language`, or the Host's from `LC_ALL`, `LC_MESSAGES`, `LANG`
-and `LANGUAGE` for `system`): Show, as `yal show`; Open yal, which runs the AppImage yal was last
-started from (`docs/appimage.md`) to open the Launcher window, and does nothing but say so in the
-session log when no AppImage is known; and Quit, which ends the Session as `yal stop` does. The item
-registers again with a StatusNotifierItem watcher that starts again, as a panel that restarts brings
-one, and goes with the Session: the Supervisor stops the bridge as it ends, before it answers the
-stop.
+The item's title is the application's name and its id `ya-line-<profile>`, the same in every
+Session; its picture is the icon's, the one part of the application's windows ya-line reads (ADR
+0006), and the App profile's tray rules tell what it shows (below). Activating it hides the
+application when a main window is shown, by asking each main window to close, as its close button
+does, which an application that lives in the tray takes as hiding there; otherwise it shows the
+application as `ya-line show` does. A window in a modal state ignores the request, as it ignores its
+close button, and stays shown. A main window on a workspace that is not shown counts as shown. Its
+menu offers three entries, in the Launcher window's language (`general.language`, or the Host's from
+`LC_ALL`, `LC_MESSAGES`, `LANG` and `LANGUAGE` for `system`): Show, as `ya-line show`; Open ya-line,
+which runs the AppImage ya-line was last started from (`docs/appimage.md`) to open the Launcher
+window, and does nothing but say so in the session log when no AppImage is known; and Quit, which
+ends the Session as `ya-line stop` does. The item registers again with a StatusNotifierItem watcher
+that starts again, as a panel that restarts brings one, and goes with the Session: the Supervisor
+stops the bridge as it ends, before it answers the stop.
 
 On a desktop with no tray at all, neither an XEmbed tray nor a StatusNotifierItem host, Wine docks
 the application's icon nowhere, and an application that a double click on its icon shows, as LINE,
 could not be shown again once hidden. So a show request that finds no tray holding the selection,
-whether from `yal show`, the Launcher window's Show or a second start, has the bridge keep the icon
-from then on: it takes the selection as it does for a host, Wine docks the icon with it, and the
-double click waits until the bridge has read the icon's picture, within the show's time. Nothing
+whether from `ya-line show`, the Launcher window's Show or a second start, has the bridge keep the
+icon from then on: it takes the selection as it does for a host, Wine docks the icon with it, and
+the double click waits until the bridge has read the icon's picture, within the show's time. Nothing
 shows of it, and `tray` stays `none`; but the icon is observed from then on, and `unread` follows it
 (ADR 0007).
 
 The session log holds what the tray did: `event=tray` with `bridge=started`, `off` or `failed`
 (and why), or `bridge=keep` when a show had it keep the icon; with `note`, what the bridge did, in Structural signals only (window and process ids);
 with `action=activate`, `show`, `open` or `quit` as the item is used; and `event=hide` when the
-application's windows are asked to close. `yal status` says where the icon shows (`tray`,
+application's windows are asked to close. `ya-line status` says where the icon shows (`tray`,
 `docs/records.md`), and so does Doctor (`host/tray`).
 
 While the bridge holds the icon, the App profile's tray rules read each new picture of it, in the
 Supervisor's process, and tell its state (`docs/app-profile.md`): the Unread indicator, which
-`yal status` reports as `unread` within a second of the picture's change. While the state is one
+`ya-line status` reports as `unread` within a second of the picture's change. While the state is one
 the rules say is unread, the item asks the StatusNotifierItem host for attention (its status is
 `NeedsAttention`, and `Active` otherwise; the host is told of each change). Where the bridge does
 not hold the icon, as while an XEmbed tray of the Host's holds it or the icon asks to be hidden,
@@ -207,26 +208,26 @@ it is written anywhere, and the session log's status records leave `unread` out.
 
 The `notifications.mode` setting says how new messages announce themselves; the Supervisor reads
 it as it starts. With `popups`, the default, the application's own Popups show as it shows them,
-and yal sends nothing. With `native` and `both`, the Supervisor watches the windows the X display
-maps at its top level and tells the application's Popups apart by the App profile's window rules,
-by Structural signals only (whether a window bypasses the window manager, whether it belongs to
-another, and its size). Something arrives when a Popup maps or when the Unread indicator turns
-from no to yes; the first arrival of a burst, which lasts while arrivals come less than ten
-seconds apart, sends one Native notification through the Host's notification service
+and ya-line sends nothing. With `native` and `both`, the Supervisor watches the windows the X
+display maps at its top level and tells the application's Popups apart by the App profile's window
+rules, by Structural signals only (whether a window bypasses the window manager, whether it belongs
+to another, and its size). Something arrives when a Popup maps or when the Unread indicator turns
+from no to yes; the first arrival of a burst, which lasts while arrivals come less than ten seconds
+apart, sends one Native notification through the Host's notification service
 (`org.freedesktop.Notifications`): the application's name, one fixed sentence in the Launcher
-window's language that says only that something arrived (ADR 0006), and yal's icon. Clicking it
-shows the application as `yal show` does; a click the notification service reports for another
-program's notification, or from another sender, shows nothing. With `native`, each Popup is
-unmapped the moment it maps, with every window it owns, and stays so when the application moves it
-or shows it again: a Popup is override-redirect, so nothing comes between its map and the screen,
-and the application goes on counting it open and closes it as it would. The Popups are hidden only
-while Native notifications can go in their place: while a notification service serves the session
-bus, which a thread of the Supervisor's asks every two seconds, and no notification failed since
-it came. When one fails, the Popups hidden and still open show again, and the next ones are not
-hidden; a Popup watch that ended, as when its display failed, or that could not start, is started
-again every five seconds until it runs. The Popup watch runs in every mode while the Shadow windows
-are hidden (the default), and on sway while the Compositor rules are on, which keep the
-application's override-redirect windows from the keyboard's focus there.
+window's language that says only that something arrived (ADR 0006), and ya-line's icon. Clicking it
+shows the application as `ya-line show` does; a click the notification service reports for another
+program's notification, or from another sender, shows nothing. With `native`, each Popup is unmapped
+the moment it maps, with every window it owns, and stays so when the application moves it or shows
+it again: a Popup is override-redirect, so nothing comes between its map and the screen, and the
+application goes on counting it open and closes it as it would. The Popups are hidden only while
+Native notifications can go in their place: while a notification service serves the session bus,
+which a thread of the Supervisor's asks every two seconds, and no notification failed since it came.
+When one fails, the Popups hidden and still open show again, and the next ones are not hidden; a
+Popup watch that ended, as when its display failed, or that could not start, is started again every
+five seconds until it runs. The Popup watch runs in every mode while the Shadow windows are hidden
+(the default), and on sway while the Compositor rules are on, which keep the application's
+override-redirect windows from the keyboard's focus there.
 
 The session log notes the mode and the service as the Supervisor starts (`event=notifications
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
@@ -234,38 +235,38 @@ watch that could not start, once until it starts again (`event=popups watch=fail
 `watch=started`), or that ended (`watch=ended`), and each click on a notification
 (`event=notification action=show`); not the notifications sent, nor one that failed, and its status
 records leave out the counts of Popups and Shadow windows, so that it does not keep when messages
-arrived. `yal status` says whether a notification service serves the session bus (`notifications`),
-and Doctor warns when none does while the setting asks for Native notifications, and skips the
-check otherwise (`host/notifications`).
+arrived. `ya-line status` says whether a notification service serves the session bus
+(`notifications`), and Doctor warns when none does while the setting asks for Native notifications,
+and skips the check otherwise (`host/notifications`).
 
 ### Compositor rules
 
 The Supervisor tells the compositor of the Host's session as it starts. sway and i3 by the first
 IPC socket that answers, of the one i3 names on the display's root window (`I3_SOCKET_PATH`),
 `SWAYSOCK` and `I3SOCK`, so that a variable another session left behind names nothing; Hyprland by
-`HYPRLAND_INSTANCE_SIGNATURE`, which yal tells apart but gives no command. Any other desktop is
+`HYPRLAND_INSTANCE_SIGNATURE`, which ya-line tells apart but gives no command. Any other desktop is
 none of them.
 
 On sway and i3, unless the `compositor.rules` setting is `false`, the main window a start or a show
-request asks for (`yal start`, `yal show`, the tray's Show, a click on a Native notification) is
-brought into view when the compositor holds it where it does not show it, such as on a workspace
-that is not shown. That window is the first the compositor takes after the request, or that the
-application asks since to be shown, which the compositor marks urgent, and not another of the
-application's windows that was there already; when the application shows none anew after a show
-request, as when its window was shown already where the user does not see it, it is, two seconds
-after the program that asks the application to show itself has ended, the first main window the
-compositor holds. While the user is still on the workspace
-they asked from, the Supervisor asks the compositor to focus the window, which shows its
-workspace; when they have moved to another since, it has the window marked urgent instead, rather
-than take them back. It looks from the request until its time is up (a start's, or a show
-request's thirty seconds), at main windows mapped or not, since i3 does not map a window it opens
-where it is not shown. A window the compositor shows, or keeps in its scratchpad where its user
-put it, is left where it is, and so are an adopted Session's windows until a show request asks for
-one. Whatever the setting, a start and a show request count a main window the compositor holds,
-unmapped, where it does not show it as one the application showed (one it holds on a workspace it
-shows, it maps a moment later, and that is waited for), and activating the application's tray item
-takes a main window the compositor holds where it does not show it for a hidden one, and shows the
-application rather than hide it; one in the scratchpad counts as shown.
+request asks for (`ya-line start`, `ya-line show`, the tray's Show, a click on a Native
+notification) is brought into view when the compositor holds it where it does not show it, such as
+on a workspace that is not shown. That window is the first the compositor takes after the request,
+or that the application asks since to be shown, which the compositor marks urgent, and not another
+of the application's windows that was there already; when the application shows none anew after a
+show request, as when its window was shown already where the user does not see it, it is, two
+seconds after the program that asks the application to show itself has ended, the first main window
+the compositor holds. While the user is still on the workspace they asked from, the Supervisor asks
+the compositor to focus the window, which shows its workspace; when they have moved to another
+since, it has the window marked urgent instead, rather than take them back. It looks from the
+request until its time is up (a start's, or a show request's thirty seconds), at main windows mapped
+or not, since i3 does not map a window it opens where it is not shown. A window the compositor
+shows, or keeps in its scratchpad where its user put it, is left where it is, and so are an adopted
+Session's windows until a show request asks for one. Whatever the setting, a start and a show
+request count a main window the compositor holds, unmapped, where it does not show it as one the
+application showed (one it holds on a workspace it shows, it maps a moment later, and that is waited
+for), and activating the application's tray item takes a main window the compositor holds where it
+does not show it for a hidden one, and shows the application rather than hide it; one in the
+scratchpad counts as shown.
 
 On sway, unless the setting is `false`, the Supervisor also keeps the application's
 override-redirect windows from the keyboard's focus: sway gives such a window the focus as it
@@ -299,8 +300,8 @@ lists as its clients: one minimized and shown then is hidden at once. The sessio
 duty as the Supervisor starts (`event=minimized hide=on|off`), and nothing each time it hides a
 window, so that it does not keep when messages arrived. On other desktops a minimized window is
 left to the window manager, which minimizes it; the window manager's answer alone does not tell
-yal enough there, as GNOME's reports the normal state for a moment as it minimizes a window, by a
-remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21).
+ya-line enough there, as GNOME's reports the normal state for a moment as it minimizes a window, by
+a remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21).
 
 On sway and i3, unless the setting is `false`, the Popup watch also has each managed window of the
 application's that the App profile floats (`float = true`, `docs/app-profile.md`) float at the size
@@ -350,18 +351,18 @@ the application's. The session log notes the duty as the Supervisor starts (`eve
 windows=on|off`). A compositor that hides the frame of a window alone on its workspace lets the
 window cover its output again (`docs/known-issues.md`).
 
-yal never writes a compositor's configuration and adds no rule: what it asks of a compositor is for
-one window of the Session's, and goes with the window. Both take commands (`[id=N] focus`, `[id=N]
-border pixel 1`, `[id=N] fullscreen disable`, and on sway `[id=N] urgent enable`); i3 takes
+ya-line never writes a compositor's configuration and adds no rule: what it asks of a compositor is
+for one window of the Session's, and goes with the window. Both take commands (`[id=N] focus`,
+`[id=N] border pixel 1`, `[id=N] fullscreen disable`, and on sway `[id=N] urgent enable`); i3 takes
 urgency, for which it has no command, as EWMH's `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client
-other than the window's may ask a window manager for. Of the compositor's tree yal reads the kinds
-of its nodes, their ids, windows, urgency, borders and full-screen modes, never a window's title
-(ADR 0006). The session log notes the compositor and the setting as
-the Supervisor starts (`event=compositor kind=sway|i3|hyprland|none rules=on|off`), each window
-brought into view or marked urgent (`event=compositor action=bring` or `action=urgent`, and
-`failed` with why), and a question the compositor did not answer while a look ran
-(`action=query failed=...`). After a question it did not answer, the compositor is asked nothing
-more for ten seconds. No record names a socket's path, which can hold a user's name.
+other than the window's may ask a window manager for. Of the compositor's tree ya-line reads the
+kinds of its nodes, their ids, windows, urgency, borders and full-screen modes, never a window's
+title (ADR 0006). The session log notes the compositor and the setting as the Supervisor starts
+(`event=compositor kind=sway|i3|hyprland|none rules=on|off`), each window brought into view or
+marked urgent (`event=compositor action=bring` or `action=urgent`, and `failed` with why), and a
+question the compositor did not answer while a look ran (`action=query failed=...`). After a
+question it did not answer, the compositor is asked nothing more for ten seconds. No record names a
+socket's path, which can hold a user's name.
 
 The Stand-in's Popups need no rule of the compositor's: Wine makes them override-redirect, so
 neither compositor tiles them, and with the rules on, keys typed into another window while they
@@ -369,7 +370,7 @@ come and go all arrive there, an X window in both kinds and a native Wayland win
 LINE's own Popups are override-redirect, and whether an input method's candidate window needs a
 rule, is not known yet.
 
-Seen with the Stand-in on i3, and not of yal's doing:
+Seen with the Stand-in on i3, and not of ya-line's doing:
 
 - A user who moves to another workspace just as the focus falls to a window of the application's,
   as when the window that had it closes, can be taken back: i3 follows the focus request Wine makes
@@ -431,28 +432,27 @@ dropped events, or every ten seconds while it does not watch them all), and `end
 
 ### Another version's Supervisor
 
-A Supervisor keeps running the `yal` it started from while a newer one replaces the copy in the
+A Supervisor keeps running the `ya-line` it started from while a newer one replaces the copy in the
 data directory (the AppImage's start does, `docs/appimage.md`): a Supervisor is never replaced
-underneath a running Session. Its status names its version (`supervisor.version`), and the `yal`
+underneath a running Session. Its status names its version (`supervisor.version`), and the `ya-line`
 that reports the status says whether it is its own (`supervisor.current`, `docs/records.md`); the
 Launcher window then says so and offers a restart.
 
 ```bash
-yal restart-supervisor
+ya-line restart-supervisor
 ```
 
-Ends the Supervisor that runs, whichever version of `yal` it is, and starts one from this `yal`'s
-copy, which adopts the Session: the application goes on running, its processes untouched. First it
-puts this `yal`'s copy in place and runs it once (`--version`): when no new Supervisor could start,
-as from a full or read-only data directory, it fails with `session/supervisor-failed` and leaves
-the running one be. The Supervisor is found as the process at the other end of its control socket,
-held by a process file descriptor while it still answers there, and ended with SIGTERM, which no
-version of it handles, so it ends at once and leaves its locks and the Session as Adoption
-expects. It prints the new Supervisor's status and
-`supervisor state=restarted previous=VERSION version=VERSION`; with no Session running it starts
-none (`state=ended`). When the Supervisor that takes the Session over is not of this `yal`, as when
-an older AppImage's window adopted it at the same moment, it fails with
-`session/supervisor-failed`.
+Ends the Supervisor that runs, whichever version of `ya-line` it is, and starts one from this
+`ya-line`'s copy, which adopts the Session: the application goes on running, its processes
+untouched. First it puts this `ya-line`'s copy in place and runs it once (`--version`): when no new
+Supervisor could start, as from a full or read-only data directory, it fails with
+`session/supervisor-failed` and leaves the running one be. The Supervisor is found as the process at
+the other end of its control socket, held by a process file descriptor while it still answers there,
+and ended with SIGTERM, which no version of it handles, so it ends at once and leaves its locks and
+the Session as Adoption expects. It prints the new Supervisor's status and `supervisor
+state=restarted previous=VERSION version=VERSION`; with no Session running it starts none
+(`state=ended`). When the Supervisor that takes the Session over is not of this `ya-line`, as when
+an older AppImage's window adopted it at the same moment, it fails with `session/supervisor-failed`.
 
 A start or a stop under way when it is run is cut short with its Supervisor: the start fails,
 though the application runs on under the new Supervisor, and the stop goes on without one. The
@@ -472,25 +472,26 @@ connection, a record of kind `request` with an `action`, and reads records back:
 | `stop` | A `stop` record with `state=trying` as each level begins, and one with `state=done` once the Supervisor has let go of the Environment, or an error. |
 | `open-url` | With `url`, a link the application opened (`docs/handoff.md`): a `handoff` record once the Host's opener has it, or `handoff/refused` for a link that is not a web link, or `handoff/failed`. The session log notes it as `event=handoff`, by its kind only. |
 
-A request it does not understand is answered with `session/bad-request`. `yal status --watch`
+A request it does not understand is answered with `session/bad-request`. `ya-line status --watch`
 follows a subscription while a Supervisor runs, and reads the status itself while none does.
 
 ## The environment of child processes
 
-Every process yal starts, the Supervisor, Wine's programs and Host programs alike, gets an
-environment built in one place (`crates/yal/src/childenv.rs`): the environment yal was launched
-with, plus an explicit list of variables. When something changes yal's environment before yal runs,
-as an AppImage's start-up does, it passes the environment as it was before in
-`YAL_LAUNCH_ENVIRONMENT`: the `NAME=value` entries, each ended by a NUL byte, written as lowercase
-hexadecimal. A long one is split into parts of at most 65536 digits, the first in
-`YAL_LAUNCH_ENVIRONMENT` and the rest in `YAL_LAUNCH_ENVIRONMENT_1`, `YAL_LAUNCH_ENVIRONMENT_2`
-and on, since Linux refuses to start a program with one variable longer than 128 KiB. yal then
-starts from that instead of its own, so nothing added for yal itself reaches its children; the
-variables themselves reach none of them either. A value that cannot be read, or an empty one,
-counts as not set. Nor does any child get a file descriptor yal inherited beyond its standard
-streams: yal marks each to close when it starts a program (`docs/appimage.md`).
+Every process ya-line starts, the Supervisor, Wine's programs and Host programs alike, gets an
+environment built in one place (`crates/ya-line/src/childenv.rs`): the environment ya-line was
+launched with, plus an explicit list of variables. When something changes ya-line's environment
+before ya-line runs, as an AppImage's start-up does, it passes the environment as it was before in
+`YA_LINE_LAUNCH_ENVIRONMENT`: the `NAME=value` entries, each ended by a NUL byte, written as
+lowercase hexadecimal. A long one is split into parts of at most 65536 digits, the first in
+`YA_LINE_LAUNCH_ENVIRONMENT` and the rest in `YA_LINE_LAUNCH_ENVIRONMENT_1`,
+`YA_LINE_LAUNCH_ENVIRONMENT_2` and on, since Linux refuses to start a program with one variable
+longer than 128 KiB. ya-line then starts from that instead of its own, so nothing added for ya-line
+itself reaches its children; the variables themselves reach none of them either. A value that cannot
+be read, or an empty one, counts as not set. Nor does any child get a file descriptor ya-line
+inherited beyond its standard streams: ya-line marks each to close when it starts a program
+(`docs/appimage.md`).
 
-Wine's programs get the variables that pick the Prefix and quiet Wine, yal's font configuration
+Wine's programs get the variables that pick the Prefix and quiet Wine, ya-line's font configuration
 (`FONTCONFIG_FILE`, once Provisioning has written it; `docs/fonts.md`), the Environment's cache
 folder as their cache home (`XDG_CACHE_HOME`, `<environment>/cache`), where the graphics drivers
 keep their shader caches and GStreamer its registry, and NVIDIA's shader cache there too
@@ -499,22 +500,21 @@ environment places it, so that nothing of theirs lands in the home and Wipe take
 (`docs/reset.md`); a Mesa shader cache the user placed for every program
 (`MESA_SHADER_CACHE_DIR`) stays where they placed it. The application's Wine processes, as the
 Supervisor starts the application, get the input method's `XMODIFIERS` as well
-(`docs/input.md`). Host programs yal starts get none of them, and so does the web browser a link
-of the application's opens: yal hands the link to the Host itself (`docs/handoff.md`).
+(`docs/input.md`). Host programs ya-line starts get none of them, and so does the web browser a link
+of the application's opens: ya-line hands the link to the Host itself (`docs/handoff.md`).
 
 ## The session log
 
-`<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/yal`: the records of
-the current Session, each with the time it was written (`time`), and nothing else. A new Session
+`<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/ya-line`: the records
+of the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
 adopted Session goes on in its log. It holds the Session's events (`supervisor`, `launched`,
 `window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
-`supervisor-end`), its
-status records as they change,
-without `unread`, so that the log does not keep when messages arrived, `stop` records and errors: Structural signals only, never a window's title or a program's output
-(ADR 0006). One log holds at most 4 MiB: a Session that writes more moves the logs along and goes
-on in a new one that begins with `event=log-continued`, so the newest records are the ones kept.
-Every record's values are read before it is written, and the home path, the user's name and the
-host's name are replaced by `<home>`, `<user>` and `<host>` wherever they occur, its kind and keys
-left as they are, as in the Diagnostic report that quotes the log (`docs/report.md`). The
-Provisioning logs are kept beside it (`provision.log`).
+`supervisor-end`), its status records as they change, without `unread`, so that the log does not
+keep when messages arrived, `stop` records and errors: Structural signals only, never a window's
+title or a program's output (ADR 0006). One log holds at most 4 MiB: a Session that writes more
+moves the logs along and goes on in a new one that begins with `event=log-continued`, so the newest
+records are the ones kept. Every record's values are read before it is written, and the home path,
+the user's name and the host's name are replaced by `<home>`, `<user>` and `<host>` wherever they
+occur, its kind and keys left as they are, as in the Diagnostic report that quotes the log
+(`docs/report.md`). The Provisioning logs are kept beside it (`provision.log`).

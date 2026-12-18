@@ -13,7 +13,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, HICON, ICONINFO, ULW_ALPHA, UpdateLayeredWindow,
 };
 
-/// The colour of the icon's disc: teal, as in yal's own colours.
+/// The colour of the icon's disc: teal, as in ya-line's own colours.
 const TEAL: (u8, u8, u8) = (0x00, 0x89, 0x7b);
 /// The colour of the icon no rule of the Stand-in's profile knows.
 const GREY: (u8, u8, u8) = (0x9e, 0x9e, 0x9e);

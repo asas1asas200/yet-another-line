@@ -1,7 +1,7 @@
 import { reactive, watch } from 'vue'
 import type { Adapter } from '../adapter/types'
-import { errorOf, get, parseLine, type YalError, type YalRecord } from '../adapter/records'
-import type { YalState } from './yal'
+import { errorOf, get, parseLine, type YaLineError, type YaLineRecord } from '../adapter/records'
+import type { YaLineState } from './ya-line'
 
 /** What the main view's buttons do; each has exactly one command behind it. */
 export type Activity = 'install' | 'start' | 'show' | 'stop' | 'restart'
@@ -61,8 +61,8 @@ export interface ProgressView {
 /** A command that failed: its error record, or why there was none. */
 export interface Failure {
   activity: Activity
-  error: YalError | null
-  /** The exit status when yal ran; null when it could not be run at all. */
+  error: YaLineError | null
+  /** The exit status when ya-line ran; null when it could not be run at all. */
   exitCode: number | null
 }
 
@@ -73,7 +73,7 @@ export interface FlowState {
   steps: StepView[]
   /** The progress of the step under way, if any. */
   progress: ProgressView | null
-  /** The level `yal stop` is trying now. */
+  /** The level `ya-line stop` is trying now. */
   stopLevel: string | null
   /** The last command that failed, until another command runs. */
   failure: Failure | null
@@ -92,8 +92,8 @@ function count(value: string | undefined): number | undefined {
   return Number(value)
 }
 
-/** The window's actions and what their commands report, beside the status `yal` follows. */
-export function createFlow(yal: YalState): Flow {
+/** The window's actions and what their commands report, beside the status `ya-line` follows. */
+export function createFlow(yaLine: YaLineState): Flow {
   const state = reactive<FlowState>({
     busy: { install: false, start: false, show: false, stop: false, restart: false },
     steps: [],
@@ -124,7 +124,7 @@ export function createFlow(yal: YalState): Flow {
   }
 
   watch(
-    () => yal.status,
+    () => yaLine.status,
     (now) => {
       for (const [activity, { until }] of [...settling]) {
         if (until(now)) finish(activity)
@@ -132,7 +132,7 @@ export function createFlow(yal: YalState): Flow {
     },
   )
 
-  const apply = (record: YalRecord): void => {
+  const apply = (record: YaLineRecord): void => {
     if (record.kind === 'step') {
       const id = get(record, 'id')
       const stepState = get(record, 'state')
@@ -173,7 +173,7 @@ export function createFlow(yal: YalState): Flow {
       if (state.busy.start) overtaken.add('start')
       if (state.busy.show) overtaken.add('show')
     }
-    let error: YalError | null = null
+    let error: YaLineError | null = null
     let exitCode: number | null = null
     try {
       exitCode = await adapter.run(COMMANDS[activity], (line) => {
@@ -183,7 +183,7 @@ export function createFlow(yal: YalState): Flow {
         apply(parsed.record)
       })
     } catch {
-      // yal could not be run: no records, no exit status.
+      // ya-line could not be run: no records, no exit status.
     }
     running.delete(activity)
     if (overtaken.has(activity)) {
@@ -193,7 +193,7 @@ export function createFlow(yal: YalState): Flow {
     const failed = error !== null || exitCode !== 0
     if (failed) state.failure = { activity, error, exitCode }
     const until = failed ? AFTER_FAILURE[activity] : OUTCOME[activity]
-    if (until(yal.status)) {
+    if (until(yaLine.status)) {
       finish(activity)
     } else {
       settling.set(activity, { until, timer: setTimeout(() => finish(activity), SETTLE_MS) })

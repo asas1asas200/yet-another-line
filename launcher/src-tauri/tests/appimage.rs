@@ -5,9 +5,10 @@
 //! current rolling one, in both kinds of Bench, and closing it unmounts the image; and what is left
 //! mounted inside a Bench is unmounted before the Bench's directory is removed.
 //!
-//! These need a built AppImage, `YAL_APPIMAGE`, with FUSE to mount it, the built Stand-in, the
-//! pinned Runtime's archive, a static `yal-bench` (`YAL_BENCH_STATIC`) and the distributions'
-//! images: `scripts/check-appimage` provides them all and runs these. They are ignored otherwise.
+//! These need a built AppImage, `YA_LINE_APPIMAGE`, with FUSE to mount it, the built Stand-in, the
+//! pinned Runtime's archive, a static `ya-line-bench` (`YA_LINE_BENCH_STATIC`) and the
+//! distributions' images: `scripts/check-appimage` provides them all and runs these. They are
+//! ignored otherwise.
 
 mod common;
 
@@ -23,16 +24,16 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use bench::{Bench, Kind, Options};
-use common::{serve_stand_in, yal_binary};
+use common::{serve_stand_in, ya_line_binary};
 use serde_json::Value;
-use yal::records::{Line, Record, parse_line};
+use ya_line::records::{Line, Record, parse_line};
 
 /// How long anything a test waits for may take.
 const SOON: Duration = Duration::from_secs(60);
 /// How long a command that provisions may take.
 const LONG: Duration = Duration::from_secs(300);
 /// A variable the AppImage is started with, which every program of the Session must have.
-const MARKER: (&str, &str) = ("YAL_TEST_LAUNCHED", "from-the-desktop");
+const MARKER: (&str, &str) = ("YA_LINE_TEST_LAUNCHED", "from-the-desktop");
 /// The variables of the AppImage's runtime and of the GTK plugin's hook: none may reach a program
 /// of the Session.
 const BUNDLER: &[&str] = &[
@@ -40,7 +41,7 @@ const BUNDLER: &[&str] = &[
     "APPIMAGE",
     "ARGV0",
     "OWD",
-    "YAL_LAUNCH_ENVIRONMENT",
+    "YA_LINE_LAUNCH_ENVIRONMENT",
     "GTK_DATA_PREFIX",
     "GTK_THEME",
     "GTK_EXE_PREFIX",
@@ -54,9 +55,9 @@ const BUNDLER: &[&str] = &[
 ];
 
 fn appimage() -> PathBuf {
-    std::env::var_os("YAL_APPIMAGE")
+    std::env::var_os("YA_LINE_APPIMAGE")
         .map(PathBuf::from)
-        .expect("YAL_APPIMAGE names the AppImage to test")
+        .expect("YA_LINE_APPIMAGE names the AppImage to test")
 }
 
 fn eventually<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<T>) -> T {
@@ -97,7 +98,7 @@ fn pids() -> Vec<u32> {
         .collect()
 }
 
-/// The processes of this test's yal root whose program's path ends with `program`.
+/// The processes of this test's ya-line root whose program's path ends with `program`.
 fn running(root: &Path, program: &str) -> Vec<u32> {
     let wanted = OsString::from(root.as_os_str());
     pids()
@@ -105,12 +106,12 @@ fn running(root: &Path, program: &str) -> Vec<u32> {
         .filter(|pid| {
             fs::read_link(format!("/proc/{pid}/exe"))
                 .is_ok_and(|exe| exe.to_string_lossy().ends_with(program))
-                && environ(*pid).get(&OsString::from("YAL_ROOT")) == Some(&wanted)
+                && environ(*pid).get(&OsString::from("YA_LINE_ROOT")) == Some(&wanted)
         })
         .collect()
 }
 
-/// The Supervisors of this test's yal root.
+/// The Supervisors of this test's ya-line root.
 fn supervisors(root: &Path) -> Vec<u32> {
     let wanted = OsString::from(root.as_os_str());
     pids()
@@ -118,7 +119,7 @@ fn supervisors(root: &Path) -> Vec<u32> {
         .filter(|pid| {
             let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
             cmdline.split(|b| *b == 0).nth(1) == Some(b"supervise".as_slice())
-                && environ(*pid).get(&OsString::from("YAL_ROOT")) == Some(&wanted)
+                && environ(*pid).get(&OsString::from("YA_LINE_ROOT")) == Some(&wanted)
         })
         .collect()
 }
@@ -197,21 +198,21 @@ fn assert_launch_environment(
     }
 }
 
-/// What `yal --version` prints after `yal `.
-fn version_of(yal: &Path) -> String {
-    let out = Command::new(yal)
+/// What `ya-line --version` prints after `ya-line `.
+fn version_of(ya_line: &Path) -> String {
+    let out = Command::new(ya_line)
         .arg("--version")
         .output()
-        .expect("yal --version runs");
+        .expect("ya-line --version runs");
     String::from_utf8(out.stdout)
         .expect("text")
         .trim()
-        .strip_prefix("yal ")
-        .expect("yal's banner")
+        .strip_prefix("ya-line ")
+        .expect("ya-line's banner")
         .to_owned()
 }
 
-/// A Bench with the Stand-in served, a yal root, and a copy of the AppImage to delete.
+/// A Bench with the Stand-in served, a ya-line root, and a copy of the AppImage to delete.
 struct Fixture {
     bench: Bench,
     root: PathBuf,
@@ -221,20 +222,20 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let bench = Bench::start(&Options::new(Kind::X11)).expect("a Bench");
-        let root = serve_stand_in(&bench, &yal_binary());
-        let image = bench.dir().join("yal-x86_64.AppImage");
+        let root = serve_stand_in(&bench, &ya_line_binary());
+        let image = bench.dir().join("ya-line-x86_64.AppImage");
         fs::copy(appimage(), &image).expect("the AppImage is copied");
         fs::set_permissions(&image, fs::Permissions::from_mode(0o755)).expect("executable");
         Self { bench, root, image }
     }
 
-    /// The AppImage with `args`, started as from the desktop: the Bench's environment, the yal
+    /// The AppImage with `args`, started as from the desktop: the Bench's environment, the ya-line
     /// root and the marker.
     fn appimage(&self, args: &[&str]) -> Command {
         let mut command = self.bench.command(&self.image);
         command
             .args(args)
-            .env("YAL_ROOT", &self.root)
+            .env("YA_LINE_ROOT", &self.root)
             .env(MARKER.0, MARKER.1)
             .stdin(Stdio::null());
         command
@@ -258,9 +259,9 @@ impl Fixture {
             .expect("the Bench sets TMPDIR")
     }
 
-    /// The copy of yal the data directory holds.
+    /// The copy of ya-line the data directory holds.
     fn copy(&self) -> PathBuf {
-        self.root.join("data/bin/yal")
+        self.root.join("data/bin/ya-line")
     }
 
     /// Runs a command to its end and returns its records; it must succeed.
@@ -307,7 +308,7 @@ impl Fixture {
                     fs::read_to_string(&log_path).unwrap_or_default()
                 );
             }
-            running(&self.root, "/usr/bin/yal-launcher")
+            running(&self.root, "/usr/bin/ya-line-launcher")
                 .first()
                 .copied()
         });
@@ -337,7 +338,7 @@ impl Fixture {
     }
 
     fn members(&self) -> Vec<u32> {
-        yal::procs::members(&self.prefix())
+        ya_line::procs::members(&self.prefix())
             .iter()
             .map(|p| p.pid)
             .collect()
@@ -348,7 +349,7 @@ impl Fixture {
         self.members()
             .into_iter()
             .filter(|pid| {
-                yal::procs::image(*pid).is_some_and(|i| i.eq_ignore_ascii_case("stand-in.exe"))
+                ya_line::procs::image(*pid).is_some_and(|i| i.eq_ignore_ascii_case("stand-in.exe"))
             })
             .collect()
     }
@@ -360,7 +361,7 @@ impl Fixture {
             fs::read_dir(users)
                 .ok()?
                 .filter_map(Result::ok)
-                .map(|u| u.path().join("AppData/Local/YalStandIn/control.port"))
+                .map(|u| u.path().join("AppData/Local/YaLineStandIn/control.port"))
                 .find(|p| p.is_file())
         });
         let port: u16 = fs::read_to_string(port_file)
@@ -382,19 +383,19 @@ impl Fixture {
     }
 
     /// Checks that the Session runs on: the same programs, the application answering, and the
-    /// copy of yal reporting it running.
+    /// copy of ya-line reporting it running.
     fn assert_runs_on(&self, application: &[u32]) {
         assert_eq!(self.stand_in(), application, "the application went on");
         self.ask("state");
         let mut status = self.bench.command(self.copy());
-        status.arg("status").env("YAL_ROOT", &self.root);
+        status.arg("status").env("YA_LINE_ROOT", &self.root);
         let record = self.status_with(status);
         assert_eq!(record.get("state"), Some("running"));
     }
 
     fn stop(&self) {
         let mut stop = self.bench.command(self.copy());
-        stop.arg("stop").env("YAL_ROOT", &self.root);
+        stop.arg("stop").env("YA_LINE_ROOT", &self.root);
         self.run(stop, LONG);
         assert!(self.members().is_empty(), "the Prefix still has programs");
     }
@@ -425,7 +426,7 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
     // The copy is there before anything is started.
     assert_eq!(
         fs::read(f.copy()).expect("the copy in the data directory"),
-        fs::read(image_dir.join("usr/bin/yal")).expect("the image's yal")
+        fs::read(image_dir.join("usr/bin/ya-line")).expect("the image's ya-line")
     );
 
     // A start as the window's runs: with the window's environment and in its directory, from a
@@ -476,8 +477,8 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
         })
         .collect();
     assert_launch_environment("the Host's opener", &opener_env, &launch, &image_dir);
-    // yal hands the link to the Host itself (ticket 26): the opener gets the launch environment
-    // exactly, nothing of Wine's or yal's, but what the shell that runs it sets for itself.
+    // ya-line hands the link to the Host itself (ticket 26): the opener gets the launch environment
+    // exactly, nothing of Wine's or ya-line's, but what the shell that runs it sets for itself.
     let shell_own = ["PWD", "OLDPWD", "SHLVL", "_"].map(OsString::from);
     let opener_own: BTreeMap<OsString, OsString> = opener_env
         .into_iter()
@@ -486,7 +487,7 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
     assert_eq!(opener_own, launch, "the Host's opener's environment");
     assert_eq!(
         opened.args,
-        ["https://example.com/yal-stand-in"],
+        ["https://example.com/ya-line-stand-in"],
         "the link the opener got"
     );
     std::thread::sleep(Duration::from_secs(2));
@@ -510,25 +511,25 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
     f.bench.stop().expect("the Bench stops");
 }
 
-/// The AppImage's own yal, written over to be of another version, as the yal of an AppImage
+/// The AppImage's own ya-line, written over to be of another version, as the ya-line of an AppImage
 /// built from another commit is. Returns it and its version.
-fn image_yal_of_another_version(f: &Fixture) -> (PathBuf, String) {
+fn image_ya_line_of_another_version(f: &Fixture) -> (PathBuf, String) {
     let dir = f.bench.dir().join("extracted");
     fs::create_dir_all(&dir).expect("a directory");
     let status = f
         .bench
         .command(&f.image)
-        .args(["--appimage-extract", "usr/bin/yal"])
+        .args(["--appimage-extract", "usr/bin/ya-line"])
         .current_dir(&dir)
         .stdout(Stdio::null())
         .status()
         .expect("the AppImage extracts");
     assert!(status.success());
-    let yal = dir.join("squashfs-root/usr/bin/yal");
-    let version = version_of(&yal);
+    let ya_line = dir.join("squashfs-root/usr/bin/ya-line");
+    let version = version_of(&ya_line);
     let (release, build) = version.split_once('+').expect("a build identifier");
     let other = format!("{release}+{}", "0".repeat(build.len()));
-    let bytes = fs::read(&yal).expect("yal");
+    let bytes = fs::read(&ya_line).expect("ya-line");
     let mut patched = Vec::with_capacity(bytes.len());
     let mut rest = bytes.as_slice();
     while let Some(at) = rest
@@ -540,7 +541,7 @@ fn image_yal_of_another_version(f: &Fixture) -> (PathBuf, String) {
         rest = &rest[at + version.len()..];
     }
     patched.extend_from_slice(rest);
-    let path = f.bench.dir().join("yal-of-another-version");
+    let path = f.bench.dir().join("ya-line-of-another-version");
     fs::write(&path, patched).expect("written");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
     assert_eq!(version_of(&path), other);
@@ -548,15 +549,15 @@ fn image_yal_of_another_version(f: &Fixture) -> (PathBuf, String) {
 }
 
 /// A newer AppImage that finds a Supervisor of another version running leaves it running, though
-/// its start puts its own copy of yal in place; it reports the other version, and replaces the
+/// its start puts its own copy of ya-line in place; it reports the other version, and replaces the
 /// Supervisor only on request, by one that takes the Session over (ADR 0003).
 #[test]
 #[ignore = "needs a built AppImage; scripts/check-appimage runs it"]
 fn a_newer_appimage_leaves_a_supervisor_of_another_version_running_and_restarts_it_on_request() {
     let f = Fixture::new();
-    let (other_yal, other) = image_yal_of_another_version(&f);
-    let mut start = f.bench.command(&other_yal);
-    start.arg("start").env("YAL_ROOT", &f.root);
+    let (other_ya_line, other) = image_ya_line_of_another_version(&f);
+    let mut start = f.bench.command(&other_ya_line);
+    start.arg("start").env("YA_LINE_ROOT", &f.root);
     f.run(start, LONG);
     let [old] = supervisors(&f.root)[..] else {
         panic!("one Supervisor runs");
@@ -643,8 +644,8 @@ fn what_is_left_mounted_inside_a_bench_is_unmounted_before_its_directory_is_remo
 }
 
 /// The distributions the Launcher window must open on: those of `container/desktop/images`, the
-/// oldest one yal supports and a current rolling one among them, whose images
-/// `scripts/check-appimage` builds as `yal-desktop:NAME`.
+/// oldest one ya-line supports and a current rolling one among them, whose images
+/// `scripts/check-appimage` builds as `ya-line-desktop:NAME`.
 fn distributions() -> Vec<String> {
     let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../container/desktop/images");
     fs::read_to_string(list)
@@ -677,13 +678,13 @@ fn docker_confines_with_apparmor() -> bool {
 /// Opens the window from the AppImage in a container of `image`, in a Bench of `kind`.
 fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
     let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/appimage/window-opens");
-    let bench = std::env::var_os("YAL_BENCH_STATIC")
+    let bench = std::env::var_os("YA_LINE_BENCH_STATIC")
         .map(PathBuf::from)
-        .expect("YAL_BENCH_STATIC names a static yal-bench");
+        .expect("YA_LINE_BENCH_STATIC names a static ya-line-bench");
     let mount = |from: &Path, to: &str| format!("{}:{to}:ro", from.display());
     // Another user than the one who built the image and runs this, with a home of its own: the
     // image must not depend on anything of the machine or the user that built it.
-    // The image's entry point runs the command as the user YAL_UID and YAL_GID name.
+    // The image's entry point runs the command as the user YA_LINE_UID and YA_LINE_GID name.
     let me = fs::metadata("/proc/self").expect("this process");
     let mut command = Command::new("docker");
     command
@@ -696,20 +697,27 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
             "--cap-add",
             "SYS_ADMIN",
         ])
-        .args(["--env", &format!("YAL_UID={}", me.uid() + 1)])
-        .args(["--env", &format!("YAL_GID={}", me.gid() + 1)])
-        .args(["-v", &mount(&appimage(), "/test/yal.AppImage")])
-        .args(["-v", &mount(&bench, "/test/yal-bench")])
+        .args(["--env", &format!("YA_LINE_UID={}", me.uid() + 1)])
+        .args(["--env", &format!("YA_LINE_GID={}", me.gid() + 1)])
+        .args(["-v", &mount(&appimage(), "/test/ya-line.AppImage")])
+        .args(["-v", &mount(&bench, "/test/ya-line-bench")])
         .args(["-v", &mount(&probe, "/test/window-opens")]);
     if docker_confines_with_apparmor() {
         command.args(["--security-opt", "apparmor=unconfined"]);
     }
     let out = command
-        .args([image, "/test/yal-bench", "run", "--kind", kind.name(), "--"])
+        .args([
+            image,
+            "/test/ya-line-bench",
+            "run",
+            "--kind",
+            kind.name(),
+            "--",
+        ])
         .args([
             "/test/window-opens",
-            "/test/yal.AppImage",
-            "/test/yal-bench",
+            "/test/ya-line.AppImage",
+            "/test/ya-line-bench",
         ])
         .stdin(Stdio::null())
         .output()
@@ -727,7 +735,7 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
     }
 }
 
-/// The Launcher window opens from the AppImage, its page loaded and talking to yal, on the
+/// The Launcher window opens from the AppImage, its page loaded and talking to ya-line, on the
 /// oldest supported distribution and on a current rolling one, with nothing of the window
 /// installed there but what a desktop has, in an X11 and in a sway Bench, for a user other than
 /// the one who built it.
@@ -738,7 +746,7 @@ fn the_launcher_window_opens_on_the_oldest_and_a_rolling_distribution_in_both_ki
     assert!(distributions.len() >= 2, "{distributions:?}");
     let mut failed = Vec::new();
     for name in &distributions {
-        let image = format!("yal-desktop:{name}");
+        let image = format!("ya-line-desktop:{name}");
         for kind in [Kind::X11, Kind::Sway] {
             if let Err(said) = window_opens(&image, kind) {
                 failed.push(said);

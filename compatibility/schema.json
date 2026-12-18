@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "yal's Compatibility list, schema 1",
-  "description": "Which versions of the applications yal runs work with which Runtimes, the Runtime yal recommends, and the newest yal. docs/compatibility.md explains each field. yal also refuses a list whose Runtimes repeat an identifier, whose recommended Runtime or version statuses name a Runtime it does not list, that names a version of one application twice, or whose publication time is no date; and it reads a list with fields this schema does not name, which a later list of the same schema may add.",
+  "title": "ya-line's Compatibility list, schema 1",
+  "description": "Which versions of the applications ya-line runs work with which Runtimes, the Runtime ya-line recommends, and the newest ya-line. docs/compatibility.md explains each field. ya-line also refuses a list whose Runtimes repeat an identifier, whose recommended Runtime or version statuses name a Runtime it does not list, that names a version of one application twice, or whose publication time is no date; and it reads a list with fields this schema does not name, which a later list of the same schema may add.",
   "type": "object",
   "required": ["schema", "published", "recommended", "runtimes", "applications"],
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "description": "The format's version. A list of another schema is not read by a yal that knows only this one.",
+      "description": "The format's version. A list of another schema is not read by a ya-line that knows only this one.",
       "const": 1
     },
     "published": {
@@ -16,11 +16,11 @@
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
     },
     "recommended": {
-      "description": "The identifier of the Runtime yal recommends, one of runtimes.",
+      "description": "The identifier of the Runtime ya-line recommends, one of runtimes.",
       "$ref": "#/definitions/runtimeId"
     },
     "runtimes": {
-      "description": "The Runtimes the list knows: Managed runtimes yal can install.",
+      "description": "The Runtimes the list knows: Managed runtimes ya-line can install.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/definitions/runtime" }
@@ -34,8 +34,8 @@
         "items": { "$ref": "#/definitions/version" }
       }
     },
-    "yal": {
-      "description": "The newest yal and where to download it.",
+    "ya-line": {
+      "description": "The newest ya-line and where to download it.",
       "type": "object",
       "required": ["version", "download"],
       "additionalProperties": false,
@@ -104,7 +104,7 @@
           "pattern": "^(?!\\.\\.?$)[0-9A-Za-z._+-]{1,128}$"
         },
         "patched": {
-          "description": "Whether yal patches it with an overlay of its own (ADR 0009): a yal that does not carry the overlay does not install it. False when absent.",
+          "description": "Whether ya-line patches it with an overlay of its own (ADR 0009): a ya-line that does not carry the overlay does not install it. False when absent.",
           "type": "boolean"
         }
       }
@@ -126,8 +126,8 @@
           "additionalProperties": { "enum": ["works", "broken", "untested"] }
         },
         "advisory": {
-          "description": "What a user of this version does while it is broken: update yal, switch to the recommended Runtime, or wait for a fix.",
-          "enum": ["update-yal", "switch-runtime", "wait"]
+          "description": "What a user of this version does while it is broken: update ya-line, switch to the recommended Runtime, or wait for a fix.",
+          "enum": ["update-ya-line", "switch-runtime", "wait"]
         }
       }
     }

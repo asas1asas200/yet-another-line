@@ -1,7 +1,7 @@
 # Long-lived processes run from the data directory, not from the AppImage
 
 An AppImage's mount disappears when the process that opened it exits, and a Session must survive
-closing the Launcher window and replacing the AppImage file. So on start yal copies its static
+closing the Launcher window and replacing the AppImage file. So on start ya-line copies its static
 binary, and unpacks the Managed runtime, into the user's data directory, and runs the Supervisor
 and Wine from there.
 

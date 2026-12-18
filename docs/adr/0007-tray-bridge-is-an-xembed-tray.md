@@ -11,13 +11,13 @@ in the Prefix (`ShowSystray`), so that it never shows, whatever the timing. The 
 selection only while a StatusNotifierItem host shows items, and leaves a selection a tray of the
 Host's let go to that tray for two seconds before it takes it (below). This was proven with
 the Stand-in on Wine 11.21, the pinned Runtime, in both Bench kinds:
-`crates/yal/tests/tray_bridge.rs` drives the mechanism in `crates/yal/src/tray`, and
-`crates/yal/tests/tray.rs` the Supervisor that runs it (`docs/session.md`).
+`crates/ya-line/tests/tray_bridge.rs` drives the mechanism in `crates/ya-line/src/tray`, and
+`crates/ya-line/tests/tray.rs` the Supervisor that runs it (`docs/session.md`).
 
 Activating the item does not click the icon: the Supervisor hides the application when a main
 window is shown, by asking its main windows to close as their close buttons do, and shows it
-otherwise as `yal show` does. Clicks forwarded to the icon were lost in some of the ways the tray
-changes hands (below); the Supervisor's show and hide do not depend on them. The bridge still
+otherwise as `ya-line show` does. Clicks forwarded to the icon were lost in some of the ways the
+tray changes hands (below); the Supervisor's show and hide do not depend on them. The bridge still
 clicks the icon when its owner asks for no events, as the mechanism's tests do.
 
 The rejected way was a helper program in the Prefix that takes over the shell's tray window and
@@ -78,7 +78,7 @@ what they cannot hold, because it did not happen every time, is said so below.
   click finds it (`docs/session.md`). A panel's tray that starts later and does not take the
   selection from its owner gets it once the Session ends; one that does takes it, and Wine docks
   the icon there. An icon docked with the bridge only then, from nowhere, took the double click
-  in both kinds (`crates/yal/tests/tray_double_click.rs`). When a
+  in both kinds (`crates/ya-line/tests/tray_double_click.rs`). When a
   tray of the Host's lets the selection go, the bridge leaves it free for two seconds, so that a
   panel that starts again gets it back; a panel that is also the host, as Xfce's, takes its host
   away with it, and the bridge does not take the selection after the two seconds either. Once it
@@ -95,7 +95,7 @@ what they cannot hold, because it did not happen every time, is said so below.
   stand-alone window until the bridge announces itself, and that window shows unless the Prefix
   turns it off. With that window turned off and no bridge holding the selection, the icon stays
   hidden. A tray that came back at once, the bridge standing by, got it again in both kinds
-  (`crates/yal/tests/tray.rs`); in earlier runs on X11, with no bridge at all, a tray that came
+  (`crates/ya-line/tests/tray.rs`); in earlier runs on X11, with no bridge at all, a tray that came
   back did not (3 of 3), after a wait that was not recorded.
 - A Supervisor that replaces another takes the selection over from the running bridge, and the
   icon goes to it with its clicks. A bridge that stops, or ends as a killed Supervisor's does,
@@ -117,12 +117,12 @@ what they cannot hold, because it did not happen every time, is said so below.
 - The item registers when the icon's picture is first read, and again each time a
   StatusNotifierItem watcher starts, as with a panel that restarts: the bridge follows the
   watcher's name on the bus. An item a watcher refused is kept, and registered once one comes.
-- The bridge's window names the Environment it serves (`_YAL_ENVIRONMENT`), and a bridge takes the
-  selection over only from one of its own Environment. Two Environments' Sessions on one display
+- The bridge's window names the Environment it serves (`_YA_LINE_ENVIRONMENT`), and a bridge takes
+  the selection over only from one of its own Environment. Two Environments' Sessions on one display
   therefore share one bridge's selection, and the second Session's icon shows nowhere (the second
   point above).
 
-- The bridge is where yal observes the Unread indicator: while it holds the icon, the App
+- The bridge is where ya-line observes the Unread indicator: while it holds the icon, the App
   profile's tray rules read each new picture, and the item asks for attention while they say
   something is unread (ticket 18). An icon in an XEmbed tray of the Host's is not observed, and
   the indicator is unknown there: reading a picture another tray holds would need that tray's

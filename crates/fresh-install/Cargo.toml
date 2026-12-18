@@ -1,5 +1,5 @@
 [package]
-name = "yal-fresh-install"
+name = "ya-line-fresh-install"
 description = "Fresh-install runs: a new user installs and starts the AppImage on a clean machine."
 version.workspace = true
 edition.workspace = true
@@ -8,13 +8,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "yal-fresh-install"
+name = "ya-line-fresh-install"
 path = "src/main.rs"
 
 [dependencies]
 rustix = { version = "1", features = ["termios"] }
 signal-hook = "0.3"
-yal = { path = "../yal" }
+ya-line = { path = "../ya-line" }
 
 [lints]
 workspace = true

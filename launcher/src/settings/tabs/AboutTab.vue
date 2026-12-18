@@ -3,17 +3,17 @@ import { computed, onMounted, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiOpenInNew } from '@mdi/js'
 import type { Adapter } from '../../adapter/types'
-import { get, type YalError } from '../../adapter/records'
+import { get, type YaLineError } from '../../adapter/records'
 import ErrorAlert from '../../components/ErrorAlert.vue'
 import { noticeFor } from '../../composables/notice'
-import { runCommand } from '../../composables/yal'
+import { runCommand } from '../../composables/ya-line'
 import { selectedRuntime } from '../../format/runtime'
 
 /**
- * About: the first-run notice's statement, with the terms of use; yal's version, the selected
- * Runtime with its version, and the application's version; yal's licence; and the components the
- * AppImage carries, each with its version and licence, as `yal about` reports them from the list
- * the AppImage's build made (`docs/appimage.md`).
+ * About: the first-run notice's statement, with the terms of use; ya-line's version, the selected
+ * Runtime with its version, and the application's version; ya-line's licence; and the components
+ * the AppImage carries, each with its version and licence, as `ya-line about` reports them from the
+ * list the AppImage's build made (`docs/appimage.md`). /
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, locale } = useI18n()
@@ -21,7 +21,7 @@ const notice = noticeFor(props.adapter)
 const status = computed(() => props.status ?? {})
 
 /** The groups of the list, in its order. */
-const GROUPS = ['yal', 'window', 'frontend', 'library', 'image', 'runtime'] as const
+const GROUPS = ['ya-line', 'window', 'frontend', 'library', 'image', 'runtime'] as const
 
 interface Component {
   group: string
@@ -33,11 +33,11 @@ interface Component {
 }
 
 const about = reactive({
-  /** True until `yal about` has ended. */
+  /** True until `ya-line about` has ended. */
   loading: true,
   /** Whether it failed, and what it reported then. */
   failed: false,
-  failure: null as YalError | null,
+  failure: null as YaLineError | null,
   version: '',
   licence: '',
   /** How many components the list names, `none` without a list, `unreadable` with a bad one. */
@@ -81,13 +81,15 @@ onMounted(async () => {
   }
 })
 
-/** A value `yal about` gives, or that it is still being asked, or unknown when it did not say. */
+/**
+ * A value `ya-line about` gives, or that it is still being asked, or unknown when it did not say.
+ */
 function told(value: string): string {
   if (about.loading) return t('settings.about.loading')
   return value || t('settings.unknown')
 }
 
-/** The selected Runtime, by its identifier as well when it is one of yal's own. */
+/** The selected Runtime, by its identifier as well when it is one of ya-line's own. */
 const runtime = computed(() => {
   const words = selectedRuntime(t, status.value)
   const id = status.value['runtime.id']
@@ -110,7 +112,7 @@ const listText = computed(() => {
   if (about.components === 'none') return t('settings.about.none')
   if (about.components === 'unreadable')
     return t('settings.about.unreadable', { reason: about.reason })
-  // A count yal gave, matching what it listed; anything else is not known.
+  // A count ya-line gave, matching what it listed; anything else is not known.
   if (about.failed || about.components !== String(about.list.length)) return t('settings.unknown')
   return t('settings.about.listed', { count: about.list.length, texts: about.texts })
 })
@@ -162,8 +164,8 @@ const groups = computed(() =>
     <v-table density="compact" data-testid="about-versions">
       <tbody>
         <tr>
-          <td>{{ t('settings.about.yal') }}</td>
-          <td data-testid="about-yal">{{ told(about.version) }}</td>
+          <td>{{ t('settings.about.ya-line') }}</td>
+          <td data-testid="about-ya-line">{{ told(about.version) }}</td>
         </tr>
         <tr>
           <td>{{ t('settings.about.runtime') }}</td>

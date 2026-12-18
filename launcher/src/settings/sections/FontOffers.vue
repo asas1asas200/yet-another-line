@@ -8,10 +8,10 @@ import { awaitsRestart } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 
 /**
- * For each language no font covers, and for emoji, the open-licence font yal offers to download
- * into the Environment, with its size, its licence and Download, as `yal fonts` reported them. The
- * Display tab shows them, and so does the guide's Languages page for an application installed
- * already.
+ * For each language no font covers, and for emoji, the open-licence font ya-line offers to download
+ * into the Environment, with its size, its licence and Download, as `ya-line fonts` reported them.
+ * The Display tab shows them, and so does the guide's Languages page for an application installed
+ * already. /
  */
 const props = defineProps<{
   fonts: FontsState

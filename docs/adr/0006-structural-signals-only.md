@@ -1,9 +1,9 @@
-# yal observes Structural signals only
+# ya-line observes Structural signals only
 
-A messenger's windows are full of private text, and yal's logs and Diagnostic reports are meant to
-be pasted into public bug reports. So yal never reads the titles or the pixels of LINE's windows
-(the tray icon is the one exception), never writes Content to a log, and its Native notifications
-say only that something arrived.
+A messenger's windows are full of private text, and ya-line's logs and Diagnostic reports are meant
+to be pasted into public bug reports. So ya-line never reads the titles or the pixels of LINE's
+windows (the tray icon is the one exception), never writes Content to a log, and its Native
+notifications say only that something arrived.
 
 ## Consequences
 

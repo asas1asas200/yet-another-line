@@ -133,7 +133,7 @@ fn save(dir: &Path, name: &str, target: &Path, description: &str) -> bool {
 
 /// The Stand-in's shortcuts: one in the Start menu's programs, one on the desktop.
 pub fn create(target: &Path) -> bool {
-    let description = "Stand-in, yal's test program";
+    let description = "Stand-in, ya-line's test program";
     let menu = folder(CSIDL_PROGRAMS).map(|p| p.join("Stand-in"));
     let desktop = folder(CSIDL_DESKTOPDIRECTORY);
     match (menu, desktop) {

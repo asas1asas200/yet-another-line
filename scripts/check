@@ -3,13 +3,13 @@
 # exits non-zero; it exits zero only when every part passed.
 #
 #   scripts/check                   the whole check, before a push and a release
-#   scripts/check --changed [BASE]  every part but yal's test files whole: of those, the ones the
-#                                   changes since BASE can affect (scripts/check-map), BASE being
-#                                   the branch's upstream unless named (docs/checks.md)
+#   scripts/check --changed [BASE]  every part but ya-line's test files whole: of those, the ones
+#                                   the changes since BASE can affect (scripts/check-map), BASE
+#                                   being the branch's upstream unless named (docs/checks.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The test files of crates/yal/tests to run: every one, unless --changed names fewer.
+# The test files of crates/ya-line/tests to run: every one, unless --changed names fewer.
 SELECTED=ALL
 CHANGED_FROM=""
 if [ "${1:-}" = --changed ]; then
@@ -22,7 +22,7 @@ if [ "${1:-}" = --changed ]; then
     SELECTED=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } |
         scripts/check-select | tr '\n' ' ')
     SELECTED=${SELECTED% }
-    printf 'Changes since %s select: %s\n' "$CHANGED_FROM" "${SELECTED:-no test file of yal}"
+    printf 'Changes since %s select: %s\n' "$CHANGED_FROM" "${SELECTED:-no test file of ya-line}"
 elif [ -n "${1:-}" ]; then
     echo "usage: scripts/check [--changed [BASE]]" >&2
     exit 2
@@ -32,10 +32,10 @@ MUSL_TARGET=x86_64-unknown-linux-musl
 # The builds the check tests are a development build, which fetches the Compatibility list from an
 # address only a Bench's local server answers, and a release build given no address, which never
 # fetches (docs/compatibility.md); an address set for other builds is not theirs.
-unset YAL_COMPATIBILITY_URL
+unset YA_LINE_COMPATIBILITY_URL
 # Every part reads build output from one place, even when the caller set its own target dir.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
-STATIC_YAL="$CARGO_TARGET_DIR/$MUSL_TARGET/release/yal"
+STATIC_YA_LINE="$CARGO_TARGET_DIR/$MUSL_TARGET/release/ya-line"
 
 # How long each part took, for the summary at the end.
 times=()
@@ -89,9 +89,9 @@ part "packaging list tests" node --test packaging/appimage/components.test.mjs
 part "test selection map" scripts/check-select --self-test
 # The Runtime tests serve archives from a local server; the first run downloads them once.
 part "test assets" scripts/fetch-test-assets
-# yal's test files run each once: those that run the yal the AppImage ships, the static binary,
-# against it alone and not also against the development build, as the same tests twice took a third
-# of the check; the others against the development build, which some need, as it fetches the
+# ya-line's test files run each once: those that run the ya-line the AppImage ships, the static
+# binary, against it alone and not also against the development build, as the same tests twice took
+# a third of the check; the others against the development build, which some need, as it fetches the
 # Compatibility list from a Bench's server. A test file is in one list or the other, never in
 # neither, as the second is what the first leaves.
 STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session tray notifications appimage report
@@ -107,7 +107,7 @@ STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session
 THREADS=2
 declare -A THREADS_OF=([reset]=4 [provision]=4 [session]=3 [notifications]=2)
 HALF=$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))
-LANES=${YAL_CHECK_LANES:-$(( (HALF + THREADS - 1) / THREADS ))}
+LANES=${YA_LINE_CHECK_LANES:-$(( (HALF + THREADS - 1) / THREADS ))}
 # How long each test file took in a whole check (seconds, 2026-12-17, two tests at once), to start
 # the longest first; a file not listed counts as long, so that a new one is not left to the end.
 declare -A WEIGHT=(
@@ -119,17 +119,17 @@ declare -A WEIGHT=(
     [doctor_containers]=1
 )
 development_tests() {
-    cargo test --workspace --locked --exclude yal &&
-        cargo test --locked -p yal --lib --bins &&
-        cargo test --locked -p yal --doc
+    cargo test --workspace --locked --exclude ya-line &&
+        cargo test --locked -p ya-line --lib --bins &&
+        cargo test --locked -p ya-line --doc
 }
-yal_test_files() {
+ya_line_test_files() {
     local logs="$CARGO_TARGET_DIR/check-logs"
     rm -rf "$logs"
     mkdir -p "$logs"
     # Built once; each program then runs as cargo would run it, from the package's directory.
     local built
-    built=$(cargo test --locked -p yal --no-run 2>&1) || {
+    built=$(cargo test --locked -p ya-line --no-run 2>&1) || {
         printf '%s\n' "$built"
         return 1
     }
@@ -143,7 +143,7 @@ yal_test_files() {
     # build unseen: a renamed file must be renamed there too.
     for name in "${STATIC_TESTS[@]}"; do
         if [ -z "${program[$name]:-}" ]; then
-            printf 'STATIC_TESTS names %s, which is no test file of yal\n' "$name" >&2
+            printf 'STATIC_TESTS names %s, which is no test file of ya-line\n' "$name" >&2
             return 1
         fi
     done
@@ -161,10 +161,10 @@ yal_test_files() {
         fi
         (
             if [[ " ${STATIC_TESTS[*]} " == *" $name "* ]]; then
-                export YAL_TEST_BINARY="$STATIC_YAL"
+                export YA_LINE_TEST_BINARY="$STATIC_YA_LINE"
             fi
             status=0
-            cd crates/yal &&
+            cd crates/ya-line &&
                 "${program[$name]}" --test-threads "${THREADS_OF[$name]:-$THREADS}" \
                     >"$logs/$name.log" 2>&1 ||
                 status=$?
@@ -187,18 +187,18 @@ yal_test_files() {
     fi
 }
 part "rust tests" development_tests
-part "static build of yal" cargo build --release --locked -p yal --target "$MUSL_TARGET"
-part "static binary" env YAL_STATIC_BINARY="$STATIC_YAL" \
-    cargo test --locked -p yal --test static_binary --test compatibility -- --ignored
-part "yal's test files" yal_test_files
+part "static build of ya-line" cargo build --release --locked -p ya-line --target "$MUSL_TARGET"
+part "static binary" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+    cargo test --locked -p ya-line --test static_binary --test compatibility -- --ignored
+part "ya-line's test files" ya_line_test_files
 # Doctor's checks on other distributions' files run in their containers, when Docker answers.
 # Without Docker they are skipped, and the last line says so.
 skipped=""
 if [ "$SELECTED" != ALL ] && [[ " $SELECTED " != *" doctor_containers "* ]]; then
     printf '\n==> container tests\nnot selected by the changes\n'
 elif docker info >/dev/null 2>&1; then
-    part "container tests" env YAL_STATIC_BINARY="$STATIC_YAL" \
-        cargo test --locked -p yal --test doctor_containers -- --ignored
+    part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+        cargo test --locked -p ya-line --test doctor_containers -- --ignored
 else
     printf '\n==> container tests\nskipped: Docker does not answer\n'
     skipped=", except the container tests, skipped because Docker does not answer"

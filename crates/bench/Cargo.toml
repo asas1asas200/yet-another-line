@@ -1,6 +1,6 @@
 [package]
-name = "yal-bench"
-description = "Benches: isolated desktop sessions with recording fakes, for yal's tests."
+name = "ya-line-bench"
+description = "Benches: isolated desktop sessions with recording fakes, for ya-line's tests."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ name = "bench"
 path = "src/lib.rs"
 
 [[bin]]
-name = "yal-bench"
+name = "ya-line-bench"
 path = "src/main.rs"
 
 [dependencies]

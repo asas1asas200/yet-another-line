@@ -1,10 +1,10 @@
 //! `stand-in-viewer.exe`: the Stand-in's viewer (ticket 52), the main program under another name,
 //! as the installer puts it. It is a program of its own, as LINE's media plug-in is, and shows one
 //! window as large as LINE's photo viewer, managed and owned by no window, as that viewer is under
-//! Wine: sway and i3 would tile it beside the main window, and yal floats it. As it starts, it
+//! Wine: sway and i3 would tile it beside the main window, and ya-line floats it. As it starts, it
 //! writes to the viewer file whether it could load `msvcp140_2`, the library the Stand-in's App
 //! profile has Wine load no copy of for this program alone, so that a test sees Wine apply to it
-//! what yal wrote for it. It ends when its window closes.
+//! what ya-line wrote for it. It ends when its window closes.
 
 use std::ptr::{null, null_mut};
 
@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
-const CLASS: &str = "YalStandInViewer";
+const CLASS: &str = "YaLineStandInViewer";
 /// The size of LINE's photo viewer as X saw it (LINE 26.7.0.4043, 2026-12-18).
 const SIZE: (i32, i32) = (602, 762);
 /// Where it opens, inside the Bench's screen.

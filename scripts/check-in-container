@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Runs the check, or another command, in yal's check container (container/check.Dockerfile):
+# Runs the check, or another command, in ya-line's check container (container/check.Dockerfile):
 # Ubuntu 24.04 with every tool the check uses, for a Host that lacks some of them. The Host needs
 # Docker only. The image is built when it is missing or was made from another Dockerfile.
 #
 #   scripts/check-in-container                    runs scripts/check
 #   scripts/check-in-container COMMAND [ARG...]   runs COMMAND in the checkout instead
 #
-# With YAL_CHECK_VNC set to a port (or ADDRESS:PORT), the run can be watched: every Bench starts
+# With YA_LINE_CHECK_VNC set to a port (or ADDRESS:PORT), the run can be watched: every Bench starts
 # with a VNC server that takes no input (docs/bench.md), and a viewer that connects to that port
-# of the Host sees the newest Bench, and the next one after reconnecting. YAL_CHECK_VNC_WEB, set
+# of the Host sees the newest Bench, and the next one after reconnecting. YA_LINE_CHECK_VNC_WEB, set
 # the same way, also serves noVNC, a viewer for a web browser, over plain HTTP at
 # http://HOST:PORT/vnc.html (a page loaded over HTTPS may not open the plain WebSocket it uses).
 # A bare port is published on every interface of the Host, for a viewer on another computer;
@@ -19,22 +19,22 @@
 # through the Host's Docker names the same file there. Cargo builds into target/container, apart
 # from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
 # The container's home, with npm's cache and Playwright's browser, and Cargo's registry are kept
-# in the volumes yal-check-home and yal-check-cargo between runs. Seccomp is off in the container:
-# Wine needs `modify_ldt` for 32-bit programs, which Docker's default profile refuses.
+# in the volumes ya-line-check-home and ya-line-check-cargo between runs. Seccomp is off in the
+# container: Wine needs `modify_ldt` for 32-bit programs, which Docker's default profile refuses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE=yal-check:24.04
+IMAGE=ya-line-check:24.04
 SOCKET=/var/run/docker.sock
 
 recipe=$(sha256sum container/check.Dockerfile | cut -d' ' -f1)
-have=$(docker image inspect -f '{{index .Config.Labels "yal.recipe"}}' "$IMAGE" 2>/dev/null ||
+have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" 2>/dev/null ||
     true)
 if [ "$have" != "$recipe" ]; then
     context=$(mktemp -d)
     trap 'rm -rf "$context"' EXIT
     cp container/check.Dockerfile "$context/Dockerfile"
-    docker build --label "yal.recipe=$recipe" -t "$IMAGE" "$context"
+    docker build --label "ya-line.recipe=$recipe" -t "$IMAGE" "$context"
     rm -rf "$context"
     trap - EXIT
 fi
@@ -54,24 +54,24 @@ done
 if [ -S "$SOCKET" ]; then
     args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
 fi
-# With YAL_CHECK_FUSE set, the container can mount FUSE file systems, as an AppImage's start does
-# (scripts/check-appimage).
-if [ -n "${YAL_CHECK_FUSE:-}" ]; then
+# With YA_LINE_CHECK_FUSE set, the container can mount FUSE file systems, as an AppImage's start
+# does (scripts/check-appimage).
+if [ -n "${YA_LINE_CHECK_FUSE:-}" ]; then
     args+=(--device /dev/fuse --cap-add SYS_ADMIN)
     # AppArmor's default profile for containers refuses the mount; the daemon says if it applies.
     if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'name=apparmor'; then
         args+=(--security-opt apparmor=unconfined)
     fi
 fi
-if [ -n "${YAL_CHECK_VNC:-}${YAL_CHECK_VNC_WEB:-}" ]; then
-    args+=(-e YAL_BENCH_VNC=1)
-    if [ -n "${YAL_CHECK_VNC:-}" ]; then
-        args+=(-p "$YAL_CHECK_VNC:5900")
+if [ -n "${YA_LINE_CHECK_VNC:-}${YA_LINE_CHECK_VNC_WEB:-}" ]; then
+    args+=(-e YA_LINE_BENCH_VNC=1)
+    if [ -n "${YA_LINE_CHECK_VNC:-}" ]; then
+        args+=(-p "$YA_LINE_CHECK_VNC:5900")
     fi
     # The relay listens inside the container on 5900, noVNC's websockify on 6080.
     watch='socat TCP-LISTEN:5900,fork,reuseaddr EXEC:bench-vnc-relay &'
-    if [ -n "${YAL_CHECK_VNC_WEB:-}" ]; then
-        args+=(-p "$YAL_CHECK_VNC_WEB:6080")
+    if [ -n "${YA_LINE_CHECK_VNC_WEB:-}" ]; then
+        args+=(-p "$YA_LINE_CHECK_VNC_WEB:6080")
         watch+=' websockify --web /usr/share/novnc 6080 127.0.0.1:5900 >/dev/null 2>&1 &'
     fi
     set -- sh -c "$watch"' exec "$@"' sh "$@"
@@ -80,7 +80,7 @@ exec docker run --rm --init "${args[@]}" \
     --user "$(id -u):$(id -g)" \
     --security-opt seccomp=unconfined --shm-size 2g \
     -v "$PWD:$PWD" -w "$PWD" \
-    -e CARGO_TARGET_DIR="$PWD/target/container" -e YAL_TEST_ASSETS="$PWD/target/test-assets" \
-    -v yal-check-home:/home/check \
-    -v yal-check-cargo:/opt/cargo/registry \
+    -e CARGO_TARGET_DIR="$PWD/target/container" -e YA_LINE_TEST_ASSETS="$PWD/target/test-assets" \
+    -v ya-line-check-home:/home/check \
+    -v ya-line-check-cargo:/opt/cargo/registry \
     "$IMAGE" "$@"

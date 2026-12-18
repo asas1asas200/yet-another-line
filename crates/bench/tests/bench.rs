@@ -126,7 +126,7 @@ fn a_bench_started_inside_another_reaches_nothing_of_the_outer_session() {
     let outer = start(&Options::new(Kind::Sway).only(&[]));
     let _outer_name = zbus::blocking::connection::Builder::address(outer.bus())
         .unwrap()
-        .name("org.yal.BenchProbe")
+        .name("org.ya_line.BenchProbe")
         .unwrap()
         .build()
         .unwrap();
@@ -137,7 +137,7 @@ busctl --user list --no-pager; echo @@
 env"#;
     for kind in KINDS {
         let out = outer
-            .command(env!("CARGO_BIN_EXE_yal-bench"))
+            .command(env!("CARGO_BIN_EXE_ya-line-bench"))
             .args(["run", "--kind", kind.name(), "--without"])
             .arg("notifications,sni,xembed,opener,http")
             .args(["--", "sh", "-c", script, "probe", outer.display()])
@@ -161,7 +161,10 @@ env"#;
             !outer_tree.contains("bench-probe"),
             "{kind:?}: {outer_tree}"
         );
-        assert!(!names.contains("org.yal.BenchProbe"), "{kind:?}: {names}");
+        assert!(
+            !names.contains("org.ya_line.BenchProbe"),
+            "{kind:?}: {names}"
+        );
         let var = |name: &str| {
             env.lines()
                 .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
@@ -829,7 +832,7 @@ fn a_person_can_attach_by_vnc_on_the_address_asked_for_in_either_kind() {
 
 #[test]
 fn the_command_line_refuses_a_vnc_address_without_a_port() {
-    let bin = env!("CARGO_BIN_EXE_yal-bench");
+    let bin = env!("CARGO_BIN_EXE_ya-line-bench");
     for value in ["127.0.0.1:0", "somewhere", "5900"] {
         let out = Command::new(bin)
             .args(["run", "--kind", "x11", "--vnc-on", value, "--", "true"])
@@ -847,7 +850,7 @@ fn the_command_line_refuses_a_vnc_address_without_a_port() {
 
 #[test]
 fn the_command_line_prints_how_to_attach() {
-    let bin = env!("CARGO_BIN_EXE_yal-bench");
+    let bin = env!("CARGO_BIN_EXE_ya-line-bench");
     let out = Command::new(bin)
         .args(["run", "--kind", "x11", "--vnc", "--", "true"])
         .stderr(Stdio::piped())
@@ -900,10 +903,10 @@ fn teardown_stops_every_process_started_inside_and_removes_the_directory() {
     }
 }
 
-/// Runs `yal-bench` with `args`, its standard error read line by line until the Bench is ready;
+/// Runs `ya-line-bench` with `args`, its standard error read line by line until the Bench is ready;
 /// returns the process and the Bench's directory.
 fn spawn_cli(args: &[&str], stdin: Stdio) -> (std::process::Child, std::path::PathBuf) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yal-bench"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ya-line-bench"))
         .args(args)
         .stdin(stdin)
         .stdout(Stdio::piped())
@@ -937,7 +940,7 @@ fn wait_with_timeout(child: &mut std::process::Child) -> std::process::ExitStatu
         if let Some(status) = child.try_wait().unwrap() {
             return status;
         }
-        assert!(Instant::now() < deadline, "yal-bench did not end");
+        assert!(Instant::now() < deadline, "ya-line-bench did not end");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -1005,7 +1008,7 @@ fn without_a_command_the_bench_waits_for_an_interrupt_even_without_input() {
 #[test]
 fn the_command_runs_in_the_callers_directory() {
     let here = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_yal-bench"))
+    let out = Command::new(env!("CARGO_BIN_EXE_ya-line-bench"))
         .args(["run", "--kind", "x11", "--", "pwd"])
         .current_dir(here.path())
         .output()

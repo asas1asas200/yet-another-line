@@ -1,8 +1,8 @@
 # Error codes
 
-Generated from the registry in `crates/yal/src/codes.rs` by `yal codes --markdown`. Do not edit by hand.
+Generated from the registry in `crates/ya-line/src/codes.rs` by `ya-line codes --markdown`. Do not edit by hand.
 
-Every failure yal reports carries one of these codes. Search for the code to find this page; quote it when you report a problem.
+Every failure ya-line reports carries one of these codes. Search for the code to find this page; quote it when you report a problem.
 
 ## cli
 
@@ -10,7 +10,7 @@ Every failure yal reports carries one of these codes. Search for the code to fin
 
 The command line could not be understood.
 
-**What to do:** Run `yal --help` for the commands and their options.
+**What to do:** Run `ya-line --help` for the commands and their options.
 
 ## config
 
@@ -18,13 +18,13 @@ The command line could not be understood.
 
 There is no setting with that name.
 
-**What to do:** Run `yal config get` to list every setting.
+**What to do:** Run `ya-line config get` to list every setting.
 
 ### `config/invalid-value`
 
 That value is not allowed for this setting.
 
-**What to do:** Run `yal config get` to see the setting and use one of the values the reason names.
+**What to do:** Run `ya-line config get` to see the setting and use one of the values the reason names.
 
 ### `config/unreadable`
 
@@ -40,23 +40,23 @@ The configuration file could not be written.
 
 ### `config/newer-schema`
 
-The configuration file was written by a newer yal.
+The configuration file was written by a newer ya-line.
 
-**What to do:** Use that newer yal, or move the file away to start again from the defaults.
+**What to do:** Use that newer ya-line, or move the file away to start again from the defaults.
 
 ## paths
 
 ### `paths/no-home`
 
-yal cannot tell where your home directory is.
+ya-line cannot tell where your home directory is.
 
-**What to do:** Set HOME, or set YAL_ROOT to a directory yal may use.
+**What to do:** Set HOME, or set YA_LINE_ROOT to a directory ya-line may use.
 
 ### `paths/relative-root`
 
-YAL_ROOT is set to a relative path.
+YA_LINE_ROOT is set to a relative path.
 
-**What to do:** Set YAL_ROOT to an absolute path, or unset it.
+**What to do:** Set YA_LINE_ROOT to an absolute path, or unset it.
 
 ## download
 
@@ -70,9 +70,9 @@ A download could not be kept in the cache directory.
 
 ### `runtime/bad-manifest`
 
-The list of Runtimes yal can install could not be read.
+The list of Runtimes ya-line can install could not be read.
 
-**What to do:** If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it.
+**What to do:** If YA_LINE_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it.
 
 ### `runtime/download-failed`
 
@@ -82,13 +82,13 @@ The Runtime could not be downloaded.
 
 ### `runtime/checksum-mismatch`
 
-The downloaded Runtime is not the one yal expects, so it was discarded.
+The downloaded Runtime is not the one ya-line expects, so it was discarded.
 
 **What to do:** Try again. If it happens again, something between you and the server changes the file: report it.
 
 ### `runtime/unsafe-archive`
 
-The Runtime's archive holds something yal does not unpack, such as a file or link that reaches outside the Runtime's directory, so nothing was installed.
+The Runtime's archive holds something ya-line does not unpack, such as a file or link that reaches outside the Runtime's directory, so nothing was installed.
 
 **What to do:** Report it; do not use this archive.
 
@@ -100,13 +100,13 @@ The Runtime could not be unpacked.
 
 ### `runtime/overlay-missing`
 
-The files yal puts over this Runtime are not there.
+The files ya-line puts over this Runtime are not there.
 
 **What to do:** Install the Runtime from the AppImage, which carries them, or select a Runtime of your own.
 
 ### `runtime/overlay-mismatch`
 
-A file yal puts over this Runtime is not the one this version names.
+A file ya-line puts over this Runtime is not the one this version names.
 
 **What to do:** Download the AppImage again: the file it carries is damaged or from another version.
 
@@ -114,7 +114,7 @@ A file yal puts over this Runtime is not the one this version names.
 
 There is no such Runtime.
 
-**What to do:** Run `yal runtime list` to see the Runtimes you can select.
+**What to do:** Run `ya-line runtime list` to see the Runtimes you can select.
 
 ### `runtime/not-runnable`
 
@@ -124,13 +124,13 @@ That Runtime does not run on this system.
 
 ### `runtime/no-previous`
 
-There is no Runtime to go back to: yal keeps the one from before an update only once an update was made.
+There is no Runtime to go back to: ya-line keeps the one from before an update only once an update was made.
 
-**What to do:** Select another Runtime in the Runtime settings or with `yal runtime use`.
+**What to do:** Select another Runtime in the Runtime settings or with `ya-line runtime use`.
 
 ### `runtime/unwritable`
 
-The record of the Runtimes yal keeps could not be written.
+The record of the Runtimes ya-line keeps could not be written.
 
 **What to do:** Check that the disk is not full and the data directory is writable, then try again.
 
@@ -144,7 +144,7 @@ The application's installer could not be downloaded.
 
 ### `application/redirect-refused`
 
-The installer's server sent yal to a host the App profile does not allow, so nothing was downloaded.
+The installer's server sent ya-line to a host the App profile does not allow, so nothing was downloaded.
 
 **What to do:** Try again later. If it happens again, report it with the host the reason names.
 
@@ -166,7 +166,7 @@ Programs still run in the Environment, so it could not be changed.
 
 The Environment's Prefix could not be created.
 
-**What to do:** Check that the disk is not full and that `yal runtime list` shows the Runtime as ready, then try again.
+**What to do:** Check that the disk is not full and that `ya-line runtime list` shows the Runtime as ready, then try again.
 
 ### `provision/registry-failed`
 
@@ -184,7 +184,7 @@ The application's installer did not finish successfully.
 
 LINE could not be made ready to run under Wine.
 
-**What to do:** Check that the disk is not full, then run `yal provision` again. If it fails again, run Repair (`yal reset repair`). The reason says what failed.
+**What to do:** Check that the disk is not full, then run `ya-line provision` again. If it fails again, run Repair (`ya-line reset repair`). The reason says what failed.
 
 ### `provision/step-unsatisfied`
 
@@ -198,13 +198,13 @@ A Provisioning step ran, but the Environment is still not as it should be.
 
 The application runs, so it cannot be reset now.
 
-**What to do:** Stop it first with `yal stop`, or let the reset stop it: `yal reset LEVEL --stop`, or the button in the Maintenance settings that offers to. If it does not stop, `yal status` shows what runs.
+**What to do:** Stop it first with `ya-line stop`, or let the reset stop it: `ya-line reset LEVEL --stop`, or the button in the Maintenance settings that offers to. If it does not stop, `ya-line status` shows what runs.
 
 ### `reset/failed`
 
-Something yal keeps could not be removed, so the reset stopped part-way.
+Something ya-line keeps could not be removed, so the reset stopped part-way.
 
-**What to do:** Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left.
+**What to do:** Check that the disk is writable and that nothing else uses ya-line's folders, then reset again; an install also continues from what is left.
 
 ## notice
 
@@ -218,7 +218,7 @@ The first-run notice has not been acknowledged yet, so nothing is installed.
 
 The terms of use could not be opened.
 
-**What to do:** Open the address the notice gives in your web browser yourself. Installing xdg-utils, which provides xdg-open, and choosing a default web browser lets yal open it.
+**What to do:** Open the address the notice gives in your web browser yourself. Installing xdg-utils, which provides xdg-open, and choosing a default web browser lets ya-line open it.
 
 ## logs
 
@@ -226,13 +226,13 @@ The terms of use could not be opened.
 
 There are no logs yet.
 
-**What to do:** yal keeps the logs once the application has been installed or started.
+**What to do:** ya-line keeps the logs once the application has been installed or started.
 
 ### `logs/open-failed`
 
 The folder of the logs could not be opened.
 
-**What to do:** Install xdg-utils, which provides xdg-open, and choose a file manager in your desktop's settings; the folder is the one `yal logs` names.
+**What to do:** Install xdg-utils, which provides xdg-open, and choose a file manager in your desktop's settings; the folder is the one `ya-line logs` names.
 
 ## session
 
@@ -240,7 +240,7 @@ The folder of the logs could not be opened.
 
 There is no X display to show the application on.
 
-**What to do:** Start yal from your desktop session. On a Wayland desktop, check that XWayland is available.
+**What to do:** Start ya-line from your desktop session. On a Wayland desktop, check that XWayland is available.
 
 ### `session/start-failed`
 
@@ -250,7 +250,7 @@ The application could not be started.
 
 ### `session/environment-busy`
 
-yal is changing the Environment, so the application cannot start now.
+ya-line is changing the Environment, so the application cannot start now.
 
 **What to do:** Wait until the install, Repair or reset that runs has finished, then start the application again.
 
@@ -258,7 +258,7 @@ yal is changing the Environment, so the application cannot start now.
 
 The application did not show a window in time, so it was stopped.
 
-**What to do:** Try again. On a slow computer, allow it more time with `yal config set session.start_timeout SECONDS`.
+**What to do:** Try again. On a slow computer, allow it more time with `ya-line config set session.start_timeout SECONDS`.
 
 ### `session/exited-early`
 
@@ -276,29 +276,29 @@ The application was stopped before it showed a window.
 
 The application is not running.
 
-**What to do:** Start it with `yal start`.
+**What to do:** Start it with `ya-line start`.
 
 ### `session/show-failed`
 
 The application did not show its window.
 
-**What to do:** Try again. If the window still does not come, stop the application with `yal stop` and start it again.
+**What to do:** Try again. If the window still does not come, stop the application with `ya-line stop` and start it again.
 
 ### `session/stop-failed`
 
 Some of the application's programs could not be ended.
 
-**What to do:** Run `yal stop` again. If programs remain, restart the computer.
+**What to do:** Run `ya-line stop` again. If programs remain, restart the computer.
 
 ### `session/supervisor-failed`
 
-yal's Supervisor, which looks after the running application, could not be started or did not answer.
+ya-line's Supervisor, which looks after the running application, could not be started or did not answer.
 
 **What to do:** Try again. If it happens again, report it with the reason.
 
 ### `session/control-failed`
 
-yal could not reach the Supervisor through its control socket.
+ya-line could not reach the Supervisor through its control socket.
 
 **What to do:** Check that the directory named in the reason is writable, then try again.
 
@@ -312,27 +312,27 @@ The Supervisor was sent a request it does not understand.
 
 ### `compatibility/no-address`
 
-This build of yal has no address to fetch the Compatibility list from, so it never fetches one.
+This build of ya-line has no address to fetch the Compatibility list from, so it never fetches one.
 
-**What to do:** Use a release of yal, which fetches the list from the project; this build goes by the list it carries.
+**What to do:** Use a release of ya-line, which fetches the list from the project; this build goes by the list it carries.
 
 ### `compatibility/fetch-off`
 
 Fetching the Compatibility list is switched off.
 
-**What to do:** Switch it on in the General settings or with `yal config set compatibility.fetch true`, then try again.
+**What to do:** Switch it on in the General settings or with `ya-line config set compatibility.fetch true`, then try again.
 
 ### `compatibility/fetch-failed`
 
 The Compatibility list could not be fetched.
 
-**What to do:** Check the network connection and any proxy settings, then try again; meanwhile yal goes by the list it has.
+**What to do:** Check the network connection and any proxy settings, then try again; meanwhile ya-line goes by the list it has.
 
 ### `compatibility/open-failed`
 
 The download page could not be opened.
 
-**What to do:** Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `yal compatibility fetch`.
+**What to do:** Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `ya-line compatibility fetch`.
 
 ## handoff
 
@@ -340,7 +340,7 @@ The download page could not be opened.
 
 The link was not opened: only web links (http and https) are handed to your browser.
 
-**What to do:** Open it yourself if you trust it; yal hands nothing else to the Host.
+**What to do:** Open it yourself if you trust it; ya-line hands nothing else to the Host.
 
 ### `handoff/failed`
 
@@ -352,9 +352,9 @@ The link could not be handed to your browser.
 
 ### `fonts/no-such-offer`
 
-yal offers no font under that name.
+ya-line offers no font under that name.
 
-**What to do:** Name one of the fonts `yal fonts` lists as offered.
+**What to do:** Name one of the fonts `ya-line fonts` lists as offered.
 
 ### `fonts/download-failed`
 
@@ -368,7 +368,7 @@ The font could not be downloaded.
 
 No drive letter is free for another shared folder: every letter from D to Y is taken.
 
-**What to do:** Stop sharing a folder you no longer need in the Files settings or with `yal config unset folders.drive.<letter>`, then share this one.
+**What to do:** Stop sharing a folder you no longer need in the Files settings or with `ya-line config unset folders.drive.<letter>`, then share this one.
 
 ## desktop
 
@@ -382,9 +382,9 @@ The menu entry, its icon or the file that starts the application on login could 
 
 ### `host/architecture`
 
-This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).
+This computer's processor is not one ya-line runs on: ya-line needs a 64-bit x86 processor (x86_64).
 
-**What to do:** Use yal on a computer with a 64-bit x86 processor.
+**What to do:** Use ya-line on a computer with a 64-bit x86 processor.
 
 ### `host/c-library`
 
@@ -396,7 +396,7 @@ The system's C library is not glibc 2.35 or newer.
 
 No X display answers, so the application has nowhere to show its windows.
 
-**What to do:** Run yal from your desktop session, where `DISPLAY` names the display.
+**What to do:** Run ya-line from your desktop session, where `DISPLAY` names the display.
 
 ### `host/xwayland`
 
@@ -426,7 +426,7 @@ Some libraries Wine uses for fonts, input, screens, graphics or sound are missin
 
 There is no D-Bus session bus, which notifications and the tray use.
 
-**What to do:** Run yal from a desktop session that starts a D-Bus session bus.
+**What to do:** Run ya-line from a desktop session that starts a D-Bus session bus.
 
 ### `host/notifications`
 
@@ -438,13 +438,13 @@ No notification service runs, so the desktop cannot show notifications.
 
 The desktop has no system tray, so the application's icon has nowhere to appear.
 
-**What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `yal show` or the Launcher window.
+**What to do:** Add a system tray to your panel, or switch the Tray bridge on if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with `ya-line show` or the Launcher window.
 
 ### `host/input-method`
 
 No input method runs, so text can be typed in the application only as the keyboard's layout gives it.
 
-**What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); yal sets Wine up for it at the next start of the application.
+**What to do:** To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one the Input settings name (`input.method`); ya-line sets Wine up for it at the next start of the application.
 
 ### `host/xim`
 
@@ -460,9 +460,9 @@ ibus runs without its XIM server, which the application needs to use it.
 
 ### `host/opener`
 
-Links the application opens cannot reach your browser the way yal hands them on.
+Links the application opens cannot reach your browser the way ya-line hands them on.
 
-**What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
+**What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep ya-line's data directory on a path without a comma or a quote.
 
 ### `host/media-decoders`
 
@@ -474,13 +474,13 @@ Video messages may not play in the application: the Host's GStreamer, which Wine
 
 A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
 
-**What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `yal folders share`; or stop sharing it there or with `yal config set folders.downloads false` (`yal config unset folders.drive.d` for a drive). The application sees the change from its next start.
+**What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `ya-line folders share`; or stop sharing it there or with `ya-line config set folders.downloads false` (`ya-line config unset folders.drive.d` for a drive). The application sees the change from its next start.
 
 ### `host/scale`
 
-yal could not tell how large the desktop shows things, so the application draws at 100 percent.
+ya-line could not tell how large the desktop shows things, so the application draws at 100 percent.
 
-**What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `yal config set display.scale 150`.
+**What to do:** If the application looks too small or too large, choose its scale in the Display settings or with `ya-line config set display.scale 150`.
 
 ### `host/fonts`
 
@@ -492,7 +492,7 @@ No font covers a language the application shows, so its text in that language ap
 
 There is not enough free disk space to install what the application needs.
 
-**What to do:** Free disk space where yal keeps its data, then try again.
+**What to do:** Free disk space where ya-line keeps its data, then try again.
 
 ## environment
 
@@ -500,54 +500,54 @@ There is not enough free disk space to install what the application needs.
 
 The selected Runtime is not there or does not answer.
 
-**What to do:** Run `yal provision` to install it, or select another Runtime with `yal runtime use`.
+**What to do:** Run `ya-line provision` to install it, or select another Runtime with `ya-line runtime use`.
 
 ### `environment/runtime-known`
 
 The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.
 
-**What to do:** Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings, or with `yal runtime use recommended` and `yal runtime update`.
+**What to do:** Select the Runtime ya-line recommends, and update to it when it offers one, in the Runtime settings, or with `ya-line runtime use recommended` and `ya-line runtime update`.
 
 ### `environment/stamp`
 
-The Environment was not made ready by this build of yal with the selected Runtime.
+The Environment was not made ready by this build of ya-line with the selected Runtime.
 
-**What to do:** Run `yal provision` to make it ready.
+**What to do:** Run `ya-line provision` to make it ready.
 
 ### `environment/step`
 
 A Provisioning step is not satisfied.
 
-**What to do:** Run `yal provision` to apply it; while the application runs, it is applied when the application starts again.
+**What to do:** Run `ya-line provision` to apply it; while the application runs, it is applied when the application starts again.
 
 ### `environment/application`
 
 The application is not installed, or its version cannot be read.
 
-**What to do:** Install it with `yal provision` or the Install button of the Launcher window.
+**What to do:** Install it with `ya-line provision` or the Install button of the Launcher window.
 
 ### `environment/compatibility`
 
 The installed application's version is known not to work with the selected Runtime.
 
-**What to do:** Follow the advice in the finding: update yal, select the Runtime yal recommends, or wait for a fix.
+**What to do:** Follow the advice in the finding: update ya-line, select the Runtime ya-line recommends, or wait for a fix.
 
 ### `environment/compatibility-list`
 
 The Compatibility list could not be brought up to date.
 
-**What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update yal. Meanwhile yal goes by the list it has.
+**What to do:** Check the network connection and any proxy settings; when the finding says the list is in a newer format, update ya-line. Meanwhile ya-line goes by the list it has.
 
 ### `environment/desktop-entry`
 
 The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.
 
-**What to do:** Start yal once from the AppImage where it is now: it points the menu entry and start on login there.
+**What to do:** Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there.
 
 ## internal
 
 ### `internal/unexpected`
 
-yal met a situation it does not handle.
+ya-line met a situation it does not handle.
 
 **What to do:** Report it, with the command you ran and its output.

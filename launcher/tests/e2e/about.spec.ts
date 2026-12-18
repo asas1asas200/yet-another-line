@@ -3,9 +3,10 @@ import { LANGUAGES, STATUS, count, open, statusLine, tr } from './fake'
 
 /**
  * The About tab (docs/launcher.md), in each language: the first-run notice's statement with the
- * terms of use, yal's version, the selected Runtime with its version, the application's version,
- * yal's licence with its text, and the components the AppImage carries by group, as `yal about`
- * reports them; a build that carries no list, or one that cannot be read, says so.
+ * terms of use, ya-line's version, the selected Runtime with its version, the application's
+ * version, ya-line's licence with its text, and the components the AppImage carries by group, as
+ * `ya-line about` reports them; a build that carries no list, or one that cannot be read, says so.
+ * /
  */
 
 const STOPPED = statusLine({
@@ -19,8 +20,8 @@ const STOPPED = statusLine({
 })
 
 const ABOUT = [
-  '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=5 texts=usr/share/yal/licences',
-  '@@component group=yal name=yal version=0.1.0 licence=MIT',
+  '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=5 texts=usr/share/ya-line/licences',
+  '@@component group=ya-line name=ya-line version=0.1.0 licence=MIT',
   '@@component group=window name=tauri version=2.11.6 licence="Apache-2.0 OR MIT"',
   '@@component group=frontend name=vue version=3.5.47 licence=MIT',
   '@@component group=library name=libgtk-3-0 version=3.24.33-1ubuntu2.2 licence="LGPL-2+, LGPL-2.1+"',
@@ -41,7 +42,7 @@ for (const language of LANGUAGES) {
   test.describe(`in ${language.name}`, () => {
     test.use({ locale: language.locale })
 
-    test('About carries the statement, the versions, yal’s licence and the components by group', async ({
+    test('About carries the statement, the versions, ya-line’s licence and the components by group', async ({
       page,
     }) => {
       await open(page, {
@@ -53,7 +54,7 @@ for (const language of LANGUAGES) {
       const about = page.getByTestId('about')
       await expect(about.getByTestId('about-statement')).toHaveText(t('notice.text'))
       await expect(about.getByTestId('about-terms')).toHaveText(t('notice.terms'))
-      await expect(about.getByTestId('about-yal')).toHaveText('0.1.0+1a2b3c4d5e6f')
+      await expect(about.getByTestId('about-ya-line')).toHaveText('0.1.0+1a2b3c4d5e6f')
       await expect(about.getByTestId('about-runtime')).toHaveText(
         t('settings.about.runtimeWithId', {
           runtime: t('status.summary.wine', { version: '11.21' }),
@@ -68,10 +69,10 @@ for (const language of LANGUAGES) {
         'Copyright (c) 2026 yet-another-line contributors',
       )
       await expect(about.getByTestId('about-components-text')).toHaveText(
-        t('settings.about.listed', { count: '5', texts: 'usr/share/yal/licences' }),
+        t('settings.about.listed', { count: '5', texts: 'usr/share/ya-line/licences' }),
       )
       for (const [group, size] of [
-        ['yal', '1'],
+        ['ya-line', '1'],
         ['window', '1'],
         ['frontend', '1'],
         ['library', '1'],
@@ -130,18 +131,18 @@ for (const language of LANGUAGES) {
       await open(
         page,
         withAbout(
-          '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=unreadable reason="usr/share/yal/components.tsv, line 3: no component"',
+          '@@about version=0.1.0+1a2b3c4d5e6f licence=MIT components=unreadable reason="usr/share/ya-line/components.tsv, line 3: no component"',
         ),
       )
       await page.getByTestId('open-settings').click()
       await page.getByTestId('tab-about').click()
       await expect(page.getByTestId('about-components-text')).toHaveText(
         t('settings.about.unreadable', {
-          reason: 'usr/share/yal/components.tsv, line 3: no component',
+          reason: 'usr/share/ya-line/components.tsv, line 3: no component',
         }),
       )
 
-      // A yal that could not say: unknown, never a count of none.
+      // A ya-line that could not say: unknown, never a count of none.
       await open(page, {
         status: [STATUS.notInstalled],
         responses: { about: { lines: [], exitCode: 2 } },
@@ -150,7 +151,7 @@ for (const language of LANGUAGES) {
       await page.getByTestId('tab-about').click()
       await expect(page.getByTestId('about-failed')).toBeVisible()
       await expect(page.getByTestId('about-components-text')).toHaveText(t('settings.unknown'))
-      await expect(page.getByTestId('about-yal')).toHaveText(t('settings.unknown'))
+      await expect(page.getByTestId('about-ya-line')).toHaveText(t('settings.unknown'))
     })
   })
 }

@@ -1,23 +1,23 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /**
- * The scale as `yal scale` reports it (`docs/scale.md`): yal's guess at what the desktop wants,
- * which Automatic stands for, and where it came from. Each is undefined until yal has reported it,
- * and again after a report that failed.
+ * The scale as `ya-line scale` reports it (`docs/scale.md`): ya-line's guess at what the desktop
+ * wants, which Automatic stands for, and where it came from. Each is undefined until ya-line has
+ * reported it, and again after a report that failed. /
  */
 export interface ScaleState {
-  /** The percentage yal guessed. */
+  /** The percentage ya-line guessed. */
   guess: number | undefined
   /** Where the guess came from: `xft-dpi`, `compositor`, `screen`, `physical`, or `none` when
    * nothing could be told. */
   source: string | undefined
-  /** True while `yal scale` runs. */
+  /** True while `ya-line scale` runs. */
   loading: boolean
-  /** Why `yal scale` failed; null when it did not. */
+  /** Why `ya-line scale` failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
 }
 

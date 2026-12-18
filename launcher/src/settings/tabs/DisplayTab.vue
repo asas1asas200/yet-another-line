@@ -8,11 +8,12 @@ import FontOffers from '../sections/FontOffers.vue'
 import ScaleSetting from '../sections/ScaleSetting.vue'
 
 /**
- * Display: the scale the application draws at (`display.scale`), Automatic naming yal's guess as
- * `yal scale` reports it; and the font that shows each language the application shows, and emoji,
- * as `yal fonts` reports it, with, for a language no font covers and for emoji, the open-licence
- * font yal offers to download into the Environment, with its size and licence. Either reaches a running
- * application when it restarts. The guide's pages show the same sections (`../sections`).
+ * Display: the scale the application draws at (`display.scale`), Automatic naming ya-line's guess
+ * as `ya-line scale` reports it; and the font that shows each language the application shows, and
+ * emoji, as `ya-line fonts` reports it, with, for a language no font covers and for emoji, the
+ * open-licence font ya-line offers to download into the Environment, with its size and licence.
+ * Either reaches a running application when it restarts. The guide's pages show the same sections
+ * (`../sections`). /
  */
 // `status` is the dialog's for every tab; Display does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()

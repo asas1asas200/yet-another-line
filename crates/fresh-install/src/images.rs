@@ -16,8 +16,8 @@ pub struct Images {
     pub distributions: Vec<Distribution>,
     /// What a Bench runs, by package manager.
     pub bench: Vec<(String, Vec<String>)>,
-    /// What yal needs beyond the default desktop, by package manager.
-    pub yal: Vec<(String, Vec<String>)>,
+    /// What ya-line needs beyond the default desktop, by package manager.
+    pub ya_line: Vec<(String, Vec<String>)>,
 }
 
 impl Images {
@@ -46,8 +46,8 @@ impl Images {
                 ("bench", [manager, packages @ ..]) => {
                     images.bench.push((manager.clone(), packages.to_vec()));
                 }
-                ("yal", [manager, packages @ ..]) => {
-                    images.yal.push((manager.clone(), packages.to_vec()));
+                ("ya-line", [manager, packages @ ..]) => {
+                    images.ya_line.push((manager.clone(), packages.to_vec()));
                 }
                 _ => {
                     return Err(format!(
@@ -77,7 +77,7 @@ mod tests {
              distribution ubuntu-22.04 ubuntu:22.04 apt ubuntu-desktop-minimal\n\
              \n\
              bench apt xvfb i3-wm   # trailing\n\
-             yal apt\n",
+             ya-line apt\n",
         )
         .unwrap();
         assert_eq!(
@@ -96,7 +96,7 @@ mod tests {
                 vec!["xvfb".to_owned(), "i3-wm".to_owned()]
             )]
         );
-        assert_eq!(images.yal, [("apt".to_owned(), vec![])]);
+        assert_eq!(images.ya_line, [("apt".to_owned(), vec![])]);
         assert_eq!(images.distribution("arch"), None);
     }
 
@@ -141,7 +141,7 @@ mod tests {
                 d.manager
             );
             assert!(
-                images.yal.iter().any(|(m, _)| *m == d.manager),
+                images.ya_line.iter().any(|(m, _)| *m == d.manager),
                 "{}",
                 d.manager
             );

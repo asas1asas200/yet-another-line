@@ -5384,7 +5384,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "yal"
+name = "ya-line"
 version = "0.1.0"
 dependencies = [
  "authenticode",
@@ -5410,12 +5410,12 @@ dependencies = [
  "webpki-roots 0.26.11",
  "x11rb",
  "x509-cert",
- "yal-bench",
+ "ya-line-bench",
  "zbus",
 ]
 
 [[package]]
-name = "yal-bench"
+name = "ya-line-bench"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -5430,16 +5430,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "yal-fresh-install"
+name = "ya-line-fresh-install"
 version = "0.1.0"
 dependencies = [
  "rustix",
  "signal-hook",
- "yal",
+ "ya-line",
 ]
 
 [[package]]
-name = "yal-launcher"
+name = "ya-line-launcher"
 version = "0.1.0"
 dependencies = [
  "gtk",
@@ -5447,8 +5447,8 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
- "yal",
- "yal-bench",
+ "ya-line",
+ "ya-line-bench",
 ]
 
 [[package]]

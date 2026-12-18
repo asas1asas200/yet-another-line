@@ -44,7 +44,8 @@ const INSTALL: FakeResponse = {
       '@@step id=fonts state=needed reason="there is no font configuration"',
       '@@step id=input state=unknown reason="there is no Prefix to look in"',
       '@@step id=scale state=needed reason="no DPI is set"',
-      '@@step id=handoff state=needed reason="yal\'s handler of links is missing or out of date"',
+      '@@step id=handoff state=needed reason="ya-line\'s handler of links ' +
+        'is missing or out of date"',
       '@@step id=folders state=needed reason="1 changes, the first RemoveRootDrive"',
       '@@step id=application state=needed reason="the application is not installed"',
       '@@step id=runtime state=applying',
@@ -425,7 +426,7 @@ for (const language of LANGUAGES) {
               ...out(SATISFIED),
               { status: statusLine({ ...STATUS_FIELDS.running, 'windows.main': '0' }) },
               { hold: 'window' },
-              // What yal start says when a stop ended the Session it waited for.
+              // What ya-line start says when a stop ended the Session it waited for.
               {
                 out: '@@error code=session/stopped message="The application was stopped before it showed a window." reason="the Session was stopped before a main window showed"',
               },
@@ -455,7 +456,7 @@ for (const language of LANGUAGES) {
       expect(await count(page, 'start')).toBe(1)
     })
 
-    test('after yal stop returns, it stays stopping until the status shows the end', async ({
+    test('after ya-line stop returns, it stays stopping until the status shows the end', async ({
       page,
     }) => {
       await open(page, {
@@ -615,7 +616,7 @@ for (const language of LANGUAGES) {
       })
       await page.getByTestId('action-primary').click()
       const failure = page.getByTestId('action-error')
-      await expect(failure.getByTestId('error-message')).toHaveText(t('error.noYal'))
+      await expect(failure.getByTestId('error-message')).toHaveText(t('error.noYaLine'))
       await failure.getByTestId('retry').click()
       await expect(failure.getByTestId('error-message')).toHaveText(
         t('error.ended', { status: '101' }),
@@ -733,7 +734,7 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'start')
     })
 
-    test('a state yal cannot tell, or no yal at all, leaves the action disabled and says why', async ({
+    test('a state ya-line cannot tell, or no ya-line at all, leaves the action disabled and says why', async ({
       page,
     }) => {
       await open(page, { status: [statusLine({ state: 'unknown', installed: 'unknown' })] })
@@ -746,10 +747,10 @@ for (const language of LANGUAGES) {
       await expectWhy(page, 'action-primary-area', t('action.why.unknown'))
 
       await open(page, { unavailable: true })
-      await expect(page.getByTestId('status-unavailable')).toHaveText(t('error.noYal'))
+      await expect(page.getByTestId('status-unavailable')).toHaveText(t('error.noYaLine'))
       await expect(primary).toHaveAttribute('data-action', 'none')
       await expect(primary).toBeDisabled()
-      await expectWhy(page, 'action-primary-area', t('action.why.noYal'))
+      await expectWhy(page, 'action-primary-area', t('action.why.noYaLine'))
     })
   })
 }

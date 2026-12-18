@@ -12,20 +12,20 @@ cd "$(dirname "$0")/.."
 if [ "${1:-}" = --here ]; then
     image=$2
     # The tests are the Launcher package's, whose build takes the built frontend; they set up the
-    # Stand-in with this checkout's `yal`.
+    # Stand-in with this checkout's `ya-line`.
     [ -f launcher/node_modules/.package-lock.json ] || npm --prefix launcher ci
     npm --prefix launcher run --silent build
-    cargo build --locked -p yal
-    # A yal-bench that runs on any distribution, for the Benches in their containers.
-    cargo build --locked --release -p yal-bench --target x86_64-unknown-linux-musl
+    cargo build --locked -p ya-line
+    # A ya-line-bench that runs on any distribution, for the Benches in their containers.
+    cargo build --locked --release -p ya-line-bench --target x86_64-unknown-linux-musl
     for distro in $(scripts/build-desktop-image --list); do
         scripts/build-desktop-image "$distro" >/dev/null
     done
     [ -f target/stand-in/stand-in-setup.exe ] || scripts/build-stand-in --here
     scripts/fetch-test-assets
-    export YAL_APPIMAGE="$PWD/$image"
-    export YAL_BENCH_STATIC="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/yal-bench"
-    exec cargo test --locked -p yal-launcher --test appimage -- --ignored --test-threads 1
+    export YA_LINE_APPIMAGE="$PWD/$image"
+    export YA_LINE_BENCH_STATIC="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/ya-line-bench"
+    exec cargo test --locked -p ya-line-launcher --test appimage -- --ignored --test-threads 1
 fi
 
 image=${1:-$(ls -t target/appimage/*.AppImage 2>/dev/null | head -n 1 || true)}
@@ -36,4 +36,4 @@ fi
 case "$image" in
 /*) image=$(realpath --relative-to="$PWD" "$image") ;;
 esac
-YAL_CHECK_FUSE=1 exec scripts/check-in-container scripts/check-appimage --here "$image"
+YA_LINE_CHECK_FUSE=1 exec scripts/check-in-container scripts/check-appimage --here "$image"

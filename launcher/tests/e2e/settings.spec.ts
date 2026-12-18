@@ -46,11 +46,11 @@ const runtimeSelected = (value: string): string =>
 const displayScale = (value: string, extra = 'restart=no'): string =>
   `@@config key=display.scale value=${value} default=auto set=${value === 'auto' ? 'no' : 'yes'} ${extra}`
 
-/** `yal scale`: the setting, the scale in use, and yal's guess with where it came from. */
+/** `ya-line scale`: the setting, the scale in use, and ya-line's guess with where it came from. */
 const scaleLine = (guess: number, source: string): string =>
   `@@scale setting=auto guess=${guess} percent=${guess}${['xft-dpi', 'screen', 'physical'].includes(source) ? ` guess.dpi=${(guess * 96) / 100}` : ''} guess.source=${source}`
 
-/** `yal fonts`: what shows a language, and for one none covers, the font yal offers. */
+/** `ya-line fonts`: what shows a language, and for one none covers, the font ya-line offers. */
 const fontLine = (language: string, covered: string, family = '', offer = ''): string =>
   `@@font language=${language} covered=${covered}${family ? ` family="${family}"` : ''}${offer ? ` offer=${offer}` : ''}`
 
@@ -83,8 +83,10 @@ const fonts = (
 const fontsWithThai = (): string[] =>
   fonts([fontLine('th', 'yes', 'Noto Sans Thai', 'noto-sans-thai')], 'yes')
 
-/** The fonts of a computer whose one emoji font is in colour, which yal keeps from Wine: emoji are
- * covered by none, and yal offers Noto Emoji; or, once it is downloaded, covered by it. */
+/**
+ * The fonts of a computer whose one emoji font is in colour, which ya-line keeps from Wine: emoji
+ * are covered by none, and ya-line offers Noto Emoji; or, once it is downloaded, covered by it.
+ */
 const fontsWithoutEmoji = (downloaded = false): string[] => [
   ...fonts().filter((line) => !line.includes('language=emoji')),
   downloaded
@@ -105,7 +107,7 @@ const trayBridge = (value: string, extra = 'restart=no'): string =>
 const inputSetting = (key: string, value: string, extra = 'restart=no'): string =>
   `@@config key=${key} value=${value} default=auto set=${value === 'auto' ? 'no' : 'yes'} ${extra}`
 
-/** `yal input`: what the desktop runs and what Wine is set up for. */
+/** `ya-line input`: what the desktop runs and what Wine is set up for. */
 const inputRecord = (found: string, method: string, xim = 'yes', extra = ''): string =>
   `@@input found=${found} ${extra} method=${method} method.auto=yes xim=${xim} style=over-the-spot style.auto=yes style.default=over-the-spot`
 
@@ -125,16 +127,16 @@ const notificationsMode = (value: string, extra = 'restart=no'): string =>
   `@@config key=notifications.mode value=${value} default=popups set=${value === 'popups' ? 'no' : 'yes'} ${extra}`
 
 const PLACES = {
-  config: '/home/someone/.config/yal',
-  data: '/home/someone/.local/share/yal',
-  cache: '/home/someone/.cache/yal',
-  logs: '/home/someone/.local/state/yal/logs',
+  config: '/home/someone/.config/ya-line',
+  data: '/home/someone/.local/share/ya-line',
+  cache: '/home/someone/.cache/ya-line',
+  logs: '/home/someone/.local/state/ya-line/logs',
 }
 
 const measuring = (name: keyof typeof PLACES) =>
   `@@place name=${name} path=${PLACES[name]} state=measuring`
 
-/** `yal paths`: every place at once, then their sizes once the test lets it measure. */
+/** `ya-line paths`: every place at once, then their sizes once the test lets it measure. */
 const PATHS: FakeResponse = {
   script: [
     { out: measuring('config') },
@@ -284,7 +286,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('settings')).toHaveCount(0)
     })
 
-    test('General changes the language through yal config set, and it takes effect at once', async ({
+    test('General changes the language through ya-line config set, and it takes effect at once', async ({
       page,
     }) => {
       await open(
@@ -402,7 +404,7 @@ for (const lang of LANGUAGES) {
       await expect(page.locator('html')).toHaveAttribute('lang', otherCode)
     })
 
-    test("a value yal refuses shows the code's message beside the control and changes nothing", async ({
+    test("a value ya-line refuses shows the code's message beside the control and changes nothing", async ({
       page,
     }) => {
       await open(
@@ -411,7 +413,7 @@ for (const lang of LANGUAGES) {
           [`config set general.language ${otherCode}`]: {
             exitCode: 1,
             lines: [
-              '@@error code=config/unwritable message="The configuration file could not be written." reason="/home/someone/.config/yal/config.toml: read-only file system"',
+              '@@error code=config/unwritable message="The configuration file could not be written." reason="/home/someone/.config/ya-line/config.toml: read-only file system"',
             ],
           },
         }),
@@ -419,7 +421,7 @@ for (const lang of LANGUAGES) {
       await openSettings(page)
       await choose(page, t(`settings.general.languages.${otherCode}`))
       await expect(messagesOf(page)).toHaveText(t('error.codes.config/unwritable.message'))
-      // yal kept the old value, and so does the window.
+      // ya-line kept the old value, and so does the window.
       await expect(page.getByTestId('setting-language')).toContainText(
         t('settings.general.languages.system'),
       )
@@ -427,7 +429,7 @@ for (const lang of LANGUAGES) {
       await expect(page.locator('html')).toHaveAttribute('lang', code)
     })
 
-    test('General switches start on login through yal config set', async ({ page }) => {
+    test('General switches start on login through ya-line config set', async ({ page }) => {
       await open(
         page,
         scenario({
@@ -484,7 +486,7 @@ for (const lang of LANGUAGES) {
       await expect(startSwitch(page)).not.toBeChecked()
     })
 
-    test('General switches the Tray bridge through yal config set', async ({ page }) => {
+    test('General switches the Tray bridge through ya-line config set', async ({ page }) => {
       await open(
         page,
         scenario({
@@ -523,7 +525,7 @@ for (const lang of LANGUAGES) {
       await expect(traySwitch(page)).not.toBeChecked()
     })
 
-    test('General switches the Compositor rules through yal config set', async ({ page }) => {
+    test('General switches the Compositor rules through ya-line config set', async ({ page }) => {
       await open(
         page,
         scenario({
@@ -611,7 +613,7 @@ for (const lang of LANGUAGES) {
       await expect(compositorSwitch(page)).not.toBeChecked()
     })
 
-    test('General switches the hiding of shadow frames through yal config set', async ({
+    test('General switches the hiding of shadow frames through ya-line config set', async ({
       page,
     }) => {
       await open(
@@ -703,7 +705,7 @@ for (const lang of LANGUAGES) {
       ])
     })
 
-    test('Input names an input method and a style through yal config set, and asks yal again', async ({
+    test('Input names an input method and a style through ya-line config set, and asks ya-line again', async ({
       page,
     }) => {
       await open(page, {
@@ -754,7 +756,9 @@ for (const lang of LANGUAGES) {
       )
     })
 
-    test('Input names an input method yal does not know by its XIM server', async ({ page }) => {
+    test('Input names an input method ya-line does not know by its XIM server', async ({
+      page,
+    }) => {
       await open(
         page,
         inputScenario({
@@ -842,7 +846,7 @@ for (const lang of LANGUAGES) {
       ).toBeEnabled()
     })
 
-    test('Display offers Automatic, naming the scale yal guessed, and 100 to 300 percent', async ({
+    test('Display offers Automatic, naming the scale ya-line guessed, and 100 to 300 percent', async ({
       page,
     }) => {
       await open(page, scenario())
@@ -860,7 +864,7 @@ for (const lang of LANGUAGES) {
       ])
     })
 
-    test('a scale chosen while the application runs is set through yal config set and says it takes effect at a restart', async ({
+    test('a scale chosen while the application runs is set through ya-line config set and says it takes effect at a restart', async ({
       page,
     }) => {
       await open(page, {
@@ -892,7 +896,7 @@ for (const lang of LANGUAGES) {
       )
     })
 
-    test('a guess yal could not report says why, and Automatic names no scale', async ({
+    test('a guess ya-line could not report says why, and Automatic names no scale', async ({
       page,
     }) => {
       await open(
@@ -914,7 +918,7 @@ for (const lang of LANGUAGES) {
       )
     })
 
-    test('until yal has guessed, Automatic names no scale', async ({ page }) => {
+    test('until ya-line has guessed, Automatic names no scale', async ({ page }) => {
       await open(
         page,
         scenario({ scale: { script: [{ hold: 'scale' }, { out: scaleLine(150, 'xft-dpi') }] } }),
@@ -1066,7 +1070,9 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('offer-download')).toBeEnabled()
     })
 
-    test('while yal looks at the fonts, Display says so and shows none yet', async ({ page }) => {
+    test('while ya-line looks at the fonts, Display says so and shows none yet', async ({
+      page,
+    }) => {
       await open(
         page,
         scenario({
@@ -1081,7 +1087,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('font-zh-tw')).toContainText('Noto Sans CJK TC')
     })
 
-    test('a language whose font yal could not tell shows as unknown', async ({ page }) => {
+    test('a language whose font ya-line could not tell shows as unknown', async ({ page }) => {
       await open(
         page,
         scenario({
@@ -1100,7 +1106,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('offer-noto-sans-cjk')).toHaveCount(0)
     })
 
-    test('fonts yal could not report say why', async ({ page }) => {
+    test('fonts ya-line could not report say why', async ({ page }) => {
       await open(
         page,
         scenario({
@@ -1117,7 +1123,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('font-zh-tw')).toHaveCount(0)
     })
 
-    test('Notifications chooses how new messages announce themselves through yal config set', async ({
+    test('Notifications chooses how new messages announce themselves through ya-line config set', async ({
       page,
     }) => {
       await open(
@@ -1249,7 +1255,7 @@ for (const lang of LANGUAGES) {
       await expect(trayMessagesOf(page)).toHaveText(t('settings.general.trayBridgeHint'))
     })
 
-    test('General shows where yal keeps its files, measuring each and then its size', async ({
+    test('General shows where ya-line keeps its files, measuring each and then its size', async ({
       page,
     }) => {
       await open(page, scenario())
@@ -1278,12 +1284,12 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('places-error')).toHaveCount(0)
     })
 
-    test('a list of places yal could not give says why, and no size is guessed', async ({
+    test('a list of places ya-line could not give says why, and no size is guessed', async ({
       page,
     }) => {
       await open(page, scenario({ paths: { unavailable: true } }))
       await openSettings(page)
-      await expect(page.getByTestId('places-error')).toHaveText(t('error.noYal'))
+      await expect(page.getByTestId('places-error')).toHaveText(t('error.noYaLine'))
       for (const name of Object.keys(PLACES)) {
         const row = page.getByTestId(`place-${name}`)
         // Neither a path nor a size is coming, and neither is shown as still on its way.
@@ -1292,7 +1298,9 @@ for (const lang of LANGUAGES) {
       }
     })
 
-    test('without yal the settings cannot be opened, and the button says why', async ({ page }) => {
+    test('without ya-line the settings cannot be opened, and the button says why', async ({
+      page,
+    }) => {
       await open(page, { unavailable: true })
       const button = page.getByTestId('open-settings')
       await expect(button).toBeDisabled()
@@ -1301,12 +1309,12 @@ for (const lang of LANGUAGES) {
       await area.hover()
       await expect(area).toHaveAttribute('aria-describedby', /.+/)
       const id = await area.getAttribute('aria-describedby')
-      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('action.why.noYal'))
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('action.why.noYaLine'))
     })
   })
 }
 
-/** `yal folders`: a Shared folder. */
+/** `ya-line folders`: a Shared folder. */
 const folderLine = (
   kind: string,
   windows: string,
@@ -1380,7 +1388,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('files-restart')).toHaveCount(0)
     })
 
-    test('Files says how folders the application opens show, native by default, and changes it through yal config set', async ({
+    test('Files says how folders the application opens show, native by default, and changes it through ya-line config set', async ({
       page,
     }) => {
       await open(
@@ -1412,7 +1420,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('files-restart')).toHaveCount(0)
     })
 
-    test('Files saves the command through yal config set, with the button or Enter, and only once it changed', async ({
+    test('Files saves the command through ya-line config set, with the button or Enter, and only once it changed', async ({
       page,
     }) => {
       await open(
@@ -1456,7 +1464,7 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'config set folders.open_command nautilus %d')).toBe(1)
     })
 
-    test('a command yal refuses says why beside the field and keeps what was typed', async ({
+    test('a command ya-line refuses says why beside the field and keeps what was typed', async ({
       page,
     }) => {
       await open(
@@ -1482,7 +1490,7 @@ for (const lang of LANGUAGES) {
       await expect(input).toHaveValue("fm 'x")
     })
 
-    test('Files stops sharing a folder through yal config set, and says a running application sees it at a restart', async ({
+    test('Files stops sharing a folder through ya-line config set, and says a running application sees it at a restart', async ({
       page,
     }) => {
       await open(page, {
@@ -1506,7 +1514,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('files-restart')).toHaveText(t('settings.restart'))
     })
 
-    test('Files shares another folder through yal, which picks its letter, and stops sharing it', async ({
+    test('Files shares another folder through ya-line, which picks its letter, and stops sharing it', async ({
       page,
     }) => {
       await open(
@@ -1529,7 +1537,7 @@ for (const lang of LANGUAGES) {
         const id = await area.getAttribute('aria-describedby')
         return id === null ? null : page.locator(`[id="${id}"]`).textContent()
       }
-      // Disabled, and saying why, until the field holds a folder yal would take.
+      // Disabled, and saying why, until the field holds a folder ya-line would take.
       await expect(page.getByTestId('drive-add')).toBeDisabled()
       await expect.poll(reason).toBe(t('settings.files.addNeedsPath'))
       for (const refused of ['relative/path', '/', '/..']) {
@@ -1562,7 +1570,7 @@ for (const lang of LANGUAGES) {
                   'documents',
                   'Documents',
                   'yes',
-                  '/home/someone/.local/share/yal/prefix/x',
+                  '/home/someone/.local/share/ya-line/prefix/x',
                   'yes',
                   ' refused=prefix',
                 ),
@@ -1594,7 +1602,7 @@ for (const lang of LANGUAGES) {
       const folder = (kind: string) => page.getByTestId(`folder-${kind}`)
       await expect(folder('downloads')).toContainText(t('settings.files.refusedRoot'))
       await expect(folder('documents')).toContainText(
-        t('settings.files.refusedPrefix', { path: '/home/someone/.local/share/yal/prefix/x' }),
+        t('settings.files.refusedPrefix', { path: '/home/someone/.local/share/ya-line/prefix/x' }),
       )
       await expect(folder('pictures')).toContainText('/home/someone/Pictures')
       await expect(folder('pictures')).toContainText(
@@ -1607,7 +1615,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('drive-f')).toContainText(
         t('settings.files.driveTaken', { path: '/home/someone/Media' }),
       )
-      // No letter left: yal says so, and nothing is added.
+      // No letter left: ya-line says so, and nothing is added.
       await page.getByTestId('drive-path').locator('input').fill('/home/someone/More')
       await page.getByTestId('drive-add').click()
       await expect(page.getByTestId('files-failure')).toContainText(
@@ -1615,7 +1623,7 @@ for (const lang of LANGUAGES) {
       )
     })
 
-    test('a list yal could not give says why, and no folder shows', async ({ page }) => {
+    test('a list ya-line could not give says why, and no folder shows', async ({ page }) => {
       await open(page, scenario({ folders: { lines: [], exitCode: 1 } }))
       await openFiles(page)
       await expect(page.getByTestId('files-failure')).toBeVisible()
@@ -1624,7 +1632,7 @@ for (const lang of LANGUAGES) {
   })
 }
 
-/** `yal runtime list`: one Runtime. */
+/** `ya-line runtime list`: one Runtime. */
 const runtimeLine = (fields: Record<string, string>): string => {
   const all: Record<string, string> = {
     id: 'kron4ek-11.21-wow64',
@@ -2001,8 +2009,8 @@ async function openMaintenance(page: Page): Promise<void> {
 
 const resetLine = (level: string, state: string): string => `@@reset level=${level} state=${state}`
 
-/** A report's first line, as `yal report` prints it; the fake gives the rest. */
-const yalReportFirstLine = "yal's Diagnostic report: versions, the system, and the rest."
+/** A report's first line, as `ya-line report` prints it; the fake gives the rest. */
+const yaLineReportFirstLine = "ya-line's Diagnostic report: versions, the system, and the rest."
 
 for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
@@ -2163,7 +2171,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('action-primary')).toBeEnabled()
     })
 
-    test('while yal installs the levels wait and say why, and while the state is not known each stops the application first', async ({
+    test('while ya-line installs the levels wait and say why, and while the state is not known each stops the application first', async ({
       page,
     }) => {
       await open(page, {
@@ -2195,10 +2203,10 @@ for (const lang of LANGUAGES) {
       page,
     }) => {
       const report = [
-        yalReportFirstLine,
+        yaLineReportFirstLine,
         '',
         '## Versions',
-        'yal: 0.1.0',
+        'ya-line: 0.1.0',
         '',
         '## Session log',
         '    @@session event=started time=2026-12-17T01:02:03Z',
@@ -2224,12 +2232,12 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('report-done')).toHaveText(
         t('settings.maintenance.report.copied'),
       )
-      expect(await page.evaluate(() => window.__yalFake!.copied)).toEqual([report.join('\n')])
+      expect(await page.evaluate(() => window.__yaLineFake!.copied)).toEqual([report.join('\n')])
       await page.getByTestId('report-save').click()
       await expect(page.getByTestId('report-done')).toHaveText(
         t('settings.maintenance.report.saved'),
       )
-      const saves = await page.evaluate(() => window.__yalFake!.saves)
+      const saves = await page.evaluate(() => window.__yaLineFake!.saves)
       expect(saves).toHaveLength(1)
       expect(saves[0]!.text).toBe(report.join('\n'))
       expect(saves[0]!.labels).toEqual({
@@ -2241,19 +2249,19 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'report')).toBe(1)
     })
 
-    test('a save cancelled or failed says so, and the logs folder opens through yal', async ({
+    test('a save cancelled or failed says so, and the logs folder opens through ya-line', async ({
       page,
     }) => {
       await open(page, {
         ...scenario({
-          report: { lines: [yalReportFirstLine] },
+          report: { lines: [yaLineReportFirstLine] },
           'logs --open': { lines: ['@@logs path=/l opened=yes'] },
         }),
         save: ['cancelled', 'failed'],
       })
       await openMaintenance(page)
       await page.getByTestId('report-build').click()
-      await expect(page.getByTestId('report-preview')).toHaveText(yalReportFirstLine)
+      await expect(page.getByTestId('report-preview')).toHaveText(yaLineReportFirstLine)
       await page.getByTestId('report-save').click()
       await expect(page.getByTestId('report-done')).toHaveText(
         t('settings.maintenance.report.cancelled'),
@@ -2274,9 +2282,9 @@ for (const lang of LANGUAGES) {
       await open(page, {
         ...scenario({
           report: [
-            { lines: [yalReportFirstLine, 'first'] },
+            { lines: [yaLineReportFirstLine, 'first'] },
             {
-              script: [{ hold: 'again' }, { out: yalReportFirstLine }, { out: 'second' }],
+              script: [{ hold: 'again' }, { out: yaLineReportFirstLine }, { out: 'second' }],
             },
           ],
           'logs --open': {
@@ -2290,7 +2298,7 @@ for (const lang of LANGUAGES) {
       })
       await openMaintenance(page)
       await page.getByTestId('report-build').click()
-      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nfirst`)
+      await expect(page.getByTestId('report-preview')).toHaveText(`${yaLineReportFirstLine}\nfirst`)
       // Built again: Copy and Save wait, and say why.
       await page.getByTestId('report-build').click()
       await reached(page, 'again')
@@ -2301,7 +2309,9 @@ for (const lang of LANGUAGES) {
           .toBe(t('settings.maintenance.report.building'))
       }
       await release(page, 'again')
-      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nsecond`)
+      await expect(page.getByTestId('report-preview')).toHaveText(
+        `${yaLineReportFirstLine}\nsecond`,
+      )
       // A copy the desktop refuses says why.
       await page.getByTestId('report-copy').click()
       await expect(page.getByTestId('report-action-failure')).toHaveText(
@@ -2316,7 +2326,9 @@ for (const lang of LANGUAGES) {
       await page.getByTestId('settings-close').click()
       await expect(page.getByTestId('settings')).toBeHidden()
       await openMaintenance(page)
-      await expect(page.getByTestId('report-preview')).toHaveText(`${yalReportFirstLine}\nsecond`)
+      await expect(page.getByTestId('report-preview')).toHaveText(
+        `${yaLineReportFirstLine}\nsecond`,
+      )
       expect(await count(page, 'report')).toBe(2)
     })
 

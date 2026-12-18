@@ -11,10 +11,10 @@ The `folders` Provisioning step (`docs/provisioning.md`), before every start, ma
 the settings say:
 
 - **No drive exposes the Host's root.** Making a Prefix, Wine gives drive Z: the Host's whole
-  filesystem, `/`; the step removes every drive whose link leads there. A program yal runs in the
-  Prefix is given its files on drive C: for that reason (`docs/provisioning.md`). Wine's shell also lists `/`
-  among the places of its file dialogs, through a namespace key of its own, once for 64-bit
-  programs and once for 32-bit ones, as LINE's installer is
+  filesystem, `/`; the step removes every drive whose link leads there. A program ya-line runs in
+  the Prefix is given its files on drive C: for that reason (`docs/provisioning.md`). Wine's shell
+  also lists `/` among the places of its file dialogs, through a namespace key of its own, once for
+  64-bit programs and once for 32-bit ones, as LINE's installer is
   (`HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\Namespace\{9D20AAE8-0625-44B0-9CA7-71889C2254D9}`,
   and the same under `Software\Wow6432Node`); the step removes both. Wine brings them back when it
   updates the Prefix for another Wine version: the `prefix` step does that update first, at the
@@ -26,11 +26,11 @@ the settings say:
   read as GLib reads it, so that a Desktop it does not name is `$HOME/Desktop`. A folder not
   shared, a directory those settings do not name (or name as the home directory, which is how they
   switch one off), and a directory that is not there, are folders of the Prefix's own. Making a
-  Prefix, Wine itself links these folders to the Host's; yal makes them inside the Prefix first
+  Prefix, Wine itself links these folders to the Host's; ya-line makes them inside the Prefix first
   (`docs/provisioning.md`) and then links those the settings share.
 - **Further folders** the user shares appear as drives, each by the letter the setting names, D: to
-  Y:. yal records the letters it makes (`<environment>/shared-drives`), before it makes them, and
-  removes only those when they are no longer shared: Wine makes drives of its own, for removable
+  Y:. ya-line records the letters it makes (`<environment>/shared-drives`), before it makes them,
+  and removes only those when they are no longer shared: Wine makes drives of its own, for removable
   media, and a shared folder neither replaces nor removes one; it is not shared under that letter,
   and Doctor says so.
 
@@ -48,7 +48,7 @@ link into one particular home is kept.
 Nothing in a Host folder is ever removed. Unsharing removes the link, never what it leads to. A
 folder of the Prefix's own that is to become a link is removed when it holds nothing but empty
 folders (Wine makes `Pictures/Screenshots` with a Prefix); one that holds files is renamed to
-`Downloads (kept)` (or `(kept 2)` and on) rather than emptied, and `yal folders`, Doctor and the
+`Downloads (kept)` (or `(kept 2)` and on) rather than emptied, and `ya-line folders`, Doctor and the
 Files tab name it.
 
 **Installers.** The application's installer runs with personal folders of the Prefix's own: the step that installs makes each linked one a new, empty folder for the time the installer
@@ -66,18 +66,18 @@ be of no use to anyone. What the application itself writes while it runs goes wh
 | `folders.open_with` | how a folder the application opens shows: `native`, in the Host's file manager when it is a shared folder; `wine`, in Wine's own file browser; `command`, by `folders.open_command` when it is a shared folder (`docs/handoff.md`) | `native` |
 | `folders.open_command` | the command for `command`: a program and its arguments, split as a shell splits them and run without one, `%f` the item to select (the folder when there is none), `%d` the folder, `%%` a percent sign; with neither `%f` nor `%d` the folder comes last | none |
 
-`yal folders share /home/me/Projects` shares a folder as a drive, under the first letter from D to
-Y that no setting and no drive of the default Environment's Prefix takes; a folder shared already
-keeps its letter, and `folders/no-free-letter` says when every letter is taken. `yal config set
-folders.drive.e /home/me/Projects` names the letter itself, and `yal config unset folders.drive.e`
-stops sharing it. Other names than one letter from d to y are no setting (`config/unknown-key`). A
-change of what is shared reaches a running application when it restarts; `folders.open_with` and
-`folders.open_command` reach it at the next folder it opens. The Launcher window's Files tab holds
-the same (`docs/launcher.md`).
+`ya-line folders share /home/me/Projects` shares a folder as a drive, under the first letter from D
+to Y that no setting and no drive of the default Environment's Prefix takes; a folder shared already
+keeps its letter, and `folders/no-free-letter` says when every letter is taken. `ya-line config set
+folders.drive.e /home/me/Projects` names the letter itself, and `ya-line config unset
+folders.drive.e` stops sharing it. Other names than one letter from d to y are no setting
+(`config/unknown-key`). A change of what is shared reaches a running application when it restarts;
+`folders.open_with` and `folders.open_command` reach it at the next folder it opens. The Launcher
+window's Files tab holds the same (`docs/launcher.md`).
 
 ## Looking at it
 
-`yal folders` reports a `folder` record for each (`docs/records.md`): the five personal folders,
+`ya-line folders` reports a `folder` record for each (`docs/records.md`): the five personal folders,
 shared or not, and the drives, each with the Host folder, whether it is there, why it is not
 shared if it is refused, what the Prefix has for it now, and the folders a personal folder's former
 contents were set aside in. Doctor's `host/shared-folders` warns of a Shared folder that is not on
@@ -91,8 +91,8 @@ all the same, with a folder of the Prefix's own in its place, or without the dri
 Windows keeps where a downloaded file came from, its zone information, in a hidden part of the
 file, and LINE writes it for each file it saves. Wine has no such hidden parts and writes it as a
 small file of its own beside the saved one, `NAME:Zone.Identifier`, which would show in the user's
-own folders. yal deletes these Zone marks (ticket 46) while the Supervisor runs, from just before
-the application starts until just after it ends (`docs/session.md`).
+own folders. ya-line deletes these Zone marks (ticket 46) while the Supervisor runs, from just
+before the application starts until just after it ends (`docs/session.md`).
 
 **What is deleted.** A file whose name is that of a regular file beside it followed by
 `:Zone.Identifier`, and which is itself a regular file of at most 1 KiB that begins with
@@ -106,8 +106,8 @@ starts: Downloads, Desktop, Documents, Pictures and Videos of the Prefix's Windo
 not, and the drives of the Shared folders, with the folders inside them, the shallowest first, at
 most 1,024 in all; never a folder whose name begins with a dot, which Wine shows as hidden and where
 programs keep their own files. So "Save as" into a folder deep inside Documents is covered as a
-save into Downloads is, as long as that folder is among the 1,024 nearest the top; a mark that yal
-does not reach stays (`docs/known-issues.md`).
+save into Downloads is, as long as that folder is among the 1,024 nearest the top; a mark that
+ya-line does not reach stays (`docs/known-issues.md`).
 
 **When.** The Supervisor looks through these folders as it starts, which deletes the marks left
 from before; it then watches them, so that a mark goes as soon as it and its file are both
@@ -138,8 +138,8 @@ through drives only (`docs/known-issues.md`). The Files tab says so in one sente
 
 ## What was checked
 
-With the Stand-in on the pinned Runtime in an X11 Bench (`crates/yal/tests/folders.rs`), whose user
-has the five user directories, Downloads under a name of its own (`Téléchargements`):
+With the Stand-in on the pinned Runtime in an X11 Bench (`crates/ya-line/tests/folders.rs`), whose
+user has the five user directories, Downloads under a name of its own (`Téléchargements`):
 
 - After Provisioning the Prefix has drive C: alone and neither copy of the `/` key, and the five
   personal folders of its Windows user are links to the Bench user's directories as
@@ -155,9 +155,9 @@ has the five user directories, Downloads under a name of its own (`Téléchargem
 - Files dragged onto the Stand-in, from a shared folder and from outside the shared folders, both
   arrive as `\\?\unix\` paths that open (`docs/known-issues.md`).
 - Unshared, Downloads becomes a folder of the Prefix's own, and the file in the Host's Downloads
-  stays. With a drive D: of the Prefix's own in place, `yal folders share` gives a folder E:, and
-  the same again keeps it; it shows as E: with its file and in the dialog; unshared, the drive goes,
-  the folder and its file stay, and D: is left as it was.
+  stays. With a drive D: of the Prefix's own in place, `ya-line folders share` gives a folder E:,
+  and the same again keeps it; it shows as E: with its file and in the dialog; unshared, the drive
+  goes, the folder and its file stay, and D: is left as it was.
 - `/` is refused as a shared folder; a link to it is taken, shares nothing, and Provisioning
   passes, with Doctor naming "Drive F:" and no path.
 - With the Bench user's Videos directory removed, Doctor warns that Videos is not on the Host, and
@@ -169,7 +169,7 @@ XWayland, which a Bench cannot drive yet.
 
 For Zone marks, the rules and the watch are unit-tested against folders of their own (`zone.rs`),
 and the Stand-in, in an X11 Bench with the same five user directories
-(`crates/yal/tests/zone.rs`), saves files and marks them through CreateFileW, as LINE does:
+(`crates/ya-line/tests/zone.rs`), saves files and marks them through CreateFileW, as LINE does:
 
 - Saved into the Prefix outside these folders, the mark is a file of its own beside the saved one,
   holding what the Stand-in wrote, and it stays there.

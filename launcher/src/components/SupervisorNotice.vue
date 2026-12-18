@@ -2,18 +2,18 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Activity, FlowState } from '../composables/flow'
-import type { YalState } from '../composables/yal'
+import type { YaLineState } from '../composables/ya-line'
 
 /**
- * Says that a Supervisor of another version of yal looks after the running application, as after
- * the AppImage was replaced while it ran, and offers to restart it (docs/appimage.md). The
- * restart leaves the application running; it waits while another action is under way.
+ * Says that a Supervisor of another version of ya-line looks after the running application, as
+ * after the AppImage was replaced while it ran, and offers to restart it (docs/appimage.md). The
+ * restart leaves the application running; it waits while another action is under way. /
  */
-const props = defineProps<{ yal: YalState; flow: FlowState; held?: string }>()
+const props = defineProps<{ yaLine: YaLineState; flow: FlowState; held?: string }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()
 const { t } = useI18n()
 
-const version = computed(() => props.yal.status['supervisor.version'] ?? '')
+const version = computed(() => props.yaLine.status['supervisor.version'] ?? '')
 const otherAction = computed(() =>
   (Object.keys(props.flow.busy) as Activity[]).some((a) => a !== 'restart' && props.flow.busy[a]),
 )

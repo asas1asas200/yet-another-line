@@ -16,7 +16,7 @@ import { runtimesFor } from '../../composables/runtime'
  * so. Wipe asks a second time, explicitly, and asks whether the settings go too. A reset is the
  * window's, not this tab's: it goes on, and is shown, when the Settings are closed and opened again.
  * Below, the Diagnostic report (`docs/report.md`): built, then shown, and only then copied or saved,
- * exactly as shown; and the folder of the logs, opened by yal.
+ * exactly as shown; and the folder of the logs, opened by ya-line.
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te } = useI18n()

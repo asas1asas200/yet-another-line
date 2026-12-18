@@ -2,12 +2,12 @@
 //! build fetches nothing of LINE's). The build fetches in one step and builds in another that has
 //! no network at all, so what it fetches is what these name: the crates of `Cargo.lock` and the
 //! packages of `launcher/package-lock.json`, from their registries; the archive of the Runtime the
-//! manifest recommends, which the full AppImage carries, and the Wine source each overlay of yal's
-//! is built from (ADR 0009); the addresses the build container's Dockerfile, the overlay's and
-//! the scripts that make them download from; the images those scripts pull and those Dockerfiles
-//! build on; and what the tools they run fetch without naming it, Ubuntu's archive for `apt-get`
-//! and Rust's downloads for rustup. Files that would send Cargo or npm elsewhere are read as well
-//! when the checkout has them.
+//! manifest recommends, which the full AppImage carries, and the Wine source each overlay of
+//! ya-line's is built from (ADR 0009); the addresses the build container's Dockerfile, the
+//! overlay's and the scripts that make them download from; the images those scripts pull and those
+//! Dockerfiles build on; and what the tools they run fetch without naming it, Ubuntu's archive for
+//! `apt-get` and Rust's downloads for rustup. Files that would send Cargo or npm elsewhere are read
+//! as well when the checkout has them.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -38,8 +38,8 @@ pub const REDIRECTS: [&str; 4] = [
 /// The places the build may fetch from, each the start of every address fetched there: Ubuntu's
 /// archive, its snapshots, which the overlay's container installs from, and its image, Rust's and
 /// Node.js's downloads, the repositories of the AppImage tools, the releases of the Runtime builds
-/// yal pins (ADR 0005), Wine's source releases, which yal's overlay is built from (ADR 0009), and
-/// the crate and npm registries.
+/// ya-line pins (ADR 0005), Wine's source releases, which ya-line's overlay is built from (ADR
+/// 0009), and the crate and npm registries.
 pub const ALLOWED: &[&str] = &[
     "http://archive.ubuntu.com/ubuntu",
     "http://security.ubuntu.com/ubuntu",
@@ -233,12 +233,13 @@ fn pulled_images(text: &str) -> Vec<String> {
 }
 
 /// The images the `FROM` lines of a Dockerfile `text` build on, which `docker build` pulls; but
-/// the build's own images, whose names start with `yal-`, which its scripts make and nothing pulls.
+/// the build's own images, whose names start with `ya-line-`, which its scripts make and nothing
+/// pulls.
 fn base_images(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|line| line.trim().strip_prefix("FROM "))
         .filter_map(|rest| rest.split_whitespace().find(|word| !word.starts_with("--")))
-        .filter(|image| !image.starts_with("yal-"))
+        .filter(|image| !image.starts_with("ya-line-"))
         .map(on_docker_hub)
         .collect()
 }
@@ -568,7 +569,7 @@ mod tests {
             "{inputs}"
         );
         assert_eq!(
-            base_images("FROM yal-base:22.04\nFROM --platform=linux/amd64 someone/image:1\n"),
+            base_images("FROM ya-line-base:22.04\nFROM --platform=linux/amd64 someone/image:1\n"),
             ["docker.io/someone/image:1"]
         );
         fs::write(

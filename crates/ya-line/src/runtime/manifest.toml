@@ -1,0 +1,43 @@
+# The Runtimes this build of ya-line can install, and the one it recommends. ya-line embeds this
+# file; `docs/runtime.md` explains each field and how to move the pin.
+#
+# The first pin is Kron4ek's build of upstream Wine 11.21, flavour `amd64-wow64`:
+# - 64-bit with the new WoW64 mode, so 32-bit Windows programs run without any 32-bit library on
+#   the Host;
+# - plain upstream Wine with no patches, the same version the integration research examined;
+# - built to run on glibc 2.27 and later, older than the oldest supported Host (glibc 2.35);
+# - a single archive of about 98 MB that runs from any directory.
+# See ADR 0005 for why ya-line pins a Wine of its own.
+#
+# The recommended one is the same archive with ya-line's overlay: Wine's ntdll.so built from Wine
+# 11.21's source with the patches in packaging/runtime/patches/11.21/, which answer the question
+# LINE asks of its helpers before it trusts them (information class 44). ADR 0009 says why ya-line
+# carries it, and until when; scripts/build-runtime-overlay builds it and prints the lines of its
+# files. The Compatibility list marks it `patched`.
+schema = 1
+recommended = "kron4ek-11.21-wow64-ya-line1"
+
+[[runtime]]
+id = "kron4ek-11.21-wow64"
+wine = "11.21"
+url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"
+sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"
+size = 97860312
+unpacked = 845216171
+root = "wine-11.21-amd64-wow64"
+
+[[runtime]]
+id = "kron4ek-11.21-wow64-ya-line1"
+wine = "11.21"
+url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"
+sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"
+size = 97860312
+unpacked = 845216171
+root = "wine-11.21-amd64-wow64"
+overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"
+overlay_source_sha256 = "5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/ntdll.so"
+sha256 = "68aceba7e4566c1febe82ddaac24cdb215e714843bac33d84924d797bb3a44e6"
+size = 589792

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the tests with real LINE (crates/yal/tests/line.rs): a new Environment provisions and starts
-# LINE through yal until its login window shows, in an X11 and a sway Bench, one after the other.
-# They need LINE's installer among the test assets, fetched here once, and the Benches of the check
-# container:
+# Runs the tests with real LINE (crates/ya-line/tests/line.rs): a new Environment provisions and
+# starts LINE through ya-line until its login window shows, in an X11 and a sway Bench, one after
+# the other. They need LINE's installer among the test assets, fetched here once, and the Benches of
+# the check container:
 #
 #   scripts/check-in-container scripts/check-line
 #
@@ -12,4 +12,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/fetch-test-assets --line
-cargo test --locked -p yal --test line -- --ignored --test-threads=1
+cargo test --locked -p ya-line --test line -- --ignored --test-threads=1

@@ -1,11 +1,11 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
-import { get, type YalRecord } from '../adapter/records'
-import { runCommand } from './yal'
+import { get, type YaLineRecord } from '../adapter/records'
+import { runCommand } from './ya-line'
 import type { Failure, ProgressView } from './flow'
 import { awaitsRestart, noteChangeAwaitingRestart } from './setting'
 
-/** One Runtime as `yal runtime list` reports it (`docs/runtime.md`). */
+/** One Runtime as `ya-line runtime list` reports it (`docs/runtime.md`). */
 export interface RuntimeEntry {
   /** A Managed runtime's identifier, `system`, or the path the user gave. */
   id: string
@@ -17,16 +17,16 @@ export interface RuntimeEntry {
   recommended: boolean
   /** The Wine version it answers with now; empty when it does not. */
   version: string
-  /** What yal keeps a Managed runtime as: `current`, `previous`, or empty. */
+  /** What ya-line keeps a Managed runtime as: `current`, `previous`, or empty. */
   kept: string
-  /** The space a Managed runtime takes, in bytes; undefined when yal did not say. */
+  /** The space a Managed runtime takes, in bytes; undefined when ya-line did not say. */
   size: number | undefined
 }
 
 export interface RuntimesState {
-  /** The Runtimes; undefined until yal has reported them, and after a report that failed. */
+  /** The Runtimes; undefined until ya-line has reported them, and after a report that failed. */
   runtimes: RuntimeEntry[] | undefined
-  /** True while `yal runtime list` runs. */
+  /** True while `ya-line runtime list` runs. */
   loading: boolean
   /** Why the last report failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
@@ -43,7 +43,7 @@ export interface RuntimesState {
 /** The key under which a change of the Runtime waits for a restart. */
 const RESTART_KEY = 'runtime'
 
-function entryOf(record: YalRecord): RuntimeEntry {
+function entryOf(record: YaLineRecord): RuntimeEntry {
   const size = Number(get(record, 'size') ?? '')
   return {
     id: get(record, 'id') ?? '',
@@ -118,7 +118,9 @@ export function createRuntimes(adapter: Adapter): Runtimes {
     state.loading = false
   }
 
-  /** Runs a command that changes the Runtime; on success notes the change and asks yal again. */
+  /**
+   * Runs a command that changes the Runtime; on success notes the change and asks ya-line again.
+   */
   async function change(busy: string, args: string[]): Promise<boolean> {
     state.busy = busy
     state.progress = null

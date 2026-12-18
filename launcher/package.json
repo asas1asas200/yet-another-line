@@ -1,9 +1,9 @@
 {
-  "name": "yal-launcher",
+  "name": "ya-line-launcher",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "The Launcher window: a thin UI over the yal command.",
+  "description": "The Launcher window: a thin UI over the ya-line command.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",

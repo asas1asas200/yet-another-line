@@ -1,9 +1,9 @@
 import type { Adapter, SaveLabels } from './types'
 
 /**
- * A scripted replacement for `yal`, so the frontend runs in a browser during development and
+ * A scripted replacement for `ya-line`, so the frontend runs in a browser during development and
  * tests; production builds do not contain it. Tests configure it before the page loads through
- * `window.__yalFakeScenario` and drive it afterwards through `window.__yalFake`.
+ * `window.__yaLineFakeScenario` and drive it afterwards through `window.__yaLineFake`.
  */
 export interface FakeResponse {
   /** Lines the command prints at once. */
@@ -14,7 +14,7 @@ export interface FakeResponse {
   exitCode?: number
   /** How long it takes before it prints anything, in milliseconds. */
   delayMs?: number
-  /** Behave as if `yal` could not be started for this command. */
+  /** Behave as if `ya-line` could not be started for this command. */
   unavailable?: boolean
 }
 
@@ -38,7 +38,7 @@ export interface FakeScenario {
   status?: string[]
   /** Delay before the first status lines, in milliseconds. */
   statusDelayMs?: number
-  /** Behave as if the yal command could not be started at all. */
+  /** Behave as if the ya-line command could not be started at all. */
   unavailable?: boolean
   /**
    * What the save dialog does: `saved` (by default), `cancelled`, or `failed`, as when the file
@@ -52,7 +52,7 @@ export interface FakeScenario {
 export type SaveOutcome = 'saved' | 'cancelled' | 'failed'
 
 /** Where the fake keeps every command line it was asked to run, across reloads of the page. */
-export const HISTORY_KEY = 'yal-fake-history'
+export const HISTORY_KEY = 'ya-line-fake-history'
 
 export class FakeAdapter implements Adapter {
   readonly calls: string[][] = []
@@ -72,9 +72,9 @@ export class FakeAdapter implements Adapter {
     this.log(args)
     const command = args.join(' ')
     try {
-      if (this.scenario.unavailable) throw new Error('yal could not be started')
+      if (this.scenario.unavailable) throw new Error('ya-line could not be started')
       const response = this.response(command)
-      if (response.unavailable) throw new Error('yal could not be started')
+      if (response.unavailable) throw new Error('ya-line could not be started')
       if (response.delayMs) await sleep(response.delayMs)
       for (const line of response.lines ?? []) onLine(line)
       for (const event of response.script ?? []) {
@@ -91,7 +91,7 @@ export class FakeAdapter implements Adapter {
 
   async subscribeStatus(onLine: (line: string) => void, onEnd: () => void): Promise<() => void> {
     this.log(['status', '--watch'])
-    if (this.scenario.unavailable) throw new Error('yal could not be started')
+    if (this.scenario.unavailable) throw new Error('ya-line could not be started')
     this.subscribers.set(onLine, onEnd)
     const initial = this.scenario.status
     if (initial) {
@@ -123,7 +123,7 @@ export class FakeAdapter implements Adapter {
     for (const subscriber of this.subscribers.keys()) subscriber(line)
   }
 
-  /** Ends every status stream, as a `yal status --watch` that died would. */
+  /** Ends every status stream, as a `ya-line status --watch` that died would. */
   endStatus(): void {
     const ends = [...this.subscribers.values()]
     this.subscribers.clear()

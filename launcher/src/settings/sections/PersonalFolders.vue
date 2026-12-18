@@ -5,8 +5,8 @@ import type { Folders, SharedFolder } from '../../composables/folders'
 
 /**
  * Windows' personal folders, each the Host's own while shared and a folder of the application's
- * own otherwise, as `yal folders` reported them, each with its switch and a sentence on what it is
- * now. The Files tab shows them, and so does the guide's Shared folders page.
+ * own otherwise, as `ya-line folders` reported them, each with its switch and a sentence on what it
+ * is now. The Files tab shows them, and so does the guide's Shared folders page. /
  */
 const props = defineProps<{ folders: Folders }>()
 const { t } = useI18n()

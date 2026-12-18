@@ -1,6 +1,6 @@
 [package]
-name = "yal-launcher"
-description = "The Launcher window: runs yal commands and shows what they report."
+name = "ya-line-launcher"
+description = "The Launcher window: runs ya-line commands and shows what they report."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "yal-launcher"
+name = "ya-line-launcher"
 path = "src/main.rs"
 
 [lib]
-name = "yal_launcher"
+name = "ya_line_launcher"
 path = "src/lib.rs"
 
 [build-dependencies]
@@ -26,8 +26,8 @@ tauri = { version = "2.11", features = [] }
 
 [dev-dependencies]
 serde_json = "1"
-yal = { path = "../../crates/yal" }
-yal-bench = { path = "../../crates/bench" }
+ya-line = { path = "../../crates/ya-line" }
+ya-line-bench = { path = "../../crates/bench" }
 
 [features]
 # Every plain build serves the built frontend from the binary, the way it ships; `tauri dev`

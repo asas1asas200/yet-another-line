@@ -25,12 +25,12 @@ import { failureText } from '../composables/failureText'
  * Your computer: Doctor's checks of the Host, but those another page shows. When no blocker
  * failed, one line says the computer is ready, and Details lists every check; each check that
  * failed shows what is wrong and its remedy, in the window's language, with the command that
- * installs what is missing and Copy. Check again asks yal again.
+ * installs what is missing and Copy. Check again asks ya-line again.
  */
 const props = defineProps<{
   adapter: Adapter
   doctor: DoctorState
-  /** Asks yal again. */
+  /** Asks ya-line again. */
   recheck: () => Promise<void>
 }>()
 const { t, te } = useI18n()

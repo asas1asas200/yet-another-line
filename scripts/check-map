@@ -1,4 +1,4 @@
-# Which of yal's test files (crates/yal/tests/NAME.rs) a change can affect, for
+# Which of ya-line's test files (crates/ya-line/tests/NAME.rs) a change can affect, for
 # `scripts/check --changed` (docs/checks.md). Each line: a path prefix, then the test files a change
 # under it can affect, ALL for every one, NONE for none. The longest prefix that matches a changed
 # path decides; a path no line matches selects every file, and so does any line naming ALL. A
@@ -12,32 +12,32 @@ CONTEXT.md                             NONE
 CLAUDE.md                              NONE
 LICENSE                                NONE
 
-# yal's areas that a few files exercise.
-crates/yal/src/profile/                compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor
-crates/yal/src/tray/                   tray tray_bridge tray_double_click doctor session
-crates/yal/src/notify.rs               notifications doctor
-crates/yal/src/popups.rs               compositor shadows notifications
-crates/yal/src/compositor.rs           compositor shadows minimized session
-crates/yal/src/scale.rs                scale provision reset doctor
-crates/yal/src/fonts.rs                fonts provision reset doctor
-crates/yal/src/input.rs                input provision reset doctor launcher_words
-crates/yal/src/folders.rs              folders open_folder provision reset runtime_update doctor
-crates/yal/src/handoff.rs              handoff open_folder provision reset doctor
-crates/yal/src/explorer.rs             open_folder
-crates/yal/src/notice.rs               notice provision reset cli
-crates/yal/src/report.rs               report cli
-crates/yal/src/redact.rs               report
-crates/yal/src/about.rs                about
-crates/yal/src/version.rs              about cli
-crates/yal/src/codes.rs                cli
-crates/yal/src/compatibility/          compatibility runtime runtime_update about launcher_words
-crates/yal/src/runtime/                runtime runtime_pinned runtime_update provision reset doctor session line
-crates/yal/src/doctor/                 doctor doctor_containers provision
-crates/yal/src/line_signing.rs         line_signing line
-crates/yal/tests/vectors/              records_vectors compatibility runtime
+# ya-line's areas that a few files exercise.
+crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor
+crates/ya-line/src/tray/               tray tray_bridge tray_double_click doctor session
+crates/ya-line/src/notify.rs           notifications doctor
+crates/ya-line/src/popups.rs           compositor shadows notifications
+crates/ya-line/src/compositor.rs       compositor shadows minimized session
+crates/ya-line/src/scale.rs            scale provision reset doctor
+crates/ya-line/src/fonts.rs            fonts provision reset doctor
+crates/ya-line/src/input.rs            input provision reset doctor launcher_words
+crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor
+crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor
+crates/ya-line/src/explorer.rs         open_folder
+crates/ya-line/src/notice.rs           notice provision reset cli
+crates/ya-line/src/report.rs           report cli
+crates/ya-line/src/redact.rs           report
+crates/ya-line/src/about.rs            about
+crates/ya-line/src/version.rs          about cli
+crates/ya-line/src/codes.rs            cli
+crates/ya-line/src/compatibility/      compatibility runtime runtime_update about launcher_words
+crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line
+crates/ya-line/src/doctor/             doctor doctor_containers provision
+crates/ya-line/src/line_signing.rs     line_signing line
+crates/ya-line/tests/vectors/          records_vectors compatibility runtime
 
-# The rest of yal, the Bench, the Stand-in and the build: every file.
-crates/yal/                            ALL
+# The rest of ya-line, the Bench, the Stand-in and the build: every file.
+crates/ya-line/                        ALL
 crates/bench/                          ALL
 standin/                               ALL
 Cargo.toml                             ALL

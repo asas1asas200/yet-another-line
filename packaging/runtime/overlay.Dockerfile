@@ -1,6 +1,6 @@
-# The container that builds yal's overlays of the Runtimes it patches (ADR 0009,
+# The container that builds ya-line's overlays of the Runtimes it patches (ADR 0009,
 # scripts/build-runtime-overlay): the oldest supported distribution's C library, so that an overlay
-# runs wherever yal runs, and what Wine's configure and a build of its ntdll need. Two
+# runs wherever ya-line runs, and what Wine's configure and a build of its ntdll need. Two
 # builds use one toolchain and give the same files: the base is pinned by digest, and the packages
 # come from Ubuntu's archive as it was on one day, from Ubuntu's snapshot service.
 FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb

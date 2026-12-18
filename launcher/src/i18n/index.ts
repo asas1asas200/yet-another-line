@@ -10,7 +10,7 @@ export const messages = { en, 'zh-TW': zhTW, ja }
 
 /**
  * The language to show: the `general.language` setting when it names one, otherwise the first
- * of the system's preferred languages yal has, otherwise English.
+ * of the system's preferred languages ya-line has, otherwise English.
  */
 export function resolveLocale(setting: string | undefined, preferred: readonly string[]): Locale {
   if (setting && (LOCALES as readonly string[]).includes(setting)) return setting as Locale

@@ -5,8 +5,8 @@
 //! again; once started, the main view shows, and the guide's place says done.
 //!
 //! Needs `tauri-driver`, WebKitWebDriver and Xvfb, the built Stand-in, the pinned Runtime's
-//! archive and the fonts yal offers among the test assets (`scripts/fetch-test-assets`), and the
-//! check container's fonts, which have none for Thai.
+//! archive and the fonts ya-line offers among the test assets (`scripts/fetch-test-assets`), and
+//! the check container's fonts, which have none for Thai.
 
 mod common;
 
@@ -16,7 +16,7 @@ use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
     attribute_of, click, launcher_binary, serve_stand_in, wait_for, wait_until, wait_within,
-    yal_binary,
+    ya_line_binary,
 };
 
 /// How long the installation may take.
@@ -27,18 +27,18 @@ fn page_of(window: &Window) -> Option<String> {
     attribute_of(window, "[data-testid=guide]", "data-page")
 }
 
-/// What `yal config get KEY` reports under `root`.
+/// What `ya-line config get KEY` reports under `root`.
 fn setting(bench: &Bench, root: &std::path::Path, key: &str) -> String {
     let output = bench
-        .command(yal_binary())
+        .command(ya_line_binary())
         .args(["config", "get", key])
-        .env("YAL_ROOT", root)
+        .env("YA_LINE_ROOT", root)
         .output()
-        .expect("yal config get runs");
+        .expect("ya-line config get runs");
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.lines()
-        .find_map(|line| match yal::records::parse_line(line) {
-            yal::records::Line::Record(record) if record.kind() == "config" => {
+        .find_map(|line| match ya_line::records::parse_line(line) {
+            ya_line::records::Line::Record(record) if record.kind() == "config" => {
                 record.get("value").map(str::to_owned)
             }
             _ => None,
@@ -49,19 +49,22 @@ fn setting(bench: &Bench, root: &std::path::Path, key: &str) -> String {
 #[test]
 fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_page() {
     let bench = Bench::start(&Options::new(Kind::X11)).expect("a Bench");
-    let yal = yal_binary();
-    let root = serve_stand_in(&bench, &yal);
+    let ya_line = ya_line_binary();
+    let root = serve_stand_in(&bench, &ya_line);
     // A first run: the notice not acknowledged yet, and nothing of the guide kept.
     let unset = bench
-        .command(&yal)
+        .command(&ya_line)
         .args(["config", "set", "notice.acknowledged", "0"])
-        .env("YAL_ROOT", &root)
+        .env("YA_LINE_ROOT", &root)
         .output()
-        .expect("yal config set runs");
+        .expect("ya-line config set runs");
     assert!(unset.status.success(), "{unset:?}");
     let driver = Driver::start(
         &bench,
-        &[("YAL_BIN", yal.as_os_str()), ("YAL_ROOT", root.as_os_str())],
+        &[
+            ("YA_LINE_BIN", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", root.as_os_str()),
+        ],
     )
     .expect("tauri-driver starts");
 
@@ -120,11 +123,11 @@ fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_
     assert_eq!(setting(&bench, &root, "guide.step"), "done");
 
     let stopped = bench
-        .command(&yal)
+        .command(&ya_line)
         .arg("stop")
-        .env("YAL_ROOT", &root)
+        .env("YA_LINE_ROOT", &root)
         .output()
-        .expect("yal stop runs");
+        .expect("ya-line stop runs");
     assert!(stopped.status.success(), "{stopped:?}");
     window.close().expect("the window closes");
     drop(driver);

@@ -1,14 +1,14 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
-import { get, type YalRecord } from '../adapter/records'
-import { runCommand } from './yal'
+import { get, type YaLineRecord } from '../adapter/records'
+import { runCommand } from './ya-line'
 import type { Failure, ProgressView } from './flow'
 import { noteChangeAwaitingRestart } from './setting'
 
 /**
- * The fonts as `yal fonts` reports them (`docs/fonts.md`): for each language the application
+ * The fonts as `ya-line fonts` reports them (`docs/fonts.md`): for each language the application
  * shows, and for emoji, whether a font covers it and which one stands in for Windows' fonts, and
- * the open-licence fonts yal offers to download into the Environment.
+ * the open-licence fonts ya-line offers to download into the Environment.
  */
 export interface LanguageFont {
   /** The language's tag (`zh-tw`, `zh-cn`, `ja`, `ko`, `th`), or `emoji`. */
@@ -32,14 +32,14 @@ export interface FontOffer {
 }
 
 export interface FontsState {
-  /** The languages, in yal's order; empty until yal has reported them. */
+  /** The languages, in ya-line's order; empty until ya-line has reported them. */
   languages: LanguageFont[]
-  /** Emoji; undefined until yal has reported it. */
+  /** Emoji; undefined until ya-line has reported it. */
   emoji: LanguageFont | undefined
   offers: FontOffer[]
-  /** True while `yal fonts` runs. */
+  /** True while `ya-line fonts` runs. */
   loading: boolean
-  /** Why `yal fonts` failed; null when it did not. */
+  /** Why `ya-line fonts` failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
   /** The offer being downloaded now, if any. */
   downloading: string | null
@@ -73,7 +73,7 @@ export function restartKey(offer: string): string {
   return `fonts.${offer}`
 }
 
-function languageOf(record: YalRecord): LanguageFont {
+function languageOf(record: YaLineRecord): LanguageFont {
   return {
     language: get(record, 'language') ?? '',
     covered: get(record, 'covered') ?? 'unknown',
@@ -82,7 +82,7 @@ function languageOf(record: YalRecord): LanguageFont {
   }
 }
 
-function offerOf(record: YalRecord): FontOffer {
+function offerOf(record: YaLineRecord): FontOffer {
   const size = Number(get(record, 'size') ?? '')
   return {
     id: get(record, 'id') ?? '',
@@ -110,7 +110,7 @@ export function createFonts(adapter: Adapter): {
   })
 
   /** Takes in the `font` and `font-offer` records of one report, replacing the last. */
-  function collector(): { take(record: YalRecord): void; done(): void } {
+  function collector(): { take(record: YaLineRecord): void; done(): void } {
     const languages: LanguageFont[] = []
     const offers: FontOffer[] = []
     let emoji: LanguageFont | undefined

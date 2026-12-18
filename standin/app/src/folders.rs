@@ -26,7 +26,7 @@ use windows_sys::core::GUID;
 
 use crate::control::quote;
 
-/// The personal folders the Stand-in reports, by the names yal's settings give them.
+/// The personal folders the Stand-in reports, by the names ya-line's settings give them.
 const KNOWN: [(&str, &GUID); 5] = [
     ("desktop", &FOLDERID_Desktop),
     ("documents", &FOLDERID_Documents),

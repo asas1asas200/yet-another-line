@@ -1,5 +1,5 @@
 //! The checks of what the AppImage carries (spec, Packaging): no file needs a C library newer
-//! than yal's floor; no library of the Host's graphics stack is carried, since a copy would be
+//! than ya-line's floor; no library of the Host's graphics stack is carried, since a copy would be
 //! loaded in place of the Host's; and the image works for any user on any machine: nothing in it
 //! names a path of the machine that built it, no link leads out of it, and everyone can read all
 //! of it and run its programs.
@@ -13,7 +13,8 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::elf;
 
-/// The newest glibc a file the AppImage carries may need: Ubuntu 22.04's, the oldest yal supports.
+/// The newest glibc a file the AppImage carries may need: Ubuntu 22.04's, the oldest ya-line
+/// supports.
 pub const GLIBC_FLOOR: (u32, u32) = (2, 35);
 
 /// The Host's graphics stack, as file name patterns (`*` for any text): its OpenGL, EGL, GLX,
@@ -454,11 +455,11 @@ mod tests {
 
     #[test]
     fn text_is_found_wherever_it_is() {
-        assert!(holds(b"x/yal-build/src", b"/yal-build"));
-        assert!(holds(b"//yal-build", b"/yal-build"));
-        assert!(holds(b"/yal-build", b"/yal-build"));
-        assert!(!holds(b"/yal-buil", b"/yal-build"));
-        assert!(!holds(b"/build/librsvg", b"/yal-build"));
+        assert!(holds(b"x/ya-line-build/src", b"/ya-line-build"));
+        assert!(holds(b"//ya-line-build", b"/ya-line-build"));
+        assert!(holds(b"/ya-line-build", b"/ya-line-build"));
+        assert!(!holds(b"/ya-line-buil", b"/ya-line-build"));
+        assert!(!holds(b"/build/librsvg", b"/ya-line-build"));
         assert!(holds(b"", b""));
     }
 
@@ -467,24 +468,24 @@ mod tests {
         let dir = appdir(&[
             (
                 "usr/lib/gdk-pixbuf-2.0/loaders.cache",
-                b"\"/yal-build/yal.AppDir/usr/lib/libpixbufloader-png.so\"\n".to_vec(),
+                b"\"/ya-line-build/ya-line.AppDir/usr/lib/libpixbufloader-png.so\"\n".to_vec(),
             ),
             (
-                "usr/share/yal/notes.txt",
-                b"built in /home/someone/src/yal".to_vec(),
+                "usr/share/ya-line/notes.txt",
+                b"built in /home/someone/src/ya-line".to_vec(),
             ),
-            // Ubuntu's own build paths, which no build of yal has.
+            // Ubuntu's own build paths, which no build of ya-line has.
             (
                 "usr/lib/librsvg-2.so.2",
                 b"/build/librsvg-ZPV36J/src".to_vec(),
             ),
         ]);
         std::os::unix::fs::symlink(
-            "/yal-build/yal.AppDir/usr/lib/libfoo.so.1",
+            "/ya-line-build/ya-line.AppDir/usr/lib/libfoo.so.1",
             dir.path().join("usr/lib/libfoo.so"),
         )
         .unwrap();
-        let machine = ["/yal-build".to_owned(), "/home/someone".to_owned()];
+        let machine = ["/ya-line-build".to_owned(), "/home/someone".to_owned()];
         let rules = Rules {
             floor: GLIBC_FLOOR,
             machine: &machine,
@@ -494,18 +495,18 @@ mod tests {
             [
                 Problem::MachinePath {
                     file: "usr/lib/gdk-pixbuf-2.0/loaders.cache".into(),
-                    path: "/yal-build".into()
+                    path: "/ya-line-build".into()
                 },
                 Problem::MachinePath {
                     file: "usr/lib/libfoo.so".into(),
-                    path: "/yal-build".into()
+                    path: "/ya-line-build".into()
                 },
                 Problem::LinkOutside {
                     file: "usr/lib/libfoo.so".into(),
-                    target: "/yal-build/yal.AppDir/usr/lib/libfoo.so.1".into()
+                    target: "/ya-line-build/ya-line.AppDir/usr/lib/libfoo.so.1".into()
                 },
                 Problem::MachinePath {
-                    file: "usr/share/yal/notes.txt".into(),
+                    file: "usr/share/ya-line/notes.txt".into(),
                     path: "/home/someone".into()
                 },
             ]
@@ -577,14 +578,14 @@ mod tests {
     fn files_within_the_floor_pass() {
         let dir = appdir(&[
             (
-                "usr/bin/yal-launcher",
+                "usr/bin/ya-line-launcher",
                 test_elf(&[("libc.so.6", "GLIBC_2.35"), ("libm.so.6", "GLIBC_2.29")]),
             ),
             (
                 "usr/lib/libgtk-3.so.0",
                 test_elf(&[("libc.so.6", "GLIBC_2.34")]),
             ),
-            ("usr/bin/yal", test_elf(&[])),
+            ("usr/bin/ya-line", test_elf(&[])),
             ("AppRun", b"#!/bin/sh\n".to_vec()),
         ]);
         assert_eq!(check(dir.path(), &rules(GLIBC_FLOOR)).unwrap(), []);
@@ -676,7 +677,7 @@ mod tests {
     fn what_the_appdir_does_not_carry_comes_from_the_host() {
         let dir = appdir(&[
             (
-                "usr/bin/yal-launcher",
+                "usr/bin/ya-line-launcher",
                 test_elf(&[
                     ("libgtk-3.so.0", "V"),
                     ("libX11.so.6", "V"),
@@ -684,7 +685,7 @@ mod tests {
                 ]),
             ),
             ("usr/lib/libgtk-3.so.0", test_elf(&[("libEGL.so.1", "V")])),
-            ("usr/bin/yal", test_elf(&[])),
+            ("usr/bin/ya-line", test_elf(&[])),
         ]);
         let host: Vec<String> = host_libraries(dir.path()).unwrap().into_iter().collect();
         assert_eq!(host, ["libEGL.so.1", "libX11.so.6", "libc.so.6"]);

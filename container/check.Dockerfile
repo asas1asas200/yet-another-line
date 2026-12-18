@@ -1,15 +1,15 @@
-# yal's check container: Ubuntu 24.04 with every tool scripts/check uses, for a Host that lacks
+# ya-line's check container: Ubuntu 24.04 with every tool scripts/check uses, for a Host that lacks
 # some of them (a distribution without sway, WebKitWebDriver, MinGW or Rust's musl target).
 # scripts/check-in-container builds it and runs the check, or any command, in it.
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
-# In order: building (Rust's C toolchain, musl for the static yal, MinGW for Windows programs);
+# In order: building (Rust's C toolchain, musl for the static ya-line, MinGW for Windows programs);
 # the Launcher window and the WebDriver that drives it; Benches, with a Wayland terminal, a
 # virtual keyboard and a screenshot tool for the tests that type into a native Wayland window or
 # look at what sway shows; osslsigncode and openssl, which check the LINE step's certificate and
-# signatures as an implementation apart from yal's (ticket 14); the distribution's Wine,
+# signatures as an implementation apart from ya-line's (ticket 14); the distribution's Wine,
 # which one Provisioning test runs as a System runtime; the libraries Playwright's Chromium needs;
 # fonts for the Launcher's three languages; the Docker client, for the tests that start
 # containers through the Host's Docker.
@@ -27,7 +27,7 @@ RUN apt-get update \
         docker.io \
     && rm -rf /var/lib/apt/lists/*
 
-# The `wine` command, by which yal finds a System runtime; the `wine64` package alone has none.
+# The `wine` command, by which ya-line finds a System runtime; the `wine64` package alone has none.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends wine \
     && rm -rf /var/lib/apt/lists/*
@@ -80,20 +80,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends fuse3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Input methods, for the tests that type through them (crates/yal/tests/input.rs): fcitx5 and
+# Input methods, for the tests that type through them (crates/ya-line/tests/input.rs): fcitx5 and
 # ibus, each with its pinyin engine.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin \
     && rm -rf /var/lib/apt/lists/*
 
-# Fonts for the tests of what Wine's processes see (crates/yal/tests/fonts.rs): a colour emoji font,
-# which they must not see, and a monochrome one, which stands in for Windows' emoji fonts.
+# Fonts for the tests of what Wine's processes see (crates/ya-line/tests/fonts.rs): a colour emoji
+# font, which they must not see, and a monochrome one, which stands in for Windows' emoji fonts.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-noto-color-emoji fonts-symbola \
     && rm -rf /var/lib/apt/lists/*
 
-# xrdb, for the tests that declare a DPI in the X display's resources (crates/yal/tests/scale.rs).
+# xrdb, for the tests that declare a DPI in the X display's resources
+# (crates/ya-line/tests/scale.rs).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends x11-xserver-utils \
     && rm -rf /var/lib/apt/lists/*

@@ -41,15 +41,15 @@ use fakes::xembed::XEmbedTray;
 use record::Recorder;
 
 /// The variable every process of a Bench carries: the Bench's id.
-pub const ID_VAR: &str = "YAL_BENCH_ID";
+pub const ID_VAR: &str = "YA_LINE_BENCH_ID";
 /// The variable that tells processes inside a Bench where its directory is.
-pub const DIR_VAR: &str = "YAL_BENCH_DIR";
-/// The variable through which yal sends its downloads to the Bench's HTTP server.
-pub const MIRROR_VAR: &str = "YAL_DOWNLOAD_MIRROR";
+pub const DIR_VAR: &str = "YA_LINE_BENCH_DIR";
+/// The variable through which ya-line sends its downloads to the Bench's HTTP server.
+pub const MIRROR_VAR: &str = "YA_LINE_DOWNLOAD_MIRROR";
 /// When this variable is set and not empty in the process that starts Benches, as in a test run,
 /// every Bench can be watched: it starts with VNC that takes no input, so that a person watching
 /// cannot disturb what runs in it (`docs/bench.md`).
-pub const WATCH_VAR: &str = "YAL_BENCH_VNC";
+pub const WATCH_VAR: &str = "YA_LINE_BENCH_VNC";
 /// The file in a Bench's directory that holds its VNC port, while it has one.
 pub const VNC_PORT_FILE: &str = "vnc-port";
 

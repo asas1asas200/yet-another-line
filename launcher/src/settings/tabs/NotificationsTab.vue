@@ -31,7 +31,7 @@ const messages = computed(() => {
 })
 const errors = computed(() => (mode.state.failure ? [failureText(mode.state.failure, t, te)] : []))
 
-/** Whether the choice needs a notification service that yal found the desktop without. */
+/** Whether the choice needs a notification service that ya-line found the desktop without. */
 const missing = computed(
   () =>
     (mode.state.value === 'native' || mode.state.value === 'both') &&

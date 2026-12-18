@@ -1,13 +1,13 @@
 # yet-another-line
 
-yal lets a Linux desktop user install and run the official LINE for Windows client through Wine,
+ya-line lets a Linux desktop user install and run the official LINE for Windows client through Wine,
 and makes it behave like a native application. This glossary fixes the words used for that.
 
 ## Language
 
 ### Product
 
-**yal**:
+**ya-line**:
 The product as a whole: everything this project ships to a user.
 _Avoid_: the launcher, the wrapper
 
@@ -23,12 +23,12 @@ _Avoid_: daemon, service, backend
 The user's Linux system outside the Prefix: its desktop, files and programs.
 
 **First-run notice**:
-The four sentences yal shows before anything is installed: what yal is, and that installing LINE
-means accepting LY Corporation's terms of use. The user acknowledges it once (`docs/notice.md`).
-_Avoid_: disclaimer, EULA
+The four sentences ya-line shows before anything is installed: what ya-line is, and that installing
+LINE means accepting LY Corporation's terms of use. The user acknowledges it once
+(`docs/notice.md`). _Avoid_: disclaimer, EULA
 
 **Installation guide**:
-The Launcher window's pages, in place of its main view on a first install, that show what yal
+The Launcher window's pages, in place of its main view on a first install, that show what ya-line
 found of the Host and the few choices an installation has, then install and start LINE with Next
 alone (`docs/launcher.md`).
 _Avoid_: wizard, onboarding, setup
@@ -40,7 +40,7 @@ The official LINE for Windows client, unmodified, as installed by its own instal
 _Avoid_: the client, LINE Desktop
 
 **Stand-in**:
-yal's own Windows test program that imitates the desktop-visible behaviour of LINE.
+ya-line's own Windows test program that imitates the desktop-visible behaviour of LINE.
 _Avoid_: fake LINE, mock, dummy
 
 **App profile**:
@@ -48,13 +48,13 @@ The description of the Windows application an Environment hosts: where it comes 
 windows and processes are recognised. LINE and the Stand-in each have one.
 
 **Prefix helper**:
-A Windows program of yal's own that runs beside LINE in the Prefix, never inside LINE's process.
+A Windows program of ya-line's own that runs beside LINE in the Prefix, never inside LINE's process.
 _Avoid_: shim, hook, agent
 
 ### Where LINE lives
 
 **Environment**:
-The self-contained state one LINE installation runs in: a Prefix plus everything yal keeps about
+The self-contained state one LINE installation runs in: a Prefix plus everything ya-line keeps about
 it.
 _Avoid_: bottle, instance, install
 
@@ -62,18 +62,18 @@ _Avoid_: bottle, instance, install
 The Wine prefix inside an Environment.
 
 **Runtime**:
-One specific build of Wine that yal runs LINE with.
+One specific build of Wine that ya-line runs LINE with.
 _Avoid_: runner, Wine version
 
 **Managed runtime**:
-A Runtime that yal downloaded, verified and keeps for itself.
+A Runtime that ya-line downloaded, verified and keeps for itself.
 
 **System runtime**:
 The Wine installed on the Host by its distribution, used only when the user asks for it.
 
 **Current runtime**:
-The Managed runtime yal runs LINE with while the user follows the recommended Runtime. It changes
-only when the user agrees to an update, or rolls back.
+The Managed runtime ya-line runs LINE with while the user follows the recommended Runtime. It
+changes only when the user agrees to an update, or rolls back.
 
 **Previous runtime**:
 The Managed runtime the last update or Rollback moved away from, kept so that going back needs no
@@ -91,7 +91,7 @@ The file Wine leaves beside a file LINE saves, named after it with `:Zone.Identi
 where the file came from; Windows keeps that hidden inside the file itself.
 
 **Provisioning**:
-Bringing an Environment to the state the running yal build expects.
+Bringing an Environment to the state the running ya-line build expects.
 _Avoid_: setup, bootstrap
 
 **Provisioning step**:
@@ -118,7 +118,7 @@ LINE's windows are Content.
 ### Desktop integration
 
 **Bridge**:
-A part of yal that carries one kind of event between LINE and the Host desktop. There is a Tray
+A part of ya-line that carries one kind of event between LINE and the Host desktop. There is a Tray
 bridge and a Notification bridge.
 
 **Popup**:
@@ -136,7 +136,7 @@ _Avoid_: badge, unread count
 One of the small borderless windows LINE places around each of its windows to draw a shadow.
 
 **Compositor rule**:
-A placement instruction yal gives the Host's compositor or window manager for one of LINE's
+A placement instruction ya-line gives the Host's compositor or window manager for one of LINE's
 windows while a Session runs.
 
 ### Keeping it working
@@ -146,7 +146,7 @@ The set of checks that tells a user whether the Host, the Environment and LINE a
 state, and what to do when they are not.
 
 **Diagnostic report**:
-The redacted text a user can share to report a problem: `yal report`, and the same text in the
+The redacted text a user can share to report a problem: `ya-line report`, and the same text in the
 Maintenance tab (`docs/report.md`).
 
 **Compatibility list**:
@@ -160,7 +160,7 @@ download of LINE's that did not finish left, which it clears after keeping a cop
 The reset level that replaces LINE's program files and keeps the user's LINE data.
 
 **Wipe**:
-The reset level that removes everything yal put on the Host.
+The reset level that removes everything ya-line put on the Host.
 
 ### Testing
 
@@ -170,5 +170,5 @@ invisible to the developer's real desktop.
 _Avoid_: sandbox, test environment
 
 **Fresh-install run**:
-A test that starts in a new container with an empty home and goes from "yal was just downloaded"
+A test that starts in a new container with an empty home and goes from "ya-line was just downloaded"
 to a running Session.

@@ -1,6 +1,6 @@
 # Runtimes
 
-A Runtime is the Wine build applications run on. yal installs its own, the Managed runtime, so
+A Runtime is the Wine build applications run on. ya-line installs its own, the Managed runtime, so
 that a distribution's Wine update cannot break LINE overnight (ADR 0005). The System runtime (the
 `wine` on the search path) or a Wine at a path of your own can be selected instead.
 
@@ -9,7 +9,7 @@ that a distribution's Wine update cannot break LINE overnight (ADR 0005). The Sy
 The Compatibility list in use (`docs/compatibility.md`), the built-in one or a newer one fetched
 from the project, says which Managed runtime the project recommends today. The Runtime
 applications run on moves to it only when the user agrees (ticket 29): the setting's `recommended`
-stands for the **Current runtime**, the one yal installed as recommended last, and a list that
+stands for the **Current runtime**, the one ya-line installed as recommended last, and a list that
 recommends another one offers it as an update, with its size, and downloads nothing until it is
 taken. The **Previous runtime**, the one the last update or Rollback moved away from, stays
 installed, so that going back needs no download. Runtimes other than these two are removed after
@@ -20,11 +20,11 @@ the record of what is kept is made holding the install lock and reading the reco
 that an update, a Rollback and a start never undo one another's.
 
 Before any Runtime was installed as recommended, the recommended one is the list's; one installed
-by a yal from before the Runtimes were kept counts as the Current one. A Current runtime that is
+by a ya-line from before the Runtimes were kept counts as the Current one. A Current runtime that is
 gone is installed again when a list still names it, and replaced by the recommended one otherwise.
 
 ```bash
-yal runtime update
+ya-line runtime update
 ```
 
 Downloads the Runtime the list in use recommends with progress, verifies it and installs it,
@@ -39,7 +39,7 @@ example, is installed again. An interrupted download continues where it stopped 
 While another install runs, `update` reports a `wait` step and waits for it.
 
 ```bash
-yal runtime rollback
+ya-line runtime rollback
 ```
 
 Makes the Previous runtime the Current one again, and the Current one the Previous, from the next
@@ -54,39 +54,39 @@ an empty home, so that Wine does not link the Prefix's personal folders to the H
 (`docs/provisioning.md`, `docs/folders.md`).
 
 ```bash
-yal runtime list
+ya-line runtime list
 ```
 
 Lists the installed Managed runtimes, the recommended one, the System runtime when there is one
 and the selected one, each with its source and its Wine version as it answers now, and a Managed
-runtime with what yal keeps it as (`current`, `previous`) and the space it takes. When the
+runtime with what ya-line keeps it as (`current`, `previous`) and the space it takes. When the
 configuration file cannot be read, the list still appears, with `selected=unknown`.
 
 ```bash
-yal runtime use system
+ya-line runtime use system
 ```
 
 Selects a Runtime: `recommended` (the default), `system`, the identifier of an installed Managed
 runtime, or the absolute path of a Wine (its `wine`, or the directory that holds `bin/wine`).
-yal refuses a Runtime that is not there (`runtime/not-found`) or does not answer
+ya-line refuses a Runtime that is not there (`runtime/not-found`) or does not answer
 `wine --version` within ten seconds (`runtime/not-runnable`). The choice is the
-`runtime.selected` setting; `yal config set runtime.selected ...` follows the same rules. A value
-written into the file by hand that is none of these forms is ignored, and the default applies, as
-for every setting. A change takes effect at the next start.
+`runtime.selected` setting; `ya-line config set runtime.selected ...` follows the same rules. A
+value written into the file by hand that is none of these forms is ignored, and the default applies,
+as for every setting. A change takes effect at the next start.
 
-`yal status` reports the selected Runtime in `runtime.id`, `runtime.source`, `runtime.state` and
+`ya-line status` reports the selected Runtime in `runtime.id`, `runtime.source`, `runtime.state` and
 `runtime.version`, the update the list offers in `runtime.update`, `runtime.update.version` and
 `runtime.update.size`, and the Previous runtime in `runtime.previous` (see `docs/records.md`).
 Doctor's `environment/runtime-known` says when the selected Runtime is one the list does not know
 (the System runtime, a Wine at a path, or a Managed runtime it does not name): the application's
-version cannot be judged on it. `yal status --watch` asks a Wine for its version once
+version cannot be judged on it. `ya-line status --watch` asks a Wine for its version once
 while its loader stays the same file, and asks again five seconds after a failed answer.
 
 ## The manifest
 
-`crates/yal/src/runtime/manifest.toml` is built into yal. It names each Runtime yal can install
-and the one it recommends, while the list in use is the built-in one; a newer list fetched from the
-project names its own, with the same fields, and yal goes by it:
+`crates/ya-line/src/runtime/manifest.toml` is built into ya-line. It names each Runtime ya-line can
+install and the one it recommends, while the list in use is the built-in one; a newer list fetched
+from the project names its own, with the same fields, and ya-line goes by it:
 
 | Field | Meaning |
 |---|---|
@@ -99,14 +99,14 @@ project names its own, with the same fields, and yal goes by it:
 | `runtime.size` | The archive's size in bytes, required: it drives progress, and a server that sends more is cut off. |
 | `runtime.unpacked` | The total size of the unpacked files, for progress. |
 | `runtime.root` | The one directory at the top of the archive; what is under it becomes the Runtime. |
-| `runtime.overlay_source` | For a Runtime yal patches (below): the Wine release's source its overlay is built from. HTTPS only. |
+| `runtime.overlay_source` | For a Runtime ya-line patches (below): the Wine release's source its overlay is built from. HTTPS only. |
 | `runtime.overlay_source_sha256` | That source's SHA-256. |
 | `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
 
-The overlay's fields are the built-in manifest's alone (or those of the file `YAL_RUNTIME_MANIFEST`
-names): a list fetched from the project cannot name an overlay, as only an AppImage built with that
-overlay carries its files. A Runtime such a list names with the identifier, address and checksum of
-one the built-in manifest patches gets that one's overlay.
+The overlay's fields are the built-in manifest's alone (or those of the file
+`YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
+an AppImage built with that overlay carries its files. A Runtime such a list names with the
+identifier, address and checksum of one the built-in manifest patches gets that one's overlay.
 
 ### The first pin: `kron4ek-11.21-wow64`
 
@@ -117,22 +117,23 @@ releases on GitHub. It was chosen because:
   without any 32-bit library on the Host;
 - it is plain upstream Wine without patches, the same version `docs/research/wine11-integration.md`
   examined, so that document's findings hold for it;
-- it is built to run on glibc 2.27 and later, older than the oldest Host yal supports (glibc 2.35);
+- it is built to run on glibc 2.27 and later, older than the oldest Host ya-line supports (glibc
+  2.35);
 - it is one archive of about 98 MB that runs from any directory, with no installer.
 
-It starts a Windows program in both Bench kinds (`crates/yal/tests/runtime_pinned.rs`). The other
-options considered are in section 1.5 of the research document.
+It starts a Windows program in both Bench kinds (`crates/ya-line/tests/runtime_pinned.rs`). The
+other options considered are in section 1.5 of the research document.
 
-### The patched pin: `kron4ek-11.21-wow64-yal1`
+### The patched pin: `kron4ek-11.21-wow64-ya-line1`
 
-The same archive, with one file of yal's in place of the archive's: Wine's `ntdll.so` built from
+The same archive, with one file of ya-line's in place of the archive's: Wine's `ntdll.so` built from
 Wine 11.21's source with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009).
 Wine 11.21 does
 not answer `NtQueryInformationProcess` with `ProcessImageFileMapping` (information class 44), with
 which LINE asks whether a helper that connects to it, its updater or its call plug-in, runs the
 program it should; without an answer it turns the helper away, and a call never starts
-(tickets 40 and 41). The patch answers it. yal carries it until Wine itself answers, and then moves
-the pin back to a plain build.
+(tickets 40 and 41). The patch answers it. ya-line carries it until Wine itself answers, and then
+moves the pin back to a plain build.
 
 - `scripts/build-runtime-overlay` builds each overlay the manifest names, into
   `target/runtime-overlay/<id>/` by default, in a container of its own
@@ -142,23 +143,23 @@ the pin back to a plain build.
   are the build's. Two builds give the same bytes; what was built is checked against the manifest,
   and a file that is not the one it pins fails the build, which prints each file as the manifest
   names it.
-- Both AppImages carry each overlay in `usr/share/yal/runtime-overlay/<id>/`, each file at its path
-  in the Runtime; their build builds it again and fails unless it is the one the manifest pins
-  (`docs/appimage.md`). `YAL_RUNTIME_OVERLAY` names another folder of the same layout: the tests
-  give yal `runtime-overlay` in the test-asset folder, which `scripts/fetch-test-assets` builds.
+- Both AppImages carry each overlay in `usr/share/ya-line/runtime-overlay/<id>/`, each file at its
+  path in the Runtime; their build builds it again and fails unless it is the one the manifest pins
+  (`docs/appimage.md`). `YA_LINE_RUNTIME_OVERLAY` names another folder of the same layout: the tests
+  give ya-line `runtime-overlay` in the test-asset folder, which `scripts/fetch-test-assets` builds.
 - An install unpacks the archive, then puts each file of the overlay in place of the archive's: it
   is copied beside its place, the copy is checked against the manifest's SHA-256 and given the
   archive's permissions, and it is renamed into place, so that a link there is replaced, not
   written through. Only then is the Runtime asked its version and recorded, file by file, so that
-  Repair takes the overlay's file for the Runtime's own. A yal that is neither the AppImage nor
+  Repair takes the overlay's file for the Runtime's own. A ya-line that is neither the AppImage nor
   given a folder fails with `runtime/overlay-missing`, and one whose file is not the one the
   manifest names with `runtime/overlay-mismatch`; either leaves no Runtime.
 - A patched Runtime is never installed, or taken as installed, without its overlay. Its stamp
   records the overlay's files with their SHA-256, and an install whose overlay is not this build's
   is made again. The Compatibility list says which Runtimes are patched (`patched`), and takes no
-  overlay from the list itself: a yal that does not carry a patched Runtime's overlay refuses to
+  overlay from the list itself: a ya-line that does not carry a patched Runtime's overlay refuses to
   install it (`runtime/overlay-missing`) rather than install the plain archive under its
-  identifier, and keeps one an earlier yal installed with its overlay as it is.
+  identifier, and keeps one an earlier ya-line installed with its overlay as it is.
 - The Stand-in asks the same question of its own helper at each start (`docs/stand-in.md`): the
   Stand-in's test and the Fresh-install run of the AppImage fail unless the Runtime answers it.
 
@@ -170,15 +171,15 @@ the pin back to a plain build.
    Environments may still use it.
 3. Keep Wine's licence texts of the new version in `packaging/appimage/licences/runtime/` and
    its version in `wine-version` there, which the AppImage's build checks.
-   For a Runtime yal patches, name the release's source (`overlay_source` and its SHA-256), carry
-   the patches over to that release's folder in `packaging/runtime/patches/`, mark it `patched` in
-   the Compatibility list, and list the overlay's files with a checksum of zeros:
+   For a Runtime ya-line patches, name the release's source (`overlay_source` and its SHA-256),
+   carry the patches over to that release's folder in `packaging/runtime/patches/`, mark it
+   `patched` in the Compatibility list, and list the overlay's files with a checksum of zeros:
    `scripts/fetch-test-assets` downloads the source and builds the overlay, which fails and prints
    each file as the manifest names it. Write those values in, and run it again.
 4. Run `scripts/fetch-test-assets`, then `scripts/check`: the pinned-Runtime test installs the new
    pin from a Bench's local server and starts a Windows program with it in both Bench kinds.
 
-To try a manifest before building it in, point `YAL_RUNTIME_MANIFEST` at a file in the same
+To try a manifest before building it in, point `YA_LINE_RUNTIME_MANIFEST` at a file in the same
 format. Tests use the same variable.
 
 The Compatibility list (`docs/compatibility.md`) names the same Runtimes with the same fields, and
@@ -189,26 +190,26 @@ pin is moved in `compatibility/list.json` too.
 
 | Location | What |
 |---|---|
-| `<data>/runtimes/<id>/` | A Managed runtime. Its `yal-runtime.toml` records the identifier, the Wine version it answered with when installed, and the archive's checksum and address. A directory without that file is not a Runtime. |
-| `<data>/runtimes/<id>/yal-runtime.files` | What the Runtime holds, file by file, as yal installed it, or as LINE's step signed it since: every folder, every link with where it leads, every file with its mode, size and SHA-256. Repair compares the Runtime with it, and installs the Runtime again when anything differs (`docs/reset.md`); a Runtime an older yal installed has none, and Repair installs it again to have one. |
+| `<data>/runtimes/<id>/` | A Managed runtime. Its `ya-line-runtime.toml` records the identifier, the Wine version it answered with when installed, and the archive's checksum and address. A directory without that file is not a Runtime. |
+| `<data>/runtimes/<id>/ya-line-runtime.files` | What the Runtime holds, file by file, as ya-line installed it, or as LINE's step signed it since: every folder, every link with where it leads, every file with its mode, size and SHA-256. Repair compares the Runtime with it, and installs the Runtime again when anything differs (`docs/reset.md`); a Runtime an older ya-line installed has none, and Repair installs it again to have one. |
 | `<data>/runtimes/.partial-<id>-<pid>/` | A Runtime being unpacked. It is renamed to `<id>` only when complete; when an older `<id>` is there, the two change places in one step and the old one is then removed. One left by an interrupted install is removed by the next `update`. |
 | `<data>/runtimes/.lock` | Held while an install runs, and while an update removes the Runtimes no longer kept; a second install waits. |
 | `<data>/runtimes/.kept.toml` | The Current runtime (`current`) and the Previous one (`previous`), by identifier. A temporary `.kept.toml.<pid>` left by a write cut short is removed by the next install. |
 | `<cache>/downloads/` | Archives being downloaded (`.part`) or downloaded but not yet unpacked. An archive is removed once its Runtime is installed. |
 
-`<data>` and `<cache>` are yal's XDG data and cache directories, or `data` and `cache` under
-`YAL_ROOT`.
+`<data>` and `<cache>` are ya-line's XDG data and cache directories, or `data` and `cache` under
+`YA_LINE_ROOT`.
 
 ## Downloads
 
 The full AppImage (`docs/appimage.md`) carries the recommended Runtime's archive in
-`usr/share/yal/runtimes/`, under the file name of its address. A `yal` that runs from that image,
-installing a Managed runtime whose archive the image carries by that name, checks it against the
-SHA-256 the Runtimes' list names, with the same progress as a download kept from before, and
+`usr/share/ya-line/runtimes/`, under the file name of its address. A `ya-line` that runs from that
+image, installing a Managed runtime whose archive the image carries by that name, checks it against
+the SHA-256 the Runtimes' list names, with the same progress as a download kept from before, and
 unpacks it from there into the data folder, as it would a download: nothing is downloaded, and the
 image keeps its archive. One that is not the archive named, or cannot be read, is no use, which a
-`carried` record says with the reason before the Runtime is downloaded (`docs/records.md`). A later Runtime, by an update or a list that recommends another, is downloaded as by
-the other variant.
+`carried` record says with the reason before the Runtime is downloaded (`docs/records.md`). A later
+Runtime, by an update or a list that recommends another, is downloaded as by the other variant.
 
 - Addresses in the manifest are HTTPS, and a redirect to plain HTTP is refused.
 - Certificates are checked against the Host's certificate authorities (`SSL_CERT_FILE` is
@@ -217,7 +218,7 @@ the other variant.
   honoured; loopback addresses never go through a proxy. A `NO_PROXY` entry is a host name or a
   domain, or `*`. The proxy must be an HTTP proxy: a `socks` address is refused with
   `runtime/download-failed` rather than bypassed.
-- `YAL_DOWNLOAD_MIRROR` sends every download to a mirror: `https://HOST/PATH` is fetched from
+- `YA_LINE_DOWNLOAD_MIRROR` sends every download to a mirror: `https://HOST/PATH` is fetched from
   `MIRROR/HOST/PATH`. The checksum is verified all the same. A mirror is an `https://` address, or
   an `http://` address on this machine (loopback); Benches set it to their local server.
 - An address whose host is under `.invalid`, which no network resolves (RFC 6761), such as the
@@ -228,7 +229,7 @@ the other variant.
 
 ## Unpacking
 
-Every entry of the archive must lie under its top directory. yal refuses the whole archive
+Every entry of the archive must lie under its top directory. ya-line refuses the whole archive
 (`runtime/unsafe-archive`) and installs nothing when an entry:
 
 - has an absolute path or climbs with `..`;
@@ -246,5 +247,5 @@ Files keep only their permission bits: set-user-ID, set-group-ID and sticky bits
 
 ## What is not bundled
 
-The Host libraries Wine itself loads (graphics, fonts, sound) come from the Host; yal does not
+The Host libraries Wine itself loads (graphics, fonts, sound) come from the Host; ya-line does not
 bundle them.

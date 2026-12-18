@@ -56,7 +56,7 @@ function licenseOf(manifest: Record<string, unknown>): string {
 export function bundledPackages(): Plugin {
   let config: ResolvedConfig
   return {
-    name: 'yal-bundled-packages',
+    name: 'ya-line-bundled-packages',
     apply: 'build',
     configResolved(resolved) {
       config = resolved

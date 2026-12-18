@@ -1,20 +1,20 @@
-//! `yal-fresh-install`: a Fresh-install run (docs/fresh-install.md). It plays a new user on a clean
-//! machine: a new container of a distribution's default desktop installation
-//! (`container/desktop/images`), with no Wine, gets the built AppImage as if just downloaded and, in
-//! a Bench with an empty home, installs, starts, reads the status and stops. It exits 0 only when a
-//! Session ran and then stopped cleanly. A run that failed leaves its records and logs in a
+//! `ya-line-fresh-install`: a Fresh-install run (docs/fresh-install.md). It plays a new user on a
+//! clean machine: a new container of a distribution's default desktop installation
+//! (`container/desktop/images`), with no Wine, gets the built AppImage as if just downloaded and,
+//! in a Bench with an empty home, installs, starts, reads the status and stops. It exits 0 only
+//! when a Session ran and then stopped cleanly. A run that failed leaves its records and logs in a
 //! directory it names; the container it started is removed by its identifier whatever happens.
 //!
 //! ```text
-//! yal-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] [--profile ID] [--network]
+//! ya-line-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] [--profile ID] [--network]
 //!                   [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
-//! yal-fresh-install --list
+//! ya-line-fresh-install --list
 //! ```
 //!
-//! It runs from the checkout, with `YAL_BENCH_STATIC` naming a static `yal-bench`, the pinned
-//! Runtime's archive in `target/test-assets` (or where `YAL_TEST_ASSETS` says) and the built
-//! Stand-in in `target/stand-in`: `scripts/fresh-install-run` provides them all. Exit status 1
-//! means the run failed, 2 that it could not be made.
+//! It runs from the checkout, with `YA_LINE_BENCH_STATIC` naming a static `ya-line-bench`, the
+//! pinned Runtime's archive in `target/test-assets` (or where `YA_LINE_TEST_ASSETS` says) and the
+//! built Stand-in in `target/stand-in`: `scripts/fresh-install-run` provides them all. Exit status
+//! 1 means the run failed, 2 that it could not be made.
 
 mod images;
 
@@ -31,12 +31,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use images::Images;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-use yal::profile::{self, Profile};
-use yal::runtime::manifest::{BUILT_IN, Manifest};
+use ya_line::profile::{self, Profile};
+use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
-const USAGE: &str = "usage: yal-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] \
+const USAGE: &str = "usage: ya-line-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] \
 [--profile ID] [--network] [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
-       yal-fresh-install --list";
+       ya-line-fresh-install --list";
 
 /// The list of distributions, in the checkout.
 const LIST: &str = "container/desktop/images";
@@ -49,13 +49,13 @@ const EVIDENCE: &str = "target/fresh-install";
 /// The port the Bench serves VNC on inside the container, when the run is kept.
 const VNC_INSIDE: u16 = 5900;
 /// The label of every container a run starts.
-const LABEL: &str = "yal.fresh-install";
-/// The Bench's log in the evidence directory: what `yal-bench` and the user's steps said on the
+const LABEL: &str = "ya-line.fresh-install";
+/// The Bench's log in the evidence directory: what `ya-line-bench` and the user's steps said on the
 /// standard error.
 const BENCH_LOG: &str = "bench.log";
-/// The exit status of a `yal-bench` that failed itself (`docs/bench.md`).
+/// The exit status of a `ya-line-bench` that failed itself (`docs/bench.md`).
 const BENCH_FAILED: i32 = 125;
-/// The App profile a run uses when none is named, whatever yal's own default is.
+/// The App profile a run uses when none is named, whatever ya-line's own default is.
 const STAND_IN: &str = "stand-in";
 /// How long the run's steps get to keep their logs and end once the run is ended from here.
 const STOP_GRACE: Duration = Duration::from_secs(60);
@@ -86,7 +86,7 @@ impl Asked {
     }
 
     /// The App profile the run chooses in the configuration, as a user would; empty for none. When
-    /// none is named, the Stand-in's is chosen if yal's default is another.
+    /// none is named, the Stand-in's is chosen if ya-line's default is another.
     fn profile_to_choose(&self) -> String {
         match &self.profile {
             Some(named) => named.clone(),
@@ -146,8 +146,8 @@ fn parse(args: &[String]) -> Result<Asked, String> {
     let [distribution, appimage] = positional[..] else {
         return Err("a distribution and an AppImage are needed".into());
     };
-    // With the network, yal could download the Runtime from its real address, which the run cannot
-    // see: it could not tell a carried archive from a download.
+    // With the network, ya-line could download the Runtime from its real address, which the run
+    // cannot see: it could not tell a carried archive from a download.
     if asked.network && !asked.runtime_route {
         return Err("--no-runtime-route cannot go with --network".into());
     }
@@ -167,7 +167,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(e) => {
-                eprintln!("yal-fresh-install: {e}");
+                eprintln!("ya-line-fresh-install: {e}");
                 ExitCode::from(2)
             }
         };
@@ -175,7 +175,7 @@ fn main() -> ExitCode {
     let asked = match parse(&args) {
         Ok(asked) => asked,
         Err(e) => {
-            eprintln!("yal-fresh-install: {e}\n{USAGE}");
+            eprintln!("ya-line-fresh-install: {e}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -183,7 +183,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("yal-fresh-install: {e}");
+            eprintln!("ya-line-fresh-install: {e}");
             ExitCode::from(2)
         }
     }
@@ -196,7 +196,7 @@ fn read_list() -> Result<Images, String> {
 }
 
 /// Where a Fresh-install run takes its parts from. The Runtime's archive, the installer and the
-/// fonts yal offers are files only when the Bench's local server serves them.
+/// fonts ya-line offers are files only when the Bench's local server serves them.
 struct Parts {
     image: String,
     bench: PathBuf,
@@ -205,8 +205,8 @@ struct Parts {
     runtime_path: String,
     installer: Option<PathBuf>,
     installer_path: String,
-    /// Each font yal offers, which installing downloads for what the distribution's fonts do not
-    /// cover (`docs/fonts.md`), with the path the local server serves it at.
+    /// Each font ya-line offers, which installing downloads for what the distribution's fonts do
+    /// not cover (`docs/fonts.md`), with the path the local server serves it at.
     fonts: Vec<(PathBuf, String)>,
 }
 
@@ -264,7 +264,7 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
     }
     let manifest = Manifest::parse(BUILT_IN)?;
     let pin = manifest.recommended();
-    let assets = std::env::var_os("YAL_TEST_ASSETS")
+    let assets = std::env::var_os("YA_LINE_TEST_ASSETS")
         .map_or_else(|| PathBuf::from("target/test-assets"), PathBuf::from);
     let file = pin.url.rsplit('/').next().unwrap_or_default();
     let runtime_archive = if asked.network || !asked.runtime_route {
@@ -290,7 +290,7 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
     let fonts = if asked.network {
         Vec::new()
     } else {
-        yal::fonts::OFFERS
+        ya_line::fonts::OFFERS
             .iter()
             .map(|offer| {
                 let file = offer.url.rsplit('/').next().unwrap_or_default();
@@ -304,14 +304,16 @@ fn parts(asked: &Asked) -> Result<Parts, String> {
                 absolute(&assets.join(file))
                     .map(|path| (path, served))
                     .map_err(|e| {
-                        format!("a font yal offers is missing ({e}): run scripts/fetch-test-assets")
+                        format!(
+                            "a font ya-line offers is missing ({e}): run scripts/fetch-test-assets"
+                        )
                     })
             })
             .collect::<Result<Vec<_>, String>>()?
     };
-    let bench = std::env::var_os("YAL_BENCH_STATIC")
+    let bench = std::env::var_os("YA_LINE_BENCH_STATIC")
         .map(PathBuf::from)
-        .ok_or("YAL_BENCH_STATIC must name a static yal-bench")?;
+        .ok_or("YA_LINE_BENCH_STATIC must name a static ya-line-bench")?;
     let built = Command::new("scripts/build-desktop-image")
         .arg(&asked.distribution)
         .stderr(Stdio::inherit())
@@ -368,7 +370,7 @@ impl Container {
         self.removed = self.exists() == Some(false);
         if !self.removed {
             eprintln!(
-                "yal-fresh-install: the container {} could not be removed",
+                "ya-line-fresh-install: the container {} could not be removed",
                 self.id
             );
         }
@@ -430,8 +432,8 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
         args.extend(["--security-opt".into(), "apparmor=unconfined".into()]);
     }
     // The image's entry point runs the command as this user (container/desktop/).
-    args.extend(["--env".into(), format!("YAL_UID={}", me.0)]);
-    args.extend(["--env".into(), format!("YAL_GID={}", me.1)]);
+    args.extend(["--env".into(), format!("YA_LINE_UID={}", me.0)]);
+    args.extend(["--env".into(), format!("YA_LINE_GID={}", me.1)]);
     // No network at all unless the real network is asked for. A kept run publishes its VNC port,
     // which takes Docker's network; it then resolves no names, so that its downloads still cannot
     // reach the real network.
@@ -453,8 +455,8 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
             format!("type=bind,{source},target={to}{mode}"),
         ]);
     };
-    mount(&asked.appimage, "/test/yal.AppImage", true);
-    mount(&parts.bench, "/test/yal-bench", true);
+    mount(&asked.appimage, "/test/ya-line.AppImage", true);
+    mount(&parts.bench, "/test/ya-line-bench", true);
     mount(&parts.inside, "/test/run-inside", true);
     if let Some(archive) = &parts.runtime_archive {
         mount(archive, "/test/runtime-archive", true);
@@ -475,7 +477,7 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
         format!("exec \"$@\" 2>>/evidence/{BENCH_LOG}"),
         "sh".into(),
     ]);
-    args.extend(["/test/yal-bench".into(), "run".into(), "--kind".into()]);
+    args.extend(["/test/ya-line-bench".into(), "run".into(), "--kind".into()]);
     args.push(asked.kind.clone());
     if asked.keep.is_some() {
         args.extend(["--vnc-on".into(), format!("0.0.0.0:{VNC_INSIDE}")]);
@@ -796,9 +798,9 @@ mod tests {
 
     #[test]
     fn a_run_is_asked_for_by_distribution_and_appimage() {
-        let asked = parse(&args("arch yal.AppImage")).unwrap();
+        let asked = parse(&args("arch ya-line.AppImage")).unwrap();
         assert_eq!(asked.distribution, "arch");
-        assert_eq!(asked.appimage, PathBuf::from("yal.AppImage"));
+        assert_eq!(asked.appimage, PathBuf::from("ya-line.AppImage"));
         assert_eq!(asked.kind, "x11");
         assert_eq!(asked.profile, None);
         assert_eq!(asked.profile(), profile::DEFAULT);
@@ -833,13 +835,13 @@ mod tests {
 
     fn parts(installer: bool) -> Parts {
         Parts {
-            image: "yal-desktop:test".into(),
-            bench: "/c/yal-bench".into(),
+            image: "ya-line-desktop:test".into(),
+            bench: "/c/ya-line-bench".into(),
             inside: "/c/run-inside".into(),
             runtime_archive: installer.then(|| "/c/runtime.tar.xz".into()),
             runtime_path: "example.org/runtime.tar.xz".into(),
             installer: installer.then(|| "/c/setup.exe".into()),
-            installer_path: "stand-in.yal.invalid/setup.exe".into(),
+            installer_path: "stand-in.ya-line.invalid/setup.exe".into(),
             fonts: if installer {
                 vec![(
                     "/c/NotoSansThai.ttf".into(),
@@ -905,7 +907,7 @@ mod tests {
     fn a_run_uses_the_stand_in_unless_another_profile_is_named() {
         let plain = parse(&args("arch a")).unwrap();
         assert_eq!(plain.profile(), STAND_IN);
-        // Chosen in the configuration only when yal's default is another.
+        // Chosen in the configuration only when ya-line's default is another.
         let chosen = plain.profile_to_choose();
         if profile::DEFAULT == STAND_IN {
             assert_eq!(chosen, "");
@@ -927,8 +929,8 @@ mod tests {
         );
         assert!(!created.iter().any(|a| a == "--user"));
         let env = values(&created, "--env");
-        assert!(env.iter().any(|e| e.starts_with("YAL_UID=")), "{env:?}");
-        assert!(env.iter().any(|e| e.starts_with("YAL_GID=")), "{env:?}");
+        assert!(env.iter().any(|e| e.starts_with("YA_LINE_UID=")), "{env:?}");
+        assert!(env.iter().any(|e| e.starts_with("YA_LINE_GID=")), "{env:?}");
         assert_eq!(values(&created, "--security-opt"), ["seccomp=unconfined"]);
         assert_eq!(values(&created, "--shm-size"), ["2g"]);
         assert!(
@@ -940,7 +942,7 @@ mod tests {
                 .contains(&"type=bind,source=/c/setup.exe,target=/test/installer,readonly"),
             "{created:?}"
         );
-        // Each font yal offers, at the path the local server serves it at.
+        // Each font ya-line offers, at the path the local server serves it at.
         assert!(
             values(&created, "--mount").contains(
                 &"type=bind,source=/c/NotoSansThai.ttf,target=/test/fonts-www/example.org/f/NotoSansThai.ttf,readonly"
@@ -955,7 +957,7 @@ mod tests {
             font_served_at("https://example.org/ofl/NotoEmoji%5Bwght%5D.ttf"),
             "example.org/ofl/NotoEmoji[wght].ttf"
         );
-        for offer in yal::fonts::OFFERS {
+        for offer in ya_line::fonts::OFFERS {
             assert!(!font_served_at(offer.url).contains('%'), "{}", offer.url);
         }
     }
@@ -976,8 +978,8 @@ mod tests {
     #[test]
     fn a_download_is_served_where_its_address_says() {
         assert_eq!(
-            served_at("https://stand-in.yal.invalid/stand-in-setup.exe"),
-            "stand-in.yal.invalid/stand-in-setup.exe"
+            served_at("https://stand-in.ya-line.invalid/stand-in-setup.exe"),
+            "stand-in.ya-line.invalid/stand-in-setup.exe"
         );
     }
 }

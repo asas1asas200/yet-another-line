@@ -59,7 +59,7 @@ fn root_windows(conn: &RustConnection, root: Window, property: &str) -> Vec<Wind
         .unwrap_or_default()
 }
 
-/// A window of the test's own, named `yal-bench-probe`, mapped at the top level.
+/// A window of the test's own, named `ya-line-bench-probe`, mapped at the top level.
 fn probe_window(conn: &RustConnection, root: Window) -> Window {
     let window = conn.generate_id().unwrap();
     conn.create_window(
@@ -81,7 +81,7 @@ fn probe_window(conn: &RustConnection, root: Window) -> Window {
         window,
         AtomEnum::WM_CLASS,
         AtomEnum::STRING,
-        b"yal-bench-probe\0Yal-bench-probe\0",
+        b"ya-line-bench-probe\0Ya-line-bench-probe\0",
     )
     .unwrap();
     conn.map_window(window).unwrap();
@@ -170,13 +170,13 @@ fn a_kde_bench_manages_x_windows_and_has_the_desktops_own_tray_and_notification_
     assert!(stopped.left.is_empty(), "{stopped:?}");
 }
 
-/// `yal-bench run --kind kde` starts a KDE Bench, runs the command in it, and tears it down.
+/// `ya-line-bench run --kind kde` starts a KDE Bench, runs the command in it, and tears it down.
 #[test]
 #[ignore = "needs KDE Plasma: scripts/check-desktop-bench kde runs it in a desktop image"]
 fn the_command_line_starts_and_tears_down_a_kde_bench() {
     let script = r#"xmessage -name bench-probe probe & sleep 2
-yal-bench windows; echo "@@$XDG_SESSION_TYPE@@$XDG_CURRENT_DESKTOP@@"; exit 3"#;
-    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_yal-bench"));
+ya-line-bench windows; echo "@@$XDG_SESSION_TYPE@@$XDG_CURRENT_DESKTOP@@"; exit 3"#;
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_ya-line-bench"));
     let out = Command::new(bin)
         .args(["run", "--kind", "kde", "--", "sh", "-c", script])
         .env("PATH", {

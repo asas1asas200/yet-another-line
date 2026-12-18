@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ya-line
+Comment=Unofficial launcher for the LINE for Windows client
+Exec=ya-line-launcher
+Icon=ya-line
+Terminal=false
+Categories=Network;InstantMessaging;

@@ -7,9 +7,9 @@ import { createScale } from '../../composables/scale'
 import { createSetting } from '../../composables/setting'
 
 /**
- * The scale the application draws at (`display.scale`), Automatic naming yal's guess as `yal
- * scale` reports it. The Display tab shows the choice; the guide's Display page shows the value in
- * one line (`summary`) until Change asks for the choice.
+ * The scale the application draws at (`display.scale`), Automatic naming ya-line's guess as
+ * `ya-line scale` reports it. The Display tab shows the choice; the guide's Display page shows the
+ * value in one line (`summary`) until Change asks for the choice. /
  */
 const props = defineProps<{ adapter: Adapter; summary?: boolean }>()
 const { t, te } = useI18n()
@@ -17,7 +17,7 @@ const setting = createSetting(props.adapter, 'display.scale')
 const scale = createScale(props.adapter)
 
 const PERCENTS = [100, 125, 150, 175, 200, 225, 250, 300] as const
-/** What Automatic stands for: yal's guess once it has said it, loading or unknown before. */
+/** What Automatic stands for: ya-line's guess once it has said it, loading or unknown before. */
 const automatic = computed(() => {
   if (scale.state.loading) {
     return t('settings.display.scaleAutoNamed', { value: t('settings.loading') })

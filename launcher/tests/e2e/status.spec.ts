@@ -11,7 +11,7 @@ import {
 } from './fake'
 
 const UNREADABLE =
-  '@@error code=config/unreadable message="The configuration file could not be read." reason="/home/u/.config/yal/config.toml: expected a table"'
+  '@@error code=config/unreadable message="The configuration file could not be read." reason="/home/u/.config/ya-line/config.toml: expected a table"'
 
 test.describe('in English', () => {
   test.use({ locale: 'en-US' })
@@ -39,7 +39,7 @@ test.describe('in English', () => {
   }) => {
     await open(page, {
       status: [
-        '@@error code=paths/relative-root message="YAL_ROOT is set to a relative path." reason=YAL_ROOT=rel',
+        '@@error code=paths/relative-root message="YA_LINE_ROOT is set to a relative path." reason=YA_LINE_ROOT=rel',
       ],
     })
     await expect(page.getByTestId('status-error')).toHaveAttribute(
@@ -47,10 +47,10 @@ test.describe('in English', () => {
       'paths/relative-root',
     )
     await expect(page.getByTestId('error-message')).toHaveText(
-      'YAL_ROOT is set to a relative path.',
+      'YA_LINE_ROOT is set to a relative path.',
     )
     await expect(page.getByTestId('error-code')).toHaveText('Error code: paths/relative-root')
-    await expect(page.getByTestId('error-reason')).toHaveText('Details: YAL_ROOT=rel')
+    await expect(page.getByTestId('error-reason')).toHaveText('Details: YA_LINE_ROOT=rel')
     await expect(page.getByText('@@error')).toHaveCount(0)
   })
 
@@ -69,7 +69,9 @@ test.describe('in English', () => {
     await expect(page.getByTestId('status-state')).toHaveText('Not installed')
   })
 
-  test('a code this window does not know falls back to the message yal sent', async ({ page }) => {
+  test('a code this window does not know falls back to the message ya-line sent', async ({
+    page,
+  }) => {
     await open(page, {
       status: ['@@error code=future/thing message="Something new went wrong."'],
     })
@@ -143,9 +145,9 @@ test.describe('in Traditional Chinese', () => {
     await expect(page.getByTestId('status-loading')).toHaveText('檢查中…')
     await pushStatus(
       page,
-      '@@error code=paths/relative-root message="YAL_ROOT is set to a relative path."',
+      '@@error code=paths/relative-root message="YA_LINE_ROOT is set to a relative path."',
     )
-    await expect(page.getByTestId('error-message')).toHaveText('YAL_ROOT 被設為相對路徑。')
+    await expect(page.getByTestId('error-message')).toHaveText('YA_LINE_ROOT 被設為相對路徑。')
   })
 })
 
@@ -177,13 +179,13 @@ test.describe('the language setting', () => {
   })
 })
 
-test.describe('without the yal command', () => {
+test.describe('without the ya-line command', () => {
   test.use({ locale: 'en-US' })
 
   test('the window says so instead of loading forever', async ({ page }) => {
     await open(page, { unavailable: true })
     await expect(page.getByTestId('status-unavailable')).toHaveText(
-      'The yal command could not be started.',
+      'The ya-line command could not be started.',
     )
     await expect(page.getByTestId('status-loading')).toHaveCount(0)
   })
@@ -195,7 +197,7 @@ for (const lang of LANGUAGES) {
   test.describe(`the Unread indicator in ${lang.name}`, () => {
     test.use({ locale: lang.locale })
 
-    test('says yes or no as yal reports it, and anything else as unknown, never as no', async ({
+    test('says yes or no as ya-line reports it, and anything else as unknown, never as no', async ({
       page,
     }) => {
       const running = (unread: string) =>
@@ -216,7 +218,7 @@ for (const lang of LANGUAGES) {
       await expect(unread).toHaveAttribute('data-known', 'no')
     })
 
-    test('is unknown from a yal whose records have no such key', async ({ page }) => {
+    test('is unknown from a ya-line whose records have no such key', async ({ page }) => {
       await open(page, { status: ['@@status state=running installed=yes session=running'] })
       await expect(page.getByTestId('status-state')).toHaveAttribute('data-state', 'running')
       const unread = page.getByTestId('unread')

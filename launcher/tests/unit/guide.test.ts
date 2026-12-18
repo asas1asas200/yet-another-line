@@ -10,7 +10,7 @@ const check = (code: string, severity: string, result: string): DoctorCheck => (
 })
 
 describe('where the guide shows', () => {
-  it('shows the page it was left on while nothing is installed, or another yal installs', () => {
+  it('shows the page it was left on while nothing is installed, or another ya-line installs', () => {
     for (const page of PAGES.filter((p) => p !== 'finish')) {
       expect(placeOf(page, 'not-installed')).toBe(page)
       expect(placeOf(page, 'provisioning')).toBe(page)

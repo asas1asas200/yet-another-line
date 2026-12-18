@@ -2,12 +2,12 @@ import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
 import type { Failure } from './flow'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 
 /**
- * Doctor's checks of the Host (`docs/doctor.md`), as `yal doctor` reports them: one per code, with
- * the worst of its findings. The records' words are English; the window says each check in its
- * own language by its code (`doctor.<code>.name`, and the code's message and remedy).
+ * Doctor's checks of the Host (`docs/doctor.md`), as `ya-line doctor` reports them: one per code,
+ * with the worst of its findings. The records' words are English; the window says each check in its
+ * own language by its code (`doctor.<code>.name`, and the code's message and remedy). /
  */
 export interface DoctorCheck {
   code: string
@@ -21,11 +21,11 @@ export interface DoctorCheck {
 
 export interface DoctorState {
   checks: DoctorCheck[]
-  /** True while `yal doctor` runs. */
+  /** True while `ya-line doctor` runs. */
   loading: boolean
-  /** Whether `yal doctor` has reported since it was asked. */
+  /** Whether `ya-line doctor` has reported since it was asked. */
   ran: boolean
-  /** Why `yal doctor` reported no check; null when it did. */
+  /** Why `ya-line doctor` reported no check; null when it did. */
   failure: Omit<Failure, 'activity'> | null
 }
 
@@ -91,7 +91,7 @@ export function createDoctor(adapter: Adapter): { state: DoctorState; load(): Pr
             checks.push({ code, severity: get(record, 'severity') ?? 'info', result, install })
           }
         })
-        // A failed blocker ends `yal doctor` with its error: the checks it reported stand.
+        // A failed blocker ends `ya-line doctor` with its error: the checks it reported stand.
         if (checks.length === 0) state.failure = { error, exitCode }
       } catch {
         state.failure = { error: null, exitCode: null }

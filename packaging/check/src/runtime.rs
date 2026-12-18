@@ -1,11 +1,11 @@
 //! The Runtime the full AppImage carries (docs/appimage.md): the one the manifest recommends, read
-//! from `crates/yal/src/runtime/manifest.toml` line by line, as these checks have no dependency to
-//! read TOML with. The manifest's layout is yal's own: `key = value` lines, a `[[runtime]]` line
-//! before each Runtime's, and a `[[runtime.overlay]]` line before each file of its overlay
+//! from `crates/ya-line/src/runtime/manifest.toml` line by line, as these checks have no dependency
+//! to read TOML with. The manifest's layout is ya-line's own: `key = value` lines, a `[[runtime]]`
+//! line before each Runtime's, and a `[[runtime.overlay]]` line before each file of its overlay
 //! (ADR 0009).
 
 /// The manifest, from the checkout.
-pub const MANIFEST: &str = "crates/yal/src/runtime/manifest.toml";
+pub const MANIFEST: &str = "crates/ya-line/src/runtime/manifest.toml";
 
 /// The recommended Runtime, as the build fetches and checks it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub struct Pin {
     pub url: String,
     pub sha256: String,
     pub size: u64,
-    /// The files yal puts over the archive's, and the source they are built from.
+    /// The files ya-line puts over the archive's, and the source they are built from.
     pub overlay: Option<Overlay>,
 }
 
@@ -33,7 +33,7 @@ fn is_sha256(text: &str) -> bool {
 }
 
 impl Pin {
-    /// The archive's file name: its address's last part, which yal finds it by in the image.
+    /// The archive's file name: its address's last part, which ya-line finds it by in the image.
     pub fn file_name(&self) -> &str {
         self.url.rsplit('/').next().unwrap_or_default()
     }
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn the_recommended_runtime_is_read_from_this_checkouts_manifest() {
-        let text = include_str!("../../../crates/yal/src/runtime/manifest.toml");
+        let text = include_str!("../../../crates/ya-line/src/runtime/manifest.toml");
         let pin = recommended(text).unwrap();
         assert!(
             pin.url

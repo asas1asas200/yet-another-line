@@ -6,9 +6,9 @@ import { failureText } from '../../composables/failureText'
 import type { FontsState, LanguageFont } from '../../composables/fonts'
 
 /**
- * The font that shows each language the application shows, and emoji, as `yal fonts` reported it:
- * loading while it runs, its failure when it failed. The Display tab and the guide's Languages page
- * show it alike.
+ * The font that shows each language the application shows, and emoji, as `ya-line fonts` reported
+ * it: loading while it runs, its failure when it failed. The Display tab and the guide's Languages
+ * page show it alike. /
  */
 const props = defineProps<{ fonts: FontsState }>()
 const { t, te } = useI18n()

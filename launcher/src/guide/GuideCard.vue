@@ -8,7 +8,7 @@ import { failureText } from '../composables/failureText'
 import type { Flow } from '../composables/flow'
 import { PAGES, guideFor } from '../composables/guide'
 import { answerOf, noticeFor } from '../composables/notice'
-import type { YalState } from '../composables/yal'
+import type { YaLineState } from '../composables/ya-line'
 import ComputerPage from './ComputerPage.vue'
 import DisplayPage from './DisplayPage.vue'
 import FinishPage from './FinishPage.vue'
@@ -21,12 +21,12 @@ import WelcomePage from './WelcomePage.vue'
 
 /**
  * The installation guide (`docs/launcher.md`), in place of the main view: nine pages in a stepper,
- * the questions first and one Installing page last. Each page shows what a yal command reported
+ * the questions first and one Installing page last. Each page shows what a ya-line command reported
  * and the settings tabs' controls; only Welcome (the terms), Shared folders and Menu and login ask.
  * Back goes to the page before, but not while an installation runs; a page whose action is done
  * already offers Skip; a guide run again from the settings can be left.
  */
-const props = defineProps<{ yal: YalState; flow: Flow; adapter: Adapter }>()
+const props = defineProps<{ yaLine: YaLineState; flow: Flow; adapter: Adapter }>()
 const { t, te } = useI18n()
 const guide = guideFor(props.adapter)
 const notice = noticeFor(props.adapter)
@@ -34,13 +34,13 @@ const doctor = createDoctor(props.adapter)
 
 const page = computed(() => guide.state.page)
 const index = computed(() => PAGES.indexOf(page.value) + 1)
-const status = computed(() => props.yal.status)
+const status = computed(() => props.yaLine.status)
 const installed = computed(
   () => status.value.state === 'stopped' || status.value.state === 'running',
 )
-/** Whether the notice is acknowledged, as the status says, or as yal confirmed a moment ago. */
+/** Whether the notice is acknowledged, as the status says, or as ya-line confirmed a moment ago. */
 const answer = computed(() => answerOf(status.value, notice.state.confirmed))
-/** An installation runs: this window's, or another yal's. */
+/** An installation runs: this window's, or another ya-line's. */
 const installing = computed(
   () => props.flow.state.busy.install || status.value.state === 'provisioning',
 )

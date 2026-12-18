@@ -17,9 +17,9 @@ import StartOnLogin from '../sections/StartOnLogin.vue'
  * the application starts, hidden, when the user logs in, which says how to show it where the status
  * finds no tray (these two are the guide's sections too); the Compatibility list and its daily
  * fetch (`CompatibilitySetting.vue`); whether the Tray bridge presents the application's tray
- * icon; whether yal asks a tiling compositor to bring the application's window into view and keep
- * its popups from the keyboard; whether it hides the shadow frames the application draws around
- * its windows; and where yal keeps its files with the space each takes.
+ * icon; whether ya-line asks a tiling compositor to bring the application's window into view and
+ * keep its popups from the keyboard; whether it hides the shadow frames the application draws
+ * around its windows; and where ya-line keeps its files with the space each takes. /
  */
 // `status` is the dialog's for every tab; General reads where the application's tray icon shows.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()

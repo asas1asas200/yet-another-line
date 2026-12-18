@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import vectors from '../../../crates/yal/tests/vectors/records.json'
+import vectors from '../../../crates/ya-line/tests/vectors/records.json'
 import { StatusView, errorOf, parseLine, parseRecord } from '../../src/adapter/records'
 
 describe('the record reader', () => {

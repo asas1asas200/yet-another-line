@@ -1,50 +1,53 @@
 #!/usr/bin/env node
-// Lists what yal's AppImage carries, each component with its version and licence, and puts their
-// licence texts beside the list (docs/appimage.md). It works from the build's own data: Cargo's
-// dependency graph of the two programs, the frontend build's list of the packages its bundle holds,
-// the Ubuntu packages dpkg names as owners of the files linuxdeploy gathered, the versions the
-// build container pins of the tools whose output the image holds, and for the full variant the
-// manifest's entry for the Runtime archive it carries, with where the source of that build is.
+// Lists what ya-line's AppImage carries, each component with its version and licence, and puts
+// their licence texts beside the list (docs/appimage.md). It works from the build's own data:
+// Cargo's dependency graph of the two programs, the frontend build's list of the packages its
+// bundle holds, the Ubuntu packages dpkg names as owners of the files linuxdeploy gathered, the
+// versions the build container pins of the tools whose output the image holds, and for the full
+// variant the manifest's entry for the Runtime archive it carries, with where the source of that
+// build is.
 //
-//   node packaging/appimage/components.mjs APPDIR CHECKOUT YAL_METADATA WINDOW_METADATA FRONTEND
+//   node packaging/appimage/components.mjs APPDIR CHECKOUT YA_LINE_METADATA WINDOW_METADATA
+//   FRONTEND
 //
-// YAL_METADATA and WINDOW_METADATA are `cargo metadata` for the platforms of yal (musl) and of the
-// window (glibc); FRONTEND is the `dist-packages.json` the frontend's build writes. It writes
-// usr/share/yal/components.tsv in APPDIR, one component a line: group, name, version and licence,
-// and where its source is for a component that says, separated by tabs; the texts go to usr/share/yal/licences, and to usr/share/doc for Ubuntu's
-// packages, where linuxdeploy puts theirs. A crate or package whose source has no licence text gets
-// the standard text of each licence it names, from packaging/appimage/licences/spdx. It fails, with
-// every reason, when a component names no licence or has no text, when a file of the AppDir belongs
-// to no package whose file of that name has its content (or, for a program or library that
-// linuxdeploy changed, its build ID), or when a package has no copyright file. YAL_COMPONENTS_HOST
-// names where dpkg's records, the packages' files and their documentation are, for the tests; the
-// build container's root otherwise.
+// YA_LINE_METADATA and WINDOW_METADATA are `cargo metadata` for the platforms of ya-line (musl) and
+// of the window (glibc); FRONTEND is the `dist-packages.json` the frontend's build writes. It
+// writes usr/share/ya-line/components.tsv in APPDIR, one component a line: group, name, version and
+// licence, and where its source is for a component that says, separated by tabs; the texts go to
+// usr/share/ya-line/licences, and to usr/share/doc for Ubuntu's packages, where linuxdeploy puts
+// theirs. A crate or package whose source has no licence text gets the standard text of each
+// licence it names, from packaging/appimage/licences/spdx. It fails, with every reason, when a
+// component names no licence or has no text, when a file of the AppDir belongs to no package whose
+// file of that name has its content (or, for a program or library that linuxdeploy changed, its
+// build ID), or when a package has no copyright file. YA_LINE_COMPONENTS_HOST names where dpkg's
+// records, the packages' files and their documentation are, for the tests; the build container's
+// root otherwise.
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
 /** Where the list and the texts go, inside the AppDir. */
-export const OUT = 'usr/share/yal'
+export const OUT = 'usr/share/ya-line'
 /** Where the full variant carries the Runtime's archive, inside the AppDir. */
-export const CARRIED = 'usr/share/yal/runtimes'
-/** Where each image carries yal's overlay of a Runtime, under the Runtime's id (ADR 0009). */
-export const OVERLAY = 'usr/share/yal/runtime-overlay'
-/** Where yal's source keeps the patches its overlays are built with. */
+export const CARRIED = 'usr/share/ya-line/runtimes'
+/** Where each image carries ya-line's overlay of a Runtime, under the Runtime's id (ADR 0009). */
+export const OVERLAY = 'usr/share/ya-line/runtime-overlay'
+/** Where ya-line's source keeps the patches its overlays are built with. */
 export const PATCHES = 'packaging/runtime/patches'
 /** The groups, in the order the list names them; `runtime` is the full variant's alone. */
-export const GROUPS = ['yal', 'window', 'frontend', 'library', 'image', 'runtime']
+export const GROUPS = ['ya-line', 'window', 'frontend', 'library', 'image', 'runtime']
 
-/** yal's own files in the AppDir, which the build puts there itself. */
+/** ya-line's own files in the AppDir, which the build puts there itself. */
 const OWN = new Set([
   'AppRun',
-  'usr/bin/yal',
-  'usr/bin/yal-launcher',
-  'usr/libexec/yal/start-window',
-  'usr/share/applications/yal.desktop',
-  'usr/share/icons/hicolor/128x128/apps/yal.png',
-  'yal.desktop',
-  'yal.png',
+  'usr/bin/ya-line',
+  'usr/bin/ya-line-launcher',
+  'usr/libexec/ya-line/start-window',
+  'usr/share/applications/ya-line.desktop',
+  'usr/share/icons/hicolor/128x128/apps/ya-line.png',
+  'ya-line.desktop',
+  'ya-line.png',
 ])
 /** The files the GTK plugin makes from others while it builds the AppDir: caches and indexes. */
 const MADE = new Set([
@@ -71,7 +74,7 @@ export function rustOfBuild() {
 export function components({
   appdir,
   checkout,
-  yalMetadata,
+  yaLineMetadata,
   windowMetadata,
   frontend,
   host,
@@ -128,7 +131,7 @@ export function components({
 
   // The two programs: the crates each is made of, without the procedural macros and what only
   // they use, which run in the compiler and are no part of a program; and Rust's standard library,
-  // with the C library the static yal links. Rust's texts are the ones for what a program built
+  // with the C library the static ya-line links. Rust's texts are the ones for what a program built
   // with it contains, not those of the compiler, and go once for both programs.
   const docs = path.join(rust.sysroot, 'share/doc/rust')
   const rustTexts = path.join(out, 'licences', `rust-${rust.version}`)
@@ -141,8 +144,8 @@ export function components({
     needed('Rust', found ?? path.join(docs, 'licenses', `${id}.txt`), path.join(rustTexts, `${id}.txt`))
   }
   for (const [group, file, root] of [
-    ['yal', yalMetadata, 'yal'],
-    ['window', windowMetadata, 'yal-launcher'],
+    ['ya-line', yaLineMetadata, 'ya-line'],
+    ['window', windowMetadata, 'ya-line-launcher'],
   ]) {
     const metadata = JSON.parse(fs.readFileSync(file, 'utf8'))
     for (const pkg of crates(metadata, root, problems)) {
@@ -161,9 +164,9 @@ export function components({
     }
     add(group, 'Rust standard library', rust.version, 'MIT OR Apache-2.0')
   }
-  add('yal', 'musl', `as Rust ${rust.version} links it`, 'MIT')
+  add('ya-line', 'musl', `as Rust ${rust.version} links it`, 'MIT')
   const musl = path.join(host, 'usr/share/doc/musl/copyright')
-  needed('musl', musl, path.join(out, 'licences/yal/musl/copyright'))
+  needed('musl', musl, path.join(out, 'licences/ya-line/musl/copyright'))
 
   // The frontend: the packages its bundle holds, as its build listed them.
   for (const pkg of JSON.parse(fs.readFileSync(frontend, 'utf8'))) {
@@ -268,8 +271,8 @@ export function components({
     else for (const file of filesOf(libs)) put(path.join(to, 'libs', file), fs.readFileSync(path.join(libs, file)))
   }
 
-  // yal's overlay of a Runtime (ADR 0009), which both variants carry: Wine's files built from that
-  // release's source with yal's patches, under Wine's licence and with Wine's texts.
+  // ya-line's overlay of a Runtime (ADR 0009), which both variants carry: Wine's files built from
+  // that release's source with ya-line's patches, under Wine's licence and with Wine's texts.
   let overlaid = []
   try {
     overlaid = fs.readdirSync(path.join(appdir, OVERLAY))
@@ -286,15 +289,15 @@ export function components({
     const patchDir = `${PATCHES}/${entry.wine}`
     const patches = path.join(checkout, patchDir)
     if (!fs.existsSync(patches) || !fs.readdirSync(patches).some((f) => f.endsWith('.patch'))) {
-      problems.push(`${id}: an overlay whose patches yal's source does not keep in ${patchDir}`)
+      problems.push(`${id}: an overlay whose patches ya-line's source does not keep in ${patchDir}`)
       continue
     }
     add(
       'runtime',
-      'Wine (ntdll, patched by yal)',
+      'Wine (ntdll, patched by ya-line)',
       entry.wine,
       'LGPL-2.1-or-later',
-      `${entry.overlay_source}, with the patches in ${patchDir} of yal's source`,
+      `${entry.overlay_source}, with the patches in ${patchDir} of ya-line's source`,
     )
     const version = path.join(kept, 'wine-version')
     const keptFor = fs.existsSync(version) ? fs.readFileSync(version, 'utf8').trim() : ''
@@ -318,8 +321,8 @@ export function components({
   return { problems, listed }
 }
 
-/** The manifest of the Runtimes yal can install, from the checkout. */
-export const MANIFEST = 'crates/yal/src/runtime/manifest.toml'
+/** The manifest of the Runtimes ya-line can install, from the checkout. */
+export const MANIFEST = 'crates/ya-line/src/runtime/manifest.toml'
 
 /**
  * The Runtimes a manifest names, each with its identifier, Wine version and address, read line by
@@ -544,18 +547,18 @@ function put(file, data) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [appdir, checkout, yalMetadata, windowMetadata, frontend] = process.argv.slice(2)
+  const [appdir, checkout, yaLineMetadata, windowMetadata, frontend] = process.argv.slice(2)
   if (!frontend) {
     console.error(
-      'usage: components.mjs APPDIR CHECKOUT YAL_METADATA WINDOW_METADATA FRONTEND_PACKAGES',
+      'usage: components.mjs APPDIR CHECKOUT YA_LINE_METADATA WINDOW_METADATA FRONTEND_PACKAGES',
     )
     process.exit(2)
   }
-  const host = process.env.YAL_COMPONENTS_HOST || '/'
+  const host = process.env.YA_LINE_COMPONENTS_HOST || '/'
   const { problems, listed } = components({
     appdir,
     checkout,
-    yalMetadata,
+    yaLineMetadata,
     windowMetadata,
     frontend,
     host,

@@ -1,0 +1,350 @@
+//! The process table, read from `/proc`.
+//!
+//! Membership of a Session is decided here and nowhere else: a process belongs to an
+//! Environment's Session when its environment names exactly that Environment's Prefix in
+//! `WINEPREFIX`, it runs one of Wine's own executables, and Provisioning did not start it. There
+//! are no process-id files.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+/// The variable Provisioning puts in the environment of every Wine process it starts, so that what
+/// it runs, and what an interrupted run of it left, is never taken for a Session. The Supervisor's
+/// read of the application's version through the wine server carries it too: a program of ya-line's
+/// own beside the Session, not of it.
+pub const PROVISIONING_MARK: &str = "YA_LINE_PROVISIONING";
+
+/// One process seen in the process table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Process {
+    /// Its process id.
+    pub pid: u32,
+    /// Its command name as the kernel reports it (`/proc/<pid>/comm`).
+    pub comm: String,
+    /// Whether Provisioning started it: it has [`PROVISIONING_MARK`] in its environment.
+    pub provisioning: bool,
+}
+
+/// Every Wine process of a Prefix, the Session's and Provisioning's: its environment has
+/// `WINEPREFIX` equal to `prefix`, byte for byte, and it runs one of Wine's own executables, a
+/// loader or a wine server. A shell, ya-line itself or a Host program with that variable in its
+/// environment is none of them.
+pub fn of_prefix(prefix: &Path) -> Vec<Process> {
+    let wanted = prefix.as_os_str().as_bytes();
+    with_wine_prefix(|value| value == wanted)
+        .into_iter()
+        .filter(|p| runs_wine(p.pid))
+        .collect()
+}
+
+/// The processes of the Prefix's Session: its Wine processes that Provisioning did not start.
+pub fn members(prefix: &Path) -> Vec<Process> {
+    of_prefix(prefix)
+        .into_iter()
+        .filter(|p| !p.provisioning)
+        .collect()
+}
+
+/// Whether a process runs one of Wine's own executables: its loader (`wine`, `wine64`,
+/// `wine-preloader` and the like) or its server (`wineserver`). A Wine program's command name is
+/// its Windows image, so the executable is what tells.
+fn runs_wine(pid: u32) -> bool {
+    fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .and_then(|exe| exe.file_name().map(|n| n.as_bytes().starts_with(b"wine")))
+        .unwrap_or(false)
+}
+
+/// The processes whose `WINEPREFIX` begins with `start`, byte for byte: the Prefixes a name
+/// begins, whether or not their directories exist yet. Any program counts, Wine's or not: such a
+/// name is Provisioning's own, and a Wine program that is just starting may run a shell first.
+pub fn members_of_prefixes_starting(start: &Path) -> Vec<Process> {
+    let start = start.as_os_str().as_bytes();
+    with_wine_prefix(|value| value.starts_with(start))
+}
+
+/// The processes that have `WINEPREFIX` in their environment with a value `wanted` accepts.
+fn with_wine_prefix(wanted: impl Fn(&[u8]) -> bool) -> Vec<Process> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let mut found: Vec<Process> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|pid| {
+            let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
+            let prefix = value_in(&env, "WINEPREFIX")?;
+            wanted(prefix).then(|| Process {
+                pid,
+                comm: fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .map(|c| c.trim_end().to_owned())
+                    .unwrap_or_default(),
+                provisioning: value_in(&env, PROVISIONING_MARK).is_some(),
+            })
+        })
+        .collect();
+    found.sort_by_key(|p| p.pid);
+    found
+}
+
+/// Whether the process with this id has exactly `entry` (`NAME=value`) in its environment.
+/// Processes that cannot be read, such as other users', do not have it.
+pub fn environ_has(pid: u32, entry: &[u8]) -> bool {
+    fs::read(format!("/proc/{pid}/environ"))
+        .map(|env| env.split(|b| *b == 0).any(|e| e == entry))
+        .unwrap_or(false)
+}
+
+/// The value of one variable in a process's environment.
+pub fn environ_var(pid: u32, name: &str) -> Option<Vec<u8>> {
+    let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    value_in(&env, name).map(<[u8]>::to_vec)
+}
+
+/// The value of one variable in an environment block (`NAME=value` entries, each ended by a NUL).
+fn value_in<'a>(env: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    env.split(|b| *b == 0).find_map(|entry| {
+        entry
+            .strip_prefix(name.as_bytes())
+            .and_then(|rest| rest.strip_prefix(b"="))
+    })
+}
+
+/// Whether a process with this id exists now.
+pub fn alive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// The image name of a process: for a Wine program, the last part of the Windows path Wine puts
+/// first in its command line, such as `stand-in.exe` from `C:\...\stand-in.exe`. The process's
+/// own name is no guide, since a program that names its main thread renames the process.
+pub fn image(pid: u32) -> Option<String> {
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let program = cmdline.split(|b| *b == 0).next()?;
+    let program = String::from_utf8_lossy(program);
+    program
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+/// A process's command line as `/proc/<pid>/cmdline` gives it: its arguments, each ended by a NUL.
+pub fn cmdline(pid: u32) -> Option<Vec<u8>> {
+    fs::read(format!("/proc/{pid}/cmdline")).ok()
+}
+
+/// When a process started, in clock ticks since the system booted (`/proc/<pid>/stat`, field 22):
+/// with its id, what tells it from a later process that was given the same id.
+pub fn start_time(pid: u32) -> Option<u64> {
+    let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+    // The command name, field 2, is in parentheses and may hold spaces and parentheses itself.
+    let after_name = &stat[stat.iter().rposition(|b| *b == b')')? + 1..];
+    let fields = std::str::from_utf8(after_name).ok()?;
+    // Field 3, the state, is the first after the name; field 22 is the 20th.
+    fields.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// Ends the process `pid` with SIGKILL, as Wine's `TerminateProcess` ends one, when it is still the
+/// one that started at `start`; whether the signal was sent.
+pub fn end_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::KILL)
+}
+
+/// Whether the process `pid` has mapped a file named `name`, without regard to ASCII case, as
+/// `/proc/<pid>/maps` lists them.
+pub fn has_mapped(pid: u32, name: &str) -> bool {
+    let Ok(maps) = fs::read_to_string(format!("/proc/{pid}/maps")) else {
+        return false;
+    };
+    maps.lines().any(|line| {
+        line.rsplit('/')
+            .next()
+            .is_some_and(|file| line.contains('/') && file.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Stops the process `pid` (SIGSTOP) when it is still the one that started at `start`; whether the
+/// signal was sent.
+pub fn stop_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::STOP)
+}
+
+/// Lets the process `pid` go on (SIGCONT) when it is still the one that started at `start`.
+pub fn resume_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::CONT)
+}
+
+fn signal_if_same(pid: u32, start: u64, signal: rustix::process::Signal) -> bool {
+    if start_time(pid) != Some(start) {
+        return false;
+    }
+    let Some(pid) = rustix::process::Pid::from_raw(pid as i32) else {
+        return false;
+    };
+    rustix::process::kill_process(pid, signal).is_ok()
+}
+
+/// A path as bytes, for building environment entries.
+pub fn bytes(path: &OsStr) -> &[u8] {
+    path.as_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    /// What `look` returns once it equals `want`, or after two seconds whatever it returns then:
+    /// a loaded machine may take a moment to show a new process.
+    fn settled<T: PartialEq>(want: &T, look: impl Fn() -> T) -> T {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let seen = look();
+            if seen == *want || Instant::now() > deadline {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A copy of `sleep` whose file name is that of one of Wine's executables.
+    fn wine_named_sleep(dir: &Path) -> std::path::PathBuf {
+        let sleep = ["/usr/bin/sleep", "/bin/sleep"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file())
+            .expect("sleep");
+        let copy = dir.join("wine-preloader");
+        fs::copy(sleep, &copy).unwrap();
+        copy
+    }
+
+    #[test]
+    fn membership_is_an_exact_match_of_the_prefix_by_wines_own_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let wine = wine_named_sleep(dir.path());
+        let prefix = dir.path().join("prefix");
+        let spawn = |program: &Path, value: &Path, mark: bool| {
+            let mut command = Command::new(program);
+            command.arg("30").env("WINEPREFIX", value);
+            if mark {
+                command.env(PROVISIONING_MARK, "1");
+            }
+            // The copy was just written, while other tests' threads start programs.
+            crate::control::spawn_written(&mut command).unwrap()
+        };
+        let mut member = spawn(&wine, &prefix, false);
+        let mut provisioning = spawn(&wine, &prefix, true);
+        let mut longer = spawn(&wine, &dir.path().join("prefix2"), false);
+        let mut slash = spawn(&wine, &dir.path().join("prefix/"), false);
+        // A shell or any other program with the Prefix in its environment, as one where a person
+        // exported WINEPREFIX.
+        let mut not_wine = spawn(Path::new("sleep"), &prefix, false);
+        let mut want = vec![member.id(), provisioning.id()];
+        want.sort_unstable();
+        let all = settled(&want, || of_prefix(&prefix).iter().map(|p| p.pid).collect());
+        let session = settled(&vec![member.id()], || {
+            members(&prefix).iter().map(|p| p.pid).collect()
+        });
+        let others = [longer.id(), slash.id(), not_wine.id()];
+        for child in [
+            &mut member,
+            &mut provisioning,
+            &mut longer,
+            &mut slash,
+            &mut not_wine,
+        ] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(all, want, "the others were {others:?}");
+        assert_eq!(session, vec![member.id()]);
+    }
+
+    #[test]
+    fn prefixes_can_be_found_by_how_their_names_begin() {
+        let dir = tempfile::tempdir().unwrap();
+        let spawn = |value: &Path| {
+            Command::new("sleep")
+                .arg("30")
+                .env("WINEPREFIX", value)
+                .spawn()
+                .unwrap()
+        };
+        // Neither Prefix directory exists: only the names count.
+        let mut one = spawn(&dir.path().join("prefix.partial-1"));
+        let mut two = spawn(&dir.path().join("prefix.partial-22"));
+        let mut other = spawn(&dir.path().join("prefix"));
+        let mut want = vec![one.id(), two.id()];
+        want.sort_unstable();
+        let start = dir.path().join("prefix.partial-");
+        let pids = settled(&want, || {
+            members_of_prefixes_starting(&start)
+                .iter()
+                .map(|p| p.pid)
+                .collect()
+        });
+        for child in [&mut one, &mut two, &mut other] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(pids, want);
+    }
+
+    #[test]
+    fn a_process_is_ended_only_while_it_is_the_one_that_started_then() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let start = start_time(pid).expect("a start time");
+        // It started after this test's own process did.
+        let own = start_time(std::process::id()).expect("this process's start time");
+        assert!(own > 0 && start >= own, "{start} is not after {own}");
+        // Until the child has started `sleep`, its command line is this test's.
+        let line = settled(&true, || {
+            cmdline(pid).is_some_and(|c| c.starts_with(b"sleep\0"))
+        });
+        assert!(line, "{:?}", cmdline(pid));
+        assert_eq!(
+            start_time(pid),
+            Some(start),
+            "starting a program does not change it"
+        );
+        // Another start time is another process that had the same id.
+        assert!(!end_if_same(pid, start + 1));
+        assert!(child.try_wait().unwrap().is_none(), "it still runs");
+        assert!(end_if_same(pid, start));
+        let status = child.wait().unwrap();
+        use std::os::unix::process::ExitStatusExt as _;
+        assert_eq!(status.signal(), Some(9));
+        assert_eq!(start_time(pid), None);
+        assert!(!end_if_same(pid, start), "it is gone");
+        assert_eq!(start_time(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_mapped_file_is_found_by_its_name() {
+        let own = std::process::id();
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(has_mapped(own, &name));
+        assert!(
+            has_mapped(own, &name.to_uppercase()),
+            "without regard to case"
+        );
+        assert!(!has_mapped(own, "kernel32.dll"));
+        assert!(!has_mapped(u32::MAX, &name));
+    }
+
+    #[test]
+    fn a_process_image_is_the_last_part_of_its_program() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let image = settled(&Some("sleep".to_owned()), || image(child.id()));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(image.as_deref(), Some("sleep"));
+        assert_eq!(super::image(u32::MAX), None);
+    }
+}

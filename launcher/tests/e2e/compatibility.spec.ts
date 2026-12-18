@@ -16,7 +16,7 @@ import {
 /**
  * The Compatibility list in the Launcher window, in each language: what the list says of the
  * installed version in the status summary, its advice while that version is known not to work, a
- * newer yal with the link to its download page, and the list in the General settings, with the
+ * newer ya-line with the link to its download page, and the list in the General settings, with the
  * switch for its daily fetch and Check now.
  */
 
@@ -118,7 +118,7 @@ for (const language of LANGUAGES) {
         await expect(cell).toHaveText(t(`status.compatibility.${value}`))
         await expect(cell).toHaveAttribute('data-known', 'yes')
       }
-      // Untested is untested, never works; what yal cannot tell, or a word it does not know, is
+      // Untested is untested, never works; what ya-line cannot tell, or a word it does not know, is
       // unknown.
       for (const value of ['unknown', '', 'from-the-future']) {
         await pushStatus(page, installed({ 'application.compatibility': value }))
@@ -138,7 +138,7 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId('compatibility-broken')).toHaveText(t('status.broken'))
       // Without advice, the alert says only that it does not work.
       await expect(page.getByTestId('compatibility-advice')).toHaveCount(0)
-      for (const advice of ['update-yal', 'switch-runtime', 'wait']) {
+      for (const advice of ['update-ya-line', 'switch-runtime', 'wait']) {
         await pushStatus(
           page,
           installed({ 'application.compatibility': 'broken', 'application.advisory': advice }),
@@ -162,65 +162,69 @@ for (const language of LANGUAGES) {
       }
     })
 
-    test('a newer yal is said, with its download page; nothing is downloaded', async ({ page }) => {
+    test('a newer ya-line is said, with its download page; nothing is downloaded', async ({
+      page,
+    }) => {
       await open(page, {
-        status: [installed({ 'yal.newest': '9.9.9', 'yal.newer': 'yes' })],
+        status: [installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': 'yes' })],
         responses: {
           'compatibility open-download-page': {
             script: [
               { hold: 'open' },
-              { out: '@@compatibility opened=https://yal.example/releases' },
+              { out: '@@compatibility opened=https://ya-line.example/releases' },
             ],
           },
         },
       })
-      await expect(page.getByTestId('newer-yal-text')).toHaveText(
+      await expect(page.getByTestId('newer-ya-line-text')).toHaveText(
         t('status.newer.text', { version: '9.9.9' }),
       )
-      const link = page.getByTestId('newer-yal-open')
+      const link = page.getByTestId('newer-ya-line-open')
       await expect(link).toHaveText(t('status.newer.open'))
       await link.click()
       await reached(page, 'open')
       await expect(link).toHaveText(t('status.newer.opening'))
       await expect(link).toBeDisabled()
-      await expectWhy(page, 'newer-yal-open-area', t('action.why.wait'))
+      await expectWhy(page, 'newer-ya-line-open-area', t('action.why.wait'))
       await release(page, 'open')
       await expect(link).toHaveText(t('status.newer.open'))
       await expect(link).toBeEnabled()
-      await expect(page.getByTestId('newer-yal-error')).toHaveCount(0)
+      await expect(page.getByTestId('newer-ya-line-error')).toHaveCount(0)
       expect(await count(page, 'compatibility open-download-page')).toBe(1)
       // The window runs no other command for it: the page is opened, nothing is fetched.
       expect(await count(page, 'compatibility fetch')).toBe(0)
 
-      // Nothing is said while this yal is the newest, or the list names none.
+      // Nothing is said while this ya-line is the newest, or the list names none.
       for (const newer of ['no', '']) {
-        await pushStatus(page, installed({ 'yal.newest': '9.9.9', 'yal.newer': newer }))
-        await expect(page.getByTestId('newer-yal')).toHaveCount(0)
+        await pushStatus(page, installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': newer }))
+        await expect(page.getByTestId('newer-ya-line')).toHaveCount(0)
       }
     })
 
     test('a download page that cannot be opened says why', async ({ page }) => {
       await open(page, {
-        status: [installed({ 'yal.newest': '9.9.9', 'yal.newer': 'yes' })],
+        status: [installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': 'yes' })],
         responses: {
           'compatibility open-download-page': {
             lines: [
-              '@@error code=compatibility/open-failed message="The download page could not be opened." reason="xdg-open could not be started (not found); the page is https://yal.example/releases"',
+              '@@error code=compatibility/open-failed message="The download page could not be opened." reason="xdg-open could not be started (not found); the page is https://ya-line.example/releases"',
             ],
             exitCode: 1,
           },
         },
       })
-      await page.getByTestId('newer-yal-open').click()
-      const error = page.getByTestId('newer-yal-error')
+      await page.getByTestId('newer-ya-line-open').click()
+      const error = page.getByTestId('newer-ya-line-error')
       await expect(error).toHaveAttribute('data-code', 'compatibility/open-failed')
       await expect(error.getByTestId('error-message')).toHaveText(
         t('error.codes.compatibility/open-failed.message'),
       )
-      await expect(error.getByTestId('error-reason')).toContainText('https://yal.example/releases')
+      await expect(error.getByTestId('error-reason')).toContainText(
+        'https://ya-line.example/releases',
+      )
     })
 
-    test('General switches the daily fetch through yal config set and names the list in use', async ({
+    test('General switches the daily fetch through ya-line config set and names the list in use', async ({
       page,
     }) => {
       await open(
@@ -283,7 +287,7 @@ for (const language of LANGUAGES) {
               source: 'fetched',
               published: '2026-12-20T12:00:00Z',
               outcome: 'unusable',
-              reason: 'its schema, 2, is not one this yal understands (1)',
+              reason: 'its schema, 2, is not one this ya-line understands (1)',
             }),
           ],
         },

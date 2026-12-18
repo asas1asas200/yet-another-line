@@ -3,7 +3,7 @@
 # desktop is: in a new container of its desktop image (container/desktop/images). The tests are
 # built in the check container as a static program, which runs on any distribution, and run in the
 # desktop image with the checkout mounted read-only at its own path, where the program finds
-# `yal-bench`.
+# `ya-line-bench`.
 #
 #   scripts/check-desktop-bench DESKTOP   DESKTOP: gnome, xfce or kde
 set -euo pipefail
@@ -22,7 +22,7 @@ esac
 
 if [ "${2:-}" = --here ]; then
     image=$(scripts/build-desktop-image "$distribution")
-    built=$(cargo test --locked --no-run -p yal-bench --test "$desktop" \
+    built=$(cargo test --locked --no-run -p ya-line-bench --test "$desktop" \
         --target x86_64-unknown-linux-musl --message-format json)
     program=$(printf '%s\n' "$built" | grep '"kind":\["test"\]' |
         sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')
@@ -33,7 +33,7 @@ if [ "${2:-}" = --here ]; then
     # The image's entry point runs the program as this user (container/desktop/). The container has
     # no network: the Bench's own HTTP server listens on the loopback interface.
     exec docker run --rm --init --network none --shm-size 1g \
-        --env "YAL_UID=$(id -u)" --env "YAL_GID=$(id -g)" \
+        --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
         --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
         "$image" "$program" --include-ignored --test-threads 1
 fi

@@ -35,7 +35,7 @@ pub struct Request {
     pub reply: Sender<String>,
 }
 
-/// Starts the server; commands go to `window`. The port is `YAL_STANDIN_CONTROL_PORT` when set,
+/// Starts the server; commands go to `window`. The port is `YA_LINE_STANDIN_CONTROL_PORT` when set,
 /// else one the system chooses; either way it is written to `control.port` in the Stand-in's
 /// data directory.
 pub fn start(window: windows_sys::Win32::Foundation::HWND) -> std::io::Result<u16> {

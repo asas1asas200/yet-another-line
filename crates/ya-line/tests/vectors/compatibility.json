@@ -1,0 +1,493 @@
+{
+  "description": "Lists of the Compatibility list's schema 1, each the base list with some changes: whether the published schema (compatibility/schema.json) accepts it, and whether ya-line reads it (true) or refuses it, with words its reason holds. ya-line also refuses what the schema cannot say, and reads fields it does not know, which a later list of the same schema may add. A change sets the value at a JSON Pointer (\"\" is the whole list) or removes the member there. Read by crates/ya-line/src/compatibility/tests.rs and launcher/tests/unit/compatibility.test.ts.",
+  "base": {
+    "schema": 1,
+    "published": "2026-12-01T08:30:00Z",
+    "recommended": "test-1.0",
+    "runtimes": [
+      {
+        "id": "test-1.0",
+        "wine": "11.21",
+        "url": "https://runtimes.example/test-1.0.tar.xz",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1000,
+        "unpacked": 5000,
+        "root": "test-1.0"
+      },
+      {
+        "id": "test-2.0",
+        "wine": "12.0",
+        "url": "https://runtimes.example/test-2.0.tar.xz",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "size": 2000,
+        "root": "test-2.0"
+      }
+    ],
+    "applications": {
+      "line": [
+        {
+          "version": "9.4.2.3622",
+          "status": {
+            "test-1.0": "works",
+            "test-2.0": "untested"
+          }
+        },
+        {
+          "version": "9.5.0.3700",
+          "status": {
+            "test-1.0": "broken",
+            "test-2.0": "works"
+          },
+          "advisory": "switch-runtime"
+        }
+      ],
+      "stand-in": [
+        {
+          "version": "1.0.0",
+          "status": {
+            "test-1.0": "works"
+          }
+        }
+      ]
+    },
+    "ya-line": {
+      "version": "0.2.0",
+      "download": "https://ya-line.example/download"
+    }
+  },
+  "cases": [
+    {
+      "name": "a list with every field",
+      "changes": [],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a list without the newest ya-line",
+      "changes": [
+        {
+          "remove": "/ya-line"
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a Runtime without its unpacked size",
+      "changes": [
+        {
+          "remove": "/runtimes/0/unpacked"
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a Runtime ya-line patches",
+      "changes": [
+        {
+          "set": "/runtimes/0/patched",
+          "to": true
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a patched mark that is text",
+      "changes": [
+        {
+          "set": "/runtimes/0/patched",
+          "to": "yes"
+        }
+      ],
+      "schema": false,
+      "ya-line": "expected a boolean"
+    },
+    {
+      "name": "a broken version without an advisory",
+      "changes": [
+        {
+          "remove": "/applications/line/1/advisory"
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a list that knows no application",
+      "changes": [
+        {
+          "set": "/applications",
+          "to": {}
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a version with no status",
+      "changes": [
+        {
+          "set": "/applications/stand-in/0/status",
+          "to": {}
+        }
+      ],
+      "schema": true,
+      "ya-line": true
+    },
+    {
+      "name": "a field a later list of the schema may add",
+      "changes": [
+        {
+          "set": "/note",
+          "to": "later"
+        }
+      ],
+      "schema": false,
+      "ya-line": true
+    },
+    {
+      "name": "a field a later version entry may add",
+      "changes": [
+        {
+          "set": "/applications/line/0/note",
+          "to": "later"
+        }
+      ],
+      "schema": false,
+      "ya-line": true
+    },
+    {
+      "name": "another schema",
+      "changes": [
+        {
+          "set": "/schema",
+          "to": 2
+        }
+      ],
+      "schema": false,
+      "ya-line": "its schema, 2, is not one this ya-line understands"
+    },
+    {
+      "name": "a schema that is text",
+      "changes": [
+        {
+          "set": "/schema",
+          "to": "1"
+        }
+      ],
+      "schema": false,
+      "ya-line": "not a whole number"
+    },
+    {
+      "name": "no schema",
+      "changes": [
+        {
+          "remove": "/schema"
+        }
+      ],
+      "schema": false,
+      "ya-line": "names no schema"
+    },
+    {
+      "name": "no JSON object",
+      "changes": [
+        {
+          "set": "",
+          "to": [
+            1,
+            2
+          ]
+        }
+      ],
+      "schema": false,
+      "ya-line": "not a JSON object"
+    },
+    {
+      "name": "no publication time",
+      "changes": [
+        {
+          "remove": "/published"
+        }
+      ],
+      "schema": false,
+      "ya-line": "published"
+    },
+    {
+      "name": "a publication date without a time",
+      "changes": [
+        {
+          "set": "/published",
+          "to": "2026-12-01"
+        }
+      ],
+      "schema": false,
+      "ya-line": "is not a time"
+    },
+    {
+      "name": "a month that does not exist",
+      "changes": [
+        {
+          "set": "/published",
+          "to": "2026-13-01T00:00:00Z"
+        }
+      ],
+      "schema": true,
+      "ya-line": "is not a time"
+    },
+    {
+      "name": "a leap day in a year without one",
+      "changes": [
+        {
+          "set": "/published",
+          "to": "2026-02-29T00:00:00Z"
+        }
+      ],
+      "schema": true,
+      "ya-line": "is not a time"
+    },
+    {
+      "name": "no Runtime",
+      "changes": [
+        {
+          "set": "/runtimes",
+          "to": []
+        }
+      ],
+      "schema": false,
+      "ya-line": "lists no Runtime"
+    },
+    {
+      "name": "Runtimes that are no list",
+      "changes": [
+        {
+          "set": "/runtimes",
+          "to": {}
+        }
+      ],
+      "schema": false,
+      "ya-line": "invalid type"
+    },
+    {
+      "name": "a Runtime's identifier with capitals",
+      "changes": [
+        {
+          "set": "/runtimes/1/id",
+          "to": "Test-2.0"
+        }
+      ],
+      "schema": false,
+      "ya-line": "is not a Runtime's identifier"
+    },
+    {
+      "name": "a Runtime's Wine version with a space",
+      "changes": [
+        {
+          "set": "/runtimes/0/wine",
+          "to": "11 21"
+        }
+      ],
+      "schema": false,
+      "ya-line": "is not a Wine version"
+    },
+    {
+      "name": "a Runtime over plain HTTP",
+      "changes": [
+        {
+          "set": "/runtimes/0/url",
+          "to": "http://runtimes.example/test-1.0.tar.xz"
+        }
+      ],
+      "schema": false,
+      "ya-line": "https://"
+    },
+    {
+      "name": "a checksum in capitals",
+      "changes": [
+        {
+          "set": "/runtimes/0/sha256",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      ],
+      "schema": false,
+      "ya-line": "sha256"
+    },
+    {
+      "name": "an empty archive",
+      "changes": [
+        {
+          "set": "/runtimes/0/size",
+          "to": 0
+        }
+      ],
+      "schema": false,
+      "ya-line": "size"
+    },
+    {
+      "name": "a root that is a path",
+      "changes": [
+        {
+          "set": "/runtimes/0/root",
+          "to": "a/b"
+        }
+      ],
+      "schema": false,
+      "ya-line": "root"
+    },
+    {
+      "name": "a root that climbs",
+      "changes": [
+        {
+          "set": "/runtimes/0/root",
+          "to": ".."
+        }
+      ],
+      "schema": false,
+      "ya-line": "root"
+    },
+    {
+      "name": "a recommended Runtime the list does not list",
+      "changes": [
+        {
+          "set": "/recommended",
+          "to": "test-3.0"
+        }
+      ],
+      "schema": true,
+      "ya-line": "is not listed"
+    },
+    {
+      "name": "a Runtime listed twice",
+      "changes": [
+        {
+          "set": "/runtimes/1/id",
+          "to": "test-1.0"
+        }
+      ],
+      "schema": true,
+      "ya-line": "listed twice"
+    },
+    {
+      "name": "a status for a Runtime the list does not list",
+      "changes": [
+        {
+          "set": "/applications/stand-in/0/status/test-3.0",
+          "to": "works"
+        }
+      ],
+      "schema": true,
+      "ya-line": "is not listed"
+    },
+    {
+      "name": "a status the schema does not know",
+      "changes": [
+        {
+          "set": "/applications/stand-in/0/status/test-1.0",
+          "to": "maybe"
+        }
+      ],
+      "schema": false,
+      "ya-line": "maybe"
+    },
+    {
+      "name": "an advisory the schema does not know",
+      "changes": [
+        {
+          "set": "/applications/line/1/advisory",
+          "to": "panic"
+        }
+      ],
+      "schema": false,
+      "ya-line": "panic"
+    },
+    {
+      "name": "a version named twice",
+      "changes": [
+        {
+          "set": "/applications/line/1/version",
+          "to": "9.4.2.3622"
+        }
+      ],
+      "schema": true,
+      "ya-line": "named twice"
+    },
+    {
+      "name": "a version with a space",
+      "changes": [
+        {
+          "set": "/applications/line/0/version",
+          "to": "9.4 beta"
+        }
+      ],
+      "schema": false,
+      "ya-line": "is not a version"
+    },
+    {
+      "name": "an application named in capitals",
+      "changes": [
+        {
+          "set": "/applications/LINE",
+          "to": []
+        }
+      ],
+      "schema": false,
+      "ya-line": "is not an App profile's identifier"
+    },
+    {
+      "name": "a ya-line version of two parts",
+      "changes": [
+        {
+          "set": "/ya-line/version",
+          "to": "1.0"
+        }
+      ],
+      "schema": false,
+      "ya-line": "MAJOR.MINOR.PATCH"
+    },
+    {
+      "name": "a ya-line version with a leading zero",
+      "changes": [
+        {
+          "set": "/ya-line/version",
+          "to": "01.0.0"
+        }
+      ],
+      "schema": false,
+      "ya-line": "MAJOR.MINOR.PATCH"
+    },
+    {
+      "name": "a download page over plain HTTP",
+      "changes": [
+        {
+          "set": "/ya-line/download",
+          "to": "http://ya-line.example/download"
+        }
+      ],
+      "schema": false,
+      "ya-line": "https://"
+    },
+    {
+      "name": "a download page with a space",
+      "changes": [
+        {
+          "set": "/ya-line/download",
+          "to": "https://ya-line.example/down load"
+        }
+      ],
+      "schema": false,
+      "ya-line": "https://"
+    },
+    {
+      "name": "a download page with a control character",
+      "changes": [
+        {
+          "set": "/ya-line/download",
+          "to": "https://ya-line.example/\u0007"
+        }
+      ],
+      "schema": false,
+      "ya-line": "https://"
+    }
+  ]
+}

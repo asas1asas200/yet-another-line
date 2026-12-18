@@ -1,34 +1,37 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
-import { get, type YalRecord } from '../adapter/records'
-import { runCommand } from './yal'
+import { get, type YaLineRecord } from '../adapter/records'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /**
- * The Compatibility list as `yal compatibility` reports it, and a fetch the user asks for with
- * `yal compatibility fetch`, which reports the same record once it has ended.
+ * The Compatibility list as `ya-line compatibility` reports it, and a fetch the user asks for with
+ * `ya-line compatibility fetch`, which reports the same record once it has ended.
  */
 export interface CompatibilityState {
-  /** True while `yal compatibility` runs. */
+  /** True while `ya-line compatibility` runs. */
   loading: boolean
   /**
-   * Whether yal fetches the list: `on`, `off` (the setting is off), `unavailable` (this build
-   * names no address), `unknown`; undefined until yal has said.
+   * Whether ya-line fetches the list: `on`, `off` (the setting is off), `unavailable` (this build
+   * names no address), `unknown`; undefined until ya-line has said.
    */
   fetch: string | undefined
-  /** When the list in use was published, as yal wrote it (UTC); undefined until yal has said. */
+  /**
+   * When the list in use was published, as ya-line wrote it (UTC); undefined until ya-line has
+   * said.
+   */
   published: string | undefined
   /** True while a fetch the user asked for runs. */
   checking: boolean
   /** What the last fetch the user asked for came to: `updated`, `not-newer` or `unusable`. */
   outcome: string | undefined
-  /** Why `yal compatibility` or the last fetch failed; null when neither did. */
+  /** Why `ya-line compatibility` or the last fetch failed; null when neither did. */
   failure: Omit<Failure, 'activity'> | null
 }
 
 export interface Compatibility {
   readonly state: CompatibilityState
-  /** Reads the list in use and whether yal fetches it. */
+  /** Reads the list in use and whether ya-line fetches it. */
   load(): Promise<void>
   /** Fetches the list now. */
   check(): Promise<void>
@@ -45,9 +48,9 @@ export function createCompatibility(adapter: Adapter): Compatibility {
   })
 
   /** Runs one command and takes its `compatibility` record; gives the record, or null. */
-  const read = async (args: string[]): Promise<YalRecord | null> => {
-    const records: YalRecord[] = []
-    let found: YalRecord | null = null
+  const read = async (args: string[]): Promise<YaLineRecord | null> => {
+    const records: YaLineRecord[] = []
+    let found: YaLineRecord | null = null
     try {
       const { exitCode, error } = await runCommand(adapter, args, (record) => {
         if (record.kind === 'compatibility') records.push(record)
@@ -59,7 +62,7 @@ export function createCompatibility(adapter: Adapter): Compatibility {
       }
       state.failure = error || exitCode !== 0 || !found ? { error, exitCode } : null
     } catch {
-      // yal itself could not be run.
+      // ya-line itself could not be run.
       state.failure = { error: null, exitCode: null }
     }
     return found

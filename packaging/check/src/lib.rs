@@ -1,4 +1,4 @@
-//! Checks of yal's AppImage build (docs/appimage.md): where the build fetches from, before it
+//! Checks of ya-line's AppImage build (docs/appimage.md): where the build fetches from, before it
 //! fetches anything, and what the finished image carries.
 
 pub mod appdir;
@@ -16,7 +16,7 @@ impl TempDir {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "yal-package-test-{}-{}",
+            "ya-line-package-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

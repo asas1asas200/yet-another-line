@@ -1,4 +1,4 @@
-# The checks of yal's AppImage build (docs/appimage.md): where the build fetches from, and what
+# The checks of ya-line's AppImage build (docs/appimage.md): where the build fetches from, and what
 # the finished image carries. A workspace of its own without any dependency, not even for its
 # tests: the build compiles it in a container that has fetched nothing yet, and Cargo needs the
 # registry's index for any workspace that names a crate from it.
@@ -6,8 +6,9 @@
 resolver = "3"
 
 [package]
-name = "yal-package"
-description = "Checks of yal's AppImage build: where it fetches from, and what the image carries."
+name = "ya-line-package"
+description = """\
+    Checks of ya-line's AppImage build: where it fetches from, and what the image carries."""
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -19,7 +20,7 @@ name = "package"
 path = "src/lib.rs"
 
 [[bin]]
-name = "yal-package"
+name = "ya-line-package"
 path = "src/main.rs"
 
 [lints.rust]

@@ -1,10 +1,10 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure, ProgressView } from './flow'
 
-/** A reset level, as `yal reset` takes it (`docs/reset.md`). */
+/** A reset level, as `ya-line reset` takes it (`docs/reset.md`). */
 export type ResetLevel = 'repair' | 'reinstall' | 'wipe'
 
 export interface ResetState {

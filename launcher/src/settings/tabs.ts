@@ -27,7 +27,7 @@ export type TabId = (typeof TABS)[number]['id']
 /**
  * A tab's content is one component, `tabs/<Name>Tab.vue`, found here by its file name: a ticket
  * that fills a tab adds that one file and touches nothing else. Each takes the adapter as its
- * `adapter` property and the status yal reports now as its `status` property, which it only
+ * `adapter` property and the status ya-line reports now as its `status` property, which it only
  * reads; each declares both. A tab without content says it is not available yet.
  */
 const found = import.meta.glob<Component>('./tabs/*Tab.vue', { eager: true, import: 'default' })

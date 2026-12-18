@@ -1,11 +1,11 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 import { awaitsRestart, noteChangeAwaitingRestart } from './setting'
 
-/** One Shared folder as `yal folders` reports it (`docs/folders.md`). */
+/** One Shared folder as `ya-line folders` reports it (`docs/folders.md`). */
 export interface SharedFolder {
   /** A personal folder's id, `downloads`, or `drive`. */
   kind: string
@@ -17,7 +17,7 @@ export interface SharedFolder {
   host: string
   /** Whether the Host's folder is there. */
   exists: boolean
-  /** Why yal does not share a Host folder that is there: `root`, `prefix`, or empty. */
+  /** Why ya-line does not share a Host folder that is there: `root`, `prefix`, or empty. */
   refused: string
   /** What the Prefix has for it now: `link`, `folder`, `other-link` or `missing`. */
   prefix: string
@@ -26,9 +26,11 @@ export interface SharedFolder {
 }
 
 export interface FoldersState {
-  /** The Shared folders; undefined until yal has reported them, and after a report that failed. */
+  /**
+   * The Shared folders; undefined until ya-line has reported them, and after a report that failed.
+   */
   folders: SharedFolder[] | undefined
-  /** True while `yal folders` runs. */
+  /** True while `ya-line folders` runs. */
   loading: boolean
   /** True while a change is being written. */
   saving: boolean
@@ -46,7 +48,7 @@ export interface Folders {
   load(): Promise<void>
   /** Shares a personal folder, or stops sharing it. */
   share(kind: string, shared: boolean): Promise<boolean>
-  /** Shares another folder as a drive, under the letter yal picks. */
+  /** Shares another folder as a drive, under the letter ya-line picks. */
   addDrive(path: string): Promise<boolean>
   /** Stops sharing the folder of a drive. */
   removeDrive(letter: string): Promise<boolean>
@@ -95,7 +97,7 @@ export function createFolders(adapter: Adapter): Folders {
     state.loading = false
   }
 
-  /** Runs a command that changes the settings; on success notes the change and asks yal for the
+  /** Runs a command that changes the settings; on success notes the change and asks ya-line for the
    * folders again. */
   async function config(args: string[]): Promise<boolean> {
     state.saving = true
@@ -120,7 +122,7 @@ export function createFolders(adapter: Adapter): Folders {
     state,
     load,
     share: (kind, shared) => config(['config', 'set', `folders.${kind}`, String(shared)]),
-    // yal picks the letter: the first that no setting and no drive of the Prefix takes.
+    // ya-line picks the letter: the first that no setting and no drive of the Prefix takes.
     addDrive: (path) => config(['folders', 'share', path]),
     removeDrive: (letter) => config(['config', 'unset', `folders.drive.${letter}`]),
   }

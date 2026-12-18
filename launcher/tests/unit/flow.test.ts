@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { FakeAdapter, type FakeScenario } from '../../src/adapter/fake'
 import { SETTLE_MS, createFlow } from '../../src/composables/flow'
-import { createYalState } from '../../src/composables/yal'
+import { createYaLineState } from '../../src/composables/ya-line'
 
 function setup(scenario: FakeScenario, state: string) {
-  const yal = createYalState()
-  yal.loading = false
-  yal.status = { state }
+  const yaLine = createYaLineState()
+  yaLine.loading = false
+  yaLine.status = { state }
   const fake = new FakeAdapter(scenario)
-  const flow = createFlow(yal)
+  const flow = createFlow(yaLine)
   flow.attach(fake)
-  return { yal, fake, flow }
+  return { yaLine, fake, flow }
 }
 
 /** Lets the fake's timers and promises run. */
@@ -30,12 +30,12 @@ describe('the flow', () => {
   })
 
   it('keeps a command that succeeded under way until the status shows its outcome', async () => {
-    const { yal, flow } = setup({ responses: { stop: {} } }, 'running')
+    const { yaLine, flow } = setup({ responses: { stop: {} } }, 'running')
     const run = flow.run('stop')
     await settle()
     await run
     expect(flow.state.busy.stop).toBe(true)
-    yal.status = { state: 'stopped' }
+    yaLine.status = { state: 'stopped' }
     await settle()
     expect(flow.state.busy.stop).toBe(false)
   })
@@ -81,7 +81,10 @@ describe('the flow', () => {
     const passing = {
       lines: ['@@step id=runtime state=satisfied', '@@step id=application state=applied'],
     }
-    const { yal, flow } = setup({ responses: { provision: [failing, passing] } }, 'not-installed')
+    const { yaLine, flow } = setup(
+      { responses: { provision: [failing, passing] } },
+      'not-installed',
+    )
     await flow.run('install')
     expect(flow.state.failure?.error?.code).toBe('provision/install-failed')
     expect(flow.state.failure?.activity).toBe('install')
@@ -91,7 +94,7 @@ describe('the flow', () => {
     const again = flow.run('install')
     expect(flow.state.failure).toBeNull()
     await again
-    yal.status = { state: 'stopped' }
+    yaLine.status = { state: 'stopped' }
     await settle()
     expect(flow.state.busy.install).toBe(false)
     expect(flow.state.steps).toEqual([])
@@ -125,7 +128,7 @@ describe('the flow', () => {
   })
 
   it('takes no failure from a start that a stop ended', async () => {
-    const { yal, fake, flow } = setup(
+    const { yaLine, fake, flow } = setup(
       {
         responses: {
           start: {
@@ -145,14 +148,14 @@ describe('the flow', () => {
     await start
     expect(flow.state.failure).toBeNull()
     expect(flow.state.busy.start).toBe(false)
-    yal.status = { state: 'stopped' }
+    yaLine.status = { state: 'stopped' }
     fake.release('stopped')
     await stop
     expect(flow.state.busy.stop).toBe(false)
   })
 
   it('keeps a failed install under way until the status no longer says provisioning', async () => {
-    const { yal, fake, flow } = setup(
+    const { yaLine, fake, flow } = setup(
       {
         responses: {
           provision: [
@@ -170,7 +173,7 @@ describe('the flow', () => {
     await flow.run('install')
     expect(fake.count('provision')).toBe(2)
     expect(flow.state.failure).toBeNull()
-    yal.status = { state: 'stopped' }
+    yaLine.status = { state: 'stopped' }
     await settle()
     expect(flow.state.busy.install).toBe(false)
   })
@@ -182,7 +185,7 @@ describe('the flow', () => {
   })
 
   it('names the level a stop is trying, until the stop has ended', async () => {
-    const { yal, fake, flow } = setup(
+    const { yaLine, fake, flow } = setup(
       {
         responses: {
           stop: {
@@ -203,7 +206,7 @@ describe('the flow', () => {
     fake.release('h')
     await run
     expect(flow.state.stopLevel).toBe('force')
-    yal.status = { state: 'stopped' }
+    yaLine.status = { state: 'stopped' }
     await settle()
     expect(flow.state.stopLevel).toBeNull()
   })

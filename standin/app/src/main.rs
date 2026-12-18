@@ -70,16 +70,16 @@ use crate::control::{Request, WM_CONTROL, quote};
 use crate::draw::Side;
 
 /// The Win32 classes of the other windows.
-const SECOND_CLASS: &str = "YalStandInSecond";
-const CALL_CLASS: &str = "YalStandInCall";
-const POPUP_CLASS: &str = "YalStandInPopup";
-const SHADOW_CLASS: &str = "YalStandInShadow";
-const STRIP_CLASS: &str = "YalStandInStrip";
+const SECOND_CLASS: &str = "YaLineStandInSecond";
+const CALL_CLASS: &str = "YaLineStandInCall";
+const POPUP_CLASS: &str = "YaLineStandInPopup";
+const SHADOW_CLASS: &str = "YaLineStandInShadow";
+const STRIP_CLASS: &str = "YaLineStandInStrip";
 /// Held while a Stand-in runs, so a second start can tell.
-const RUNNING_MUTEX: &str = r"Local\YalStandIn.Running";
+const RUNNING_MUTEX: &str = r"Local\YaLineStandIn.Running";
 
 /// The address the link opens through the shell.
-const LINK_URL: &str = "https://example.com/yal-stand-in";
+const LINK_URL: &str = "https://example.com/ya-line-stand-in";
 
 /// How wide a Shadow window is, in pixels.
 const SHADOW_THICKNESS: i32 = 12;
@@ -140,7 +140,7 @@ struct State {
     tray_clicks: u32,
     tray_double_clicks: u32,
     /// Whether only a double click on its tray icon shows it, as LINE's does
-    /// (`YAL_STANDIN_TRAY=double-click`); a single click then does nothing.
+    /// (`YA_LINE_STANDIN_TRAY=double-click`); a single click then does nothing.
     tray_double_click_only: bool,
     links: u32,
     /// Whether it refuses the end of a Windows session, as a program with unsaved work does.
@@ -191,7 +191,7 @@ impl State {
             tray_added: false,
             tray_clicks: 0,
             tray_double_clicks: 0,
-            tray_double_click_only: std::env::var("YAL_STANDIN_TRAY").as_deref()
+            tray_double_click_only: std::env::var("YA_LINE_STANDIN_TRAY").as_deref()
                 == Ok("double-click"),
             links: 0,
             refuse_end_session: false,
@@ -303,7 +303,7 @@ fn main() {
         ensure_shadows(main);
         add_tray();
         // Started hidden, as on login, it shows only its tray icon.
-        if std::env::var("YAL_STANDIN_START_HIDDEN").as_deref() != Ok("1") {
+        if std::env::var("YA_LINE_STANDIN_START_HIDDEN").as_deref() != Ok("1") {
             ShowWindow(main, SW_SHOW);
             SetForegroundWindow(main);
         }

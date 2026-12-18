@@ -95,7 +95,7 @@ pub fn clipboard_text(display: &str, wait: std::time::Duration) -> Result<Option
     )?;
     let clipboard = atom(&conn, "CLIPBOARD")?;
     let utf8 = atom(&conn, "UTF8_STRING")?;
-    let property = atom(&conn, "YAL_BENCH_CLIPBOARD")?;
+    let property = atom(&conn, "YA_LINE_BENCH_CLIPBOARD")?;
     if conn.get_selection_owner(clipboard)?.reply()?.owner == x11rb::NONE {
         return Ok(None);
     }

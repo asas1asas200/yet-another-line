@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the desktop image of a distribution in container/desktop/images, as yal-desktop:NAME:
+# Builds the desktop image of a distribution in container/desktop/images, as ya-line-desktop:NAME:
 # the distribution's default desktop installation, made from the Dockerfile of its package manager,
-# plus what a Bench runs and what yal needs beyond the desktop (docs/fresh-install.md). Docker's
+# plus what a Bench runs and what ya-line needs beyond the desktop (docs/fresh-install.md). Docker's
 # classic builder makes it; a build that changes nothing reuses the image.
 #
 #   scripts/build-desktop-image [--refresh] NAME   --refresh builds it again from the newest base
@@ -48,15 +48,16 @@ if [ ! -f "$dockerfile" ]; then
     exit 2
 fi
 bench=$(field_of bench "$manager" | xargs)
-yal=$(field_of yal "$manager" | xargs)
+ya_line=$(field_of ya-line "$manager" | xargs)
 # What the build says, Docker's notice that its classic builder is deprecated among it, is shown
 # only when the build fails.
-if ! said=$(DOCKER_BUILDKIT=0 docker build -q --force-rm "${fresh[@]}" -t "yal-desktop:$name" \
+if ! said=$(DOCKER_BUILDKIT=0 docker build -q --force-rm "${fresh[@]}" -t "ya-line-desktop:$name" \
     -f "$dockerfile" \
     --build-arg "BASE=$base" --build-arg "DESKTOP=$desktop" \
-    --build-arg "BENCH=$bench" --build-arg "YAL=$yal" container/desktop 2>&1 >/dev/null); then
+    --build-arg "BENCH=$bench" --build-arg "YA_LINE=$ya_line" container/desktop 2>&1 \
+        >/dev/null); then
     printf '%s\n' "$said" >&2
     echo "The image of $name could not be built" >&2
     exit 1
 fi
-echo "yal-desktop:$name"
+echo "ya-line-desktop:$name"

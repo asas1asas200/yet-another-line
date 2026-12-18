@@ -46,7 +46,7 @@ const failure = computed(() =>
   folders.state.failure ? failureText(folders.state.failure, t, te) : '',
 )
 
-/** A path yal would take: absolute, on one line, and not the Host's root. */
+/** A path ya-line would take: absolute, on one line, and not the Host's root. */
 const pathValid = computed(() => {
   const path = newPath.value
   const root = path.split('/').every((part) => part === '' || part === '.' || part === '..')
@@ -86,7 +86,7 @@ const openErrors = computed(() =>
   openWith.state.failure ? [failureText(openWith.state.failure, t, te)] : [],
 )
 
-/** The command as typed, which yal takes once saved. */
+/** The command as typed, which ya-line takes once saved. */
 const command = ref('')
 watch(
   () => openCommand.state.value,

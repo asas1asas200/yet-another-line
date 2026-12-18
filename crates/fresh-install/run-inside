@@ -1,22 +1,22 @@
 #!/bin/sh
 # Plays a new user inside a Fresh-install run (docs/fresh-install.md): in a Bench of the run's
-# container, the user has just downloaded yal's AppImage, makes it executable, meets the first-run
-# notice, which stops an install until it is acknowledged, installs, starts, looks at the status,
-# opens the Launcher window and closes it, stops, wipes everything with the settings, and meets the
-# notice again, installs and starts again. yal-fresh-install runs this; it exits 0 only when the
-# notice stopped both first installs, when the install made a menu entry that runs the AppImage,
-# when a Session ran, took nothing from the Host that the default desktop lacks, and then stopped
-# with nothing of Wine left, when the window opened and closed, when Wipe left the home, the runtime
-# folder and the user's files in /tmp as they were before yal first ran, and when yal installed and
-# started again after it. The records of every command and the logs of the run go to /evidence.
-# The steps are said on the standard output, which the run shows; the standard error is the Bench's
-# log (/evidence/bench.log).
+# container, the user has just downloaded ya-line's AppImage, makes it executable, meets the
+# first-run notice, which stops an install until it is acknowledged, installs, starts, looks at the
+# status, opens the Launcher window and closes it, stops, wipes everything with the settings, and
+# meets the notice again, installs and starts again. ya-line-fresh-install runs this; it exits 0
+# only when the notice stopped both first installs, when the install made a menu entry that runs the
+# AppImage, when a Session ran, took nothing from the Host that the default desktop lacks, and then
+# stopped with nothing of Wine left, when the window opened and closed, when Wipe left the home, the
+# runtime folder and the user's files in /tmp as they were before ya-line first ran, and when
+# ya-line installed and started again after it. The records of every command and the logs of the run
+# go to /evidence. The steps are said on the standard output, which the run shows; the standard
+# error is the Bench's log (/evidence/bench.log).
 #
 #   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP ROUTE
 #
 # RUNTIME-PATH and INSTALLER-PATH are where the local server serves the Runtime's archive and the
 # installer (their addresses without `https://`); PROFILE is the App profile to choose, empty for
-# yal's default; NETWORK is `yes` to download from the real addresses instead; KEEP is `yes` to
+# ya-line's default; NETWORK is `yes` to download from the real addresses instead; KEEP is `yes` to
 # wait, once the Session runs or the run failed, until /evidence/release appears; ROUTE is `no` when
 # nothing serves the Runtime's archive, for the full AppImage, which carries it: the run then
 # checks that nothing asked for it, and that the Session runs on after the AppImage is deleted.
@@ -29,10 +29,10 @@ keep=$5
 route=${6:-yes}
 
 evidence=/evidence
-app=$HOME/Downloads/yal-x86_64.AppImage
-# What the image recorded of the default desktop's packages and of those the list adds for yal
+app=$HOME/Downloads/ya-line-x86_64.AppImage
+# What the image recorded of the default desktop's packages and of those the list adds for ya-line
 # (container/desktop/images).
-recorded=/usr/local/share/yal-desktop
+recorded=/usr/local/share/ya-line-desktop
 
 say() {
     printf '%s\n' "$*" | tee -a "$evidence/steps.log"
@@ -42,13 +42,13 @@ say() {
 # application sent to its fakes, such as a notification's text: they are kept for the Stand-in
 # alone, whose text is the project's own (ADR 0006).
 finish() {
-    logs=${XDG_STATE_HOME:-$HOME/.local/state}/yal/logs
+    logs=${XDG_STATE_HOME:-$HOME/.local/state}/ya-line/logs
     if [ -d "$logs" ]; then
         cp -R "$logs" "$evidence/session-logs"
     fi
-    if [ -d "${YAL_BENCH_DIR:-}/rec" ]; then
+    if [ -d "${YA_LINE_BENCH_DIR:-}/rec" ]; then
         case "$profile" in
-        "" | stand-in) cp -R "$YAL_BENCH_DIR/rec" "$evidence/bench-recordings" ;;
+        "" | stand-in) cp -R "$YA_LINE_BENCH_DIR/rec" "$evidence/bench-recordings" ;;
         *) say "The Bench's recordings are not kept: with the $profile profile they hold Content." ;;
         esac
     fi
@@ -73,7 +73,7 @@ fail() {
     fi
     failing=yes
     say "FAILED: $*"
-    # Bounded, so that a yal that hangs still leaves the run its logs.
+    # Bounded, so that a ya-line that hangs still leaves the run its logs.
     if [ -x "$app" ]; then
         timeout 30 "$app" doctor >"$evidence/doctor.log" 2>&1
     fi
@@ -101,7 +101,7 @@ fi
 run() {
     name=$1
     shift
-    say "yal $*"
+    say "ya-line $*"
     "$app" "$@" >"$evidence/$name.log" 2>"$evidence/$name.err"
 }
 
@@ -129,7 +129,7 @@ has() {
 }
 
 # The processes that run one of Wine's own executables (`wine`, `wine64-preloader`, `wineserver`
-# and the like), as yal tells them: a Wine program's command name is its Windows image.
+# and the like), as ya-line tells them: a Wine program's command name is its Windows image.
 wine_processes() {
     for dir in /proc/[0-9]*; do
         exe=$(readlink "$dir/exe" 2>/dev/null) || continue
@@ -156,10 +156,10 @@ owner() {
 }
 
 # What the Session's Wine programs map of the Host's libraries comes from the default desktop's
-# packages, or from those the list adds for yal: a package that only a Bench brings must not stand
-# in for one a desktop lacks.
+# packages, or from those the list adds for ya-line: a package that only a Bench brings must not
+# stand in for one a desktop lacks.
 host_libraries_are_the_desktops() {
-    for list in desktop-packages yal-packages; do
+    for list in desktop-packages ya-line-packages; do
         if [ ! -f "$recorded/$list" ]; then
             fail "the image records no $list: build it again with scripts/build-desktop-image"
         fi
@@ -172,7 +172,7 @@ host_libraries_are_the_desktops() {
         package=$(owner "$file")
         [ -n "$package" ] || continue
         owned=$((owned + 1))
-        if ! grep -qxF "$package" "$recorded/desktop-packages" "$recorded/yal-packages"; then
+        if ! grep -qxF "$package" "$recorded/desktop-packages" "$recorded/ya-line-packages"; then
             fail "the Session maps $file, of $package, which the default desktop does not have"
         fi
     done
@@ -182,35 +182,35 @@ host_libraries_are_the_desktops() {
     say "The Session maps $owned files of the Host's packages, all of the default desktop's."
 }
 
-# A clean machine: no Wine, and nothing of yal yet.
+# A clean machine: no Wine, and nothing of ya-line yet.
 for wine in wine wine64; do
     if command -v "$wine" >/dev/null 2>&1; then
         fail "the machine has a Wine: $(command -v "$wine")"
     fi
 done
-if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/yal" ]; then
-    fail "yal's data directory is there before yal ran"
+if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/ya-line" ]; then
+    fail "ya-line's data directory is there before ya-line ran"
 fi
 
 # Downloaded and made executable, as a user does.
 mkdir -p "$HOME/Downloads" || fail "no Downloads folder"
-cp /test/yal.AppImage "$app" && chmod +x "$app" || fail "the AppImage could not be downloaded"
+cp /test/ya-line.AppImage "$app" && chmod +x "$app" || fail "the AppImage could not be downloaded"
 
 # What the user's home holds: each folder by its path, each link by its path and where it leads,
-# and each file by its path and SHA-256, so that a file yal changed shows as well as one it left;
-# but the AppImage the user downloaded and, with an App profile other than the Stand-in's, what is
-# inside the Prefixes and the folders the Shared folders lead to, whose names can be Content
-# (ADR 0006): a Prefix Wipe left still shows, by the folders it is in. Taken before yal first
+# and each file by its path and SHA-256, so that a file ya-line changed shows as well as one it
+# left; but the AppImage the user downloaded and, with an App profile other than the Stand-in's,
+# what is inside the Prefixes and the folders the Shared folders lead to, whose names can be Content
+# (ADR 0006): a Prefix Wipe left still shows, by the folders it is in. Taken before ya-line first
 # runs, and again after Wipe with the settings, which is to leave it the same (ticket 30).
 listing() {
-    set -- -path ./Downloads/yal-x86_64.AppImage
+    set -- -path ./Downloads/ya-line-x86_64.AppImage
     case "$profile" in
     "" | stand-in) ;;
     *)
         for folder in Desktop Documents Downloads Music Pictures Videos; do
             set -- "$@" -o -path "./$folder"
         done
-        set -- "$@" -o -path './.local/share/yal/environments/*/prefix'
+        set -- "$@" -o -path './.local/share/ya-line/environments/*/prefix'
         ;;
     esac
     (
@@ -236,9 +236,9 @@ others >"$evidence/others-before.txt" || fail "the runtime folder and /tmp could
 
 # The downloads: from the Bench's local server, unless the real network was asked for.
 if [ "$network" = yes ]; then
-    unset YAL_DOWNLOAD_MIRROR
+    unset YA_LINE_DOWNLOAD_MIRROR
 else
-    www=$YAL_BENCH_DIR/www
+    www=$YA_LINE_BENCH_DIR/www
     mkdir -p "$(dirname "$www/$installer_path")" &&
         cp /test/installer "$www/$installer_path" ||
         fail "the local server cannot serve the installer"
@@ -247,9 +247,11 @@ else
             cp /test/runtime-archive "$www/$runtime_path" ||
             fail "the local server cannot serve the Runtime's archive"
     fi
-    # The fonts yal offers, which installing downloads for what this desktop's fonts do not cover.
+    # The fonts ya-line offers, which installing downloads for what this desktop's fonts do not
+    # cover.
     if [ -d /test/fonts-www ]; then
-        cp -R /test/fonts-www/. "$www/" || fail "the local server cannot serve the fonts yal offers"
+        cp -R /test/fonts-www/. "$www/" \
+            || fail "the local server cannot serve the fonts ya-line offers"
     fi
 fi
 
@@ -268,9 +270,9 @@ unacknowledged() {
     grep -q 'terms\.line\.me' "$evidence/$1.log" ||
         fail "Install before the first-run notice did not print it"
     # Nothing was installed: no Environment, no Runtime, no download.
-    for place in "${XDG_DATA_HOME:-$HOME/.local/share}/yal/environments" \
-        "${XDG_DATA_HOME:-$HOME/.local/share}/yal/runtimes" \
-        "${XDG_CACHE_HOME:-$HOME/.cache}/yal/downloads"; do
+    for place in "${XDG_DATA_HOME:-$HOME/.local/share}/ya-line/environments" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/ya-line/runtimes" \
+        "${XDG_CACHE_HOME:-$HOME/.cache}/ya-line/downloads"; do
         if [ -e "$place" ]; then
             fail "Install before the first-run notice left $(basename "$place")"
         fi
@@ -279,8 +281,9 @@ unacknowledged() {
 unacknowledged unacknowledged
 say "Before the first-run notice was acknowledged, nothing was installed."
 run install provision --acknowledge || fail "Install failed: $(why install)"
-# The menu entry (docs/desktop.md): it runs the AppImage the user downloaded, and shows yal's icon.
-entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/yal-default.desktop"
+# The menu entry (docs/desktop.md): it runs the AppImage the user downloaded, and shows ya-line's
+# icon.
+entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ya-line-default.desktop"
 [ -f "$entry" ] || fail "Install left no menu entry"
 grep -qxF "TryExec=$app" "$entry" || fail "the menu entry does not run the AppImage: $(grep '^TryExec=' "$entry")"
 grep -qxF "Exec=\"$app\" start" "$entry" || fail "the menu entry does not start the application: $(grep -m1 '^Exec=' "$entry")"
@@ -299,7 +302,7 @@ case "$profile" in
 "" | stand-in)
     helper=
     for _ in $(seq 60); do
-        for file in "${XDG_DATA_HOME:-$HOME/.local/share}"/yal/environments/default/prefix/drive_c/users/*/AppData/Local/YalStandIn/helper; do
+        for file in "${XDG_DATA_HOME:-$HOME/.local/share}"/ya-line/environments/default/prefix/drive_c/users/*/AppData/Local/YaLineStandIn/helper; do
             if [ -f "$file" ]; then
                 helper=$(cat "$file")
             fi
@@ -317,7 +320,7 @@ esac
 # under the identifier the manifest gives it, and nothing asked the server for it; and the Session
 # runs on after the AppImage is deleted, as it runs from the data folder.
 if [ "$route" = no ]; then
-    data="${XDG_DATA_HOME:-$HOME/.local/share}/yal"
+    data="${XDG_DATA_HOME:-$HOME/.local/share}/ya-line"
     grep -q '^@@carried .* used=yes' "$evidence/install.log" ||
         fail "the install did not use the archive the AppImage carries: $(grep '^@@carried ' "$evidence/install.log")"
     run runtimes runtime list || fail "the Runtimes could not be listed: $(why runtimes)"
@@ -333,7 +336,7 @@ if [ "$route" = no ]; then
     *" path=$data/runtimes/$id/bin/wine "*) ;;
     *) fail "the recommended Runtime does not run from the data folder: $pinned" ;;
     esac
-    if grep -qF "\"/$runtime_path\"" "$YAL_BENCH_DIR/rec/http.jsonl" 2>/dev/null; then
+    if grep -qF "\"/$runtime_path\"" "$YA_LINE_BENCH_DIR/rec/http.jsonl" 2>/dev/null; then
         fail "the Runtime's archive was asked of the server"
     fi
     say "The Runtime $id came from the archive the AppImage carries, into the data folder."
@@ -349,23 +352,23 @@ if [ "$route" = no ]; then
     done
     # Set aside in the Bench's folder, which the listings of the home and /tmp leave alone as long
     # as it is put back before them, for the rest of the run.
-    cp "$app" "$YAL_BENCH_DIR/kept.AppImage" || fail "the AppImage could not be set aside"
+    cp "$app" "$YA_LINE_BENCH_DIR/kept.AppImage" || fail "the AppImage could not be set aside"
     rm "$app" || fail "the AppImage could not be deleted"
     sleep 3
-    "$data/bin/yal" status >"$evidence/without-image.log" 2>"$evidence/without-image.err" ||
+    "$data/bin/ya-line" status >"$evidence/without-image.log" 2>"$evidence/without-image.err" ||
         fail "the status could not be read without the AppImage"
     case " $(grep '^@@status ' "$evidence/without-image.log" | tail -n 1) " in
     *" state=running "*) ;;
     *) fail "the Session stopped when the AppImage was deleted" ;;
     esac
     say "With the AppImage deleted, the Session runs on."
-    mv "$YAL_BENCH_DIR/kept.AppImage" "$app" || fail "the AppImage could not be put back"
+    mv "$YA_LINE_BENCH_DIR/kept.AppImage" "$app" || fail "the AppImage could not be put back"
 fi
 
 kept running
 
 # The Launcher window, opened as a person opens it, and closed through the compositor: it comes
-# on the screen, its page asks yal for the status, and once closed its program ends.
+# on the screen, its page asks ya-line for the status, and once closed its program ends.
 process_of() {
     for dir in /proc/[0-9]*; do
         case "$(readlink "$dir/exe" 2>/dev/null)" in
@@ -378,7 +381,7 @@ watches_status() {
     for dir in /proc/[0-9]*; do
         [ "$(sed -n 's/^PPid:[[:space:]]*//p' "$dir/status" 2>/dev/null)" = "$1" ] || continue
         case "$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null)" in
-        */usr/bin/yal\ status\ --watch*) return 0 ;;
+        */usr/bin/ya-line\ status\ --watch*) return 0 ;;
         esac
     done
     return 1
@@ -392,18 +395,18 @@ say "The Launcher window opens."
 started=$!
 launcher=
 i=0
-until [ -n "$launcher" ] && /test/yal-bench windows | grep -q "pid=$launcher .*viewable=yes" &&
+until [ -n "$launcher" ] && /test/ya-line-bench windows | grep -q "pid=$launcher .*viewable=yes" &&
     watches_status "$launcher"; do
     i=$((i + 1))
     [ "$i" -lt 240 ] || fail "the Launcher window did not open with its page in two minutes"
     kill -0 "$started" 2>/dev/null || fail "the AppImage ended before its window opened"
-    [ -n "$launcher" ] || launcher=$(process_of usr/bin/yal-launcher) || launcher=
+    [ -n "$launcher" ] || launcher=$(process_of usr/bin/ya-line-launcher) || launcher=
     sleep 0.5
 done
 if [ -n "${SWAYSOCK:-}" ]; then
     swaymsg -q "[pid=$launcher] kill"
 else
-    for id in $(/test/yal-bench windows |
+    for id in $(/test/ya-line-bench windows |
         sed -n "s/^id=\(0x[0-9a-f]*\) pid=$launcher .*viewable=yes.*/\1/p"); do
         i3-msg -q "[id=$((id))] kill"
     done
@@ -438,18 +441,18 @@ fi
 say "The Session stopped, and nothing of it runs."
 
 # The first Session's logs, before Wipe removes them.
-logs=${XDG_STATE_HOME:-$HOME/.local/state}/yal/logs
+logs=${XDG_STATE_HOME:-$HOME/.local/state}/ya-line/logs
 if [ -d "$logs" ]; then
     cp -R "$logs" "$evidence/session-logs-first"
 fi
 
 # Wipe, with the settings: the home, the runtime folder and the user's files in /tmp are as they
-# were before yal first ran.
+# were before ya-line first ran.
 run wipe reset wipe --settings || fail "Wipe failed: $(why wipe)"
 listing >"$evidence/home-after-wipe.txt" || fail "the home could not be listed"
 if ! diff -u "$evidence/home-before.txt" "$evidence/home-after-wipe.txt" \
     >"$evidence/home-after-wipe.diff"; then
-    fail "Wipe left the home other than before yal ran: $(grep '^[-+][dlf] ' \
+    fail "Wipe left the home other than before ya-line ran: $(grep '^[-+][dlf] ' \
         "$evidence/home-after-wipe.diff" | head -n 8 | tr '\n' ' ')"
 fi
 others >"$evidence/others-after-wipe.txt" || fail "the runtime folder and /tmp could not be listed"
@@ -462,10 +465,10 @@ diff -u "$evidence/others-before.txt" "$evidence/others-after-wipe.txt" \
 left=$(grep '^[-+][rt]' "$evidence/others-after-wipe.diff" |
     grep -vx -e '+runtime ./dconf' -e '+runtime ./dconf/user')
 if [ -n "$left" ]; then
-    fail "Wipe left the runtime folder or /tmp other than before yal ran: $(echo "$left" |
+    fail "Wipe left the runtime folder or /tmp other than before ya-line ran: $(echo "$left" |
         head -n 8 | tr '\n' ' ')"
 fi
-say "After Wipe, the home, the runtime folder and /tmp are as they were before yal first ran."
+say "After Wipe, the home, the runtime folder and /tmp are as they were before ya-line first ran."
 
 # And an install starts over from the beginning in the same run.
 if [ -n "$profile" ]; then
@@ -480,5 +483,5 @@ run running-again status || fail "the status could not be read: $(why running-ag
 has running-again state=running ||
     fail "no Session runs after Start after Wipe: $(record running-again status)"
 run stop-again stop || fail "Stop after Wipe failed: $(why stop-again)"
-say "After Wipe, yal installed and started again from the beginning."
+say "After Wipe, ya-line installed and started again from the beginning."
 finish 0

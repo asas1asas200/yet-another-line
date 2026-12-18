@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The test files of crates/yal/tests a change can affect, by scripts/check-map (docs/checks.md):
+# The test files of crates/ya-line/tests a change can affect, by scripts/check-map (docs/checks.md):
 # reads the changed paths, one a line, on stdin and prints the names, one a line, or ALL.
 #
 #   git diff --name-only BASE | scripts/check-select
@@ -11,7 +11,7 @@ MAP=scripts/check-map
 
 # The test files there are.
 all_files() {
-    for file in crates/yal/tests/*.rs; do
+    for file in crates/ya-line/tests/*.rs; do
         basename "$file" .rs
     done
 }
@@ -24,7 +24,7 @@ entries() {
 # What one changed path selects: names, ALL or nothing.
 select_path() {
     local path=$1 best="" best_files="ALL" prefix files
-    if [[ $path =~ ^crates/yal/tests/([a-z0-9_]+)\.rs$ ]]; then
+    if [[ $path =~ ^crates/ya-line/tests/([a-z0-9_]+)\.rs$ ]]; then
         echo "${BASH_REMATCH[1]}"
         return
     fi
@@ -53,7 +53,7 @@ if [ "${1:-}" = --self-test ]; then
         done
     done < <(entries)
     # A path the map does not know, or under a line naming ALL, selects every file; writing alone none.
-    for path in somewhere/new.rs crates/yal/src/session.rs crates/bench/src/lib.rs; do
+    for path in somewhere/new.rs crates/ya-line/src/session.rs crates/bench/src/lib.rs; do
         [ "$(select_path "$path" | sort -u)" = ALL ] || {
             echo "check-map: $path does not select every file" >&2
             status=1
@@ -63,7 +63,7 @@ if [ "${1:-}" = --self-test ]; then
         echo "check-map: docs/runtime.md selects test files" >&2
         status=1
     }
-    [ "$(select_path crates/yal/tests/fonts.rs)" = fonts ] || {
+    [ "$(select_path crates/ya-line/tests/fonts.rs)" = fonts ] || {
         echo "check-map: a changed test file does not select itself" >&2
         status=1
     }

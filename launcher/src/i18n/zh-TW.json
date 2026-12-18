@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "yal"
+    "name": "ya-line"
   },
   "status": {
     "title": "LINE",
@@ -12,7 +12,7 @@
       "provisioning": "安裝中",
       "unknown": "未知"
     },
-    "lost": "yal 停止回報狀態，正在重新檢查。",
+    "lost": "ya-line 停止回報狀態，正在重新檢查。",
     "summary": {
       "state": "狀態",
       "unread": "未讀訊息",
@@ -39,19 +39,19 @@
     },
     "broken": "已知目前安裝的版本無法在所選的執行環境中運作。",
     "advisory": {
-      "update-yal": "新版 yal 可以運作這個版本，請更新 yal。",
-      "switch-runtime": "其他執行環境可以運作這個版本，請在「執行環境」設定中選擇 yal 建議的執行環境。",
+      "update-ya-line": "新版 ya-line 可以運作這個版本，請更新 ya-line。",
+      "switch-runtime": "其他執行環境可以運作這個版本，請在「執行環境」設定中選擇 ya-line 建議的執行環境。",
       "wait": "目前還沒有修正，請等候修正推出。"
     },
     "newer": {
-      "text": "已推出 yal {version}。",
+      "text": "已推出 ya-line {version}。",
       "open": "下載頁面",
       "opening": "正在開啟…"
     }
   },
   "notice": {
     "title": "安裝之前",
-    "text": "yal 是非官方的啟動器，與發行 LINE 的 LY Corporation 沒有關係。它會從 LINE 的伺服器下載 LINE 的官方安裝程式，並安裝在這台電腦上。LY Corporation 不支援以這種方式使用 LINE。安裝 LINE 即表示您同意 LY Corporation 的服務條款。",
+    "text": "ya-line 是非官方的啟動器，與發行 LINE 的 LY Corporation 沒有關係。它會從 LINE 的伺服器下載 LINE 的官方安裝程式，並安裝在這台電腦上。LY Corporation 不支援以這種方式使用 LINE。安裝 LINE 即表示您同意 LY Corporation 的服務條款。",
     "acknowledge": "我了解",
     "terms": "服務條款"
   },
@@ -68,9 +68,9 @@
     "restarting": "正在重新啟動…",
     "retry": "重試",
     "why": {
-      "checking": "yal 正在檢查狀態。",
-      "unknown": "yal 無法判斷目前的狀態。",
-      "noYal": "無法啟動 yal 指令。",
+      "checking": "ya-line 正在檢查狀態。",
+      "unknown": "ya-line 無法判斷目前的狀態。",
+      "noYaLine": "無法啟動 ya-line 指令。",
       "provisioning": "安裝正在進行中。",
       "wait": "請等候進行中的操作完成。",
       "reset": "正在重設：請等它完成。",
@@ -117,22 +117,22 @@
     "force": "正在強制結束應用程式"
   },
   "supervisor": {
-    "other": "照看執行中應用程式的是另一個版本的 yal（{version}）。重新啟動即可改用這個版本，應用程式會繼續執行。",
-    "otherUnnamed": "照看執行中應用程式的是另一個版本的 yal。重新啟動即可改用這個版本，應用程式會繼續執行。"
+    "other": "照看執行中應用程式的是另一個版本的 ya-line（{version}）。重新啟動即可改用這個版本，應用程式會繼續執行。",
+    "otherUnnamed": "照看執行中應用程式的是另一個版本的 ya-line。重新啟動即可改用這個版本，應用程式會繼續執行。"
   },
   "error": {
     "code": "錯誤代碼：{code}",
     "details": "詳細資訊：{reason}",
-    "noYal": "無法啟動 yal 指令。",
-    "ended": "yal 意外結束（結束狀態 {status}）。",
+    "noYaLine": "無法啟動 ya-line 指令。",
+    "ended": "ya-line 意外結束（結束狀態 {status}）。",
     "codes": {
       "cli/usage": {
         "message": "無法理解此命令列。",
-        "remedy": "執行 yal --help 查看可用的指令與選項。"
+        "remedy": "執行 ya-line --help 查看可用的指令與選項。"
       },
       "config/unknown-key": {
         "message": "沒有這個名稱的設定。",
-        "remedy": "執行 yal config get 列出所有設定。"
+        "remedy": "執行 ya-line config get 列出所有設定。"
       },
       "config/invalid-value": {
         "message": "此設定不接受這個值。",
@@ -147,35 +147,35 @@
         "remedy": "請確認其資料夾可寫入，且磁碟未滿。"
       },
       "config/newer-schema": {
-        "message": "設定檔是由較新版本的 yal 寫入的。",
-        "remedy": "請使用該較新版本的 yal，或將設定檔移走以從預設值重新開始。"
+        "message": "設定檔是由較新版本的 ya-line 寫入的。",
+        "remedy": "請使用該較新版本的 ya-line，或將設定檔移走以從預設值重新開始。"
       },
       "paths/no-home": {
-        "message": "yal 無法判斷您的家目錄位置。",
-        "remedy": "請設定 HOME，或將 YAL_ROOT 設為 yal 可使用的目錄。"
+        "message": "ya-line 無法判斷您的家目錄位置。",
+        "remedy": "請設定 HOME，或將 YA_LINE_ROOT 設為 ya-line 可使用的目錄。"
       },
       "paths/relative-root": {
-        "message": "YAL_ROOT 被設為相對路徑。",
-        "remedy": "請將 YAL_ROOT 設為絕對路徑，或取消設定。"
+        "message": "YA_LINE_ROOT 被設為相對路徑。",
+        "remedy": "請將 YA_LINE_ROOT 設為絕對路徑，或取消設定。"
       },
       "download/cache-failed": {
         "message": "無法將下載內容保存在快取資料夾中。",
         "remedy": "請確認磁碟未滿且快取資料夾可寫入後再試一次。"
       },
       "runtime/bad-manifest": {
-        "message": "無法讀取 yal 可安裝的執行環境清單。",
-        "remedy": "若有設定 YAL_RUNTIME_MANIFEST，請修正它指向的檔案或取消設定；否則請回報此問題。"
+        "message": "無法讀取 ya-line 可安裝的執行環境清單。",
+        "remedy": "若有設定 YA_LINE_RUNTIME_MANIFEST，請修正它指向的檔案或取消設定；否則請回報此問題。"
       },
       "runtime/download-failed": {
         "message": "無法下載執行環境。",
         "remedy": "請檢查網路連線與 Proxy 設定後再試一次，下載會從中斷處繼續。"
       },
       "runtime/checksum-mismatch": {
-        "message": "下載的執行環境與 yal 預期的不同，已將其捨棄。",
+        "message": "下載的執行環境與 ya-line 預期的不同，已將其捨棄。",
         "remedy": "請再試一次。若仍發生，表示您與伺服器之間有東西改動了檔案，請回報此問題。"
       },
       "runtime/unsafe-archive": {
-        "message": "執行環境的封存檔含有 yal 不會解開的內容，例如會延伸到執行環境資料夾之外的檔案或連結，因此沒有安裝任何東西。",
+        "message": "執行環境的封存檔含有 ya-line 不會解開的內容，例如會延伸到執行環境資料夾之外的檔案或連結，因此沒有安裝任何東西。",
         "remedy": "請回報此問題，並且不要使用這個封存檔。"
       },
       "runtime/unpack-failed": {
@@ -183,11 +183,11 @@
         "remedy": "請確認磁碟未滿且資料資料夾可寫入，然後再試一次。"
       },
       "runtime/overlay-missing": {
-        "message": "這個執行環境需要 yal 隨 AppImage 附帶的修正，但找不到這個修正，因此沒有安裝任何東西。",
-        "remedy": "請從 AppImage 啟動 yal 再試一次，或選擇你自己的執行環境。"
+        "message": "這個執行環境需要 ya-line 隨 AppImage 附帶的修正，但找不到這個修正，因此沒有安裝任何東西。",
+        "remedy": "請從 AppImage 啟動 ya-line 再試一次，或選擇你自己的執行環境。"
       },
       "runtime/overlay-mismatch": {
-        "message": "yal 要放進這個執行環境的修正，與這個版本的 yal 指定的不符，因此沒有安裝任何東西。",
+        "message": "ya-line 要放進這個執行環境的修正，與這個版本的 ya-line 指定的不符，因此沒有安裝任何東西。",
         "remedy": "請重新下載 AppImage：它附帶的檔案已損壞，或屬於其他版本。"
       },
       "runtime/not-found": {
@@ -199,11 +199,11 @@
         "remedy": "請選擇其他執行環境。以路徑選擇的 Wine 可能無法正常運作；下載的 Wine 可能需要此系統缺少的程式庫。"
       },
       "runtime/no-previous": {
-        "message": "沒有可以回復的執行環境：yal 只有在更新過後，才會保留更新前的執行環境。",
+        "message": "沒有可以回復的執行環境：ya-line 只有在更新過後，才會保留更新前的執行環境。",
         "remedy": "請在「執行環境」設定中選擇其他執行環境。"
       },
       "runtime/unwritable": {
-        "message": "無法寫入 yal 保留的執行環境紀錄。",
+        "message": "無法寫入 ya-line 保留的執行環境紀錄。",
         "remedy": "請確認磁碟未滿且資料資料夾可寫入，然後再試一次。"
       },
       "application/download-failed": {
@@ -211,7 +211,7 @@
         "remedy": "請檢查網路連線與 Proxy 設定後再試一次。"
       },
       "application/redirect-refused": {
-        "message": "安裝程式的伺服器將 yal 轉向 App 設定檔不允許的主機，因此沒有下載任何東西。",
+        "message": "安裝程式的伺服器將 ya-line 轉向 App 設定檔不允許的主機，因此沒有下載任何東西。",
         "remedy": "請稍後再試。若仍發生，請附上原因中提到的主機回報此問題。"
       },
       "provision/environment-unwritable": {
@@ -247,12 +247,12 @@
         "remedy": "請先停止它，或使用會先停止再重設的按鈕。若之後它仍在執行，請稍候再試；若一直如此，請回報。"
       },
       "reset/failed": {
-        "message": "有 yal 保留的東西無法移除，所以重設在中途停止了。",
-        "remedy": "請確認磁碟可寫入、沒有其他程式在使用 yal 的資料夾，然後再重設一次；安裝也會從剩下的部分接著進行。"
+        "message": "有 ya-line 保留的東西無法移除，所以重設在中途停止了。",
+        "remedy": "請確認磁碟可寫入、沒有其他程式在使用 ya-line 的資料夾，然後再重設一次；安裝也會從剩下的部分接著進行。"
       },
       "logs/none": {
         "message": "目前還沒有記錄檔。",
-        "remedy": "安裝或啟動應用程式後，yal 就會保留記錄檔。"
+        "remedy": "安裝或啟動應用程式後，ya-line 就會保留記錄檔。"
       },
       "logs/open-failed": {
         "message": "無法開啟存放記錄檔的資料夾。",
@@ -260,14 +260,14 @@
       },
       "session/no-display": {
         "message": "沒有可顯示應用程式的 X 顯示器。",
-        "remedy": "請從桌面工作階段啟動 yal。若使用 Wayland 桌面，請確認可以使用 XWayland。"
+        "remedy": "請從桌面工作階段啟動 ya-line。若使用 Wayland 桌面，請確認可以使用 XWayland。"
       },
       "session/start-failed": {
         "message": "無法啟動應用程式。",
         "remedy": "請再試一次。若問題反覆發生，請附上詳細資訊回報。"
       },
       "session/environment-busy": {
-        "message": "yal 正在變更環境，所以現在無法啟動應用程式。",
+        "message": "ya-line 正在變更環境，所以現在無法啟動應用程式。",
         "remedy": "請等正在進行的安裝、修復或重設完成後，再啟動應用程式。"
       },
       "session/no-window": {
@@ -295,7 +295,7 @@
         "remedy": "請再試一次。若仍有程式殘留，請重新啟動電腦。"
       },
       "session/supervisor-failed": {
-        "message": "負責照看執行中應用程式的 yal Supervisor 無法啟動，或沒有回應。",
+        "message": "負責照看執行中應用程式的 ya-line Supervisor 無法啟動，或沒有回應。",
         "remedy": "請再試一次。若問題反覆發生，請附上詳細資訊回報。"
       },
       "session/control-failed": {
@@ -307,8 +307,8 @@
         "remedy": "請傳送控制通訊端接受的要求之一：subscribe、start、show 或 stop。"
       },
       "compatibility/no-address": {
-        "message": "這個 yal 組建沒有相容性清單的取得位址，因此不會取得清單。",
-        "remedy": "請改用 yal 的正式版本，它會從專案取得清單；這個組建會沿用內附的清單。"
+        "message": "這個 ya-line 組建沒有相容性清單的取得位址，因此不會取得清單。",
+        "remedy": "請改用 ya-line 的正式版本，它會從專案取得清單；這個組建會沿用內附的清單。"
       },
       "compatibility/fetch-off": {
         "message": "相容性清單的取得已關閉。",
@@ -316,7 +316,7 @@
       },
       "compatibility/fetch-failed": {
         "message": "無法取得相容性清單。",
-        "remedy": "請檢查網路連線與 Proxy 設定後再試一次；在此之前，yal 會沿用手上的清單。"
+        "remedy": "請檢查網路連線與 Proxy 設定後再試一次；在此之前，ya-line 會沿用手上的清單。"
       },
       "compatibility/open-failed": {
         "message": "無法開啟下載頁面。",
@@ -324,14 +324,14 @@
       },
       "handoff/refused": {
         "message": "沒有開啟這個連結：只有網頁連結（http 和 https）會交給瀏覽器。",
-        "remedy": "若您信任這個連結，請自行開啟；yal 不會把其他東西交給這台電腦。"
+        "remedy": "若您信任這個連結，請自行開啟；ya-line 不會把其他東西交給這台電腦。"
       },
       "handoff/failed": {
         "message": "無法把連結交給瀏覽器。",
         "remedy": "請安裝提供 xdg-open 的 xdg-utils，並在桌面的設定中選擇預設網頁瀏覽器。"
       },
       "fonts/no-such-offer": {
-        "message": "yal 提供的字型中沒有這個名稱。",
+        "message": "ya-line 提供的字型中沒有這個名稱。",
         "remedy": "請從「顯示」設定列出的字型中選擇。"
       },
       "fonts/download-failed": {
@@ -347,8 +347,8 @@
         "remedy": "請確認磁碟沒有滿，而且放選單項目和登入時啟動項目的資料夾屬於你、可以寫入，然後再試一次。"
       },
       "host/architecture": {
-        "message": "yal 無法在這部電腦的處理器上執行：yal 需要 64 位元 x86 處理器（x86_64）。",
-        "remedy": "請在搭載 64 位元 x86 處理器的電腦上使用 yal。"
+        "message": "ya-line 無法在這部電腦的處理器上執行：ya-line 需要 64 位元 x86 處理器（x86_64）。",
+        "remedy": "請在搭載 64 位元 x86 處理器的電腦上使用 ya-line。"
       },
       "host/c-library": {
         "message": "系統的 C 程式庫不是 glibc 2.35 或更新的版本。",
@@ -356,7 +356,7 @@
       },
       "host/display": {
         "message": "找不到會回應的 X 顯示器，因此應用程式無處顯示視窗。",
-        "remedy": "請在 DISPLAY 指向顯示器的桌面工作階段中執行 yal。"
+        "remedy": "請在 DISPLAY 指向顯示器的桌面工作階段中執行 ya-line。"
       },
       "host/xwayland": {
         "message": "桌面在沒有 XWayland 的 Wayland 上執行，而應用程式的視窗需要 XWayland。",
@@ -376,7 +376,7 @@
       },
       "host/session-bus": {
         "message": "沒有通知與系統匣所用的 D-Bus 工作階段匯流排。",
-        "remedy": "請在會啟動 D-Bus 工作階段匯流排的桌面工作階段中執行 yal。"
+        "remedy": "請在會啟動 D-Bus 工作階段匯流排的桌面工作階段中執行 ya-line。"
       },
       "host/notifications": {
         "message": "沒有執行中的通知服務，桌面無法顯示通知。",
@@ -384,11 +384,11 @@
       },
       "host/tray": {
         "message": "桌面沒有系統匣，應用程式的圖示無處顯示。",
-        "remedy": "若需要圖示，請在面板中加入系統匣；若面板顯示 StatusNotifierItem，也可在「一般」設定中開啟系統匣橋接。兩者皆無時，可用「顯示」按鈕或 yal show 叫回應用程式。"
+        "remedy": "若需要圖示，請在面板中加入系統匣；若面板顯示 StatusNotifierItem，也可在「一般」設定中開啟系統匣橋接。兩者皆無時，可用「顯示」按鈕或 ya-line show 叫回應用程式。"
       },
       "host/input-method": {
         "message": "沒有執行中的輸入法，所以在應用程式裡只能照鍵盤配置打字。",
-        "remedy": "要打中文、日文或韓文，請啟動 fcitx5 或 ibus，或是「輸入」設定裡選的輸入法；下次啟動應用程式時，yal 會依它設定 Wine。"
+        "remedy": "要打中文、日文或韓文，請啟動 fcitx5 或 ibus，或是「輸入」設定裡選的輸入法；下次啟動應用程式時，ya-line 會依它設定 Wine。"
       },
       "host/xim": {
         "message": "輸入法的 XIM 伺服器沒有回應，所以應用程式用不了這個輸入法。",
@@ -399,8 +399,8 @@
         "remedy": "請以 XIM 伺服器啟動 ibus：ibus-daemon --xim --daemonize --replace；若桌面會自行啟動 ibus 及其 XIM 伺服器則不必。然後重新啟動應用程式。"
       },
       "host/opener": {
-        "message": "應用程式開啟的連結，無法以 yal 轉交的方式送到瀏覽器。",
-        "remedy": "請安裝提供 xdg-open 的 xdg-utils；若已安裝，請把 yal 的資料目錄放在不含逗號或引號的路徑。"
+        "message": "應用程式開啟的連結，無法以 ya-line 轉交的方式送到瀏覽器。",
+        "remedy": "請安裝提供 xdg-open 的 xdg-utils；若已安裝，請把 ya-line 的資料目錄放在不含逗號或引號的路徑。"
       },
       "host/media-decoders": {
         "message": "應用程式可能無法播放影片訊息：Wine 用來播放媒體的 Host GStreamer，沒有 H.264 影像或 AAC 聲音的解碼器。",
@@ -411,7 +411,7 @@
         "remedy": "請重新建立該資料夾，或在桌面環境的設定中指定使用者目錄；也可以在「檔案」設定中共用其他資料夾、再新增一次同一個資料夾以換一個代號，或停止共用。應用程式下次啟動時會套用變更。"
       },
       "host/scale": {
-        "message": "yal 無法判斷桌面的縮放比例，所以應用程式會以 100% 顯示。",
+        "message": "ya-line 無法判斷桌面的縮放比例，所以應用程式會以 100% 顯示。",
         "remedy": "若應用程式看起來太小或太大，請在「顯示」設定中選擇縮放比例。"
       },
       "host/fonts": {
@@ -420,42 +420,42 @@
       },
       "host/disk-space": {
         "message": "可用磁碟空間不足，無法安裝應用程式所需的檔案。",
-        "remedy": "請在 yal 存放資料的位置釋出磁碟空間，然後再試一次。"
+        "remedy": "請在 ya-line 存放資料的位置釋出磁碟空間，然後再試一次。"
       },
       "environment/runtime": {
         "message": "所選的執行環境不存在或沒有回應。",
-        "remedy": "請用「安裝」按鈕或 yal provision 安裝，或選擇其他執行環境。"
+        "remedy": "請用「安裝」按鈕或 ya-line provision 安裝，或選擇其他執行環境。"
       },
       "environment/runtime-known": {
         "message": "所選的執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
-        "remedy": "請在「執行環境」設定中選擇 yal 建議的執行環境，有更新時一併更新。"
+        "remedy": "請在「執行環境」設定中選擇 ya-line 建議的執行環境，有更新時一併更新。"
       },
       "environment/stamp": {
-        "message": "此環境不是由這個版本的 yal 以所選的執行環境準備好的。",
-        "remedy": "請用「安裝」按鈕或 yal provision 準備環境。"
+        "message": "此環境不是由這個版本的 ya-line 以所選的執行環境準備好的。",
+        "remedy": "請用「安裝」按鈕或 ya-line provision 準備環境。"
       },
       "environment/step": {
         "message": "有佈建步驟尚未滿足。",
-        "remedy": "請執行 yal provision 來套用；應用程式執行中時，會在下次啟動應用程式時套用。"
+        "remedy": "請執行 ya-line provision 來套用；應用程式執行中時，會在下次啟動應用程式時套用。"
       },
       "environment/application": {
         "message": "應用程式尚未安裝，或無法讀取其版本。",
-        "remedy": "請用「安裝」按鈕或 yal provision 安裝。"
+        "remedy": "請用「安裝」按鈕或 ya-line provision 安裝。"
       },
       "environment/compatibility": {
         "message": "已知目前安裝的應用程式版本無法在所選的執行環境中運作。",
-        "remedy": "請依照顯示的建議處理：更新 yal、選擇 yal 建議的執行環境，或等候修正推出。"
+        "remedy": "請依照顯示的建議處理：更新 ya-line、選擇 ya-line 建議的執行環境，或等候修正推出。"
       },
       "environment/compatibility-list": {
         "message": "無法將相容性清單更新到最新。",
-        "remedy": "請檢查網路連線與 Proxy 設定；若清單是較新的格式，請更新 yal。在此之前，yal 會沿用手上的清單。"
+        "remedy": "請檢查網路連線與 Proxy 設定；若清單是較新的格式，請更新 ya-line。在此之前，ya-line 會沿用手上的清單。"
       },
       "environment/desktop-entry": {
         "message": "選單項目，或登入時啟動應用程式的檔案，執行的 AppImage 已經不在了。",
-        "remedy": "從 AppImage 現在的位置啟動 yal 一次，選單項目和登入時啟動就會改成指向那裡。"
+        "remedy": "從 AppImage 現在的位置啟動 ya-line 一次，選單項目和登入時啟動就會改成指向那裡。"
       },
       "internal/unexpected": {
-        "message": "yal 遇到了無法處理的狀況。",
+        "message": "ya-line 遇到了無法處理的狀況。",
         "remedy": "請回報此問題，並附上您執行的指令與其輸出。"
       },
       "notice/unacknowledged": {
@@ -464,7 +464,7 @@
       },
       "notice/open-failed": {
         "message": "無法開啟服務條款。",
-        "remedy": "請在網頁瀏覽器中開啟詳細資訊裡的網址。安裝 xdg-utils 並選擇預設的網頁瀏覽器後，yal 就能開啟它。"
+        "remedy": "請在網頁瀏覽器中開啟詳細資訊裡的網址。安裝 xdg-utils 並選擇預設的網頁瀏覽器後，ya-line 就能開啟它。"
       }
     }
   },
@@ -484,7 +484,7 @@
     },
     "empty": {
       "title": "尚未提供",
-      "text": "這些設定將在之後的 yal 版本中提供。"
+      "text": "這些設定將在之後的 ya-line 版本中提供。"
     },
     "restart": "應用程式重新啟動後才會生效。",
     "loading": "載入中…",
@@ -499,16 +499,16 @@
         "ja": "日本語"
       },
       "compatibility": "相容性清單",
-      "compatibilityHint": "應用程式執行期間，yal 每天會向專案詢問一次：應用程式的哪些版本可以運作，以及是否已推出新版 yal。這個請求不含任何可辨識您身分的資訊。",
+      "compatibilityHint": "應用程式執行期間，ya-line 每天會向專案詢問一次：應用程式的哪些版本可以運作，以及是否已推出新版 ya-line。這個請求不含任何可辨識您身分的資訊。",
       "compatibilityInUse": "使用中的清單：{date}",
       "compatibilityCheck": "立即檢查",
       "compatibilityChecking": "正在檢查…",
-      "compatibilityUnavailable": "這個 yal 組建不會取得清單。",
+      "compatibilityUnavailable": "這個 ya-line 組建不會取得清單。",
       "compatibilityOff": "請先開啟清單的取得，才能檢查。",
       "compatibilityOutcome": {
         "updated": "已改用較新的清單。",
         "not-newer": "使用中的清單已是最新。",
-        "unusable": "無法使用專案的清單，yal 會繼續使用手上的清單。"
+        "unusable": "無法使用專案的清單，ya-line 會繼續使用手上的清單。"
       },
       "trayBridge": "系統匣橋接",
       "trayBridgeHint": "在沒有傳統系統匣的面板上顯示應用程式的系統匣圖示。",
@@ -520,7 +520,7 @@
       "startOnLoginHint": "登入時，應用程式會隱藏著啟動，這個視窗不會開啟。",
       "startOnLoginNoTray": "這個桌面沒有顯示系統匣：可以從應用程式選單裡的項目，或這個視窗的「顯示」叫出應用程式。",
       "places": {
-        "title": "yal 存放檔案的位置",
+        "title": "ya-line 存放檔案的位置",
         "config": "設定",
         "data": "資料",
         "cache": "快取",
@@ -545,9 +545,9 @@
     },
     "input": {
       "found": "這個桌面正在執行 {method}。",
-      "foundOther": "這個桌面正在執行 yal 不認得的輸入法（{name}）；Wine 會照桌面的設定使用它。",
+      "foundOther": "這個桌面正在執行 ya-line 不認得的輸入法（{name}）；Wine 會照桌面的設定使用它。",
       "foundNone": "這個桌面沒有執行任何輸入法。",
-      "foundUnknown": "yal 無法判斷這個桌面正在執行哪個輸入法。",
+      "foundUnknown": "ya-line 無法判斷這個桌面正在執行哪個輸入法。",
       "noXim": "這個輸入法沒有以 Wine 需要的方式（XIM）回應，所以應用程式用不了它。",
       "method": "輸入法",
       "methodHint": "應用程式啟動時，Wine 會照這裡的設定使用輸入法。",
@@ -573,7 +573,7 @@
       "scaleAutoNamed": "自動（{value}）",
       "scaleAutomatic": "自動",
       "scaleUndetected": "無法判斷桌面的縮放比例，所以自動為 100%。",
-      "fontsHint": "應用程式用來顯示各語言的字型，每次啟動應用程式時由 yal 設定。",
+      "fontsHint": "應用程式用來顯示各語言的字型，每次啟動應用程式時由 ya-line 設定。",
       "languages": {
         "zh-tw": "中文（繁體）",
         "zh-cn": "中文（簡體）",
@@ -585,7 +585,7 @@
       "noFont": "沒有字型：文字會顯示成方框",
       "emojiFont": "{family}（單色）",
       "noEmojiFont": "沒有單色的表情符號字型",
-      "offer": "沒有字型涵蓋{languages}。yal 可以為應用程式下載 {name}：它會和應用程式的檔案放在一起，不會安裝到這台電腦的其他地方。",
+      "offer": "沒有字型涵蓋{languages}。ya-line 可以為應用程式下載 {name}：它會和應用程式的檔案放在一起，不會安裝到這台電腦的其他地方。",
       "offerDetails": "{size} · {licence}",
       "download": "下載",
       "downloading": "正在下載另一個字型。"
@@ -602,11 +602,11 @@
       "notShared": "未共用：應用程式使用自己的資料夾。",
       "notLocated": "您的使用者目錄設定沒有指定這個資料夾，所以應用程式使用自己的資料夾。",
       "missing": "「{path}」不存在，所以應用程式使用自己的資料夾。",
-      "refusedRoot": "這是電腦的根資料夾，yal 不讓應用程式看到它，所以應用程式使用自己的資料夾。",
+      "refusedRoot": "這是電腦的根資料夾，ya-line 不讓應用程式看到它，所以應用程式使用自己的資料夾。",
       "refusedPrefix": "「{path}」位在應用程式自己的資料夾裡，所以應用程式使用自己的資料夾。",
       "kept": "應用程式原本放在自己資料夾裡的東西，現在在它使用者資料夾中的「{names}」。",
       "driveMissing": "「{path}」不存在，所以沒有這個磁碟機。",
-      "driveRefusedRoot": "這是電腦的根資料夾，yal 不讓應用程式看到它，所以沒有這個磁碟機。",
+      "driveRefusedRoot": "這是電腦的根資料夾，ya-line 不讓應用程式看到它，所以沒有這個磁碟機。",
       "driveRefusedPrefix": "「{path}」位在應用程式自己的資料夾裡，所以沒有這個磁碟機。",
       "driveTaken": "{path}：應用程式自己已用了這個代號的磁碟機，所以這個資料夾沒有以此代號共用。停止共用後再新增一次，就會換一個代號。",
       "addNeedsPath": "請先輸入資料夾的完整路徑，例如 /home/me/Projects。",
@@ -683,10 +683,10 @@
       },
       "wipe": {
         "title": "清除",
-        "text": "移除 yal 放在這台電腦上的所有東西，包括應用程式與它的資料；除非您選擇一併移除，否則保留設定。",
+        "text": "移除 ya-line 放在這台電腦上的所有東西，包括應用程式與它的資料；除非您選擇一併移除，否則保留設定。",
         "button": "清除…",
         "stopButton": "停止並清除…",
-        "done": "已移除 yal 放在這台電腦上的所有東西。"
+        "done": "已移除 ya-line 放在這台電腦上的所有東西。"
       },
       "confirm": {
         "title": "要清除嗎？",
@@ -697,7 +697,7 @@
         "buttonKeep": "移除設定以外的所有東西"
       },
       "waitRuntime": "正在變更執行環境：請等它完成。",
-      "waitInstall": "yal 正在安裝應用程式：請等它完成。",
+      "waitInstall": "ya-line 正在安裝應用程式：請等它完成。",
       "report": {
         "title": "診斷報告",
         "text": "用於回報問題的文字：版本、桌面、Doctor 的檢查結果、設定和記錄檔的最後幾行，並已移除您的家目錄、使用者名稱和電腦名稱。不會傳送任何東西。",
@@ -715,20 +715,20 @@
         "saveTitle": "儲存診斷報告",
         "saveAccept": "儲存",
         "saveCancel": "取消",
-        "fileName": "yal-report.txt",
+        "fileName": "ya-line-report.txt",
         "building": "正在產生報告。"
       }
     },
     "about": {
       "versions": "版本",
-      "yal": "yal",
+      "ya-line": "ya-line",
       "runtime": "執行環境",
       "runtimeWithId": "{runtime}（{id}）",
       "application": "應用程式",
       "licence": "授權",
-      "licenceText": "yal 的授權條款",
+      "licenceText": "ya-line 的授權條款",
       "loading": "讀取中…",
-      "failed": "yal 無法說明它由哪些元件組成。",
+      "failed": "ya-line 無法說明它由哪些元件組成。",
       "components": "元件",
       "none": "這個版本沒有元件清單；AppImage 才有。",
       "unreadable": "無法讀取元件清單：{reason}",
@@ -736,7 +736,7 @@
       "name": "名稱",
       "version": "版本",
       "groups": {
-        "yal": "yal 的程式（{count}）",
+        "ya-line": "ya-line 的程式（{count}）",
         "window": "視窗的程式（{count}）",
         "frontend": "視窗的頁面（{count}）",
         "library": "函式庫（{count}）",
@@ -757,8 +757,8 @@
     "continue": "繼續",
     "notKept": "無法記住導覽進度，下次開啟視窗時會從第一頁重新開始：{reason}",
     "why": {
-      "checking": "yal 正在檢查這台電腦。",
-      "unchecked": "yal 無法檢查這台電腦，請按「再檢查一次」。",
+      "checking": "ya-line 正在檢查這台電腦。",
+      "unchecked": "ya-line 無法檢查這台電腦，請按「再檢查一次」。",
       "installing": "請等安裝完成。"
     },
     "welcome": {
@@ -780,8 +780,8 @@
     "languages": {
       "title": "語言",
       "hint": "LINE 顯示各語言所用的字型。",
-      "willDownload": "yal 會為 LINE 下載 {name}。",
-      "notDownloaded": "yal 不會下載字型：在有字型涵蓋之前，{languages}會顯示成方框。之後可以在設定的「顯示」分頁下載。",
+      "willDownload": "ya-line 會為 LINE 下載 {name}。",
+      "notDownloaded": "ya-line 不會下載字型：在有字型涵蓋之前，{languages}會顯示成方框。之後可以在設定的「顯示」分頁下載。",
       "download": "為沒有字型涵蓋的語言下載字型",
       "downloadHint": "在安裝 LINE 時下載，和 LINE 的檔案放在一起，不會安裝到這台電腦的其他地方。"
     },
@@ -797,7 +797,7 @@
     },
     "login": {
       "title": "選單與登入",
-      "menu": "yal 會把 LINE 加到應用程式選單。"
+      "menu": "ya-line 會把 LINE 加到應用程式選單。"
     },
     "install": {
       "title": "安裝",

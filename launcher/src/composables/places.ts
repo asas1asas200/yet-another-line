@@ -1,15 +1,15 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
-import { runCommand } from './yal'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
-/** The places `yal paths` reports, in the order the window lists them. */
+/** The places `ya-line paths` reports, in the order the window lists them. */
 export const PLACES = ['config', 'data', 'cache', 'logs'] as const
 export type PlaceName = (typeof PLACES)[number]
 
 /**
- * One place as `yal paths` reported it. `state` is `measuring` until its size is known, then
+ * One place as `ya-line paths` reported it. `state` is `measuring` until its size is known, then
  * `measured` (with `size` in bytes), `absent` when nothing is there yet, or `unknown` when it could
  * not be measured. Before its first record a place has no path and is still being measured.
  */
@@ -21,9 +21,9 @@ export interface Place {
 
 export interface PlacesState {
   places: Record<PlaceName, Place>
-  /** `yal paths` has ended: a place without a path will not get one now. */
+  /** `ya-line paths` has ended: a place without a path will not get one now. */
   done: boolean
-  /** Why `yal paths` failed; null when it did not. */
+  /** Why `ya-line paths` failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
 }
 

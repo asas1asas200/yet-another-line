@@ -7,10 +7,10 @@ import { createInput } from '../../composables/input'
 import { createSetting } from '../../composables/setting'
 
 /**
- * The input method the desktop runs, as yal found it, and the input method and the input style
- * Wine is set up for, each of which can be named instead of left to yal. The Input tab shows the
- * choices; the guide's Typing page shows the values in two lines (`summary`) until Change asks for
- * the choices.
+ * The input method the desktop runs, as ya-line found it, and the input method and the input style
+ * Wine is set up for, each of which can be named instead of left to ya-line. The Input tab shows
+ * the choices; the guide's Typing page shows the values in two lines (`summary`) until Change asks
+ * for the choices. /
  */
 const props = defineProps<{ adapter: Adapter; summary?: boolean }>()
 const { t, te } = useI18n()
@@ -27,7 +27,7 @@ function named(kind: 'methods' | 'styles', value: string | undefined): string {
   return value !== undefined && te(key) ? t(key) : t('settings.unknown')
 }
 
-/** What Automatic stands for: what yal found, once it has said. */
+/** What Automatic stands for: what ya-line found, once it has said. */
 const automatic = computed(() => {
   if (input.state.found === undefined) return t('settings.input.automatic')
   const value =
@@ -51,7 +51,7 @@ const styles = computed(() => [
   ...STYLES.map((value) => ({ value, title: named('styles', value) })),
 ])
 
-/** What the desktop runs, in a sentence; empty until yal has said. */
+/** What the desktop runs, in a sentence; empty until ya-line has said. */
 const found = computed(() => {
   if (input.state.loading) return t('settings.loading')
   if (input.state.failure) return failureText(input.state.failure, t, te)
@@ -97,7 +97,7 @@ function valueOf(setting: typeof method, items: { value: string; title: string }
   return items.find((item) => item.value === setting.state.value)?.title ?? t('settings.unknown')
 }
 
-// A change of either asks yal again, so that what is shown is what yal reports now.
+// A change of either asks ya-line again, so that what is shown is what ya-line reports now.
 async function chooseMethod(value: string): Promise<void> {
   if (await method.change(value)) void input.load()
 }

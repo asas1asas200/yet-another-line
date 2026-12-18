@@ -50,7 +50,7 @@ const changing = ref(false)
       class="text-body-medium mt-3"
       data-testid="notice-acknowledge-failed"
     >
-      {{ t('error.noYal') }}
+      {{ t('error.noYaLine') }}
     </p>
 
     <div class="mt-6">

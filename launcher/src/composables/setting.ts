@@ -1,16 +1,16 @@
 import { reactive } from 'vue'
 import type { Adapter } from '../adapter/types'
-import { get, type YalRecord } from '../adapter/records'
-import { runCommand } from './yal'
+import { get, type YaLineRecord } from '../adapter/records'
+import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /**
- * One setting as the settings dialog shows it: read with `yal config get`, changed with
- * `yal config set`, and nothing else. The value is what yal last reported; a change that yal
- * refused leaves it as it was and keeps the failure beside the control.
+ * One setting as the settings dialog shows it: read with `ya-line config get`, changed with
+ * `ya-line config set`, and nothing else. The value is what ya-line last reported; a change that
+ * ya-line refused leaves it as it was and keeps the failure beside the control. /
  */
 export interface SettingState {
-  /** The value yal reported; undefined until it has. */
+  /** The value ya-line reported; undefined until it has. */
   value: string | undefined
   /** True while the value is being read. */
   loading: boolean
@@ -49,7 +49,7 @@ export function noteApplicationState(state: string | undefined): void {
 
 /**
  * Notes that a change that reaches the application only once it restarts was made under `key`,
- * outside `yal config`, such as a font downloaded into the Environment: kept, as for a setting,
+ * outside `ya-line config`, such as a font downloaded into the Environment: kept, as for a setting,
  * only while the application runs.
  */
 export function noteChangeAwaitingRestart(key: string): void {
@@ -65,12 +65,12 @@ export interface Setting {
   readonly state: SettingState
   /** Reads the value again. */
   load(): Promise<void>
-  /** Writes a new value; resolves to true when yal took it. */
+  /** Writes a new value; resolves to true when ya-line took it. */
   change(value: string): Promise<boolean>
 }
 
 /** The `config` record of `key` among a command's records, if it reported one. */
-function entryOf(records: YalRecord[], key: string): YalRecord | undefined {
+function entryOf(records: YaLineRecord[], key: string): YaLineRecord | undefined {
   return records.filter((r) => r.kind === 'config' && get(r, 'key') === key).at(-1)
 }
 
@@ -79,15 +79,15 @@ async function config(
   adapter: Adapter,
   args: string[],
   key: string,
-): Promise<{ entry?: YalRecord; failure: SettingState['failure'] }> {
-  const records: YalRecord[] = []
+): Promise<{ entry?: YaLineRecord; failure: SettingState['failure'] }> {
+  const records: YaLineRecord[] = []
   try {
     const { exitCode, error } = await runCommand(adapter, args, (r) => records.push(r))
     const entry = entryOf(records, key)
     if (error || exitCode !== 0 || !entry) return { failure: { error, exitCode } }
     return { entry, failure: null }
   } catch {
-    // yal itself could not be run.
+    // ya-line itself could not be run.
     return { failure: { error: null, exitCode: null } }
   }
 }

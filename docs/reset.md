@@ -5,18 +5,18 @@ the Launcher window's Maintenance tab, and each says, before it does anything, w
 what it removes.
 
 ```bash
-yal reset repair
-yal reset reinstall
-yal reset wipe
-yal reset wipe --settings
+ya-line reset repair
+ya-line reset reinstall
+ya-line reset wipe
+ya-line reset wipe --settings
 ```
 
 | Level | Keeps | Removes |
 |---|---|---|
 | `repair` | everything but what a plug-in download that did not finish left | that alone, after a copy of the settings file it changes is kept; it applies every Provisioning step again, whatever its check says |
 | `reinstall` | the application's data, the settings, the Runtimes, the other downloads, the logs and the window's data | the application's program files and the kept installer; it installs the application again with the installer downloaded anew |
-| `wipe` | the settings | everything else yal put on the machine |
-| `wipe --settings` | nothing | everything yal put on the machine |
+| `wipe` | the settings | everything else ya-line put on the machine |
+| `wipe --settings` | nothing | everything ya-line put on the machine |
 
 Each level prints a `reset` record first, with the level and what it keeps (`keeps`) and removes
 (`removes`), and a second one, `state=done`, when it is done (`docs/records.md`). They name these
@@ -29,11 +29,11 @@ parts:
 | `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history, all but `stale-plugins` |
 | `stale-plugins` | in the application's data, what a download of a plug-in the application fetches by itself left when it did not finish: the plug-in's record in its settings file, and its folders that hold no file (`plugins` of its App profile) |
 | `installer` | the installer kept since the install |
-| `downloads` | the other files yal downloaded and keeps: a Runtime's archive, the compatibility list |
+| `downloads` | the other files ya-line downloaded and keeps: a Runtime's archive, the compatibility list |
 | `runtimes` | the Managed runtimes |
-| `yal-files` | yal's own files in its data folder: its copy of itself, the link handler, where the AppImage is, LINE's signing certificate |
+| `ya-line-files` | ya-line's own files in its data folder: its copy of itself, the link handler, where the AppImage is, LINE's signing certificate |
 | `settings` | the configuration file |
-| `logs` | yal's logs, the session logs among them |
+| `logs` | ya-line's logs, the session logs among them |
 | `runtime-files` | the Supervisors' sockets and locks |
 | `window` | the Launcher window's own data and cache |
 | `desktop` | the menu entry, its icon and the file that starts the application on login (`docs/desktop.md`) |
@@ -41,8 +41,8 @@ parts:
 ## While the application runs
 
 A level refuses while the application runs (`reset/application-runs`); with `--stop` it stops it
-first, as `yal stop` does, and the Maintenance tab offers the same. A level then works holding each
-Environment's Provisioning lock: it waits for an install or another reset that runs, and the
+first, as `ya-line stop` does, and the Maintenance tab offers the same. A level then works holding
+each Environment's Provisioning lock: it waits for an install or another reset that runs, and the
 application does not start while it works (`session/environment-busy`). In the Launcher window,
 while a reset runs, the other levels, the main view's actions and the Runtime's changes wait, and
 say why; a reset goes on and is shown when the Settings are closed and opened again.
@@ -58,11 +58,11 @@ Provisioning, with every step applied, whatever its check says, then checked as 
 (`docs/provisioning.md`). Each step does in full what it would do for an Environment it had never
 made ready, beyond what its check looks at:
 
-- The Runtime: a Managed runtime is compared, file by file, with the record yal made of it when it
-  installed it (`yal-runtime.files`, `docs/runtime.md`), and installed again when anything differs,
-  or when there is no record, as for a Runtime an older yal installed; one no list names cannot be
-  installed again, and Repair says so when it differs. The System runtime and a Wine at a path are
-  not yal's to install: Repair uses them as they are when they answer.
+- The Runtime: a Managed runtime is compared, file by file, with the record ya-line made of it when
+  it installed it (`ya-line-runtime.files`, `docs/runtime.md`), and installed again when anything
+  differs, or when there is no record, as for a Runtime an older ya-line installed; one no list
+  names cannot be installed again, and Repair says so when it differs. The System runtime and a Wine
+  at a path are not ya-line's to install: Repair uses them as they are when they answer.
 - The Prefix: Wine brings it up to the Runtime again (`wineboot --update`, with an empty home, as
   when it was made), which puts back Wine's own programs and libraries in it, and every value the
   step sets is set again.
@@ -109,23 +109,24 @@ confirmed yet with LINE itself (`line.toml`).
 
 ## Wipe
 
-Everything yal put on the machine goes, in this order: the menu entry and the file that starts the
-application on login, from the desktop's folders, with each of those folders yal made for them that
-is empty then (`docs/desktop.md`); the Environments, the Managed runtimes, the rest of yal's data
-folder, its icon among it, its cache and its logs, its runtime folder, the Launcher window's own
-data and cache beside yal's, with `YAL_ROOT` the root's `desktop` folder, and, with `--settings`,
-the configuration; then the folders in `/tmp`
-in which Wine kept the Prefixes' servers. Links among them, such as the Shared folders', are
-removed, never what they lead to. Each place is renamed aside before it is removed, so that a Wipe
-cut short leaves nothing under yal's names that claims to be ready, and the next Wipe removes what
-was set aside, the settings' too; the next install continues from what is left. A place that cannot
-be removed stops the Wipe with `reset/failed`, naming the place, not its path.
+Everything ya-line put on the machine goes, in this order: the menu entry and the file that starts
+the application on login, from the desktop's folders, with each of those folders ya-line made for
+them that is empty then (`docs/desktop.md`); the Environments, the Managed runtimes, the rest of
+ya-line's data folder, its icon among it, its cache and its logs, its runtime folder, the Launcher
+window's own data and cache beside ya-line's, with `YA_LINE_ROOT` the root's `desktop` folder, and,
+with `--settings`, the configuration; then the folders in `/tmp` in which Wine kept the Prefixes'
+servers. Links among them, such as the Shared folders', are removed, never what they lead to. Each
+place is renamed aside before it is removed, so that a Wipe cut short leaves nothing under ya-line's
+names that claims to be ready, and the next Wipe removes what was set aside, the settings' too; the
+next install continues from what is left. A place that cannot be removed stops the Wipe with
+`reset/failed`, naming the place, not its path.
 
-Wipe removes nothing, and says why (`reset/failed`), when what it would remove might not be yal's:
+Wipe removes nothing, and says why (`reset/failed`), when what it would remove might not be
+ya-line's:
 
-- With `YAL_ROOT`, the folder it names, or one of yal's folders in it, holds names yal does not
-  make there: a root shared with other files.
-- One of yal's places, an Environment or the Runtimes is a link to another place, as when it was
+- With `YA_LINE_ROOT`, the folder it names, or one of ya-line's folders in it, holds names ya-line
+  does not make there: a root shared with other files.
+- One of ya-line's places, an Environment or the Runtimes is a link to another place, as when it was
   moved to another disk: Wipe would remove the link and leave what it leads to. Move it back, or
   remove it and the link, then wipe again.
 - The settings share a folder with a place Wipe removes, as when `XDG_CONFIG_HOME` and
@@ -134,14 +135,15 @@ Wipe removes nothing, and says why (`reset/failed`), when what it would remove m
 What Wipe leaves:
 
 - The XDG base folders (`~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache`) and `~/.local`,
-  which a desktop makes and other programs share, even when yal was the first to make one; a
+  which a desktop makes and other programs share, even when ya-line was the first to make one; a
   Fresh-install run checks that each is empty when it was not there before.
-- With `YAL_ROOT`, the Launcher window's own data, which the window keeps where the XDG base folders
-  put it, whatever `YAL_ROOT` says.
+- With `YA_LINE_ROOT`, the Launcher window's own data, which the window keeps where the XDG base
+  folders put it, whatever `YA_LINE_ROOT` says.
 - dconf's file of the session in the runtime folder (`dconf/user`), which the desktop's settings
   store makes the first time a program reads the desktop's settings, as the window's start reads the
   colour scheme (`docs/appimage.md`): it is the desktop's, and goes when the session ends.
-- The System runtime, or a Wine at a path, is not yal's: the signatures LINE's step put in its
+- The System runtime, or a Wine at a path, is not ya-line's: the signatures LINE's step put in its
   libraries stay.
 
-A yal command run while Wipe runs, such as a start from a terminal, may make its own places again.
+A ya-line command run while Wipe runs, such as a start from a terminal, may make its own places
+again.

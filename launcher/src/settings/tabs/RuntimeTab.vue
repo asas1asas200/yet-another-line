@@ -13,7 +13,7 @@ import { selectedRuntime, wineText as wineWords } from '../../format/runtime'
 /**
  * Runtime: the Runtime the application runs on, as the status says; the update the Compatibility
  * list offers, with its size, which downloads nothing until it is pressed; going back to the
- * Runtime kept from before the last update; the Runtimes yal keeps, with their Wine version and
+ * Runtime kept from before the last update; the Runtimes ya-line keeps, with their Wine version and
  * size; and the system's Wine, or a Wine at a path, for those who want another. A change reaches a
  * running application when it restarts.
  */
@@ -65,7 +65,9 @@ const offer = computed(() => {
   }
 })
 
-/** The Runtime kept from before the last update, while one is: its Wine, once yal has listed it. */
+/**
+ * The Runtime kept from before the last update, while one is: its Wine, once ya-line has listed it.
+ */
 const previous = computed(() => {
   const id = status.value['runtime.previous']
   if (!id) return undefined
@@ -80,7 +82,7 @@ const system = computed(() =>
   (runtimes.state.runtimes ?? []).find((r) => r.source === 'system' && r.installed),
 )
 
-/** What a kept Runtime is to yal, with the space it takes. */
+/** What a kept Runtime is to ya-line, with the space it takes. */
 function keptAbout(entry: RuntimeEntry): string {
   const parts: string[] = []
   if (entry.selected === 'yes') parts.push(t('settings.runtime.selectedTag'))

@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "yal-package"
+name = "ya-line-package"
 version = "0.1.0"

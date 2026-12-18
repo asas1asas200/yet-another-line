@@ -1,0 +1,294 @@
+//! A Bench that serves the pinned Runtime, the Stand-in's installer and the fonts ya-line offers, with a
+//! ya-line root inside, for tests that run Sessions of the Stand-in through ya-line's commands and
+//! talk to it.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
+
+use bench::{Bench, Kind, Options};
+use serde_json::Value;
+use ya_line::profile::Profile;
+use ya_line::records::Record;
+use ya_line::runtime::manifest::{BUILT_IN, Manifest};
+
+use super::Run;
+use super::stand_in::{SOON, assets, built, eventually, finish};
+
+/// The address the Stand-in's profile downloads its installer from.
+const INSTALLER: &str = "stand-in.ya-line.invalid/stand-in-setup.exe";
+/// How long a command that may provision may take.
+pub const LONG: Duration = Duration::from_secs(300);
+
+/// The value of `key` in `record`; empty when it has none.
+pub fn get<'a>(record: &'a Record, key: &str) -> &'a str {
+    record.get(key).unwrap_or_default()
+}
+
+/// Serves each font ya-line offers from `bench`'s HTTP server, as installing downloads those that
+/// cover what no font of the Host covers (`fonts.download`, `docs/fonts.md`). The server serves the
+/// path it is asked for decoded. The small fonts are copies, which a test may replace with a file
+/// of its own; the large one is a link to the test asset, which no test writes.
+pub fn serve_fonts(bench: &Bench) {
+    for offer in ya_line::fonts::OFFERS {
+        let name = offer.url.rsplit('/').next().expect("a file name");
+        let asset = assets().join(name);
+        assert!(
+            asset.is_file(),
+            "{} is missing: run scripts/fetch-test-assets",
+            asset.display()
+        );
+        let path = offer
+            .url
+            .trim_start_matches("https://")
+            .replace("%5B", "[")
+            .replace("%5D", "]");
+        assert!(
+            !path.contains('%'),
+            "{path}: an escape this does not decode"
+        );
+        let served = bench.www().join(path);
+        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+        if offer.size > 4_000_000 {
+            std::os::unix::fs::symlink(&asset, &served).expect("the font is served");
+        } else {
+            fs::copy(&asset, &served).expect("the font is served");
+        }
+    }
+}
+
+/// Serves the pinned Runtime's archive, the Stand-in's installer and the fonts ya-line offers from
+/// `bench`'s HTTP server, where ya-line's downloads go through the mirror the Bench names.
+pub fn serve_assets(bench: &Bench) {
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    let pin = manifest.recommended();
+    let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
+    assert!(
+        archive.is_file(),
+        "{} is missing: run scripts/fetch-test-assets",
+        archive.display()
+    );
+    let served = bench.www().join(pin.url.trim_start_matches("https://"));
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
+    let installer = bench.www().join(INSTALLER);
+    fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
+    fs::copy(built("stand-in-setup.exe"), &installer).expect("the installer is served");
+    serve_fonts(bench);
+}
+
+/// A Bench that serves the pinned Runtime and the Stand-in's installer, with a ya-line root inside.
+pub struct Fixture {
+    pub bench: Bench,
+    pub root: PathBuf,
+    pub profile: Profile,
+}
+
+impl Fixture {
+    pub fn new(kind: Kind) -> Self {
+        Self::with_options(&Options::new(kind))
+    }
+
+    /// A Fixture on a Bench started with `options`.
+    pub fn with_options(options: &Options) -> Self {
+        let bench = Bench::start(options).expect("a Bench");
+        serve_assets(&bench);
+        let root = bench.dir().join("ya-line-root");
+        // The Managed runtimes of earlier runs, so that this test does not unpack one again.
+        super::stand_in::runtimes_from_store(&bench, &root);
+        super::acknowledge_notice(&root);
+        Self {
+            bench,
+            root,
+            profile: Profile::built_in("stand-in").expect("the Stand-in's profile"),
+        }
+    }
+
+    pub fn ya_line(&self, args: &[&str]) -> Run {
+        let mut command: Command = self.bench.command(super::ya_line_binary());
+        command
+            .args(args)
+            .env("YA_LINE_ROOT", &self.root)
+            .env(ya_line::runtime::OVERLAY_VAR, super::runtime_overlay());
+        let finished = finish(command, LONG);
+        Run::from(Output {
+            status: finished.status,
+            stdout: finished.stdout.into_bytes(),
+            stderr: Vec::new(),
+        })
+    }
+
+    /// Runs a command that must succeed.
+    pub fn succeed(&self, args: &[&str]) -> Run {
+        let run = self.ya_line(args);
+        assert_eq!(run.status, 0, "ya-line {}:\n{}", args.join(" "), run.stdout);
+        run
+    }
+
+    pub fn status(&self) -> Record {
+        self.ya_line(&["status"]).first("status").clone()
+    }
+
+    /// Waits until `ya-line status` reports `key=value`.
+    pub fn status_until(&self, key: &str, value: &str) -> Record {
+        let deadline = Instant::now() + SOON;
+        loop {
+            let status = self.status();
+            if get(&status, key) == value {
+                return status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "ya-line status did not report {key}={value} within {SOON:?}; it reported {}",
+                status.to_line()
+            );
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Waits until `ya-line status` reports `key=value`, at most `limit`, and gives how long it
+    /// took.
+    pub fn status_within(&self, key: &str, value: &str, limit: Duration) -> Duration {
+        let start = Instant::now();
+        loop {
+            let status = self.status();
+            if get(&status, key) == value {
+                let took = start.elapsed();
+                assert!(
+                    took < limit,
+                    "ya-line status reported {key}={value} only after {took:?}, later than \
+                     {limit:?}"
+                );
+                return took;
+            }
+            assert!(
+                start.elapsed() < limit,
+                "ya-line status did not report {key}={value} within {limit:?}; it reported {}",
+                status.to_line()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn prefix(&self) -> PathBuf {
+        self.root.join("data/environments/default/prefix")
+    }
+
+    pub fn members(&self) -> Vec<u32> {
+        ya_line::procs::members(&self.prefix())
+            .iter()
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// With `YA_LINE_DESKTOP_SHOTS` naming a folder, saves what the screen shows there as
+    /// `NAME.png`, for a person to look at: the Stand-in's windows, never LINE's. GNOME Shell takes
+    /// a screenshot for a caller that owns one of a few names, `org.gnome.Screenshot` among them,
+    /// which nothing else owns in a Bench; on an X server, the root window holds what shows.
+    pub fn shot(&self, name: &str) {
+        let Some(dir) = std::env::var_os("YA_LINE_DESKTOP_SHOTS") else {
+            return;
+        };
+        let file = PathBuf::from(dir).join(format!("{name}.png"));
+        if self.bench.kind() == Kind::Gnome {
+            let script = r#"
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+              "RequestName", GLib.Variant("(su)", ("org.gnome.Screenshot", 4)), None,
+              Gio.DBusCallFlags.NONE, -1, None)
+bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot",
+              "org.gnome.Shell.Screenshot", "Screenshot",
+              GLib.Variant("(bbs)", (False, False, sys.argv[1])), GLib.VariantType("(bs)"),
+              Gio.DBusCallFlags.NONE, -1, None)
+"#;
+            let out = self
+                .bench
+                .command("python3")
+                .args(["-c", script])
+                .arg(&file)
+                .output()
+                .expect("python3 runs");
+            assert!(out.status.success(), "a screenshot: {out:?}");
+            return;
+        }
+        let root = {
+            use x11rb::connection::Connection as _;
+            let (conn, screen) = x11rb::connect(Some(self.bench.display())).expect("the display");
+            conn.setup().roots[screen].root
+        };
+        let pixels = self.bench.pixels(root).expect("the screen's pixels");
+        let out = fs::File::create(&file).expect("the screenshot's file");
+        let mut encoder =
+            png::Encoder::new(std::io::BufWriter::new(out), pixels.width, pixels.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let bytes: Vec<u8> = pixels
+            .rgb
+            .iter()
+            .flat_map(|(r, g, b)| [*r, *g, *b])
+            .collect();
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&bytes))
+            .expect("the screenshot is written");
+    }
+
+    /// The session log as it is now.
+    pub fn log(&self) -> String {
+        fs::read_to_string(self.root.join("state/logs/default/session.log")).unwrap_or_default()
+    }
+
+    /// Asks the Stand-in one command on a connection of its own; it must succeed.
+    pub fn ask(&self, command: &str) -> Value {
+        let answer = self.try_ask(command);
+        assert_eq!(answer["ok"], true, "{command}: {answer}");
+        answer
+    }
+
+    /// Asks the Stand-in one command on a connection of its own and gives its answer, which may
+    /// say it failed.
+    pub fn try_ask(&self, command: &str) -> Value {
+        // The port file is read again at each try: a Stand-in that ended left the one it wrote,
+        // which names a port nobody listens on until the next Stand-in writes its own.
+        let stream = eventually("the control interface to answer", || {
+            let users = self.prefix().join("drive_c/users");
+            let port_file = fs::read_dir(users)
+                .ok()?
+                .filter_map(Result::ok)
+                .map(|u| u.path().join("AppData/Local/YaLineStandIn/control.port"))
+                .find(|p| p.is_file())?;
+            let port: u16 = fs::read_to_string(port_file).ok()?.trim().parse().ok()?;
+            TcpStream::connect(("127.0.0.1", port)).ok()
+        });
+        stream.set_read_timeout(Some(SOON)).expect("a timeout");
+        let mut writer = stream.try_clone().expect("a second handle");
+        writeln!(writer, "{command}").expect("sent");
+        let mut line = String::new();
+        BufReader::new(stream)
+            .read_line(&mut line)
+            .expect("an answer");
+        let answer: Value = serde_json::from_str(&line).expect("JSON");
+        answer
+    }
+
+    /// Whether the Stand-in's main window is `shown` or `hidden`.
+    pub fn main(&self) -> String {
+        self.ask("state")["main"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Waits until the Stand-in's main window is `state`, and `ya-line status` agrees.
+    pub fn main_until(&self, state: &str) {
+        eventually(&format!("the main window to be {state}"), || {
+            (self.main() == state).then_some(())
+        });
+        self.status_until("windows.main", if state == "shown" { "1" } else { "0" });
+    }
+}

@@ -2,20 +2,20 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiCheckCircle, mdiCircleOutline, mdiHelpCircleOutline } from '@mdi/js'
-import type { YalState } from '../composables/yal'
+import type { YaLineState } from '../composables/ya-line'
 
 /**
  * The status summary: the state, the Unread indicator, the application's version, what the
  * Compatibility list says of that version with the selected Runtime, and the Runtime's version.
  * Each says unknown until a status record has confirmed it.
  */
-const props = defineProps<{ yal: YalState }>()
+const props = defineProps<{ yaLine: YaLineState }>()
 const { t } = useI18n()
 
 const KNOWN_STATES = ['not-installed', 'stopped', 'running', 'provisioning']
 
 const state = computed(() => {
-  const value = props.yal.status.state
+  const value = props.yaLine.status.state
   return value && KNOWN_STATES.includes(value) ? value : 'unknown'
 })
 
@@ -35,16 +35,16 @@ interface Shown {
 
 const unknown = (): Shown => ({ text: t('status.summary.unknown'), known: false })
 
-/** Whether something is unread: a yes or no only when yal says so, never a count. */
+/** Whether something is unread: a yes or no only when ya-line says so, never a count. */
 const unread = computed<Shown>(() => {
-  const value = props.yal.status.unread
+  const value = props.yaLine.status.unread
   if (value === 'yes') return { text: t('status.summary.unreadYes'), known: true }
   if (value === 'no') return { text: t('status.summary.unreadNo'), known: true }
   return unknown()
 })
 
 const version = computed<Shown>(() => {
-  const status = props.yal.status
+  const status = props.yaLine.status
   if (status['application.version']) return { text: status['application.version'], known: true }
   if (status.installed === 'no') return { text: t('status.summary.notInstalled'), known: true }
   return unknown()
@@ -54,10 +54,10 @@ const COMPATIBILITY = ['works', 'broken', 'untested']
 
 /**
  * How the installed version fares with the selected Runtime by the Compatibility list: works, does
- * not work, untested, each only as yal says it; nothing installed when nothing is.
+ * not work, untested, each only as ya-line says it; nothing installed when nothing is.
  */
 const compatibility = computed<Shown>(() => {
-  const status = props.yal.status
+  const status = props.yaLine.status
   const value = status['application.compatibility']
   if (value && COMPATIBILITY.includes(value)) {
     return { text: t(`status.compatibility.${value}`), known: true }
@@ -67,7 +67,7 @@ const compatibility = computed<Shown>(() => {
 })
 
 const runtime = computed<Shown>(() => {
-  const status = props.yal.status
+  const status = props.yaLine.status
   const wine = status['runtime.version']
   if (status['runtime.state'] === 'ready' && wine) {
     if (status['runtime.source'] === 'system') {
@@ -93,7 +93,7 @@ const runtime = computed<Shown>(() => {
  * one at a path), or the update it recommends.
  */
 const runtimeNotes = computed<string[]>(() => {
-  const status = props.yal.status
+  const status = props.yaLine.status
   const notes: string[] = []
   // After an update or a Rollback made while the application runs, it runs on the Runtime it
   // started with, which the Environment's stamp names, until it restarts.
@@ -118,7 +118,7 @@ const runtimeNotes = computed<string[]>(() => {
       <tr>
         <th scope="row" style="width: 40%">{{ t('status.summary.state') }}</th>
         <td>
-          <div v-if="yal.loading" class="d-flex align-center ga-2" data-testid="status-loading">
+          <div v-if="yaLine.loading" class="d-flex align-center ga-2" data-testid="status-loading">
             <v-progress-circular indeterminate size="16" width="2" />
             <span>{{ t('status.loading') }}</span>
           </div>
@@ -150,7 +150,7 @@ const runtimeNotes = computed<string[]>(() => {
         <td
           data-testid="application-compatibility"
           :data-known="compatibility.known ? 'yes' : 'no'"
-          :data-value="yal.status['application.compatibility'] ?? ''"
+          :data-value="yaLine.status['application.compatibility'] ?? ''"
         >
           {{ compatibility.text }}
         </td>

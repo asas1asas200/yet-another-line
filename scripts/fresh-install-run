@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# A Fresh-install run (docs/fresh-install.md): a new user downloads yal's AppImage onto a clean
+# A Fresh-install run (docs/fresh-install.md): a new user downloads ya-line's AppImage onto a clean
 # machine, a new container of a distribution's default desktop installation, installs it, starts it
 # and stops it. It exits 0 only when a Session ran and then stopped cleanly; a failed run leaves its
 # records and logs in a directory it names. It runs in the check container, which first builds what
-# the run needs: a static yal-bench, the Stand-in and the pinned Runtime's archive.
+# the run needs: a static ya-line-bench, the Stand-in and the pinned Runtime's archive.
 #
 #   scripts/fresh-install-run DISTRIBUTION [APPIMAGE] [OPTION...]
 #   scripts/fresh-install-run --list        the distributions of container/desktop/images
@@ -24,13 +24,13 @@ cd "$(dirname "$0")/.."
 
 if [ "${1:-}" = --here ]; then
     shift
-    # A yal-bench that runs on any distribution, for the Bench in the run's container.
-    cargo build -q --locked --release -p yal-bench --target x86_64-unknown-linux-musl
-    cargo build -q --locked -p yal-fresh-install
+    # A ya-line-bench that runs on any distribution, for the Bench in the run's container.
+    cargo build -q --locked --release -p ya-line-bench --target x86_64-unknown-linux-musl
+    cargo build -q --locked -p ya-line-fresh-install
     [ -f target/stand-in/stand-in-setup.exe ] || scripts/build-stand-in --here
     scripts/fetch-test-assets >/dev/null
-    export YAL_BENCH_STATIC="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/yal-bench"
-    exec "$CARGO_TARGET_DIR/debug/yal-fresh-install" "$@"
+    export YA_LINE_BENCH_STATIC="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/ya-line-bench"
+    exec "$CARGO_TARGET_DIR/debug/ya-line-fresh-install" "$@"
 fi
 
 if [ "${1:-}" = --list ]; then

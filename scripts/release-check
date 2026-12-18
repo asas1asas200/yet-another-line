@@ -3,8 +3,8 @@
 # in order, from the Host, which needs Docker only. It stops at the first part that fails, naming
 # the part and its log, and ends with a summary that says of each part whether it is proven,
 # failed or not run, lists what only real LINE or a person can prove as pending with the ticket
-# that owns it, never as proven, and records what the result applies to: the commit, yal's version,
-# the Runtime, and each distribution's desktop image.
+# that owns it, never as proven, and records what the result applies to: the commit, ya-line's
+# version, the Runtime, and each distribution's desktop image.
 #
 #   scripts/release-check            every part, in order
 #   scripts/release-check --list     the parts, in order, and what each runs
@@ -17,8 +17,8 @@ cd "$(dirname "$0")/.."
 PLAIN=""
 FULL=""
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-PLAIN=target/appimage/yal-$version-x86_64.AppImage
-FULL=target/appimage/yal-$version-full-x86_64.AppImage
+PLAIN=target/appimage/ya-line-$version-x86_64.AppImage
+FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
 
 # The parts, in order: name, then the command, run from the checkout's root.
 parts=(
@@ -109,16 +109,16 @@ done
 commit=$(git rev-parse HEAD)
 dirty=""
 git diff --quiet HEAD -- 2>/dev/null || dirty=" (with changes not committed)"
-runtime=$(scripts/check-in-container cargo run --quiet --locked -p yal -- runtime manifest 2>/dev/null |
+runtime=$(scripts/check-in-container cargo run --quiet --locked -p ya-line -- runtime manifest 2>/dev/null |
     grep -m 1 'recommended=yes' | sed -n 's/.* id=\([^ ]*\).*/\1/p')
 {
     echo "# Release check of ${commit:0:12}$dirty"
     echo
-    echo "- yal: $version"
+    echo "- ya-line: $version"
     echo "- Runtime: ${runtime:-unknown}"
     for distribution in $(scripts/build-desktop-image --list); do
-        image=$(docker image inspect -f '{{.Id}}' "yal-desktop:$distribution" 2>/dev/null)
-        echo "- $distribution: yal-desktop:$distribution ${image:-not built}"
+        image=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
+        echo "- $distribution: ya-line-desktop:$distribution ${image:-not built}"
     done
     echo
     echo "| Part | Result | Seconds | Log |"

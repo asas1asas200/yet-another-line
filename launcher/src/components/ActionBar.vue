@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Activity, FlowState } from '../composables/flow'
 import type { NoticeAnswer } from '../composables/notice'
-import type { YalState } from '../composables/yal'
+import type { YaLineState } from '../composables/ya-line'
 
 /**
  * The one primary action that follows the state (Install, Start, Show), and Stop beside Show
@@ -14,7 +14,7 @@ import type { YalState } from '../composables/yal'
  */
 const props = withDefaults(
   defineProps<{
-    yal: YalState
+    yaLine: YaLineState
     flow: FlowState
     settled: boolean
     held?: string
@@ -36,7 +36,7 @@ interface Button {
 }
 
 /** The window is still finding out the state, or finding it out again after the stream ended. */
-const checking = computed(() => props.yal.loading || !props.settled || props.yal.lost)
+const checking = computed(() => props.yaLine.loading || !props.settled || props.yaLine.lost)
 
 /** A button whose action is under way: it says so, and waits for its end. */
 function busy(action: Activity, label: string): Button {
@@ -73,11 +73,12 @@ const primary = computed<Button>(() => hold(primaryButton()))
 
 function primaryButton(): Button {
   const flow = props.flow.busy
-  const state = props.yal.status.state
+  const state = props.yaLine.status.state
   if (flow.install) return busy('install', t('action.installing'))
   if (flow.start) return busy('start', t('action.starting'))
   if (checking.value) return none(t('status.loading'), true, t('action.why.checking'))
-  if (props.yal.unavailable) return none(t('status.state.unknown'), false, t('action.why.noYal'))
+  if (props.yaLine.unavailable)
+    return none(t('status.state.unknown'), false, t('action.why.noYaLine'))
   if (state === 'not-installed') return installing('install', t('action.install'))
   if (state === 'provisioning') {
     const button = busy('install', t('action.installing'))
@@ -94,7 +95,7 @@ function primaryButton(): Button {
 const stop = computed<Button | null>(() => {
   const flow = props.flow.busy
   if (flow.stop) return busy('stop', t('action.stopping'))
-  if (checking.value || props.yal.status.state !== 'running') return null
+  if (checking.value || props.yaLine.status.state !== 'running') return null
   return hold(enabled('stop', t('action.stop'), flow.install || flow.restart))
 })
 

@@ -39,7 +39,7 @@ tray, and it refuses the fakes of those (`Kind::desktop_services`).
 
 Recordings live in the Bench's `rec` directory as JSON lines; `bench::fakes::sni::pictures` decodes
 the pictures of a recorded item. The HTTP server serves the Bench's `www` directory; inside the
-Bench, `YAL_DOWNLOAD_MIRROR` points at it, and yal fetches `https://HOST/PATH` from
+Bench, `YA_LINE_DOWNLOAD_MIRROR` points at it, and ya-line fetches `https://HOST/PATH` from
 `MIRROR/HOST/PATH` instead. So a Bench that is to download from the real network, as a run with
 real LINE does, starts without it: `--without http` from a shell, `.without(Fake::Http)` from a
 test; otherwise every download fails with 404 from the local server.
@@ -50,7 +50,7 @@ From a test, with the `bench` library:
 
 ```rust
 let bench = bench::Bench::start(&bench::Options::new(bench::Kind::Sway))?;
-let output = bench.command("yal").arg("status").output()?;
+let output = bench.command("ya-line").arg("status").output()?;
 let notifications = bench.recorded(bench::Fake::Notifications);
 bench.stop()?;
 ```
@@ -61,12 +61,12 @@ it starts (`compositor`), for a test that needs a rule the compositor takes only
 configuration, such as i3's `assign` or sway's `output * scale 2`. Each Bench a process starts has
 an id and a directory of its own, so tests may start Benches on several threads at once.
 
-From a shell, with the `yal-bench` program. The command runs in your working directory, with the
-Bench's environment; the exit status is the command's, and 125 when `yal-bench` itself failed (a
+From a shell, with the `ya-line-bench` program. The command runs in your working directory, with the
+Bench's environment; the exit status is the command's, and 125 when `ya-line-bench` itself failed (a
 usage error, a Bench that did not start, or processes left after teardown):
 
 ```bash
-cargo run -p yal-bench -- run --kind x11 -- xwininfo -root
+cargo run -p ya-line-bench -- run --kind x11 -- xwininfo -root
 ```
 
 To watch or take over a Bench, start it with VNC and no command. It prints the port to attach to
@@ -75,7 +75,7 @@ SIGTERM); the end of its input alone does not stop it, so it can run in the back
 server listens on the loopback interface only and asks for no password:
 
 ```bash
-cargo run -p yal-bench -- run --kind sway --vnc
+cargo run -p ya-line-bench -- run --kind sway --vnc
 ```
 
 `--vnc-on ADDRESS:PORT` serves VNC there instead, such as `--vnc-on 0.0.0.0:5900` in a container
@@ -84,22 +84,22 @@ interface when the address is `0.0.0.0`, and still without a password.
 
 ## Watching a test run
 
-With `YAL_BENCH_VNC` set and not empty, every Bench that a test run starts can be watched: it
+With `YA_LINE_BENCH_VNC` set and not empty, every Bench that a test run starts can be watched: it
 starts with a VNC server that takes no input, so that a person watching cannot disturb the test
 (Xvnc for the X11 kind, without key, pointer or clipboard input; `wayvnc --disable-input` for
 sway). It listens on the loopback interface, and its port is in the file `vnc-port` in the
 Bench's directory while the Bench lives. A Bench started for a person to attach (`--vnc` above)
 takes input as before.
 
-In the check container, `scripts/check-in-container` does the rest: with `YAL_CHECK_VNC=5900` a
+In the check container, `scripts/check-in-container` does the rest: with `YA_LINE_CHECK_VNC=5900` a
 viewer that connects to that port of the Host sees the newest Bench, and the next one after it
-reconnects; with `YAL_CHECK_VNC_WEB=6080` a web browser shows the same through noVNC at
+reconnects; with `YA_LINE_CHECK_VNC_WEB=6080` a web browser shows the same through noVNC at
 `http://HOST:6080/vnc.html?autoconnect=true&reconnect=true&view_only=true&resize=scale`. Open
 that page over plain HTTP: a page loaded over HTTPS may not open the unencrypted WebSocket it
 uses. A bare port is published on every interface of the Host; nothing asks for a password.
 
 ```bash
-YAL_CHECK_VNC=5900 YAL_CHECK_VNC_WEB=6080 scripts/check-in-container cargo test -p yal --test session
+YA_LINE_CHECK_VNC=5900 YA_LINE_CHECK_VNC_WEB=6080 scripts/check-in-container cargo test -p ya-line --test session
 ```
 
 ## The GNOME Bench
@@ -132,7 +132,7 @@ extension `org.kde.StatusNotifierWatcher`; and when the settings daemon holds th
 `_XSETTINGS_S0`, so that an X client that starts at once reads the desktop's settings.
 
 Ubuntu's AppIndicator extension, in GNOME Shell's own process, is also an XEmbed tray: it holds the
-display's `_NET_SYSTEM_TRAY_S0`, so an XEmbed icon such as Wine's docks there, and yal's Tray
+display's `_NET_SYSTEM_TRAY_S0`, so an XEmbed icon such as Wine's docks there, and ya-line's Tray
 bridge stays out of the way (ADR 0007). GNOME's own session has neither: no StatusNotifierItem
 watcher, no XEmbed tray.
 
@@ -234,7 +234,7 @@ test does not depend on the locales installed on the machine.
 signals only (ADR 0006): class, process ID, override-redirect, whether viewable, place and size
 on the screen, `WM_TRANSIENT_FOR` and window type. Never a title. `bench.screen_size()` gives the
 screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixels of a tray icon
-and of yal's own windows only, never of LINE's other windows.
+and of ya-line's own windows only, never of LINE's other windows.
 `bench::x11::drop_files(display, window, (x, y), uris)` drags `file://` addresses from a source of
 the test's own onto a window and drops them there, as a file manager does through the XDND
 protocol, version 5; it says whether the window took them.
@@ -246,13 +246,13 @@ itself. Once the program serving the display has ended, those three fail without
 display's number may already be another Bench's.
 
 A command that runs in a Bench, as a test inside a container does, lists the same windows of the
-display `DISPLAY` names with `yal-bench windows`, one a line, by those signals only:
+display `DISPLAY` names with `ya-line-bench windows`, one a line, by those signals only:
 
 ```text
-id=0x400003 pid=412 class=yal-launcher viewable=yes width=520 height=600
+id=0x400003 pid=412 class=ya-line-launcher viewable=yes width=520 height=600
 ```
 
-`yal-bench` is built statically for that (`--target x86_64-unknown-linux-musl`), so it runs on
+`ya-line-bench` is built statically for that (`--target x86_64-unknown-linux-musl`), so it runs on
 any distribution (`scripts/check-appimage`).
 
 ## Driving the Launcher window
@@ -268,12 +268,12 @@ by its title: a title criterion is matched against the title of every window, LI
 
 ## Teardown
 
-A process belongs to a Bench when it carries the Bench's `YAL_BENCH_ID` in its environment (every
-process a Bench starts, and everything started inside it, does), when its parent belongs, or when
-it left its parent inside the Bench and its working directory or an open file lies in the Bench's
-directory. The process that starts a Bench becomes a child subreaper for that last rule: a process
-that leaves its parent is adopted by it instead of by init, so even `env -i setsid sleep 300 &`
-is found.
+A process belongs to a Bench when it carries the Bench's `YA_LINE_BENCH_ID` in its environment
+(every process a Bench starts, and everything started inside it, does), when its parent belongs, or
+when it left its parent inside the Bench and its working directory or an open file lies in the
+Bench's directory. The process that starts a Bench becomes a child subreaper for that last rule: a
+process that leaves its parent is adopted by it instead of by init, so even `env -i setsid sleep 300
+&` is found.
 
 Teardown stops what runs inside first, then the fakes, then the Bench's own compositor, display
 and bus, and removes the Bench's directory. Each process is pinned with a pidfd and checked again
@@ -285,7 +285,7 @@ runtime has its image unmounted by a watchdog of its own a moment after its prog
 which can be too late for the removal. Should a mount remain, the directory stays, since removing
 it would remove the mount's files too, and teardown fails. Nothing else is touched.
 
-`yal-bench` tears its Bench down when it is interrupted, and passes the interrupt on to the
+`ya-line-bench` tears its Bench down when it is interrupted, and passes the interrupt on to the
 command first. A Bench whose owner died without a teardown (a killed test run, for example) is
 stopped and removed by the next Bench that starts, its mounts unmounted first as teardown does:
 each Bench holds a lock on its directory for as long as it lives.

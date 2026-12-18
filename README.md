@@ -7,11 +7,11 @@ desktops through Wine: one AppImage, one window, install and start.
 > trademark of its owner. This project ships no LINE files: the launcher downloads the official
 > installer from LINE's own servers on your machine. LINE lists emulators and virtual environments
 > as unsupported, so you use this at your own risk. Installing LINE means you accept LY
-> Corporation's terms of use; yal says so before it installs LINE (`docs/notice.md`).
+> Corporation's terms of use; ya-line says so before it installs LINE (`docs/notice.md`).
 
 ## Status
 
-Early development: the `yal` command-line program reports status and manages settings; the rest
+Early development: the `ya-line` command-line program reports status and manages settings; the rest
 of v1 follows its tickets. The design lives in:
 
 - `CONTEXT.md`: the project's vocabulary
@@ -24,7 +24,7 @@ of v1 follows its tickets. The design lives in:
 You need, on Debian or Ubuntu (other distributions have the same tools under similar names):
 
 - Rust 1.89 or newer with the `x86_64-unknown-linux-musl` target, and the musl C toolchain,
-  because `yal` is built as a static binary.
+  because `ya-line` is built as a static binary.
 - Node.js 22 with npm, for the Launcher window's frontend.
 - The libraries the Launcher window links against, which Tauri lists for Linux.
 - For the browser tests, Playwright's Chromium.
@@ -34,7 +34,7 @@ You need, on Debian or Ubuntu (other distributions have the same tools under sim
 - For the Runtime tests: MinGW-w64 for 64-bit and 32-bit Windows, and `curl`. The tests use no
   network; `scripts/fetch-test-assets`, which `scripts/check` runs, downloads the pinned Runtime
   once beforehand (see `docs/runtime.md`).
-- For the Stand-in, yal's Windows test program (`docs/stand-in.md`): the Rust target
+- For the Stand-in, ya-line's Windows test program (`docs/stand-in.md`): the Rust target
   `x86_64-pc-windows-gnu`. `scripts/build-stand-in` builds it in the build container instead,
   which needs Docker.
 - For the Provisioning tests: the distribution's Wine (`wine64`), which one test uses as a System
@@ -62,7 +62,7 @@ npx --prefix launcher playwright install chromium
 
 On a Host that lacks some of these tools (some distributions do not package `WebKitWebDriver` at
 all), run the check in a container instead: an Ubuntu 24.04 image with every tool above, which
-needs only Docker on the Host. The first run builds the image `yal-check:24.04`; Playwright's
+needs only Docker on the Host. The first run builds the image `ya-line-check:24.04`; Playwright's
 Chromium is installed once into the container's home:
 
 ```bash
@@ -78,24 +78,24 @@ scripts/check-in-container
 ```
 
 Any other command runs in it the same way, for example
-`scripts/check-in-container cargo test -p yal --test paths`.
+`scripts/check-in-container cargo test -p ya-line --test paths`.
 
 Build the command-line program as it ships, statically linked:
 
 ```bash
-cargo build --release -p yal --target x86_64-unknown-linux-musl
+cargo build --release -p ya-line --target x86_64-unknown-linux-musl
 ```
 
-The result is `target/x86_64-unknown-linux-musl/release/yal`. A plain `cargo build -p yal` gives a
-quicker development build that links the C library dynamically. The Launcher window embeds its
-built frontend, so build that first (`npm --prefix launcher run build`); a Rust build of the
+The result is `target/x86_64-unknown-linux-musl/release/ya-line`. A plain `cargo build -p ya-line`
+gives a quicker development build that links the C library dynamically. The Launcher window embeds
+its built frontend, so build that first (`npm --prefix launcher run build`); a Rust build of the
 Launcher refuses a built frontend older than its sources.
 
 Run every check (formatting, lints, type checks, all tests and the static build) with one
 command. It stops at the first part that fails and exits non-zero, and says how long each part
-took. yal's test files run once each, those that test the program the AppImage ships against the
-static binary, and a few at a time, each with two tests at once (`YAL_CHECK_LANES` sets how many),
-so that their Benches do not crowd the machine:
+took. ya-line's test files run once each, those that test the program the AppImage ships against the
+static binary, and a few at a time, each with two tests at once (`YA_LINE_CHECK_LANES` sets how
+many), so that their Benches do not crowd the machine:
 
 ```bash
 scripts/check
@@ -118,15 +118,15 @@ scripts/fresh-install-run arch --kind sway --keep 5901
 ```
 
 The record format every command reports in is described in `docs/records.md`, the error codes in
-`docs/error-codes.md`, and Doctor's checks (`yal doctor`) in `docs/doctor.md`. The Launcher window
-is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, the Compatibility list in
+`docs/error-codes.md`, and Doctor's checks (`ya-line doctor`) in `docs/doctor.md`. The Launcher
+window is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, the Compatibility list in
 `docs/compatibility.md`, Provisioning in `docs/provisioning.md`, Sessions and the Supervisor in
 `docs/session.md`, input methods in `docs/input.md`, fonts in `docs/fonts.md`, the display scale in
-`docs/scale.md`, links in `docs/handoff.md`, Shared folders in `docs/folders.md`, the reset levels in
-`docs/reset.md`, the Diagnostic report in `docs/report.md`, App profiles in `docs/app-profile.md`, the Stand-in in
-`docs/stand-in.md`, Benches in `docs/bench.md`, the AppImage in `docs/appimage.md`, and
-Fresh-install runs in `docs/fresh-install.md`. What does not work as on Windows, and what to do
-about it, is in `docs/known-issues.md`.
+`docs/scale.md`, links in `docs/handoff.md`, Shared folders in `docs/folders.md`, the reset levels
+in `docs/reset.md`, the Diagnostic report in `docs/report.md`, App profiles in
+`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, Benches in `docs/bench.md`, the AppImage
+in `docs/appimage.md`, and Fresh-install runs in `docs/fresh-install.md`. What does not work as on
+Windows, and what to do about it, is in `docs/known-issues.md`.
 
 ## License
 

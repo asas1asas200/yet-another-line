@@ -2,18 +2,18 @@
 
 The Launcher window is a Tauri v2 application in `launcher/`: a Vue 3, TypeScript, Vuetify and
 Vite frontend with vue-i18n, and a small Rust crate in `launcher/src-tauri`. It performs no
-operation itself: it runs `yal` commands and renders the records they report (ADR 0001). Read
+operation itself: it runs `ya-line` commands and renders the records they report (ADR 0001). Read
 `docs/ui-guidelines.md` before changing it.
 
 ## The adapter
 
-The frontend reaches `yal` only through the adapter in `launcher/src/adapter/types.ts`, which has
-no product logic: two operations that run `yal`, and two that reach what of the desktop a page
-cannot, for the Diagnostic report (`docs/report.md`):
+The frontend reaches `ya-line` only through the adapter in `launcher/src/adapter/types.ts`, which
+has no product logic: two operations that run `ya-line`, and two that reach what of the desktop a
+page cannot, for the Diagnostic report (`docs/report.md`):
 
-- `run(args, onLine)`: run `yal <args>`, call `onLine` for each line of its output as it arrives,
-  resolve to the exit status.
-- `subscribeStatus(onLine, onEnd)`: run `yal status --watch` and pass its lines until the
+- `run(args, onLine)`: run `ya-line <args>`, call `onLine` for each line of its output as it
+  arrives, resolve to the exit status.
+- `subscribeStatus(onLine, onEnd)`: run `ya-line status --watch` and pass its lines until the
   returned function is called; call `onEnd` if the stream ends by itself.
 - `copyText(text)`: put the text on the desktop's clipboard, through the window's GTK.
 - `saveText(text, labels)`: ask where to save the text with GTK's file chooser, titled and
@@ -28,36 +28,36 @@ ends the streams the page had started.
 Two implementations exist:
 
 - `tauri.ts`, used inside the window. The Rust side (`launcher/src-tauri/src/lib.rs`) spawns the
-  `yal` named by `YAL_BIN`, else the one beside the Launcher's own binary, else `yal` on the
-  search path.
-- `fake.ts`, used in a plain browser. A test sets `window.__yalFakeScenario` before the page loads
-  (responses by command line, initial status lines, what the save dialog does, or `unavailable`),
-  reads what was copied and saved from `window.__yalFake`, and drives the status stream
-  afterwards through `window.__yalFake.pushStatus(line)`. A response can be a script: lines it
-  prints, status lines it sends while it runs, pauses, and holds that wait until the test calls
-  `release(name)`. A list of responses answers successive runs of the same command, which is how a
-  retry meets a different outcome. Every command line asked for is also kept in the tab's session
-  storage, so that a test can see what a page did before it was reloaded.
+  `ya-line` named by `YA_LINE_BIN`, else the one beside the Launcher's own binary, else `ya-line` on
+  the search path.
+- `fake.ts`, used in a plain browser. A test sets `window.__yaLineFakeScenario` before the page
+  loads (responses by command line, initial status lines, what the save dialog does, or
+  `unavailable`), reads what was copied and saved from `window.__yaLineFake`, and drives the status
+  stream afterwards through `window.__yaLineFake.pushStatus(line)`. A response can be a script:
+  lines it prints, status lines it sends while it runs, pauses, and holds that wait until the test
+  calls `release(name)`. A list of responses answers successive runs of the same command, which is
+  how a retry meets a different outcome. Every command line asked for is also kept in the tab's
+  session storage, so that a test can see what a page did before it was reloaded.
 
 The frontend parses lines with `launcher/src/adapter/records.ts`. It reads the same test vectors
-as the Rust reader, `crates/yal/tests/vectors/records.json`.
+as the Rust reader, `crates/ya-line/tests/vectors/records.json`.
 
 ## The main view
 
 One card: a summary (the state, the Unread indicator, the application's version, what the
 Compatibility list says of that version with the selected Runtime, the Runtime's version, each
-unknown until a status record confirms it, the Unread indicator a yes or no only while `yal status`
-says so, and the version's status Works, Does not work or Untested only as `yal status` says it,
-`docs/compatibility.md`), the steps of an installation under way, what failed, and the actions.
-Each action has exactly one command behind it:
+unknown until a status record confirms it, the Unread indicator a yes or no only while `ya-line
+status` says so, and the version's status Works, Does not work or Untested only as `ya-line status`
+says it, `docs/compatibility.md`), the steps of an installation under way, what failed, and the
+actions. Each action has exactly one command behind it:
 
 | State | Primary action | Beside it |
 |---|---|---|
-| `not-installed` | Install: `yal provision` | |
-| `provisioning` | Installing…, disabled: another yal installs | |
-| `stopped` | Start: `yal start` | |
-| `running` | Show: `yal show` | Stop: `yal stop` |
-| `unknown`, no yal | Unknown, disabled, with the reason | |
+| `not-installed` | Install: `ya-line provision` | |
+| `provisioning` | Installing…, disabled: another ya-line installs | |
+| `stopped` | Start: `ya-line start` | |
+| `running` | Show: `ya-line show` | Stop: `ya-line stop` |
+| `unknown`, no ya-line | Unknown, disabled, with the reason | |
 | no status yet, or a stream that ended | Checking…, disabled | |
 
 No state's action is shown before a status record has confirmed the state, so that a window
@@ -65,13 +65,13 @@ opened beside a running Session shows nothing but the loading state before Show.
 button has a tooltip that says why. The flow is `launcher/src/composables/flow.ts`:
 
 - While the status says the first-run notice is not acknowledged (`notice=no`,
-  `docs/notice.md`), the notice shows above the actions, with I understand (`yal notice
-  --acknowledge`) and a button that opens the terms of use (`yal notice --open-terms`); Install and
-  Start stay disabled and say why, as Repair and Reinstall do in Maintenance. yal's answer to I
-  understand stands until the status changes its word on the notice; an install refused with
+  `docs/notice.md`), the notice shows above the actions, with I understand (`ya-line notice
+  --acknowledge`) and a button that opens the terms of use (`ya-line notice --open-terms`); Install
+  and Start stay disabled and say why, as Repair and Reinstall do in Maintenance. ya-line's answer
+  to I understand stands until the status changes its word on the notice; an install refused with
   `notice/unacknowledged` shows the notice, not a failure with Try again. Until a status record has
-  said, Install and Start are still loading. The notice is `launcher/src/components/FirstRunNotice.vue`, its state
-  `launcher/src/composables/notice.ts`.
+  said, Install and Start are still loading. The notice is
+  `launcher/src/components/FirstRunNotice.vue`, its state `launcher/src/composables/notice.ts`.
 
 - It reads the `step`, `progress` and `stop` records of the command it runs. Steps are shown by
   name, each with its state; the step under way shows its progress with the record's numbers, or
@@ -87,20 +87,20 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   again does not wait for it.
 - Stop can be pressed while a start or a show waits for the window. The Supervisor ends them with
   `session/stopped` (`docs/session.md`), which the window does not show as a failure.
-- Closing the window stops only its own `yal status --watch`. A Session runs under its
+- Closing the window stops only its own `ya-line status --watch`. A Session runs under its
   Supervisor, which is not a child of the window (`docs/session.md`).
 - While the status says the installed version is known not to work
   (`application.compatibility=broken`), a warning says so, with the Compatibility list's advice
-  when it gives one (`application.advisory`: update yal, select the Runtime yal recommends, or
-  wait for a fix); `launcher/src/components/CompatibilityAdvisory.vue`.
-- While the status says the list names a yal newer than the window's (`yal.newer=yes`), a notice
-  names its version (`yal.newest`) and offers its download page, which `yal compatibility
-  open-download-page` opens in the web browser; nothing is downloaded. While it opens, the button
-  says so; a failure shows its translated message and details. The notice is
-  `launcher/src/components/NewerYalNotice.vue`, which runs its command itself.
-- While the status says the Supervisor is of another version of yal (`supervisor.current=no`), as
-  after the AppImage was replaced while the application ran, a notice names that version and
-  offers Restart: `yal restart-supervisor`, which leaves the application running
+  when it gives one (`application.advisory`: update ya-line, select the Runtime ya-line recommends,
+  or wait for a fix); `launcher/src/components/CompatibilityAdvisory.vue`.
+- While the status says the list names a ya-line newer than the window's (`ya-line.newer=yes`), a
+  notice names its version (`ya-line.newest`) and offers its download page, which `ya-line
+  compatibility open-download-page` opens in the web browser; nothing is downloaded. While it opens,
+  the button says so; a failure shows its translated message and details. The notice is
+  `launcher/src/components/NewerYaLineNotice.vue`, which runs its command itself.
+- While the status says the Supervisor is of another version of ya-line (`supervisor.current=no`),
+  as after the AppImage was replaced while the application ran, a notice names that version and
+  offers Restart: `ya-line restart-supervisor`, which leaves the application running
   (`docs/appimage.md`). Restart waits, with a tooltip that says why, while another action is under
   way; Show and Stop wait while it runs, and it stays under way until the status no longer says
   `no`. The notice is `launcher/src/components/SupervisorNotice.vue`.
@@ -111,22 +111,22 @@ On a first install the window shows the installation guide in place of the main 
 nine pages in a stepper, `launcher/src/guide/GuideCard.vue`, its state in
 `launcher/src/composables/guide.ts`. The questions come first and one Installing page last, so
 that a user answers everything at once and can leave the computer while it downloads. Each page
-shows what a yal command reported, and the settings tabs' own controls; only Welcome (the terms),
-Shared folders and Menu and login ask, and Next alone gives a working installation:
+shows what a ya-line command reported, and the settings tabs' own controls; only Welcome (the
+terms), Shared folders and Menu and login ask, and Next alone gives a working installation:
 
 | Page | Shows | Command behind it |
 |---|---|---|
-| Welcome | The first-run notice and its terms of use; the window's language, with Change. Its forward button is I understand. | `yal notice --acknowledge` |
-| Your computer | Doctor's Host checks but those another page shows: one line when no blocker failed, each check on Details; a failed one with its message and remedy in the window's language (the code's own words), and the command that installs what is missing, with Copy. A failed blocker holds Next, with why; Check again asks again. | `yal doctor` |
-| Languages | The font of each language and emoji; before an install, the fonts yal will download for what no font covers, with size and licence, and Change for `fonts.download`; once installed, the Display tab's offers. | `yal fonts` |
-| Typing | The input method found, the method and style, with Change for the Input tab's choices. | `yal input` |
-| Display | The scale, with Change for the Display tab's choice. | `yal scale` |
-| Shared folders | The five personal folders with their switches, as the Files tab shows them. | `yal folders` |
-| Menu and login | That yal adds the application to the menu; the start-on-login switch. Its forward button is Install. | |
-| Installing | The main view's installation: the steps, the progress with its numbers, what failed with Try again. | `yal provision` |
-| Done | Start LINE, then the main view. | `yal start` |
+| Welcome | The first-run notice and its terms of use; the window's language, with Change. Its forward button is I understand. | `ya-line notice --acknowledge` |
+| Your computer | Doctor's Host checks but those another page shows: one line when no blocker failed, each check on Details; a failed one with its message and remedy in the window's language (the code's own words), and the command that installs what is missing, with Copy. A failed blocker holds Next, with why; Check again asks again. | `ya-line doctor` |
+| Languages | The font of each language and emoji; before an install, the fonts ya-line will download for what no font covers, with size and licence, and Change for `fonts.download`; once installed, the Display tab's offers. | `ya-line fonts` |
+| Typing | The input method found, the method and style, with Change for the Input tab's choices. | `ya-line input` |
+| Display | The scale, with Change for the Display tab's choice. | `ya-line scale` |
+| Shared folders | The five personal folders with their switches, as the Files tab shows them. | `ya-line folders` |
+| Menu and login | That ya-line adds the application to the menu; the start-on-login switch. Its forward button is Install. | |
+| Installing | The main view's installation: the steps, the progress with its numbers, what failed with Try again. | `ya-line provision` |
+| Done | Start LINE, then the main view. | `ya-line start` |
 
-- **Its place** is kept in yal's settings, `guide.step`: the page shown, then `done`. The window
+- **Its place** is kept in ya-line's settings, `guide.step`: the page shown, then `done`. The window
   keeps no memory of its own, so a window closed on any page opens on it again; an installation
   interrupted shows that it did not finish, with Continue, and starts nothing by itself; one that
   ended while the window was closed opens on Done. The guide writes no other setting the user did
@@ -139,7 +139,7 @@ Shared folders and Menu and login ask, and Next alone gives a working installati
 - **Back** is on every page but the first and the last, and waits while an installation runs. A
   page whose action is done already, the notice acknowledged or the application installed,
   offers Skip in place of it. A first install's guide has no way out: the settings stay open
-  meanwhile, and `yal provision` installs without it, with the same defaults.
+  meanwhile, and `ya-line provision` installs without it, with the same defaults.
 - **Run again** from General's button, the guide starts on its first page with the user's
   choices as they are, keeps nothing in `guide.step`, and can be left: it is a detour of the user's
   own. Installed, its Languages page offers the downloads, and Installing offers Skip.
@@ -150,13 +150,13 @@ Shared folders and Menu and login ask, and Next alone gives a working installati
 
 ## The settings dialog
 
-The gear in the title bar opens it; while yal cannot be run the gear is disabled and its tooltip
+The gear in the title bar opens it; while ya-line cannot be run the gear is disabled and its tooltip
 says why. Its tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance and
 About, in that order, and its body keeps one height whichever tab is shown.
 
 A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
-property and the status yal reports now as its `status` property, which it only reads. A ticket that fills a tab adds that file and its strings in the three translation
+property and the status ya-line reports now as its `status` property, which it only reads. A ticket that fills a tab adds that file and its strings in the three translation
 files, and changes no other tab's file and no shared component; the browser tests find the filled
 tabs the same way. The installation guide's ticket (37) is the one exception: it made the controls
 its pages share with the General, Input, Display and Files tabs sections of their own
@@ -164,17 +164,16 @@ its pages share with the General, Input, Display and Files tabs sections of thei
 before. A tab without content says its settings are not available yet. A unit test
 fails for a content file whose name matches no tab.
 
-Settings are read with `yal config get KEY` and changed with `yal config set KEY VALUE`
-(`launcher/src/composables/setting.ts`); the Files tab also reads `yal folders`, shares a folder
-with `yal folders share`, which picks its drive letter, and stops sharing one with `yal config
-unset`. The control shows the value yal reported; while it
-is read or written the control is disabled, says so, and its tooltip says why. A change yal
-refuses keeps the old value and shows the error code's translated message beside the control. A
-change whose record says `restart=yes`, made while the application runs, shows beside the control
-that it takes effect when the application restarts. The window keeps that note, also when the
-dialog is closed and opened again, until the status says the application is not running: its next
-start reads every setting anew. A change made while it does not run needs no restart and says
-nothing.
+Settings are read with `ya-line config get KEY` and changed with `ya-line config set KEY VALUE`
+(`launcher/src/composables/setting.ts`); the Files tab also reads `ya-line folders`, shares a folder
+with `ya-line folders share`, which picks its drive letter, and stops sharing one with `ya-line
+config unset`. The control shows the value ya-line reported; while it is read or written the control
+is disabled, says so, and its tooltip says why. A change ya-line refuses keeps the old value and
+shows the error code's translated message beside the control. A change whose record says
+`restart=yes`, made while the application runs, shows beside the control that it takes effect when
+the application restarts. The window keeps that note, also when the dialog is closed and opened
+again, until the status says the application is not running: its next start reads every setting
+anew. A change made while it does not run needs no restart and says nothing.
 
 General holds:
 
@@ -189,12 +188,12 @@ General holds:
   then: from its entry in the application menu, or with Show in the main view. A change takes
   effect at once, also while the application runs.
 - The Compatibility list (`launcher/src/settings/CompatibilitySetting.vue`): a switch for its
-  fetch (`compatibility.fetch`) with a sentence that says yal asks the project once a day and that
-  the request identifies nobody; the date of the list in use, from `yal compatibility`; and Check
-  now, which runs `yal compatibility fetch` and says what came of it: a newer list in use, the
-  list in use already the newest, a list that could not be used, or the failure's message. Check
+  fetch (`compatibility.fetch`) with a sentence that says ya-line asks the project once a day and
+  that the request identifies nobody; the date of the list in use, from `ya-line compatibility`; and
+  Check now, which runs `ya-line compatibility fetch` and says what came of it: a newer list in use,
+  the list in use already the newest, a list that could not be used, or the failure's message. Check
   now waits, and says why, while the list is read, while it runs and while the switch is off; in a
-  build of yal that fetches no list, both controls stay disabled and say so.
+  build of ya-line that fetches no list, both controls stay disabled and say so.
 - The Tray bridge (`tray.bridge`), a switch with a sentence that says what it does: on, it shows
   the application's tray icon in panels without a classic system tray (ADR 0007). It reaches a
   running application when it restarts. While its value is not known, the switch shows none.
@@ -206,9 +205,9 @@ General holds:
   the frames the application draws around its windows are hidden, as they would otherwise stay
   above other windows and catch their clicks (`docs/session.md`). It reaches a running application
   when it restarts.
-- Where yal keeps its configuration, data, cache and logs, from `yal paths`, with the disk space
-  each takes. Each place says it is being measured until its size is known, and says unknown when
-  it could not be measured; when yal could not be run, its path and size both say unknown.
+- Where ya-line keeps its configuration, data, cache and logs, from `ya-line paths`, with the disk
+  space each takes. Each place says it is being measured until its size is known, and says unknown
+  when it could not be measured; when ya-line could not be run, its path and size both say unknown.
 
 Notifications holds how new messages announce themselves (`notifications.mode`): the
 application's own popups, desktop notifications, or both, with a sentence that says a desktop
@@ -216,94 +215,94 @@ notification says only that something arrived. It reaches a running application 
 While the choice needs desktop notifications and the status says the desktop runs no notification
 service (`notifications=none`), a warning beside it says so.
 
-Input says which input method the desktop runs, as `yal input` reports it (`docs/input.md`), and
+Input says which input method the desktop runs, as `ya-line input` reports it (`docs/input.md`), and
 holds the input method Wine is set up for (`input.method`) and the input style Wine asks for
 (`input.style`: beside the text, which is over-the-spot, or in a window of its own, which is root).
-Each is a choice whose first item, automatic, names what yal chose once `yal input` has said; each
-has a sentence that says what it does, and either reaches a running application when it restarts.
-A setting that could not be read can still be chosen. After a change the tab asks `yal input`
-again; a report that fails leaves nothing of the last one shown. While the input method's XIM
+Each is a choice whose first item, automatic, names what ya-line chose once `ya-line input` has
+said; each has a sentence that says what it does, and either reaches a running application when it
+restarts. A setting that could not be read can still be chosen. After a change the tab asks `ya-line
+input` again; a report that fails leaves nothing of the last one shown. While the input method's XIM
 server does not answer (`xim=no`), a warning says the application cannot use it.
 
 Display holds the scale the application draws at (`display.scale`, `docs/scale.md`): a choice of
-Automatic, which names the scale `yal scale` guessed once it has said, and 100 to 300 percent; when
-nothing told yal the desktop's scale, it says so, Automatic being 100 percent. A change made while
-the application runs says it takes effect when the application restarts. Below it, Display lists,
-as `yal fonts` reports it (`docs/fonts.md`), each language the application shows
+Automatic, which names the scale `ya-line scale` guessed once it has said, and 100 to 300 percent;
+when nothing told ya-line the desktop's scale, it says so, Automatic being 100 percent. A change
+made while the application runs says it takes effect when the application restarts. Below it,
+Display lists, as `ya-line fonts` reports it (`docs/fonts.md`), each language the application shows
 and emoji, with the font that shows it, or that none does, with a warning sign, or unknown. For a
 language no font covers, and for emoji when no emoji font in one colour does, it offers the font
-yal can download for the application, with its size and licence, and a button that runs `yal fonts download`, its progress shown as it comes; a download
-that fails says why below the offer. A font downloaded while the application runs says it takes
-effect when the application restarts. While `yal fonts` runs, the tab says it is loading.
+ya-line can download for the application, with its size and licence, and a button that runs `ya-line
+fonts download`, its progress shown as it comes; a download that fails says why below the offer. A
+font downloaded while the application runs says it takes effect when the application restarts. While
+`ya-line fonts` runs, the tab says it is loading.
 
-Files holds the Shared folders, as `yal folders` reports them (`docs/folders.md`), under one
+Files holds the Shared folders, as `ya-line folders` reports them (`docs/folders.md`), under one
 sentence that says they keep things tidy and are not a security boundary. Each of Desktop,
 Documents, Downloads, Pictures and Videos has a switch, `folders.<name>`, with the Host folder it is
 while shared, or a sentence that says the application keeps a folder of its own: not shared, not
 named by the user-directory settings, not there, the computer's root folder, or inside the
 application's own folders; and, when the application's own files in it were set aside, where they
 are now. Below them, the folders shared as drives, each with its letter, its path or why the
-application has no drive for it, and a button that stops sharing it (`yal config unset`), and a
-field for the full path of another folder with a button that shares it (`yal folders share`, which
-picks the letter); the button is disabled, and says why, until the field holds a full path other
-than the root. A change made while the application runs says it takes effect when the application
-restarts. A list `yal folders` could not give, or a change yal refused, says why, and a list that
-failed shows no folder. Under "Opening folders", a select says how a folder the application opens
-shows (`folders.open_with`, `docs/handoff.md`): in the file manager, in Wine's file browser, or with
-a command, each with a sentence that says where shared and other folders go. With a command, a
-field holds it (`folders.open_command`), with a sentence on `%f` and `%d` and, while there is none,
-one that says folders open in Wine's file browser meanwhile; its Save button, and Enter, save it
-once it differs from yal's, and a command yal refuses says why beside the field. Both reach a
-running application at its next folder, so neither says it waits for a restart.
+application has no drive for it, and a button that stops sharing it (`ya-line config unset`), and a
+field for the full path of another folder with a button that shares it (`ya-line folders share`,
+which picks the letter); the button is disabled, and says why, until the field holds a full path
+other than the root. A change made while the application runs says it takes effect when the
+application restarts. A list `ya-line folders` could not give, or a change ya-line refused, says
+why, and a list that failed shows no folder. Under "Opening folders", a select says how a folder the
+application opens shows (`folders.open_with`, `docs/handoff.md`): in the file manager, in Wine's
+file browser, or with a command, each with a sentence that says where shared and other folders go.
+With a command, a field holds it (`folders.open_command`), with a sentence on `%f` and `%d` and,
+while there is none, one that says folders open in Wine's file browser meanwhile; its Save button,
+and Enter, save it once it differs from ya-line's, and a command ya-line refuses says why beside the
+field. Both reach a running application at its next folder, so neither says it waits for a restart.
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback
 made while it runs; and that the Compatibility list cannot know it when it is the system's Wine or
 one at a path. While the list recommends another Managed runtime, it says so with a button that
 names the download's size (`runtime.update.size`), or says it downloads nothing when that Runtime is
-kept already; nothing is downloaded until it is pressed, and then `yal runtime update` runs, its
+kept already; nothing is downloaded until it is pressed, and then `ya-line runtime update` runs, its
 progress shown as it comes. A button goes back to the Runtime kept from before the last update
-(`yal runtime rollback`) and says that going back needs no download; with none kept, it is
-disabled and says why. Below, the Runtimes kept on the computer, as `yal runtime list` reports
+(`ya-line runtime rollback`) and says that going back needs no download; with none kept, it is
+disabled and says why. Below, the Runtimes kept on the computer, as `ya-line runtime list` reports
 them, each with its Wine version, what it is (selected, current, from before the last update,
 recommended) and the space it takes; then a button back to the recommended Runtime, disabled while
 it is selected, a button for the system's Wine, disabled and saying why when there is none, and a
-field for the full path of a Wine with a button that selects it (`yal runtime use`). A Runtime yal
-refuses shows the error code's message. A change made while the application runs says it takes
-effect when the application restarts. The status summary names the system's Wine or a Wine at a
-path as such, says the list does not know them, that the application runs on the Runtime it
+field for the full path of a Wine with a button that selects it (`ya-line runtime use`). A Runtime
+ya-line refuses shows the error code's message. A change made while the application runs says it
+takes effect when the application restarts. The status summary names the system's Wine or a Wine at
+a path as such, says the list does not know them, that the application runs on the Runtime it
 started with until it restarts, and the update the list recommends.
 
 Maintenance holds the reset levels (`docs/reset.md`): Repair, Reinstall and Wipe, each with one
-sentence on what it keeps and removes and a button that runs `yal reset`. While the application
+sentence on what it keeps and removes and a button that runs `ya-line reset`. While the application
 runs, the tab says so; whenever the status does not say it is stopped or not installed, each button
 says it stops it first and runs the level with `--stop`. Wipe asks a second time, in a dialog that
 says what goes and that it cannot be undone, with a box to tick for the settings to go too
 (`--settings`) and a button that says what it removes, everything or all but the settings; until
 then nothing is done. While a level runs, the buttons are disabled, say why, and its progress
 shows; a level done says so, and one that failed shows the error code's message. The levels also
-wait, and say why, while yal installs the application or a change of the Runtime runs.
+wait, and say why, while ya-line installs the application or a change of the Runtime runs.
 
 A reset, and a change of the Runtime, belong to the window rather than to the Settings: closed and
 opened again, the Settings show one still under way, and its end.
 
 Below the levels, the Diagnostic report (`docs/report.md`): a button that builds it with
-`yal report` and shows its text in a scrollable preview; Copy and Save beside it, disabled until
+`ya-line report` and shows its text in a scrollable preview; Copy and Save beside it, disabled until
 the report is shown and while it is built again, each with a tooltip that says why, which take the
 text exactly as shown and say what they did, a save cancelled too, and why one failed; and a button
-that opens the folder of the logs with `yal logs --open`. Building the report and opening the logs'
-folder wait while a reset runs. A report built stays shown when the Settings are closed and opened
-again. While a reset runs, the main
-view's actions, the Supervisor notice's restart and the Runtime's changes are disabled and say
-why.
+that opens the folder of the logs with `ya-line logs --open`. Building the report and opening the
+logs' folder wait while a reset runs. A report built stays shown when the Settings are closed and
+opened again. While a reset runs, the main view's actions, the Supervisor notice's restart and the
+Runtime's changes are disabled and say why.
 
-About carries the first-run notice's statement, with the button that opens the terms of use; yal's
-version, the selected Runtime with its version and, for one of yal's own, its identifier, and the
-application's version; yal's licence, with its text; and the components the AppImage carries, by
-group, each with its version and licence, and, for one that says, where the source of its build
-is, as the full variant's Runtime does, as `yal about` reports them from the list the AppImage's
-build made (`docs/appimage.md`). A yal that runs from no image, as a development build does, says it
-carries no list.
+About carries the first-run notice's statement, with the button that opens the terms of use;
+ya-line's version, the selected Runtime with its version and, for one of ya-line's own, its
+identifier, and the application's version; ya-line's licence, with its text; and the components the
+AppImage carries, by group, each with its version and licence, and, for one that says, where the
+source of its build is, as the full variant's Runtime does, as `ya-line about` reports them from the
+list the AppImage's build made (`docs/appimage.md`). A ya-line that runs from no image, as a
+development build does, says it carries no list.
 
 ## Words
 
@@ -328,14 +327,14 @@ In a browser, against the fake adapter:
 npm --prefix launcher run dev
 ```
 
-As the real window, with a development build of `yal`:
+As the real window, with a development build of `ya-line`:
 
 ```bash
-cargo build -p yal
+cargo build -p ya-line
 ```
 
 ```bash
-cd launcher && YAL_BIN=../target/debug/yal npx tauri dev
+cd launcher && YA_LINE_BIN=../target/debug/ya-line npx tauri dev
 ```
 
 ## Tests
@@ -346,28 +345,28 @@ state and transition of the main view in each of the three languages, with the e
 read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
 dialog, `tests/e2e/guide.spec.ts` every page of the installation guide with Back, Skip, a reload
 on every page, failure and retry and the guide run again, and `tests/e2e/compatibility.spec.ts`
-the Compatibility list's summary, advice, newer yal and General section. A Rust test, `crates/yal/tests/launcher_words.rs`, checks that every state,
-Provisioning step, progress step, stop level, place and place state yal reports has a translation,
-and every status, advice and fetch outcome of the Compatibility list.
+the Compatibility list's summary, advice, newer ya-line and General section. A Rust test, `crates/ya-line/tests/launcher_words.rs`, checks that every state,
+Provisioning step, progress step, stop level, place and place state ya-line reports has a
+translation, and every status, advice and fetch outcome of the Compatibility list.
 
 The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs`, `guide.rs` and
 `settings.rs`, part of the Rust tests. `guide.rs` goes through the guide with I understand and Next
 alone, from a first start to the Stand-in running, closing the window on the fourth page and
 finding it there again; the others keep the guide done and test the main view. They open the built Launcher in a Bench of each kind through
-`tauri-driver` and `WebKitWebDriver`, with the real `yal` and a root inside the Bench. `window.rs`
-compares what the window shows with what `yal status` reports there: the loading state first, the
-state, a change of state, the language setting, the system's language and a real failure.
-`flow.rs` installs, starts, closes the window through the compositor, opens it again and stops,
-with the Stand-in in LINE's place; a script in the page notes everything the window shows as it
-changes, so that a state shown in passing is not missed. `settings.rs` opens the settings, finds
-the places `yal paths` reports measured, and changes the language through `yal config set`.
+`tauri-driver` and `WebKitWebDriver`, with the real `ya-line` and a root inside the Bench.
+`window.rs` compares what the window shows with what `ya-line status` reports there: the loading
+state first, the state, a change of state, the language setting, the system's language and a real
+failure. `flow.rs` installs, starts, closes the window through the compositor, opens it again and
+stops, with the Stand-in in LINE's place; a script in the page notes everything the window shows as
+it changes, so that a state shown in passing is not missed. `settings.rs` opens the settings, finds
+the places `ya-line paths` reports measured, and changes the language through `ya-line config set`.
 
 Their clicks wait until a person could click: the element is shown, nothing covers its centre and
 it has kept its place for a moment (`click` in `tests/common/mod.rs`). Being in the page is not
 enough: a dialog that is still opening is transparent and lets the pointer through, and a
 WebDriver click lands on whatever is at the element's centre. A disabled control takes no pointer
 events, so a click waits for it to be enabled. When they fail they keep a screenshot and the
-page's markup in `window-test/` beside the test's build of `yal` (`target/debug/window-test/`).
+page's markup in `window-test/` beside the test's build of `ya-line` (`target/debug/window-test/`).
 
 A Rust build of the Launcher embeds `launcher/dist` and refuses one older than the frontend's
 sources; `tauri dev` turns that off and uses the development server.

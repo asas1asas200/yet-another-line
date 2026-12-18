@@ -2,14 +2,14 @@
 //! helper that connects to it, then asks Windows whether the client's image is the launcher's file,
 //! `NtQueryInformationProcess(process, ProcessImageFileMapping, &file)`, as LINE asks of its
 //! updater and its call plug-in before it trusts them (ticket 40). Wine 11.21 does not answer that
-//! query and yal's overlay does (ADR 0009). It asks twice, of the launcher's file and of another,
-//! its own: LINE's trust rests on the answer telling the two apart. The state reports what came
-//! of it as `helper`: `authenticated` (yes for the launcher's file, no for the other),
+//! query and ya-line's overlay does (ADR 0009). It asks twice, of the launcher's file and of
+//! another, its own: LINE's trust rests on the answer telling the two apart. The state reports what
+//! came of it as `helper`: `authenticated` (yes for the launcher's file, no for the other),
 //! `refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file is
 //! taken for the client's image too, `failed:STEP` when the exchange itself did not happen (a
 //! helper that does not connect within 15 seconds is `failed:connect`), or `waiting` before it
-//! ends. The outcome is also written to
-//! the helper file (`helper_file`), which a start removes first.
+//! ends. The outcome is also written to the helper file (`helper_file`), which a start removes
+//! first.
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -85,7 +85,7 @@ fn exchange() -> String {
         return "failed:dir".to_owned();
     };
     let launcher = dir.join(LAUNCHER_EXE);
-    let name = format!(r"\\.\pipe\yal-stand-in-helper-{}", std::process::id());
+    let name = format!(r"\\.\pipe\ya-line-stand-in-helper-{}", std::process::id());
     let wide_name = wide(&name);
     // SAFETY: every call follows its Win32 contract; the strings are terminated UTF-16 that outlive
     // the calls, and each handle is closed once.

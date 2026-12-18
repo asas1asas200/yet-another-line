@@ -22,25 +22,26 @@ pub const LAUNCHER_EXE: &str = "stand-in-launcher.exe";
 pub const VIEWER_EXE: &str = "stand-in-viewer.exe";
 
 /// The Stand-in's registry entry, where an installer records what it installed.
-pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YalStandIn";
+pub const UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YaLineStandIn";
 /// The value that holds the installed version.
 pub const VERSION_VALUE: &str = "DisplayVersion";
 /// The value that holds the version to become on the next start.
 pub const PENDING_VALUE: &str = "PendingVersion";
 
 /// The Win32 class of the main window; a second start finds the first one by it.
-pub const MAIN_CLASS: &str = "YalStandInMain";
+pub const MAIN_CLASS: &str = "YaLineStandInMain";
 /// The message a second start sends the first one to make it show itself.
-pub const SHOW_MESSAGE: &str = "YalStandIn.Show";
+pub const SHOW_MESSAGE: &str = "YaLineStandIn.Show";
 /// The variable that fixes the control interface's port; without it the port is chosen freely.
-pub const CONTROL_PORT_VAR: &str = "YAL_STANDIN_CONTROL_PORT";
+pub const CONTROL_PORT_VAR: &str = "YA_LINE_STANDIN_CONTROL_PORT";
 
 /// A string as Windows wants it: UTF-16 with a terminating zero.
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// `%LOCALAPPDATA%\YalStandIn`: everything the Stand-in keeps.
+/// `%LOCALAPPDATA%\YaLineStandIn`: everything the Stand-in keeps.
 pub fn data_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -48,7 +49,7 @@ pub fn data_dir() -> PathBuf {
             std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(r"AppData\Local"))
         })
         .unwrap_or_else(|| PathBuf::from(r"C:\"));
-    local.join("YalStandIn")
+    local.join("YaLineStandIn")
 }
 
 /// The file that holds what came of the main program's helper (`helper` in the state), once it

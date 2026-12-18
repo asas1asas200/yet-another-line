@@ -7,7 +7,7 @@ import StepList from '../components/StepList.vue'
 import type { FlowState } from '../composables/flow'
 
 /**
- * Done: the application is installed. The guide's Start LINE runs `yal start`, then the window
+ * Done: the application is installed. The guide's Start LINE runs `ya-line start`, then the window
  * shows the main view; a start that fails says why, with Try again.
  */
 const props = defineProps<{ flow: FlowState }>()

@@ -5,10 +5,10 @@ import type { Notice } from '../composables/notice'
 import ErrorAlert from './ErrorAlert.vue'
 
 /**
- * The first-run notice (`docs/notice.md`): what yal is, in four short sentences, with a way to the
- * terms of use and one acknowledgement. The main view shows it while the status says it is not
+ * The first-run notice (`docs/notice.md`): what ya-line is, in four short sentences, with a way to
+ * the terms of use and one acknowledgement. The main view shows it while the status says it is not
  * acknowledged; until then nothing can be installed. An acknowledgement that could not be recorded
- * says why, and the button stays, to try again.
+ * says why, and the button stays, to try again. /
  */
 const props = defineProps<{ notice: Notice }>()
 const { t, locale } = useI18n()
@@ -53,7 +53,7 @@ const { t, locale } = useI18n()
       class="text-body-medium mt-3"
       data-testid="notice-acknowledge-failed"
     >
-      {{ t('error.noYal') }}
+      {{ t('error.noYaLine') }}
     </div>
     <ErrorAlert
       v-if="props.notice.state.openFailure"

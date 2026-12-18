@@ -2,12 +2,13 @@ import Ajv from 'ajv'
 import { describe, expect, it } from 'vitest'
 import list from '../../../compatibility/list.json'
 import schema from '../../../compatibility/schema.json'
-import vectors from '../../../crates/yal/tests/vectors/compatibility.json'
+import vectors from '../../../crates/ya-line/tests/vectors/compatibility.json'
 
 /**
  * The Compatibility list's source in the repository against its published schema, and the
  * schema against the shared vectors: it accepts and refuses each list as the vectors say, beside
- * yal's own reader, which `crates/yal/src/compatibility/tests.rs` holds to the same vectors.
+ * ya-line's own reader, which `crates/ya-line/src/compatibility/tests.rs` holds to the same
+ * vectors. /
  */
 
 type Change = { set: string; to: unknown } | { remove: string }

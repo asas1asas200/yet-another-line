@@ -51,6 +51,6 @@ describe('Chinese and Japanese messages', () => {
     expect(STRAY.test(filled('x', '「{path}」不存在'))).toBe(false)
     expect(STRAY.test(filled('x', 'ファイル {path}'))).toBe(true)
     // A font's offer is named in Latin letters, which take a space beside Chinese and Japanese.
-    expect(STRAY.test(filled('x', 'yal 會為 LINE 下載 {name}。'))).toBe(false)
+    expect(STRAY.test(filled('x', 'ya-line 會為 LINE 下載 {name}。'))).toBe(false)
   })
 })

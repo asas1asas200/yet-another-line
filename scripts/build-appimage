@@ -1,42 +1,42 @@
 #!/usr/bin/env bash
-# Builds yal's AppImage in its two variants (docs/appimage.md) from the checkout's last commit,
+# Builds ya-line's AppImage in its two variants (docs/appimage.md) from the checkout's last commit,
 # every part again from source, in the build container: Ubuntu 22.04, so that nothing an image
 # carries needs a glibc newer than 2.35. scripts/build-container makes the container; Docker is all
 # the Host needs.
 #
 #   scripts/build-appimage           builds the last commit into
-#                                    target/appimage/yal-VERSION-x86_64.AppImage and the full
+#                                    target/appimage/ya-line-VERSION-x86_64.AppImage and the full
 #                                    variant, which carries the recommended Runtime's archive,
-#                                    target/appimage/yal-VERSION-full-x86_64.AppImage
+#                                    target/appimage/ya-line-VERSION-full-x86_64.AppImage
 #   scripts/build-appimage COMMIT    builds COMMIT instead
 #
-# YAL_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
+# YA_LINE_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
 # from (docs/compatibility.md); without it the image fetches none.
 #
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
 # allowed ones, none of LINE's), the build container's own downloads included, before it fetches
 # the crates and npm packages the lock files name, the recommended Runtime's archive and the Wine
-# source of each overlay yal puts on a Runtime it patches (ADR 0009). Between the two, the commit's
-# own scripts/build-runtime-overlay builds each overlay again from that source in its own container,
-# and fails unless it is the one the manifest pins. The second has no network at all: it builds
-# the frontend, yal (static, with musl) and the Launcher window, gathers the window's libraries
-# with linuxdeploy, puts the overlays in, checked against the manifest, makes the full variant's
-# AppDir the same with the recommended Runtime's archive (checked against the manifest's checksum
-# in both containers), lists every
-# component each image carries with its version and licence and puts their licence texts in it
-# (packaging/appimage/components.mjs), checks what each image carries (no glibc newer than 2.35,
-# nothing of the Host's graphics stack, no path of the machine that built it, no link out of it, all
-# of it for every user), makes each image with appimagetool, checks that it reports the version of
-# the commit it was built from and its list, and prints the size of each. Downloads are kept in target/appimage-cache between builds;
-# nothing that was built is. The container steps are this script with --fetch and --build.
+# source of each overlay ya-line puts on a Runtime it patches (ADR 0009). Between the two, the
+# commit's own scripts/build-runtime-overlay builds each overlay again from that source in its own
+# container, and fails unless it is the one the manifest pins. The second has no network at all: it
+# builds the frontend, ya-line (static, with musl) and the Launcher window, gathers the window's
+# libraries with linuxdeploy, puts the overlays in, checked against the manifest, makes the full
+# variant's AppDir the same with the recommended Runtime's archive (checked against the manifest's
+# checksum in both containers), lists every component each image carries with its version and
+# licence and puts their licence texts in it (packaging/appimage/components.mjs), checks what each
+# image carries (no glibc newer than 2.35, nothing of the Host's graphics stack, no path of the
+# machine that built it, no link out of it, all of it for every user), makes each image with
+# appimagetool, checks that it reports the version of the commit it was built from and its list, and
+# prints the size of each. Downloads are kept in target/appimage-cache between builds; nothing that
+# was built is. The container steps are this script with --fetch and --build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IMAGE=yal-build:22.04
+IMAGE=ya-line-build:22.04
 # Where the containers work: a directory no other build uses, so that the image can be checked for
 # any path of this build (Ubuntu's own packages carry paths of theirs under /build).
-ROOT=/yal-build
+ROOT=/ya-line-build
 WORK=target/appimage-build
 CACHE=target/appimage-cache
 OUT=target/appimage
@@ -47,7 +47,7 @@ case "${1:-}" in
     # In the container, in the exported source, with the network.
     CARGO_NET_OFFLINE=true cargo build --locked --release --manifest-path "$CHECKER" \
         --target-dir "$ROOT/checker"
-    "$ROOT/checker/release/yal-package" inputs . | tee "$ROOT/inputs.txt"
+    "$ROOT/checker/release/ya-line-package" inputs . | tee "$ROOT/inputs.txt"
     cargo fetch --locked
     npm ci --prefix launcher --ignore-scripts --no-audit --no-fund
     # A file the manifest names, by its address and checksum: kept in the cache between builds,
@@ -66,11 +66,11 @@ case "${1:-}" in
         fi
     }
     # The archive of the Runtime the full variant carries, the one the manifest recommends.
-    pin=$("$ROOT/checker/release/yal-package" runtime .)
+    pin=$("$ROOT/checker/release/ya-line-package" runtime .)
     IFS=$'\t' read -r _ _ rt_url rt_sha _ _ <<<"$pin"
     cached "$rt_url" "$rt_sha"
-    # The Wine source of each overlay yal puts on a Runtime it patches (ADR 0009).
-    overlays=$("$ROOT/checker/release/yal-package" overlay .)
+    # The Wine source of each overlay ya-line puts on a Runtime it patches (ADR 0009).
+    overlays=$("$ROOT/checker/release/ya-line-package" overlay .)
     while IFS=$'\t' read -r kind _ url sum _; do
         if [ "$kind" = source ]; then
             cached "$url" "$sum"
@@ -85,25 +85,26 @@ case "${1:-}" in
         exit 1
     fi
     export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
-    : "${YAL_BUILD_ID:?the commit the source was exported from}"
+    : "${YA_LINE_BUILD_ID:?the commit the source was exported from}"
     # The address the image fetches the Compatibility list from, or none (docs/compatibility.md).
-    export YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}"
+    export YA_LINE_COMPATIBILITY_URL="${YA_LINE_COMPATIBILITY_URL:-}"
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-    name="yal-$version-x86_64.AppImage"
+    name="ya-line-$version-x86_64.AppImage"
 
     npm --prefix launcher run build
-    cargo build --locked --release --target x86_64-unknown-linux-musl -p yal
-    cargo build --locked --release -p yal-launcher
+    cargo build --locked --release --target x86_64-unknown-linux-musl -p ya-line
+    cargo build --locked --release -p ya-line-launcher
     cargo build --locked --release --manifest-path "$CHECKER" --target-dir "$ROOT/checker"
-    checker="$ROOT/checker/release/yal-package"
+    checker="$ROOT/checker/release/ya-line-package"
 
-    appdir="$ROOT/yal.AppDir"
+    appdir="$ROOT/ya-line.AppDir"
     rm -rf "$appdir"
-    install -D -m 755 "$CARGO_TARGET_DIR/release/yal-launcher" "$appdir/usr/bin/yal-launcher"
-    install -D -m 644 packaging/appimage/yal.desktop \
-        "$appdir/usr/share/applications/yal.desktop"
+    install -D \
+        -m 755 "$CARGO_TARGET_DIR/release/ya-line-launcher" "$appdir/usr/bin/ya-line-launcher"
+    install -D -m 644 packaging/appimage/ya-line.desktop \
+        "$appdir/usr/share/applications/ya-line.desktop"
     install -D -m 644 launcher/src-tauri/icons/128x128.png \
-        "$appdir/usr/share/icons/hicolor/128x128/apps/yal.png"
+        "$appdir/usr/share/icons/hicolor/128x128/apps/ya-line.png"
     # WebKit's helper programs and the bundle it loads into its web process, at the path its
     # library names once the GTK plugin has made that path relative.
     webkit=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
@@ -114,27 +115,27 @@ case "${1:-}" in
     LINUXDEPLOY_EXCLUDED_LIBRARIES=$("$checker" excludes | paste -sd ';')
     export LINUXDEPLOY_EXCLUDED_LIBRARIES
     linuxdeploy --appdir "$appdir" \
-        --executable "$appdir/usr/bin/yal-launcher" \
+        --executable "$appdir/usr/bin/ya-line-launcher" \
         --deploy-deps-only "$appdir$webkit" \
-        --desktop-file "$appdir/usr/share/applications/yal.desktop" \
-        --icon-file "$appdir/usr/share/icons/hicolor/128x128/apps/yal.png" \
+        --desktop-file "$appdir/usr/share/applications/ya-line.desktop" \
+        --icon-file "$appdir/usr/share/icons/hicolor/128x128/apps/ya-line.png" \
         --plugin gtk
     # After linuxdeploy, which would set a library path in every program it finds, breaking the
-    # static yal, and which puts an AppRun of its own in front of any other once a plugin adds a
-    # hook, so that the hook would change the environment before yal could record it. The entry
-    # point is yal itself, so that no program, not even a shell, runs before it.
-    yal="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/yal"
-    install -D -m 755 "$yal" "$appdir/usr/bin/yal"
+    # static ya-line, and which puts an AppRun of its own in front of any other once a plugin adds a
+    # hook, so that the hook would change the environment before ya-line could record it. The entry
+    # point is ya-line itself, so that no program, not even a shell, runs before it.
+    ya_line="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/ya-line"
+    install -D -m 755 "$ya_line" "$appdir/usr/bin/ya-line"
     rm -f "$appdir/AppRun" "$appdir/AppRun.wrapped"
-    install -m 755 "$yal" "$appdir/AppRun"
-    install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/yal/start-window"
-    # yal's overlay of each Runtime it patches (ADR 0009), in both variants, where yal finds it:
-    # under the Runtime's identifier, each file at its path in the Runtime, checked against the
-    # manifest as yal checks it before it puts it in.
+    install -m 755 "$ya_line" "$appdir/AppRun"
+    install -D -m 755 packaging/appimage/start-window "$appdir/usr/libexec/ya-line/start-window"
+    # ya-line's overlay of each Runtime it patches (ADR 0009), in both variants, where ya-line finds
+    # it: under the Runtime's identifier, each file at its path in the Runtime, checked against the
+    # manifest as ya-line checks it before it puts it in.
     overlays=$("$checker" overlay .)
     while IFS=$'\t' read -r kind id path sum size; do
         [ "$kind" = file ] || continue
-        to="$appdir/usr/share/yal/runtime-overlay/$id/$path"
+        to="$appdir/usr/share/ya-line/runtime-overlay/$id/$path"
         install -D -m 644 "$ROOT/overlay/$id/$path" "$to"
         if ! echo "$sum  $to" | sha256sum --check --status || [ "$(stat -c %s "$to")" != "$size" ]; then
             echo "The overlay's $path for $id is not the one the manifest names" >&2
@@ -142,26 +143,26 @@ case "${1:-}" in
         fi
     done <<<"$overlays"
     # The full variant (ticket 33): the same AppDir, and the archive of the Runtime the manifest
-    # recommends, checked against the manifest's checksum here again, as yal checks it before it
+    # recommends, checked against the manifest's checksum here again, as ya-line checks it before it
     # unpacks it.
     IFS=$'\t' read -r rt_id _ rt_url rt_sha _ rt_file < <("$checker" runtime .)
-    # yal reads the manifest by itself: it must name the same recommended Runtime, or the full
-    # variant's yal would not take the archive it carries.
-    yal_pin=$("$yal" runtime manifest | grep '^@@manifest .* recommended=yes')
+    # ya-line reads the manifest by itself: it must name the same recommended Runtime, or the full
+    # variant's ya-line would not take the archive it carries.
+    ya_line_pin=$("$ya_line" runtime manifest | grep '^@@manifest .* recommended=yes')
     for want in "id=$rt_id" "url=$rt_url" "sha256=$rt_sha"; do
-        case " $yal_pin " in
+        case " $ya_line_pin " in
         *" $want "*) ;;
         *)
-            echo "yal's manifest names \"$yal_pin\", not $want" >&2
+            echo "ya-line's manifest names \"$ya_line_pin\", not $want" >&2
             exit 1
             ;;
         esac
     done
-    fullappdir="$ROOT/yal-full.AppDir"
-    fullname="yal-$version-full-x86_64.AppImage"
+    fullappdir="$ROOT/ya-line-full.AppDir"
+    fullname="ya-line-$version-full-x86_64.AppImage"
     rm -rf "$fullappdir"
     cp -a "$appdir" "$fullappdir"
-    carried="$fullappdir/usr/share/yal/runtimes/$rt_file"
+    carried="$fullappdir/usr/share/ya-line/runtimes/$rt_file"
     install -D -m 644 "$ROOT/runtime-cache/$rt_file" "$carried"
     if ! echo "$rt_sha  $carried" | sha256sum --check --status; then
         echo "The Runtime's archive is not the one the manifest names" >&2
@@ -173,24 +174,24 @@ case "${1:-}" in
     # names as owners of every other file of the AppDir, and the Runtime the full variant carries.
     # A component without a licence or a text, or a file of no component, fails the build.
     cargo metadata --locked --offline --format-version 1 \
-        --filter-platform x86_64-unknown-linux-musl >"$ROOT/metadata-yal.json"
+        --filter-platform x86_64-unknown-linux-musl >"$ROOT/metadata-ya-line.json"
     cargo metadata --locked --offline --format-version 1 \
         --filter-platform x86_64-unknown-linux-gnu >"$ROOT/metadata-window.json"
     for dir in "$appdir" "$fullappdir"; do
-        node packaging/appimage/components.mjs "$dir" . "$ROOT/metadata-yal.json" \
+        node packaging/appimage/components.mjs "$dir" . "$ROOT/metadata-ya-line.json" \
             "$ROOT/metadata-window.json" launcher/dist-packages.json
     done
     # Nothing in the image may name a path of the machine that built it: of the containers, of the
     # Host's home or of the checkout. Such a path works there and nowhere else.
     forbid=(--forbid "$ROOT")
-    for path in "${YAL_HOST_HOME:-}" "${YAL_HOST_CHECKOUT:-}"; do
+    for path in "${YA_LINE_HOST_HOME:-}" "${YA_LINE_HOST_CHECKOUT:-}"; do
         if [ "${#path}" -gt 1 ]; then
             forbid+=(--forbid "$path")
         fi
     done
     mkdir -p "$ROOT/out"
     # Checks the AppDir DIR, makes its image IMAGE, and checks what the image reports: the version
-    # of the commit it was built from, the Compatibility list's address, and in `yal about` the
+    # of the commit it was built from, the Compatibility list's address, and in `ya-line about` the
     # components of every group the rest of the arguments name.
     make_image() {
         local dir=$1 image=$ROOT/out/$2 expected reported fetches about group
@@ -199,37 +200,37 @@ case "${1:-}" in
         "$checker" host-libraries "$dir" >"${image%.AppImage}.host-libraries.txt"
         ARCH=x86_64 appimagetool --no-appstream --runtime-file /opt/appimage/runtime-x86_64 \
             "$dir" "$image"
-        expected="yal $version+$YAL_BUILD_ID"
+        expected="ya-line $version+$YA_LINE_BUILD_ID"
         reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version)
         if [ "$reported" != "$expected" ]; then
             echo "${image##*/} reports \"$reported\", not \"$expected\"" >&2
             exit 1
         fi
         echo "${image##*/} reports \"$reported\""
-        fetches=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$image" compatibility |
+        fetches=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" compatibility |
             grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//')
-        if [ "$fetches" != "$YAL_COMPATIBILITY_URL" ]; then
+        if [ "$fetches" != "$YA_LINE_COMPATIBILITY_URL" ]; then
             echo "${image##*/} fetches the Compatibility list from \"$fetches\"," \
-                "not \"$YAL_COMPATIBILITY_URL\"" >&2
+                "not \"$YA_LINE_COMPATIBILITY_URL\"" >&2
             exit 1
         fi
         echo "It fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
-        about=$(APPIMAGE_EXTRACT_AND_RUN=1 YAL_ROOT="$ROOT/probe" "$image" about)
+        about=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" about)
         for group in "$@"; do
             if ! grep -q "^@@component group=$group " <<<"$about"; then
-                echo "${image##*/} lists no component of $group in yal about" >&2
+                echo "${image##*/} lists no component of $group in ya-line about" >&2
                 exit 1
             fi
         done
         echo "It lists $(grep -c '^@@component ' <<<"$about") components"
     }
     # Both variants list the Wine of each overlay; the full variant, the Wine it carries as well.
-    groups=(yal window frontend library image)
+    groups=(ya-line window frontend library image)
     if grep -q '^file' <<<"$overlays"; then
         groups+=(runtime)
     fi
     make_image "$appdir" "$name" "${groups[@]}"
-    make_image "$fullappdir" "$fullname" yal window frontend library image runtime
+    make_image "$fullappdir" "$fullname" ya-line window frontend library image runtime
     # The sizes of both variants.
     for image in "$ROOT/out/$name" "$ROOT/out/$fullname"; do
         echo "${image##*/}: $(du -h "$image" | cut -f1) ($(stat -c %s "$image") bytes)"
@@ -267,10 +268,12 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
 done
 docker run "${args[@]}" "${proxies[@]}" --network host "$IMAGE" scripts/build-appimage --fetch
 # Each overlay, from the source just fetched (ADR 0009), built again and checked against the pins.
-YAL_TEST_ASSETS="$PWD/$CACHE/runtime" "$WORK/src/scripts/build-runtime-overlay" "$PWD/$WORK/overlay"
-docker run "${args[@]}" --network none -e YAL_BUILD_ID="$commit" \
-    -e YAL_COMPATIBILITY_URL="${YAL_COMPATIBILITY_URL:-}" \
-    -e YAL_HOST_HOME="$HOME" -e YAL_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage --build
+YA_LINE_TEST_ASSETS="$PWD/$CACHE/runtime" "$WORK/src/scripts/build-runtime-overlay" \
+    "$PWD/$WORK/overlay"
+docker run "${args[@]}" --network none -e YA_LINE_BUILD_ID="$commit" \
+    -e YA_LINE_COMPATIBILITY_URL="${YA_LINE_COMPATIBILITY_URL:-}" \
+    -e YA_LINE_HOST_HOME="$HOME" -e YA_LINE_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage \
+        --build
 
 for built in "$WORK"/out/*.AppImage; do
     cp "$built" "$OUT/"

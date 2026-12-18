@@ -10,7 +10,7 @@ import { createSetting } from '../composables/setting'
  * The Compatibility list in the General settings: the switch for its daily fetch
  * (`compatibility.fetch`), with a sentence that says what the fetch asks and that it identifies
  * nobody; the date of the list in use; and Check now, which fetches it at once
- * (`yal compatibility fetch`) and says what came of it. A build of yal that fetches no list
+ * (`ya-line compatibility fetch`) and says what came of it. A build of ya-line that fetches no list
  * says so, and both controls stay disabled.
  */
 const props = defineProps<{ adapter: Adapter }>()
@@ -19,7 +19,7 @@ const { t, te, locale } = useI18n()
 const setting = createSetting(props.adapter, 'compatibility.fetch')
 const list = createCompatibility(props.adapter)
 
-/** This build of yal names no address to fetch from. */
+/** This build of ya-line names no address to fetch from. */
 const unavailable = computed(() => list.state.fetch === 'unavailable')
 
 /** Why the switch cannot be used now, or '' when it can. */
@@ -48,7 +48,7 @@ const checkWhy = computed(() => {
   return setting.state.value === 'true' ? '' : t('settings.unknown')
 })
 
-/** The day the list in use was published, in the window's language; '' until yal has said. */
+/** The day the list in use was published, in the window's language; '' until ya-line has said. */
 const published = computed(() => {
   const when = list.state.published ? new Date(list.state.published) : null
   if (!when || Number.isNaN(when.getTime())) return ''

@@ -1,4 +1,4 @@
-# yet-another-line (yal)
+# yet-another-line (ya-line)
 
 An unofficial launcher that installs and runs the official LINE for Windows client on Linux through
 Wine.

@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "yal"
+    "name": "ya-line"
   },
   "status": {
     "title": "LINE",
@@ -12,7 +12,7 @@
       "provisioning": "Installing",
       "unknown": "Unknown"
     },
-    "lost": "yal stopped reporting; checking again.",
+    "lost": "ya-line stopped reporting; checking again.",
     "summary": {
       "state": "State",
       "unread": "Unread messages",
@@ -39,19 +39,19 @@
     },
     "broken": "The installed version is known not to work with the selected Runtime.",
     "advisory": {
-      "update-yal": "A newer yal works with it: update yal.",
-      "switch-runtime": "Another Runtime works with it: select the Runtime yal recommends in the Runtime settings.",
+      "update-ya-line": "A newer ya-line works with it: update ya-line.",
+      "switch-runtime": "Another Runtime works with it: select the Runtime ya-line recommends in the Runtime settings.",
       "wait": "No fix is out yet: wait for one."
     },
     "newer": {
-      "text": "yal {version} is out.",
+      "text": "ya-line {version} is out.",
       "open": "Download page",
       "opening": "Opening…"
     }
   },
   "notice": {
     "title": "Before you install",
-    "text": "yal is an unofficial launcher, not affiliated with LY Corporation, which publishes LINE. It downloads LINE's official installer from LINE's servers and installs it on this computer. LY Corporation does not support running LINE this way. Installing LINE means you accept LY Corporation's terms of use.",
+    "text": "ya-line is an unofficial launcher, not affiliated with LY Corporation, which publishes LINE. It downloads LINE's official installer from LINE's servers and installs it on this computer. LY Corporation does not support running LINE this way. Installing LINE means you accept LY Corporation's terms of use.",
     "acknowledge": "I understand",
     "terms": "Terms of use"
   },
@@ -68,9 +68,9 @@
     "restarting": "Restarting…",
     "retry": "Try again",
     "why": {
-      "checking": "yal is checking the state.",
-      "unknown": "yal cannot tell the state.",
-      "noYal": "The yal command could not be started.",
+      "checking": "ya-line is checking the state.",
+      "unknown": "ya-line cannot tell the state.",
+      "noYaLine": "The ya-line command could not be started.",
       "provisioning": "An installation is under way.",
       "wait": "Wait for the action under way to finish.",
       "reset": "A reset is under way: wait until it has finished.",
@@ -117,22 +117,22 @@
     "force": "Forcing the application to end"
   },
   "supervisor": {
-    "other": "Another version of yal ({version}) looks after the running application. Restart it to use this version; the application keeps running.",
-    "otherUnnamed": "Another version of yal looks after the running application. Restart it to use this version; the application keeps running."
+    "other": "Another version of ya-line ({version}) looks after the running application. Restart it to use this version; the application keeps running.",
+    "otherUnnamed": "Another version of ya-line looks after the running application. Restart it to use this version; the application keeps running."
   },
   "error": {
     "code": "Error code: {code}",
     "details": "Details: {reason}",
-    "noYal": "The yal command could not be started.",
-    "ended": "yal ended unexpectedly (exit status {status}).",
+    "noYaLine": "The ya-line command could not be started.",
+    "ended": "ya-line ended unexpectedly (exit status {status}).",
     "codes": {
       "cli/usage": {
         "message": "The command line could not be understood.",
-        "remedy": "Run yal --help for the commands and their options."
+        "remedy": "Run ya-line --help for the commands and their options."
       },
       "config/unknown-key": {
         "message": "There is no setting with that name.",
-        "remedy": "Run yal config get to list every setting."
+        "remedy": "Run ya-line config get to list every setting."
       },
       "config/invalid-value": {
         "message": "That value is not allowed for this setting.",
@@ -147,35 +147,35 @@
         "remedy": "Check that its folder is writable and the disk is not full."
       },
       "config/newer-schema": {
-        "message": "The configuration file was written by a newer yal.",
-        "remedy": "Use that newer yal, or move the file away to start again from the defaults."
+        "message": "The configuration file was written by a newer ya-line.",
+        "remedy": "Use that newer ya-line, or move the file away to start again from the defaults."
       },
       "paths/no-home": {
-        "message": "yal cannot tell where your home directory is.",
-        "remedy": "Set HOME, or set YAL_ROOT to a directory yal may use."
+        "message": "ya-line cannot tell where your home directory is.",
+        "remedy": "Set HOME, or set YA_LINE_ROOT to a directory ya-line may use."
       },
       "paths/relative-root": {
-        "message": "YAL_ROOT is set to a relative path.",
-        "remedy": "Set YAL_ROOT to an absolute path, or unset it."
+        "message": "YA_LINE_ROOT is set to a relative path.",
+        "remedy": "Set YA_LINE_ROOT to an absolute path, or unset it."
       },
       "download/cache-failed": {
         "message": "A download could not be kept in the cache folder.",
         "remedy": "Check that the disk is not full and the cache folder is writable, then try again."
       },
       "runtime/bad-manifest": {
-        "message": "The list of Runtimes yal can install could not be read.",
-        "remedy": "If YAL_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it."
+        "message": "The list of Runtimes ya-line can install could not be read.",
+        "remedy": "If YA_LINE_RUNTIME_MANIFEST is set, correct the file it names or unset it; otherwise report it."
       },
       "runtime/download-failed": {
         "message": "The Runtime could not be downloaded.",
         "remedy": "Check the network connection and any proxy settings, then try again. The download resumes where it stopped."
       },
       "runtime/checksum-mismatch": {
-        "message": "The downloaded Runtime is not the one yal expects, so it was discarded.",
+        "message": "The downloaded Runtime is not the one ya-line expects, so it was discarded.",
         "remedy": "Try again. If it happens again, something between you and the server changes the file: report it."
       },
       "runtime/unsafe-archive": {
-        "message": "The Runtime's archive holds something yal does not unpack, such as a file or link that reaches outside the Runtime's folder, so nothing was installed.",
+        "message": "The Runtime's archive holds something ya-line does not unpack, such as a file or link that reaches outside the Runtime's folder, so nothing was installed.",
         "remedy": "Report it, and do not use this archive."
       },
       "runtime/unpack-failed": {
@@ -183,11 +183,11 @@
         "remedy": "Check that the disk is not full and the data folder is writable, then try again."
       },
       "runtime/overlay-missing": {
-        "message": "This Runtime needs a fix yal carries in its AppImage, and the fix is not there, so nothing was installed.",
-        "remedy": "Start yal from its AppImage and try again, or select a Runtime of your own."
+        "message": "This Runtime needs a fix ya-line carries in its AppImage, and the fix is not there, so nothing was installed.",
+        "remedy": "Start ya-line from its AppImage and try again, or select a Runtime of your own."
       },
       "runtime/overlay-mismatch": {
-        "message": "The fix yal puts into this Runtime is not the one this version of yal names, so nothing was installed.",
+        "message": "The fix ya-line puts into this Runtime is not the one this version of ya-line names, so nothing was installed.",
         "remedy": "Download the AppImage again: the file it carries is damaged or from another version."
       },
       "runtime/not-found": {
@@ -199,11 +199,11 @@
         "remedy": "Choose another Runtime. A Wine you chose by its path may not be a working Wine; a downloaded one may need a library this system lacks."
       },
       "runtime/no-previous": {
-        "message": "There is no Runtime to go back to: yal keeps the one from before an update only once an update was made.",
+        "message": "There is no Runtime to go back to: ya-line keeps the one from before an update only once an update was made.",
         "remedy": "Choose another Runtime in the Runtime settings."
       },
       "runtime/unwritable": {
-        "message": "The record of the Runtimes yal keeps could not be written.",
+        "message": "The record of the Runtimes ya-line keeps could not be written.",
         "remedy": "Check that the disk is not full and the data folder is writable, then try again."
       },
       "application/download-failed": {
@@ -211,7 +211,7 @@
         "remedy": "Check the network connection and any proxy settings, then try again."
       },
       "application/redirect-refused": {
-        "message": "The installer's server sent yal to a host the App profile does not allow, so nothing was downloaded.",
+        "message": "The installer's server sent ya-line to a host the App profile does not allow, so nothing was downloaded.",
         "remedy": "Try again later. If it happens again, report it with the host the reason names."
       },
       "provision/environment-unwritable": {
@@ -247,12 +247,12 @@
         "remedy": "Stop it first, or use the button that stops it and then resets. If it still runs after that, try again in a moment, and report it if it keeps running."
       },
       "reset/failed": {
-        "message": "Something yal keeps could not be removed, so the reset stopped part-way.",
-        "remedy": "Check that the disk is writable and that nothing else uses yal's folders, then reset again; an install also continues from what is left."
+        "message": "Something ya-line keeps could not be removed, so the reset stopped part-way.",
+        "remedy": "Check that the disk is writable and that nothing else uses ya-line's folders, then reset again; an install also continues from what is left."
       },
       "logs/none": {
         "message": "There are no logs yet.",
-        "remedy": "yal keeps the logs once the application has been installed or started."
+        "remedy": "ya-line keeps the logs once the application has been installed or started."
       },
       "logs/open-failed": {
         "message": "The folder of the logs could not be opened.",
@@ -260,14 +260,14 @@
       },
       "session/no-display": {
         "message": "There is no X display to show the application on.",
-        "remedy": "Start yal from your desktop session. On a Wayland desktop, check that XWayland is available."
+        "remedy": "Start ya-line from your desktop session. On a Wayland desktop, check that XWayland is available."
       },
       "session/start-failed": {
         "message": "The application could not be started.",
         "remedy": "Try again. If it happens again, report it with the details."
       },
       "session/environment-busy": {
-        "message": "yal is changing the Environment, so the application cannot start now.",
+        "message": "ya-line is changing the Environment, so the application cannot start now.",
         "remedy": "Wait until the install, Repair or reset that runs has finished, then start the application again."
       },
       "session/no-window": {
@@ -295,11 +295,11 @@
         "remedy": "Try again. If programs remain, restart the computer."
       },
       "session/supervisor-failed": {
-        "message": "yal's Supervisor, which looks after the running application, could not be started or did not answer.",
+        "message": "ya-line's Supervisor, which looks after the running application, could not be started or did not answer.",
         "remedy": "Try again. If it happens again, report it with the details."
       },
       "session/control-failed": {
-        "message": "yal could not reach the Supervisor through its control socket.",
+        "message": "ya-line could not reach the Supervisor through its control socket.",
         "remedy": "Check that the directory named in the details is writable, then try again."
       },
       "session/bad-request": {
@@ -307,8 +307,8 @@
         "remedy": "Send one of the requests the control socket takes: subscribe, start, show or stop."
       },
       "compatibility/no-address": {
-        "message": "This build of yal has no address to fetch the Compatibility list from, so it never fetches one.",
-        "remedy": "Use a release of yal, which fetches the list from the project; this build goes by the list it carries."
+        "message": "This build of ya-line has no address to fetch the Compatibility list from, so it never fetches one.",
+        "remedy": "Use a release of ya-line, which fetches the list from the project; this build goes by the list it carries."
       },
       "compatibility/fetch-off": {
         "message": "Fetching the Compatibility list is switched off.",
@@ -316,7 +316,7 @@
       },
       "compatibility/fetch-failed": {
         "message": "The Compatibility list could not be fetched.",
-        "remedy": "Check the network connection and any proxy settings, then try again; meanwhile yal goes by the list it has."
+        "remedy": "Check the network connection and any proxy settings, then try again; meanwhile ya-line goes by the list it has."
       },
       "compatibility/open-failed": {
         "message": "The download page could not be opened.",
@@ -324,14 +324,14 @@
       },
       "handoff/refused": {
         "message": "The link was not opened: only web links (http and https) are handed to your browser.",
-        "remedy": "Open it yourself if you trust it; yal hands nothing else to this computer."
+        "remedy": "Open it yourself if you trust it; ya-line hands nothing else to this computer."
       },
       "handoff/failed": {
         "message": "The link could not be handed to your browser.",
         "remedy": "Install xdg-utils, which provides xdg-open, and choose a default web browser in your desktop's settings."
       },
       "fonts/no-such-offer": {
-        "message": "yal offers no font under that name.",
+        "message": "ya-line offers no font under that name.",
         "remedy": "Choose one of the fonts the Display settings offer."
       },
       "fonts/download-failed": {
@@ -347,8 +347,8 @@
         "remedy": "Check that the disk is not full and that your folders for menu entries and for what starts on login are yours and writable, then try again."
       },
       "host/architecture": {
-        "message": "This computer's processor is not one yal runs on: yal needs a 64-bit x86 processor (x86_64).",
-        "remedy": "Use yal on a computer with a 64-bit x86 processor."
+        "message": "This computer's processor is not one ya-line runs on: ya-line needs a 64-bit x86 processor (x86_64).",
+        "remedy": "Use ya-line on a computer with a 64-bit x86 processor."
       },
       "host/c-library": {
         "message": "The system's C library is not glibc 2.35 or newer.",
@@ -356,7 +356,7 @@
       },
       "host/display": {
         "message": "No X display answers, so the application has nowhere to show its windows.",
-        "remedy": "Run yal from your desktop session, where DISPLAY names the display."
+        "remedy": "Run ya-line from your desktop session, where DISPLAY names the display."
       },
       "host/xwayland": {
         "message": "The desktop runs on Wayland without XWayland, which the application's windows need.",
@@ -376,7 +376,7 @@
       },
       "host/session-bus": {
         "message": "There is no D-Bus session bus, which notifications and the tray use.",
-        "remedy": "Run yal from a desktop session that starts a D-Bus session bus."
+        "remedy": "Run ya-line from a desktop session that starts a D-Bus session bus."
       },
       "host/notifications": {
         "message": "No notification service runs, so the desktop cannot show notifications.",
@@ -384,11 +384,11 @@
       },
       "host/tray": {
         "message": "The desktop has no system tray, so the application's icon has nowhere to appear.",
-        "remedy": "Add a system tray to your panel, or switch the Tray bridge on in the General settings if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with the Show button or yal show."
+        "remedy": "Add a system tray to your panel, or switch the Tray bridge on in the General settings if your panel shows StatusNotifierItems, if you want the icon. Without either, bring the application back with the Show button or ya-line show."
       },
       "host/input-method": {
         "message": "No input method runs, so text can be typed in the application only as the keyboard's layout gives it.",
-        "remedy": "To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one chosen in the Input settings; yal sets Wine up for it at the next start of the application."
+        "remedy": "To type Chinese, Japanese or Korean, start fcitx5 or ibus, or the one chosen in the Input settings; ya-line sets Wine up for it at the next start of the application."
       },
       "host/xim": {
         "message": "The input method's XIM server does not answer, so the application cannot use the input method.",
@@ -399,8 +399,8 @@
         "remedy": "Start ibus with its XIM server, ibus-daemon --xim --daemonize --replace, unless the desktop starts ibus and its XIM server itself; then start the application again."
       },
       "host/opener": {
-        "message": "Links the application opens cannot reach your browser the way yal hands them on.",
-        "remedy": "Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote."
+        "message": "Links the application opens cannot reach your browser the way ya-line hands them on.",
+        "remedy": "Install xdg-utils, which provides xdg-open; where it is installed, keep ya-line's data directory on a path without a comma or a quote."
       },
       "host/media-decoders": {
         "message": "Video messages may not play in the application: the Host's GStreamer, which Wine plays media with, has no decoder for H.264 video or AAC sound.",
@@ -411,7 +411,7 @@
         "remedy": "Create the folder again or name your user directories in your desktop's settings; or, in the Files settings, share another folder, add the same one again so it gets another letter, or stop sharing it. The application sees the change from its next start."
       },
       "host/scale": {
-        "message": "yal could not tell how large the desktop shows things, so the application draws at 100 percent.",
+        "message": "ya-line could not tell how large the desktop shows things, so the application draws at 100 percent.",
         "remedy": "If the application looks too small or too large, choose its scale in the Display settings."
       },
       "host/fonts": {
@@ -420,42 +420,42 @@
       },
       "host/disk-space": {
         "message": "There is not enough free disk space to install what the application needs.",
-        "remedy": "Free disk space where yal keeps its data, then try again."
+        "remedy": "Free disk space where ya-line keeps its data, then try again."
       },
       "environment/runtime": {
         "message": "The selected Runtime is not there or does not answer.",
-        "remedy": "Install it with the Install button or yal provision, or select another Runtime."
+        "remedy": "Install it with the Install button or ya-line provision, or select another Runtime."
       },
       "environment/runtime-known": {
         "message": "The selected Runtime is not one the Compatibility list knows, so whether the application works on it cannot be told.",
-        "remedy": "Select the Runtime yal recommends, and update to it when it offers one, in the Runtime settings."
+        "remedy": "Select the Runtime ya-line recommends, and update to it when it offers one, in the Runtime settings."
       },
       "environment/stamp": {
-        "message": "The Environment was not made ready by this build of yal with the selected Runtime.",
-        "remedy": "Make it ready with the Install button or yal provision."
+        "message": "The Environment was not made ready by this build of ya-line with the selected Runtime.",
+        "remedy": "Make it ready with the Install button or ya-line provision."
       },
       "environment/step": {
         "message": "A Provisioning step is not satisfied.",
-        "remedy": "Run yal provision to apply it; while the application runs, it is applied when the application starts again."
+        "remedy": "Run ya-line provision to apply it; while the application runs, it is applied when the application starts again."
       },
       "environment/application": {
         "message": "The application is not installed, or its version cannot be read.",
-        "remedy": "Install it with the Install button or yal provision."
+        "remedy": "Install it with the Install button or ya-line provision."
       },
       "environment/compatibility": {
         "message": "The installed application's version is known not to work with the selected Runtime.",
-        "remedy": "Follow the advice shown: update yal, select the Runtime yal recommends, or wait for a fix."
+        "remedy": "Follow the advice shown: update ya-line, select the Runtime ya-line recommends, or wait for a fix."
       },
       "environment/compatibility-list": {
         "message": "The Compatibility list could not be brought up to date.",
-        "remedy": "Check the network connection and any proxy settings; when the list is in a newer format, update yal. Meanwhile yal goes by the list it has."
+        "remedy": "Check the network connection and any proxy settings; when the list is in a newer format, update ya-line. Meanwhile ya-line goes by the list it has."
       },
       "environment/desktop-entry": {
         "message": "The menu entry, or the file that starts the application on login, runs an AppImage that is no longer there.",
-        "remedy": "Start yal once from the AppImage where it is now: it points the menu entry and start on login there."
+        "remedy": "Start ya-line once from the AppImage where it is now: it points the menu entry and start on login there."
       },
       "internal/unexpected": {
-        "message": "yal met a situation it does not handle.",
+        "message": "ya-line met a situation it does not handle.",
         "remedy": "Report it, with the command you ran and its output."
       },
       "notice/unacknowledged": {
@@ -464,7 +464,7 @@
       },
       "notice/open-failed": {
         "message": "The terms of use could not be opened.",
-        "remedy": "Open the address in the details in your web browser. Installing xdg-utils and choosing a default web browser lets yal open it."
+        "remedy": "Open the address in the details in your web browser. Installing xdg-utils and choosing a default web browser lets ya-line open it."
       }
     }
   },
@@ -484,7 +484,7 @@
     },
     "empty": {
       "title": "Not available yet",
-      "text": "These settings come in a later version of yal."
+      "text": "These settings come in a later version of ya-line."
     },
     "restart": "Takes effect when the application restarts.",
     "loading": "Loading…",
@@ -499,16 +499,16 @@
         "ja": "日本語"
       },
       "compatibility": "Compatibility list",
-      "compatibilityHint": "While the application runs, yal asks the project once a day which versions of the application work and whether a newer yal is out. The request carries nothing that identifies you.",
+      "compatibilityHint": "While the application runs, ya-line asks the project once a day which versions of the application work and whether a newer ya-line is out. The request carries nothing that identifies you.",
       "compatibilityInUse": "List in use: {date}",
       "compatibilityCheck": "Check now",
       "compatibilityChecking": "Checking…",
-      "compatibilityUnavailable": "This build of yal fetches no list.",
+      "compatibilityUnavailable": "This build of ya-line fetches no list.",
       "compatibilityOff": "Switch the list on to check it.",
       "compatibilityOutcome": {
         "updated": "A newer list is in use now.",
         "not-newer": "The list in use is the newest.",
-        "unusable": "The project's list could not be used; yal goes by the one it has."
+        "unusable": "The project's list could not be used; ya-line goes by the one it has."
       },
       "trayBridge": "Tray bridge",
       "trayBridgeHint": "Shows the application's tray icon in panels that have no classic system tray.",
@@ -520,7 +520,7 @@
       "startOnLoginHint": "When you log in, the application starts hidden, and this window stays closed.",
       "startOnLoginNoTray": "This desktop shows no tray: show the application from its entry in your application menu, or with Show in this window.",
       "places": {
-        "title": "Where yal keeps its files",
+        "title": "Where ya-line keeps its files",
         "config": "Configuration",
         "data": "Data",
         "cache": "Cache",
@@ -545,9 +545,9 @@
     },
     "input": {
       "found": "This desktop runs {method}.",
-      "foundOther": "This desktop runs an input method yal does not know ({name}); Wine uses it as the desktop sets it up.",
+      "foundOther": "This desktop runs an input method ya-line does not know ({name}); Wine uses it as the desktop sets it up.",
       "foundNone": "No input method runs on this desktop.",
-      "foundUnknown": "yal could not tell which input method this desktop runs.",
+      "foundUnknown": "ya-line could not tell which input method this desktop runs.",
       "noXim": "This input method does not answer the way Wine needs (XIM), so the application cannot use it.",
       "method": "Input method",
       "methodHint": "Wine is set up for it when the application starts.",
@@ -573,7 +573,7 @@
       "scaleAutoNamed": "Automatic ({value})",
       "scaleAutomatic": "Automatic",
       "scaleUndetected": "The desktop's scale could not be detected, so Automatic is 100%.",
-      "fontsHint": "The font that shows each language in the application, as yal sets it up each time the application starts.",
+      "fontsHint": "The font that shows each language in the application, as ya-line sets it up each time the application starts.",
       "languages": {
         "zh-tw": "Chinese (Traditional)",
         "zh-cn": "Chinese (Simplified)",
@@ -585,7 +585,7 @@
       "noFont": "No font: its text shows as boxes",
       "emojiFont": "{family}, in one colour",
       "noEmojiFont": "No emoji font in one colour",
-      "offer": "No font covers {languages}. yal can download {name} for the application: it is kept with the application's files and installed nowhere else on this computer.",
+      "offer": "No font covers {languages}. ya-line can download {name} for the application: it is kept with the application's files and installed nowhere else on this computer.",
       "offerDetails": "{size} · {licence}",
       "download": "Download",
       "downloading": "Another font is downloading."
@@ -602,11 +602,11 @@
       "notShared": "Not shared: the application keeps a folder of its own.",
       "notLocated": "Your user-directory settings name no folder for it, so the application keeps one of its own.",
       "missing": "{path} is not there, so the application keeps a folder of its own.",
-      "refusedRoot": "This is the computer's root folder, which yal keeps out of the application, so the application keeps a folder of its own.",
+      "refusedRoot": "This is the computer's root folder, which ya-line keeps out of the application, so the application keeps a folder of its own.",
       "refusedPrefix": "{path} is inside the application's own folders, so the application keeps a folder of its own.",
       "kept": "What the application had in a folder of its own is now in “{names}”, in its user folder.",
       "driveMissing": "{path} is not there, so the application has no drive for it.",
-      "driveRefusedRoot": "This is the computer's root folder, which yal keeps out of the application, so there is no drive for it.",
+      "driveRefusedRoot": "This is the computer's root folder, which ya-line keeps out of the application, so there is no drive for it.",
       "driveRefusedPrefix": "{path} is inside the application's own folders, so there is no drive for it.",
       "driveTaken": "{path}: the application has a drive of its own by this letter, so the folder is not shared under it. Stop sharing it and add it again to give it another letter.",
       "addNeedsPath": "Type the full path of a folder first, such as /home/me/Projects.",
@@ -683,10 +683,10 @@
       },
       "wipe": {
         "title": "Wipe",
-        "text": "Removes everything yal put on this computer, the application and its data with it, and keeps your settings unless you choose to remove them too.",
+        "text": "Removes everything ya-line put on this computer, the application and its data with it, and keeps your settings unless you choose to remove them too.",
         "button": "Wipe…",
         "stopButton": "Stop and wipe…",
-        "done": "Everything yal put on this computer is removed."
+        "done": "Everything ya-line put on this computer is removed."
       },
       "confirm": {
         "title": "Wipe?",
@@ -697,7 +697,7 @@
         "buttonKeep": "Remove all but the settings"
       },
       "waitRuntime": "A change of the Runtime is under way: wait until it has finished.",
-      "waitInstall": "yal is installing the application: wait until it has finished.",
+      "waitInstall": "ya-line is installing the application: wait until it has finished.",
       "report": {
         "title": "Diagnostic report",
         "text": "A text for a bug report: versions, the desktop, Doctor's findings, the settings and the last lines of the logs, with your home folder, user name and computer name taken out. Nothing is sent.",
@@ -715,20 +715,20 @@
         "saveTitle": "Save the Diagnostic report",
         "saveAccept": "Save",
         "saveCancel": "Cancel",
-        "fileName": "yal-report.txt",
+        "fileName": "ya-line-report.txt",
         "building": "The report is being built."
       }
     },
     "about": {
       "versions": "Versions",
-      "yal": "yal",
+      "ya-line": "ya-line",
       "runtime": "Runtime",
       "runtimeWithId": "{runtime} ({id})",
       "application": "Application",
       "licence": "Licence",
-      "licenceText": "yal's licence",
+      "licenceText": "ya-line's licence",
       "loading": "Reading…",
-      "failed": "yal could not say what it is made of.",
+      "failed": "ya-line could not say what it is made of.",
       "components": "Components",
       "none": "This build carries no list of its components; the AppImage does.",
       "unreadable": "The list of components could not be read: {reason}",
@@ -736,7 +736,7 @@
       "name": "Name",
       "version": "Version",
       "groups": {
-        "yal": "yal's program ({count})",
+        "ya-line": "ya-line's program ({count})",
         "window": "The window's program ({count})",
         "frontend": "The window's page ({count})",
         "library": "Libraries ({count})",
@@ -757,8 +757,8 @@
     "continue": "Continue",
     "notKept": "Your place in the guide could not be kept, so it starts again from its first page when the window opens again: {reason}",
     "why": {
-      "checking": "yal is checking this computer.",
-      "unchecked": "yal could not check this computer: try Check again.",
+      "checking": "ya-line is checking this computer.",
+      "unchecked": "ya-line could not check this computer: try Check again.",
       "installing": "Wait for the installation to finish."
     },
     "welcome": {
@@ -780,8 +780,8 @@
     "languages": {
       "title": "Languages",
       "hint": "The font that shows each language in LINE.",
-      "willDownload": "yal will download {name} for LINE.",
-      "notDownloaded": "yal will not download fonts: {languages} will show as boxes until a font covers them. The Display tab of the settings can download one later.",
+      "willDownload": "ya-line will download {name} for LINE.",
+      "notDownloaded": "ya-line will not download fonts: {languages} will show as boxes until a font covers them. The Display tab of the settings can download one later.",
       "download": "Download fonts for what no font covers",
       "downloadHint": "Downloaded when LINE is installed and kept with its files, installed nowhere else on this computer."
     },
@@ -797,7 +797,7 @@
     },
     "login": {
       "title": "Menu and login",
-      "menu": "yal adds LINE to your application menu."
+      "menu": "ya-line adds LINE to your application menu."
     },
     "install": {
       "title": "Installing",

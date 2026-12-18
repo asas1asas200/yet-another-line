@@ -18,12 +18,12 @@ import SettingsDialog from './settings/SettingsDialog.vue'
 import { createFlow } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
 import { noteApplicationState } from './composables/setting'
-import { createYalState, followStatus, readSetting } from './composables/yal'
+import { createYaLineState, followStatus, readSetting } from './composables/ya-line'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
 const { t } = useI18n()
-const yal = createYalState()
-const flow = createFlow(yal)
+const yaLine = createYaLineState()
+const flow = createFlow(yaLine)
 /** The language is settled before any state is shown, so nothing flashes in another language. */
 const ui = reactive({ languageSettled: false })
 /** The adapter, once made; the settings dialog needs it. */
@@ -39,14 +39,14 @@ const guideSettled = computed(
   () =>
     !guide.value ||
     guide.value.state.decided ||
-    yal.unavailable ||
-    yal.lost ||
-    yal.error !== null ||
-    yal.status.state === 'unknown',
+    yaLine.unavailable ||
+    yaLine.lost ||
+    yaLine.error !== null ||
+    yaLine.status.state === 'unknown',
 )
 /** The settings button's tooltip: what it does, or why it cannot be used yet. */
 const settingsWhy = computed(() => {
-  if (yal.unavailable) return t('action.why.noYal')
+  if (yaLine.unavailable) return t('action.why.noYaLine')
   return adapter.value ? t('settings.open') : t('action.why.checking')
 })
 let unsubscribe: (() => void) | undefined
@@ -56,23 +56,23 @@ watchEffect(() => {
 })
 
 // The settings say a change needs a restart only while the application runs.
-watch(() => yal.status.state, noteApplicationState, { immediate: true })
+watch(() => yaLine.status.state, noteApplicationState, { immediate: true })
 
 // The guide decides where it shows once it has read its place and a status has said the state.
 watch(
-  () => [yal.status.state, guide.value] as const,
-  () => guide.value?.decide(yal.status),
+  () => [yaLine.status.state, guide.value] as const,
+  () => guide.value?.decide(yaLine.status),
 )
 // An installation removed while the window is open, as by a Wipe, has the guide decide again: a
 // Wipe that removed the settings brings it back, one that kept them leaves the main view's Install.
 watch(
-  () => yal.status.state,
+  () => yaLine.status.state,
   async (now, before) => {
     const shown = guide.value
     if (!shown || shown.state.shown || now !== 'not-installed') return
     if (before === undefined || before === 'not-installed' || before === 'unknown') return
     await shown.load()
-    shown.decide(yal.status)
+    shown.decide(yaLine.status)
   },
 )
 // The guide run again from the settings takes the window: the settings close.
@@ -88,26 +88,26 @@ onMounted(async () => {
   try {
     made = await createAdapter()
   } catch {
-    yal.unavailable = true
-    yal.loading = false
+    yaLine.unavailable = true
+    yaLine.loading = false
     ui.languageSettled = true
     return
   }
   adapter.value = made
   const madeGuide = guideFor(made)
   guide.value = madeGuide
-  void madeGuide.load().then(() => madeGuide.decide(yal.status))
+  void madeGuide.load().then(() => madeGuide.decide(yaLine.status))
   const language = readSetting(made, 'general.language')
     .then(({ value, error }) => {
       setLocale(resolveLocale(value, systemLanguages()))
-      if (error) yal.failure = error
+      if (error) yaLine.failure = error
     })
     .catch(() => setLocale(resolveLocale(undefined, systemLanguages())))
     .finally(() => {
       ui.languageSettled = true
     })
   flow.attach(made)
-  unsubscribe = await followStatus(made, yal)
+  unsubscribe = await followStatus(made, yaLine)
   await language
 })
 
@@ -127,7 +127,7 @@ window.addEventListener('pagehide', () => unsubscribe?.())
             <span v-bind="activator" data-testid="open-settings-area">
               <v-btn
                 icon
-                :disabled="!adapter || yal.unavailable"
+                :disabled="!adapter || yaLine.unavailable"
                 :aria-label="t('settings.open')"
                 data-testid="open-settings"
                 @click="settingsOpen = true"
@@ -139,18 +139,23 @@ window.addEventListener('pagehide', () => unsubscribe?.())
         </v-tooltip>
       </template>
     </v-app-bar>
-    <SettingsDialog v-if="adapter" v-model="settingsOpen" :adapter="adapter" :status="yal.status" />
+    <SettingsDialog
+      v-if="adapter"
+      v-model="settingsOpen"
+      :adapter="adapter"
+      :status="yaLine.status"
+    />
     <v-main>
       <v-container class="pa-6" style="max-width: 560px">
         <GuideCard
           v-if="adapter && guide?.state.shown"
-          :yal="yal"
+          :ya-line="yaLine"
           :flow="flow"
           :adapter="adapter"
         />
         <StatusCard
           v-else
-          :yal="yal"
+          :ya-line="yaLine"
           :flow="flow.state"
           :settled="ui.languageSettled"
           :waiting="!guideSettled"

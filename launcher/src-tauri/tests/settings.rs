@@ -1,6 +1,6 @@
-//! The settings dialog of the real Launcher window with the real `yal`, in a Bench of each kind:
-//! the places as `yal paths` reports them for the window's root, each measured; and a language
-//! chosen in General written with `yal config set` and shown at once.
+//! The settings dialog of the real Launcher window with the real `ya-line`, in a Bench of each
+//! kind: the places as `ya-line paths` reports them for the window's root, each measured; and a
+//! language chosen in General written with `ya-line config set` and shown at once.
 //!
 //! Needs what `window.rs` needs; see `docs/bench.md`.
 
@@ -13,18 +13,18 @@ use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
     WAIT, attribute_of, click, click_found, content_of, launcher_binary, translated, translations,
-    wait_for, wait_until, yal_binary,
+    wait_for, wait_until, ya_line_binary,
 };
-use yal::records::{Line, parse_line};
+use ya_line::records::{Line, parse_line};
 
-/// The value `yal config get` reports for a setting under `root`.
+/// The value `ya-line config get` reports for a setting under `root`.
 fn setting(bench: &Bench, root: &Path, key: &str) -> String {
     let output = bench
-        .command(yal_binary())
+        .command(ya_line_binary())
         .args(["config", "get", key])
-        .env("YAL_ROOT", root)
+        .env("YA_LINE_ROOT", root)
         .output()
-        .expect("yal config get runs");
+        .expect("ya-line config get runs");
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 output");
     stdout
         .lines()
@@ -34,7 +34,7 @@ fn setting(bench: &Bench, root: &Path, key: &str) -> String {
             }
             _ => None,
         })
-        .unwrap_or_else(|| panic!("no value in the output of yal config get: {stdout}"))
+        .unwrap_or_else(|| panic!("no value in the output of ya-line config get: {stdout}"))
 }
 
 /// Clicks the option of the open list whose text is `text`, as a person would.
@@ -52,14 +52,17 @@ fn choose_option(window: &Window, text: &str) {
 
 fn settings_in(kind: Kind) {
     let bench = Bench::start(&Options::new(kind).only(&[])).expect("a Bench");
-    let yal = yal_binary();
+    let ya_line = ya_line_binary();
     let root = bench.dir().join("root");
     // Something to measure in the data directory; the cache stays empty.
     fs::create_dir_all(root.join("data")).expect("the data directory");
     fs::write(root.join("data/blob"), vec![1u8; 2_000_000]).expect("a file to measure");
     let driver = Driver::start(
         &bench,
-        &[("YAL_BIN", yal.as_os_str()), ("YAL_ROOT", root.as_os_str())],
+        &[
+            ("YA_LINE_BIN", ya_line.as_os_str()),
+            ("YA_LINE_ROOT", root.as_os_str()),
+        ],
     )
     .expect("the WebDriver server");
     let window = driver.open(launcher_binary()).expect("the Launcher window");
@@ -93,7 +96,7 @@ fn settings_in(kind: Kind) {
         .unwrap_or_default();
     assert!(size.contains("MB"), "the data directory's size: {size:?}");
 
-    // Japanese, chosen in General, is written through yal and shown at once.
+    // Japanese, chosen in General, is written through ya-line and shown at once.
     click(&window, "[data-testid=setting-language] .v-field");
     choose_option(
         &window,
@@ -118,11 +121,11 @@ fn settings_in(kind: Kind) {
 }
 
 #[test]
-fn the_settings_show_yals_places_and_change_the_language_in_an_x11_bench() {
+fn the_settings_show_ya_lines_places_and_change_the_language_in_an_x11_bench() {
     settings_in(Kind::X11);
 }
 
 #[test]
-fn the_settings_show_yals_places_and_change_the_language_in_a_sway_bench() {
+fn the_settings_show_ya_lines_places_and_change_the_language_in_a_sway_bench() {
     settings_in(Kind::Sway);
 }

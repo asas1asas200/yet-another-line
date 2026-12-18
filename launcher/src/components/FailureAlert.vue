@@ -32,7 +32,7 @@ const { t } = useI18n()
     <div data-testid="error-message">
       {{
         failure.exitCode === null
-          ? t('error.noYal')
+          ? t('error.noYaLine')
           : t('error.ended', { status: failure.exitCode })
       }}
     </div>
