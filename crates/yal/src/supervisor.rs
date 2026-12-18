@@ -137,6 +137,9 @@ enum Request {
     Popup,
     /// The user clicked one of the Supervisor's Native notifications.
     Notification,
+    /// A record for the session log from a thread of the Supervisor's own, such as what came of a
+    /// folder handed to the Host.
+    Note(Record),
 }
 
 /// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
@@ -344,6 +347,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     })?;
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
     let (requests, incoming) = mpsc::channel();
+    let to_self = requests.clone();
     let from_tray = requests.clone();
     let from_notifications = requests.clone();
     let serving = Arc::new(AtomicUsize::new(0));
@@ -458,6 +462,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         version,
         daily: compatibility::fetch::Daily::new(),
         wine_input: input::wine_variables(&input),
+        browsers: HashSet::new(),
+        requests: to_self,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -842,6 +848,11 @@ struct Supervisor {
     daily: compatibility::fetch::Daily,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
+    /// The processes of Wine's file browser seen in the Session, by id and start time, each looked
+    /// at once ([`Supervisor::follow_browsers`]).
+    browsers: HashSet<(u32, u64)>,
+    /// The way to the Supervisor's own requests, for its threads.
+    requests: Sender<Request>,
 }
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
@@ -1201,6 +1212,9 @@ impl Supervisor {
         }
         let (record, members, windows) = self.status();
         self.publish(&record);
+        if self.stopping.is_none() {
+            self.follow_browsers(&members);
+        }
         let unmapped = windows.is_some_and(|w| w.main == 0);
         let waiting = self.starting.is_some() || !self.showing.is_empty();
         // One look at the compositor's tree a tick, and only when something asks for it.
@@ -1325,6 +1339,7 @@ impl Supervisor {
                     stopping.requesters.push(waiter);
                 }
                 Request::OpenUrl(url, waiter) => self.open_url(&url, &waiter),
+                Request::Note(record) => self.log.write(&record),
                 // The Session is ending: what the tray asked of it is moot, and so is what
                 // arrives.
                 Request::Tray(_) | Request::Popup | Request::Notification => {}
@@ -1364,6 +1379,10 @@ impl Supervisor {
                 self.show_from_tray();
                 Flow::Continue
             }
+            Request::Note(record) => {
+                self.log.write(&record);
+                Flow::Continue
+            }
         }
     }
 
@@ -1392,6 +1411,116 @@ impl Supervisor {
                 let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
             }
         }
+    }
+
+    /// Wine's file browsers that programs of the Session start (ticket 47): each one is looked at
+    /// once, as soon as a look at the Session finds it, and handed on when it shows a folder
+    /// ([`Supervisor::hand_on_folder`]). Wine's desktop, an explorer too, is left alone.
+    fn follow_browsers(&mut self, members: &[procs::Process]) {
+        for member in members {
+            let Some(start) = procs::start_time(member.pid) else {
+                continue;
+            };
+            if self.browsers.contains(&(member.pid, start)) {
+                continue;
+            }
+            // A program that is just starting may not run the explorer yet: it is looked at again.
+            let Some(asked) = procs::cmdline(member.pid).and_then(|c| crate::explorer::read(&c))
+            else {
+                continue;
+            };
+            self.browsers.insert((member.pid, start));
+            if asked != crate::explorer::Asked::Desktop {
+                self.hand_on_folder(member.pid, start, &asked);
+            }
+        }
+        self.browsers
+            .retain(|(pid, start)| procs::start_time(*pid) == Some(*start));
+    }
+
+    /// Hands the folder a file browser of Wine's was started for to the Host, as
+    /// `folders.open_with` says, when it is one of the shared folders and the Host has a way to
+    /// show it: ends the browser, then shows the folder from a thread, since a file manager may
+    /// take a while to start. Otherwise Wine's browser shows it. The session log notes the mode,
+    /// what came of it and why, never a path (ADR 0006).
+    fn hand_on_folder(&mut self, pid: u32, start: u64, asked: &crate::explorer::Asked) {
+        use crate::handoff::{self, FolderMode, Via};
+        let config = Config::load(&self.paths).ok();
+        let mode = config.as_ref().map_or(FolderMode::Native, |c| {
+            FolderMode::from_setting(&c.value(handoff::FOLDERS_SETTING))
+        });
+        let note = event(&self.name, "open-folder").field("mode", mode.name());
+        let kept = |reason: &str| note.clone().field("result", "kept").field("reason", reason);
+        if mode == FolderMode::Wine {
+            self.log.write(&kept("setting"));
+            return;
+        }
+        let prefix = self.environment.prefix();
+        let roots = config
+            .as_ref()
+            .map(|c| handoff::shared_roots(c, &prefix))
+            .unwrap_or_default();
+        let shown = match handoff::shown(&prefix, asked, &roots) {
+            Ok(shown) => shown,
+            Err(why) => {
+                self.log.write(&kept(why.name()));
+                return;
+            }
+        };
+        let launch = crate::childenv::launch_environment();
+        // How the folder will be shown, made sure of before Wine's browser is ended.
+        let command = if mode == FolderMode::Command {
+            let line = config
+                .as_ref()
+                .map(|c| c.value(handoff::FOLDERS_COMMAND_SETTING))
+                .unwrap_or_default();
+            let words = match handoff::command_for(&line, &shown) {
+                Ok(Some(words)) => words,
+                Ok(None) => {
+                    self.log.write(&kept("no-command"));
+                    return;
+                }
+                Err(_) => {
+                    self.log.write(&kept("bad-command"));
+                    return;
+                }
+            };
+            match handoff::program_of(&words[0], &launch) {
+                Some(program) => Some((program, words)),
+                None => {
+                    self.log.write(&kept("no-program"));
+                    return;
+                }
+            }
+        } else {
+            if handoff::opener(&launch).is_none() && !handoff::file_manager_present(None) {
+                self.log.write(&kept("no-file-manager"));
+                return;
+            }
+            None
+        };
+        if !procs::end_if_same(pid, start) {
+            // It ended by itself meanwhile: nothing shows, and nothing is handed on.
+            self.log.write(&kept("ended"));
+            return;
+        }
+        let requests = self.requests.clone();
+        std::thread::spawn(move || {
+            // What failed is named by what yal tried, never by what it said, which may hold a
+            // path.
+            let outcome = match &command {
+                Some((program, words)) => handoff::run_command(program, words)
+                    .map(|()| Via::Command)
+                    .map_err(|_| "command"),
+                None => handoff::show_natively(None, &shown).map_err(|_| "opener"),
+            };
+            let record = match outcome {
+                Ok(Via::FileManager) => note.field("result", "shown").field("via", "file-manager"),
+                Ok(via) => note.field("result", "opened").field("via", via.name()),
+                Err(tried) => note.field("result", "failed").field("reason", tried),
+            };
+            let _ = requests.send(Request::Note(record));
+        });
     }
 
     /// Something arrived: a Popup mapped, or the Unread indicator turned from no to yes. In
