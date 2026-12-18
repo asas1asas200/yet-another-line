@@ -119,19 +119,20 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 |---|---|---|
 | `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
 | `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
-| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, and `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
+| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture, and `Windows.Storage.StorageFolder` and `Windows.Graphics.Imaging.BitmapEncoder`, with which it saves it; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has all three, and the plain build none. The classes
 answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3` it read the file,
-the clip, its duration and the picture, then asked for `BitmapDecoder`, which `ya-line3` serves
-since it was amended (below); what LINE asks after the decoder, and whether it then sends a video
-message, is to be proven with LINE (ticket 59). LINE reads the video through Media Foundation, and
-the classes decode it through Media Foundation's source reader, both through the Host's GStreamer:
-without its libav plugin, LINE sends the video as a file (Doctor's `host/media-decoders`,
-`docs/known-issues.md`). ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed
-runtime only a fetched list names: it does not look into a Wine for the fixes, and an upstream Wine
-that one day answers class 44 would have the fix without ya-line knowing.
+the clip, its duration and the picture, then asked for `BitmapDecoder`, and, given the decoder, for
+`StorageFolder`, most likely to save the picture; `ya-line3` serves both since it was amended
+(below). What LINE asks after the folder, and whether it then sends a video message, is to be proven
+with LINE (ticket 59). LINE reads the video through Media Foundation, and the classes decode it
+through Media Foundation's source reader, both through the Host's GStreamer: without its libav
+plugin, LINE sends the video as a file (Doctor's `host/media-decoders`, `docs/known-issues.md`).
+ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed runtime only a fetched
+list names: it does not look into a Wine for the fixes, and an upstream Wine that one day answers
+class 44 would have the fix without ya-line knowing.
 
 What ya-line says of it:
 
@@ -172,30 +173,36 @@ with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): th
 Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x86_64-windows/` and
 `lib/wine/i386-windows/`); the third, `ya-line3`, which ya-line recommends, carries the same files
 and Wine's `windows.storage.dll` for both architectures. An Environment on an earlier revision moves
-to a later one by an update, and back by a Rollback. `ya-line3` was amended in place on 2026-12-19,
-before it was published, to add the decoder: its `windows.storage.dll` pins changed, and
-`ya-line runtime update` installs again a `ya-line3` installed with the earlier files, as its
-record names them.
+to a later one by an update, and back by a Rollback. `ya-line3` was amended in place twice on
+2026-12-19, before it was published, to add the decoder and then what saves the picture: its
+`windows.storage.dll` pins changed each time, and `ya-line runtime update` installs again a
+`ya-line3` installed with earlier files, as its record names them.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
 the file's name, path, type, content type, attributes and date), and
 `Windows.Media.Editing.MediaClip` (`CreateFromFileAsync`, its durations and trims) and
 `MediaComposition` (its `Clips`, its `Duration`, and `GetThumbnailAsync`), then
-`Windows.Graphics.Imaging.BitmapDecoder` on the picture. The picture is the frame shown at the time
-asked, decoded and converted to RGB by Media Foundation's source reader (through the Host's
-GStreamer, as Wine plays any video), scaled into the size asked keeping its shape, black where it
-does not reach, as a composition shows a clip of another shape, and encoded as JPEG by WIC; it comes
-as a stream with its content type, `image/jpeg`. The decoder decodes an image with WIC
-(`CreateAsync`, its frames, their size, resolution, format and alpha mode) and gives its pixels as
-`GetPixelDataAsync` and `GetSoftwareBitmapAsync` do, also scaled, flipped, turned and cut as a
-`BitmapTransform` asks, as B G R A or R G B A, with a `SoftwareBitmap`'s buffer; the patch serves
-`BitmapTransform` and `SoftwareBitmap` too. What else these classes have answers `E_NOTIMPL` and
-says so in Wine's log (`FIXME`). Wine registers a library's classes when it makes a Prefix or brings
-one up to another Wine, which a change between ya-line's Runtimes does not always do, as Wine
-updates a Prefix only for a `wine.inf` of another time, and a Rollback leaves the registrations of
-the classes the Runtime it goes back to lacks: the `winrt-classes` Provisioning step registers them
-on a Runtime that has them and removes them on another (`docs/provisioning.md`).
+`Windows.Graphics.Imaging.BitmapDecoder` on the picture, then `Windows.Storage.StorageFolder`, most
+likely to save it. The picture is the frame shown at the time asked, decoded and converted to RGB by
+Media Foundation's source reader (through the Host's GStreamer, as Wine plays any video), scaled
+into the size asked keeping its shape, black where it does not reach, as a composition shows a clip
+of another shape, and encoded as JPEG by WIC; it comes as a stream with its content type,
+`image/jpeg`. The decoder decodes an image with WIC (`CreateAsync`, its frames, their size,
+resolution, format and alpha mode) and gives its pixels as `GetPixelDataAsync` and
+`GetSoftwareBitmapAsync` do, also scaled, flipped, turned and cut as a `BitmapTransform` asks, as B
+G R A or R G B A, with a `SoftwareBitmap`'s buffer; the patch serves `BitmapTransform` and
+`SoftwareBitmap` too. What saves the picture is there as well: a folder by its path
+(`GetFolderFromPathAsync`), the files and folders made and found in it, a file opened for reading or
+writing as a stream over the open file, files copied, renamed and deleted, and `BitmapEncoder`,
+which writes pixels set on it, a `SoftwareBitmap` or a decoder's frame (transcoding) as JPEG, PNG or
+another of WIC's formats, through the encoder's `BitmapTransform`, with the JPEG quality an
+application asks in a `BitmapPropertySet`. What else these classes have answers `E_NOTIMPL` and says
+so in Wine's log (`FIXME`). Wine registers a library's classes when it makes a Prefix or brings one
+up to another Wine, which a change between ya-line's Runtimes does not always do, as Wine updates a
+Prefix only for a `wine.inf` of another time, and a Rollback leaves the registrations of the classes
+the Runtime it goes back to lacks: the `winrt-classes` Provisioning step registers them on a Runtime
+that has them and removes them on another (`docs/provisioning.md`).
 
 The `ntdll.so` patch:
 Wine 11.21 does

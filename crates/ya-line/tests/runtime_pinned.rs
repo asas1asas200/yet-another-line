@@ -8,7 +8,9 @@
 //! probe makes LINE's calls in LINE's order on a small H.264 video, as a 64-bit and as a 32-bit
 //! program, and gets the file, the clip, its duration and the picture of the size asked, then reads
 //! the picture with the decoder LINE asks for next: its pixels as they are, scaled and turned, and
-//! as a bitmap, from the picture's stream and from a stream of another library's.
+//! as a bitmap, from the picture's stream and from a stream of another library's; then saves it, as
+//! LINE asks after the decoder, as a JPEG and a PNG in a folder of its own through the folder, file
+//! and encoder classes, and reads both back.
 //!
 //! Needs the archive in the test-asset directory (`scripts/fetch-test-assets` puts it there), and
 //! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, Twemoji Mozilla among
@@ -478,6 +480,60 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
         assert!(green(colour_of(bitmap, "centre")), "{output}");
         assert!(
             line_of(&output, "foreign-stream").contains("hr=0x00000000 status=1 size=500x280"),
+            "{output}"
+        );
+
+        // The picture saved, as LINE asks after the decoder: a folder made in the temporary one, the
+        // JPEG the decoder's picture transcodes to and a PNG of half its size from its pixels, each
+        // read back with its content type, its size and its green centre; a copy, renamed; and the
+        // folder deleted, after which it is not found.
+        for statics in ["storage-folder-statics", "bitmap-encoder-statics"] {
+            assert!(
+                line_of(&output, statics).contains("hr=0x00000000"),
+                "{output}"
+            );
+        }
+        for (step, rest) in [
+            ("get-folder", ""),
+            ("create-folder", " name=videoprobe"),
+            ("jpeg-file", " name=picture.jpg"),
+            ("jpeg-open", " can-read=1 can-write=1"),
+            ("transcode", ""),
+            ("png-file", " name=picture.png"),
+            ("png-open", " can-read=1 can-write=1"),
+            ("create-encoder", " set-pixel-data-hr=0x00000000"),
+            ("saved-jpeg", " name=picture.jpg"),
+            ("saved-png", " name=picture.png"),
+            ("copy", " name=copy.jpg"),
+            ("rename", " name=renamed.jpg"),
+            ("delete", ""),
+        ] {
+            assert!(
+                line_of(&output, step).contains(&format!("hr=0x00000000 status=1{rest}")),
+                "{step}: {output}"
+            );
+        }
+        for flush in ["jpeg-flush", "png-flush"] {
+            let line = line_of(&output, flush);
+            assert!(
+                line.contains("hr=0x00000000 status=1") && number_of(line, "bytes") > 0,
+                "{output}"
+            );
+        }
+        let jpeg = line_of(&output, "read-jpeg");
+        assert!(
+            jpeg.contains("content-type=image/jpeg decode-hr=0x00000000 size=500x280 alpha=2"),
+            "{output}"
+        );
+        assert!(green(colour_of(jpeg, "centre")), "{output}");
+        let png = line_of(&output, "read-png");
+        assert!(
+            png.contains("content-type=image/png decode-hr=0x00000000 size=250x140 alpha=1"),
+            "{output}"
+        );
+        assert!(green(colour_of(png, "centre")), "{output}");
+        assert!(
+            line_of(&output, "gone").contains("hr=0x80070002"),
             "{output}"
         );
         assert!(output.contains("\ndone\n"), "{output}");
