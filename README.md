@@ -1,19 +1,102 @@
+<div align="center">
+
+<img src="launcher/src-tauri/icons/128x128.png" width="96" height="96" alt="">
+
 # ya-line
+
+**Install and run the official LINE for Windows on Linux, through Wine, at home on your desktop.**
+
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![Platform: Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#what-you-need)
+[![Display: X11, or Wayland through XWayland](https://img.shields.io/badge/display-X11%20%7C%20Wayland%20%28XWayland%29-informational)](#desktops)
+
+**English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+
+</div>
+
+<p align="center">
+  <img src="docs/images/guide-welcome.png" width="32%" alt="The installation guide's first page: the first-run notice, the terms of use, the window's language and I understand">
+  <img src="docs/images/guide-computer.png" width="32%" alt="The installation guide's Your computer page: ready to install LINE, and a missing video decoder with the command that installs it">
+  <img src="docs/images/main-running.png" width="32%" alt="The Launcher window's main view: LINE running, with unread messages, its version, its compatibility and the Runtime, and Show and Stop">
+</p>
 
 ya-line (yet-another-line) installs the official LINE for Windows on a Linux desktop and runs it
 through Wine, so that it behaves like the desktop's own applications: its icon in the tray, its
 notifications on the desktop, its links and files opened by your own programs. It comes as one
 AppImage, whose window, the Launcher window, installs, starts, stops and sets up LINE.
 
-> **Unofficial.** ya-line is an unofficial launcher, not affiliated with LY Corporation, which
-> publishes LINE. It downloads LINE's official installer from LINE's servers and installs it on
-> this computer. LY Corporation does not support running LINE this way. Installing LINE means you
-> accept LY Corporation's terms of use.
+> [!IMPORTANT]
+> ya-line is an unofficial launcher, not affiliated with LY Corporation, which publishes LINE. It
+> downloads LINE's official installer from LINE's servers and installs it on this computer. LY
+> Corporation does not support running LINE this way. Installing LINE means you accept LY
+> Corporation's terms of use.
+>
+> ya-line shows these four sentences before it installs anything ([docs/notice.md](docs/notice.md)).
+> It ships no file of LINE's and changes none; LINE is a trademark of its owner.
 
-ya-line shows these four sentences before it installs anything ([docs/notice.md](docs/notice.md)).
-It ships no file of LINE's and changes none; LINE is a trademark of its owner.
+## Features
+
+- **One AppImage**, in two variants: the plain one downloads the Runtime as it installs, the full
+  one carries it, for a slow or metered connection.
+- **A guided install.** The installation guide, in English, Traditional Chinese or Japanese, asks
+  three things, and Next alone installs the rest: the Runtime, the fonts LINE needs, LINE's official
+  installer from LINE's servers, then LINE.
+- **Its icon in your tray**, in the panel's own tray, or, through ya-line's Tray bridge, in a panel
+  that shows only StatusNotifierItems, such as waybar.
+- **Desktop notifications**, if you choose them, in place of LINE's own popups or beside them. They
+  say only that something arrived, never who sent it or what it says.
+- **Your desktop's applications open what LINE opens:** a web link in your browser, a file you
+  received in the application for its type, "Open folder" in your file manager. LINE's Downloads,
+  Documents and other personal folders are your own.
+- **Calls**, on the Runtime ya-line recommends, which carries the fix they need.
+- **Emoji in colour**, on the recommended Runtime, with Twemoji Mozilla downloaded from the Display
+  settings.
+- **Chinese, Japanese and Korean input** with fcitx5, or ibus with its XIM server, without setting
+  anything; a font for Chinese, Japanese, Korean or Thai is downloaded when your computer has none.
+- **A Runtime it manages.** ya-line runs LINE on its own build of Wine, so that a distribution's
+  Wine update cannot break LINE overnight. It moves to a newer one only when you agree, and going
+  back needs no download.
+- **Doctor and the Diagnostic report.** Doctor checks your computer before anything is installed
+  and gives the command that installs what is missing. The Diagnostic report holds what a bug
+  report needs, without your home folder's path, your user name or your computer's name, and
+  ya-line sends it nowhere.
+
+<p align="center">
+  <img src="docs/images/settings-general.png" width="48%" alt="The settings, General: the Compatibility list, the Tray bridge, the Compositor rules and the shadow frames">
+  <img src="docs/images/settings-display.png" width="48%" alt="The settings, Display: the scale, and the font that shows each language, emoji in one colour and emoji in colour">
+</p>
+
+## Quick start
+
+1. **Download** `ya-line-VERSION-x86_64.AppImage`. It is published on the project's release page;
+   until the first release, build it with `scripts/build-appimage`
+   ([CONTRIBUTING.md](CONTRIBUTING.md)). On a slow or metered connection, take
+   `ya-line-VERSION-full-x86_64.AppImage` instead, which carries the Runtime.
+2. **Make it executable:**
+
+   ```bash
+   chmod +x ya-line-VERSION-x86_64.AppImage
+   ```
+
+3. **Run it:**
+
+   ```bash
+   ./ya-line-VERSION-x86_64.AppImage
+   ```
+
+The Launcher window opens on the installation guide, in English, Traditional Chinese or Japanese.
+Its pages show what ya-line found and ask only three things: that you accept the notice above, which
+of your folders LINE sees, and whether LINE starts when you log in. Next alone gives a working
+installation: the Runtime, the fonts LINE needs, LINE's installer from LINE's servers, then LINE
+itself, with each step's progress. A step that fails says why, and Try again goes on from there.
+When it is done, Start LINE and log in as on Windows.
+
+<details>
+<summary>
 
 ## What you need
+
+</summary>
 
 - A 64-bit x86 computer and a distribution with glibc 2.35 or newer, such as Ubuntu 22.04 or
   Fedora 36 and later.
@@ -30,49 +113,23 @@ It ships no file of LINE's and changes none; LINE is a trademark of its owner.
   (about 255 MB), which LINE fetches by itself.
 
 Before it installs anything, ya-line's Doctor checks the computer and says what is missing, with
-the command that installs it on your distribution: on the "Your computer" page of the installation,
-or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every check).
+the command that installs it on your distribution: on the "Your computer" page of the installation
+guide, or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every check).
 
-## Download and first run
+</details>
 
-ya-line comes as an AppImage for x86_64 in two variants, the same but for the Runtime:
+<details>
+<summary>
 
-- `ya-line-VERSION-x86_64.AppImage` downloads the Runtime the first time it installs;
-- `ya-line-VERSION-full-x86_64.AppImage` carries it, for a slow or metered connection.
+## Using it day to day
 
-They are published on the project's release page; until the first release, build them with
-`scripts/build-appimage` ([CONTRIBUTING.md](CONTRIBUTING.md)). Make the file executable and start
-it:
-
-```bash
-chmod +x ya-line-VERSION-x86_64.AppImage
-./ya-line-VERSION-x86_64.AppImage
-```
-
-The Launcher window opens on the installation guide, in English, Traditional Chinese or Japanese.
-Its pages show what ya-line found and ask only three things: that you accept the notice above, which
-of your folders LINE sees, and whether LINE starts when you log in. Next alone gives a working
-installation: the Runtime, the fonts LINE needs, LINE's installer from LINE's servers, then LINE
-itself, with each step's progress. A step that fails says why, and Try again goes on from there.
-When it is done, Start LINE and log in as on Windows.
-
-Every command of ya-line also runs through the AppImage; below, `ya-line COMMAND` stands for
-`./ya-line-VERSION-x86_64.AppImage COMMAND`. The same installation, with the same defaults, from a
-shell:
-
-```bash
-./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # accepts the notice and installs
-./ya-line-VERSION-x86_64.AppImage start
-./ya-line-VERSION-x86_64.AppImage --help                    # every command
-```
-
-## Daily use
+</summary>
 
 - **Start** LINE from its entry in the application menu, with Start in the Launcher window, or with
   `ya-line start`. Closing LINE's window hides it in the tray, as on Windows; LINE goes on running.
-- **Show** it again from its tray icon, its menu entry, Show in the Launcher window or `ya-line
-  show`. **Stop** it with Stop in the Launcher window or `ya-line stop`. Closing the Launcher window
-  stops nothing.
+- **Show** it again from its tray icon, its menu entry, Show in the Launcher window or
+  `ya-line show`. **Stop** it with Stop in the Launcher window or `ya-line stop`. Closing the
+  Launcher window stops nothing.
 - **The tray.** Where the desktop's panel has a tray, LINE's icon docks there. Where the panel shows
   only StatusNotifierItems, as waybar does, ya-line's Tray bridge shows the icon there, with Show
   LINE, Open ya-line and Quit LINE in its menu, and asks for attention while LINE has unread
@@ -88,9 +145,10 @@ shell:
   Files settings stop sharing one, or share another folder as a drive. They keep LINE's dialogs
   tidy; they are no security boundary.
 - **Settings**: the gear of the Launcher window. General holds the window's language, start on
-  login, and how ya-line treats LINE's tray icon and windows; Input, Display and Files the input
-  method, the scale, the fonts and the Shared folders; Runtime the Runtime and its updates;
-  Maintenance the repairs and the Diagnostic report ([docs/launcher.md](docs/launcher.md)).
+  login, and how ya-line treats LINE's tray icon and windows; Notifications how new messages
+  announce themselves; Input, Display and Files the input method, the scale, the fonts and the
+  Shared folders; Runtime the Runtime and its updates; Maintenance the repairs and the Diagnostic
+  report; About the versions and the licences ([docs/launcher.md](docs/launcher.md)).
 - **Updates.** LINE updates itself, as on Windows. ya-line keeps a Compatibility list of the LINE
   versions known to work, which it fetches from the project once a day unless General says
   otherwise, with a request that identifies nobody; it warns when your LINE is known not to work,
@@ -98,7 +156,49 @@ shell:
   size, and can go back to the one before without a download. A newer ya-line is announced with its
   download page; ya-line never updates itself.
 
+</details>
+
+<details>
+<summary>
+
+## The command line
+
+</summary>
+
+Every command of ya-line also runs through the AppImage; below, `ya-line COMMAND` stands for
+`./ya-line-VERSION-x86_64.AppImage COMMAND`. The same installation as the guide's, with the same
+defaults, from a shell:
+
+```bash
+./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # accepts the notice and installs
+./ya-line-VERSION-x86_64.AppImage start
+./ya-line-VERSION-x86_64.AppImage --help                    # every command
+```
+
+Some of the others:
+
+```bash
+ya-line show                       # shows LINE's window
+ya-line stop                       # ends LINE
+ya-line status                     # the state of LINE and of what ya-line installed
+ya-line doctor                     # checks the computer, the installation and LINE
+ya-line config get                 # every setting; config set KEY VALUE changes one
+ya-line runtime use recommended    # selects the Runtime ya-line recommends
+ya-line fonts download twemoji     # the font for emoji in colour
+ya-line report > ya-line-report.txt
+ya-line reset repair               # applies ya-line's setup again
+```
+
+What each command prints is in [docs/records.md](docs/records.md).
+
+</details>
+
+<details>
+<summary>
+
 ## Desktops
+
+</summary>
 
 ya-line runs LINE on X11, and on Wayland through XWayland. What ya-line's tests proved on each
 desktop's own Bench, with ya-line's Stand-in, its own test program, in LINE's place
@@ -127,26 +227,31 @@ desktop's own Bench, with ya-line's Stand-in, its own test program, in LINE's pl
   focus**: what you type goes on reaching your window while LINE's popups come.
 - With LINE itself, i3 and sway were checked by hand; GNOME, KDE Plasma and Xfce were not yet.
 
-## Known issues
+</details>
+
+<details>
+<summary>
+
+## Known issues and reporting a problem
+
+</summary>
 
 What does not work as on Windows, and what you can do about each, is in
 [docs/known-issues.md](docs/known-issues.md). The ones you are most likely to meet:
 
 - [Calls need ya-line's recommended Runtime](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine):
   on another Wine they do not start, and emoji show in one colour.
-- [Video messages need GStreamer's libav plugin](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file),
-  and on a Runtime other than the recommended one a video you send goes as a file.
+- [Video messages need GStreamer's libav plugin](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file)
+  to play, and a video sent from the computer may go as a file.
 - [On sway and i3, keep the Compositor rules on](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3):
   without them LINE's main window goes full screen and hides its other windows.
 - [No tray icon on GNOME without an AppIndicator extension](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension).
 - [A black frame around LINE's menus on X11 without a compositor](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor).
-- [Stopping LINE in a call leaves the other side connected](docs/known-issues.md#stopping-the-application-in-a-call-leaves-the-other-side-connected),
-  and [a call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
+- [A call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
   until LINE starts again.
-- [LINE's menus may not show with desktop notifications alone](docs/known-issues.md#lines-menus-may-not-show-with-desktop-notifications-alone).
 - [Mail links do not open](docs/known-issues.md#mail-links-the-application-opens).
 
-## Reporting a problem
+When something goes wrong:
 
 1. See what Doctor says: the "Your computer" page, or `ya-line doctor`. A failed check says what to
    do. Every error ya-line reports carries a code, which
@@ -162,7 +267,14 @@ What does not work as on Windows, and what you can do about each, is in
    LINE's windows or messages is in it ([docs/report.md](docs/report.md)). ya-line sends it nowhere:
    read it, then paste it into your report with what you did, what you expected and what happened.
 
+</details>
+
+<details>
+<summary>
+
 ## Removing ya-line
+
+</summary>
 
 Wipe, in the Maintenance settings, removes everything ya-line put on the computer: LINE and its
 data on this computer, your login among them, the Runtimes, the fonts ya-line downloaded, its logs,
@@ -176,6 +288,13 @@ stopped first if it runs:
 
 Then delete the AppImage.
 
+</details>
+
+## Documentation
+
+- [The documentation](docs/README.md): every document, for users and for contributors.
+- [Changes](CHANGELOG.md), and [how to report a security problem](SECURITY.md).
+
 ## Contributing
 
 How to build ya-line, run its checks and add to it: [CONTRIBUTING.md](CONTRIBUTING.md). The design
@@ -183,7 +302,7 @@ lives in [CONTEXT.md](CONTEXT.md), the project's vocabulary, [docs/adr/](docs/ad
 [docs/research/](docs/research/), sourced background on Wine and desktop integration, and
 `.scratch/v1/`, the v1 spec and its tickets.
 
-## License
+## Licence
 
 MIT, in [LICENSE](LICENSE). The AppImage carries other components under their own licences, which
 its About settings list.

@@ -1,0 +1,219 @@
+<div align="center">
+
+<img src="launcher/src-tauri/icons/128x128.png" width="96" height="96" alt="">
+
+# ya-line
+
+**透過 Wine，在 Linux 上安裝並執行官方的 Windows 版 LINE，用起來就像桌面原生的應用程式。**
+
+[![授權：MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![平台：Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#系統需求)
+[![顯示：X11，或透過 XWayland 的 Wayland](https://img.shields.io/badge/display-X11%20%7C%20Wayland%20%28XWayland%29-informational)](#桌面環境)
+
+[English](README.md) · **繁體中文** · [日本語](README.ja.md)
+
+</div>
+
+<p align="center">
+  <img src="docs/images/guide-welcome-zh-TW.png" width="32%" alt="安裝導覽的第一頁：使用前的說明、服務條款、視窗語言，以及「我了解」按鈕">
+  <img src="docs/images/guide-computer-zh-TW.png" width="32%" alt="安裝導覽的「您的電腦」頁面：可以安裝 LINE 了，並列出缺少的影片解碼器與安裝它的指令">
+  <img src="docs/images/main-running-zh-TW.png" width="32%" alt="ya-line 視窗的主畫面：LINE 執行中，顯示未讀訊息、版本、相容性與執行環境，以及「顯示」與「停止」按鈕">
+</p>
+
+ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 LINE，並透過 Wine 執行，讓它用起來像桌面原生的應用程式：圖示在系統匣裡，通知出現在桌面上，連結與檔案由您自己的程式開啟。整個 ya-line 就是一個 AppImage 檔案，由它的視窗（ya-line 視窗）安裝、啟動、停止與設定 LINE。
+
+> [!IMPORTANT]
+> ya-line 是非官方的啟動器，與發行 LINE 的 LY Corporation 沒有關係。它會從 LINE 的伺服器下載 LINE 的官方安裝程式，並安裝在這台電腦上。LY Corporation 不支援以這種方式使用 LINE。安裝 LINE 即表示您同意 LY Corporation 的服務條款。
+>
+> ya-line 在安裝任何東西之前，都會先顯示這四句話（[docs/notice.md](docs/notice.md)）。它不隨附 LINE 的任何檔案，也不修改 LINE 的任何檔案；LINE 是其所有者的商標。
+
+## 功能
+
+- **單一 AppImage**，分為兩種：一般版在安裝時下載執行環境；完整版內含執行環境，適合網路較慢或按流量計費的連線。
+- **安裝導覽**：以英文、繁體中文或日文顯示，只問三件事，其餘只要一路按「下一步」就會裝好：執行環境、LINE 需要的字型、從 LINE 伺服器下載的官方安裝程式，最後是 LINE 本身。
+- **圖示在系統匣裡**：放在面板本身的系統匣；面板只支援 StatusNotifierItem 時（例如 waybar），則透過 ya-line 的系統匣橋接顯示。
+- **桌面通知**：可以選擇用桌面通知取代 LINE 自己的彈出視窗，或兩者並用。桌面通知只說有新內容送達，不會顯示是誰傳來的或內容是什麼。
+- **LINE 要開啟的東西，交給您桌面上的應用程式**：網頁連結在您的瀏覽器開啟，收到的檔案以該類型的應用程式開啟，資料夾在您的檔案管理員開啟。LINE 的「下載」「文件」等個人資料夾就是您自己的資料夾。
+- **通話**：在 ya-line 建議的執行環境上可以通話，它帶有通話所需的修正。
+- **彩色表情符號**：在建議的執行環境上，從「顯示」設定下載 Twemoji Mozilla 後即可顯示。
+- **中文、日文、韓文輸入**：使用 fcitx5，或啟用 XIM 伺服器的 ibus，不必另外設定；電腦缺少中文、日文、韓文或泰文字型時會自動下載。
+- **自行管理的執行環境**：ya-line 用自己的 Wine 組建執行 LINE，發行版的 Wine 更新不會一夜之間讓 LINE 無法使用。只有在您同意時才會換成較新的執行環境，退回前一個也不必重新下載。
+- **Doctor 與診斷報告**：Doctor 會在安裝任何東西之前檢查您的電腦，並提供安裝缺少項目的指令。診斷報告包含回報問題需要的資訊，但不含您的家目錄路徑、使用者名稱與電腦名稱，而且 ya-line 不會把它傳送到任何地方。
+
+<p align="center">
+  <img src="docs/images/settings-general.png" width="48%" alt="設定的「一般」分頁（英文介面）：相容性清單、系統匣橋接、合成器規則與陰影框">
+  <img src="docs/images/settings-display.png" width="48%" alt="設定的「顯示」分頁（英文介面）：縮放比例，以及顯示各語言、單色表情符號與彩色表情符號的字型">
+  <br>
+  <sub>設定視窗，以英文介面為例。</sub>
+</p>
+
+## 快速開始
+
+1. **下載** `ya-line-VERSION-x86_64.AppImage`。它會發布在專案的發行頁面上；在第一個版本發布之前，請用 `scripts/build-appimage` 自行建置（[CONTRIBUTING.md](CONTRIBUTING.md)）。網路較慢或按流量計費時，請改用內含執行環境的 `ya-line-VERSION-full-x86_64.AppImage`。
+2. **加上執行權限：**
+
+   ```bash
+   chmod +x ya-line-VERSION-x86_64.AppImage
+   ```
+
+3. **執行：**
+
+   ```bash
+   ./ya-line-VERSION-x86_64.AppImage
+   ```
+
+ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或日文。各頁會顯示 ya-line 找到的情況，而且只問三件事：您是否接受上面那段說明、LINE 可以看到您的哪些資料夾，以及登入時是否啟動 LINE。只要一路按「下一步」，就能完成可用的安裝：執行環境、LINE 需要的字型、從 LINE 伺服器下載的安裝程式，最後是 LINE 本身，每個步驟都會顯示進度。某個步驟失敗時會說明原因，按「重試」就會從那裡繼續。完成後按「啟動 LINE」，再像在 Windows 上一樣登入即可。
+
+<details>
+<summary>
+
+## 系統需求
+
+</summary>
+
+- 64 位元 x86 電腦，以及 glibc 2.35 或更新版本的發行版，例如 Ubuntu 22.04 或 Fedora 36 以後的版本。
+- X11 的桌面工作階段，或有 XWayland 的 Wayland 工作階段：請見[桌面環境](#桌面環境)。
+- 一般桌面安裝都有的東西：AppImage 用來掛載自己的 FUSE、Wine 需要的 X11、FreeType 與 GnuTLS 函式庫、工作階段匯流排（session bus），以及開啟連結用的 `xdg-open`。
+- LINE 的部分功能還需要：顯示圖示的系統匣；顯示桌面通知的通知服務；通話用的聲音伺服器；輸入中文、日文或韓文用的 fcitx5，或啟用 XIM 伺服器的 ibus；以及播放影片訊息用的 GStreamer libav 外掛（Debian 與 Ubuntu 為 `gstreamer1.0-libav`，Arch Linux 為 `gst-libav`）。
+- 下載需要的磁碟空間與網路連線：執行環境，也就是 ya-line 用來執行 LINE 的 Wine 組建（約 98 MB，完整版 AppImage 已內含）；LINE 的安裝程式（約 78 MB）；您的電腦缺少字型的 LINE 語言所需的字型；以及 LINE 自行下載的通話與媒體外掛（約 255 MB）。
+
+在安裝任何東西之前，ya-line 的 Doctor 會檢查電腦，說明缺少什麼，並提供在您的發行版上安裝它的指令：就在安裝導覽的「您的電腦」頁面，或執行 `ya-line doctor`（[docs/doctor.md](docs/doctor.md) 列出所有檢查項目）。
+
+</details>
+
+<details>
+<summary>
+
+## 日常使用
+
+</summary>
+
+- **啟動** LINE：從應用程式選單中的項目、ya-line 視窗中的「啟動」，或 `ya-line start`。關閉 LINE 的視窗會把它隱藏到系統匣，和在 Windows 上一樣；LINE 會繼續執行。
+- **顯示**：從系統匣圖示、選單項目、ya-line 視窗中的「顯示」或 `ya-line show` 再次叫出 LINE。**停止**：用 ya-line 視窗中的「停止」或 `ya-line stop`。關閉 ya-line 視窗不會停止任何東西。
+- **系統匣**：桌面的面板有系統匣時，LINE 的圖示就放在那裡。面板只顯示 StatusNotifierItem 時（像 waybar），由 ya-line 的系統匣橋接在那裡顯示圖示，選單中有「顯示 LINE」「開啟 ya-line」「結束 LINE」，LINE 有未讀訊息時也會提示。
+- **通知**預設是 LINE 自己的彈出視窗。在「通知」設定中可以改用桌面通知，或兩者並用。桌面通知只說有新內容送達，不會說是誰或是什麼，點一下就會顯示 LINE。
+- **連結、檔案與資料夾**都在您的桌面上開啟：網頁連結在瀏覽器開啟；LINE 開啟的檔案，例如收到的文件或影片，以該類型的應用程式開啟；LINE 要開啟資料夾時，則在您的檔案管理員開啟。
+- **共用資料夾**：LINE 的「桌面」「文件」「下載」「圖片」「影片」就是您自己的資料夾，所以 LINE 存到它的「下載」的檔案就在您的「下載」裡，您也可以從自己的資料夾附加檔案。「檔案」設定可以停止共用其中一個，或把另一個資料夾以磁碟機的形式共用。它們讓 LINE 的對話框保持整齊，但並非安全防護。
+- **設定**：ya-line 視窗右上角的齒輪。「一般」包含視窗的語言、登入時啟動，以及 ya-line 如何處理 LINE 的系統匣圖示與視窗；「通知」是新訊息的提示方式；「輸入」「顯示」「檔案」是輸入法、縮放比例、字型與共用資料夾；「執行環境」是執行環境與它的更新；「維護」是修復與診斷報告；「關於」是版本與授權（[docs/launcher.md](docs/launcher.md)）。
+- **更新**：LINE 會自行更新，和在 Windows 上一樣。ya-line 保有一份相容性清單，記錄已知可以運作的 LINE 版本，除非在「一般」中關閉，每天會向專案取得一次，請求中不含任何可辨識身分的資訊；您的 LINE 已知無法運作時，它會提出警告並說明該怎麼做。有建議的新執行環境時，「執行環境」設定會連同大小一起提供更新，也可以不必下載就退回前一個。有新版 ya-line 時會附上下載頁面通知您；ya-line 從不自行更新。
+
+</details>
+
+<details>
+<summary>
+
+## 命令列
+
+</summary>
+
+ya-line 的每個指令也都能透過 AppImage 執行；以下的 `ya-line COMMAND` 代表 `./ya-line-VERSION-x86_64.AppImage COMMAND`。在終端機中進行和安裝導覽相同、預設值也相同的安裝：
+
+```bash
+./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # 接受說明並安裝
+./ya-line-VERSION-x86_64.AppImage start
+./ya-line-VERSION-x86_64.AppImage --help                    # 所有指令
+```
+
+其他幾個常用指令：
+
+```bash
+ya-line show                       # 顯示 LINE 的視窗
+ya-line stop                       # 結束 LINE
+ya-line status                     # LINE 與 ya-line 安裝內容的狀態
+ya-line doctor                     # 檢查電腦、安裝內容與 LINE
+ya-line config get                 # 所有設定；config set KEY VALUE 可以變更其中一項
+ya-line runtime use recommended    # 選擇 ya-line 建議的執行環境
+ya-line fonts download twemoji     # 下載彩色表情符號的字型
+ya-line report > ya-line-report.txt
+ya-line reset repair               # 重新套用 ya-line 的設定
+```
+
+每個指令輸出的內容記載於 [docs/records.md](docs/records.md)。
+
+</details>
+
+<details>
+<summary>
+
+## 桌面環境
+
+</summary>
+
+ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下表是 ya-line 的測試在各桌面環境自己的 Bench（測試用的獨立桌面工作階段）上，用 ya-line 自己的測試程式 Stand-in 代替 LINE 所驗證的結果（版本、測試與日期請見 [docs/desktops.md](docs/desktops.md)）：
+
+<!-- BEGIN desktops: scripts/desktop-table makes this table from docs/desktops.md -->
+
+| 桌面環境 | 工作階段 | 系統匣 | 桌面通知 | 隱藏陰影框 | 彈出視窗不搶焦點 |
+|---|---|---|---|---|---|
+| i3 4.23 (X11) | 已驗證 | 原生系統匣或經 ya-line 橋接 | 已驗證 | 已驗證 | 已驗證 |
+| sway 1.9 | 已驗證 | 原生系統匣或經 ya-line 橋接 | 已驗證 | 已驗證 | 已驗證 |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | 已驗證 | 原生系統匣 | 已驗證 | 已驗證 | 已驗證 |
+| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | 尚未驗證 | 無 | 尚未驗證 | 尚未驗證 | 尚未驗證 |
+| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | 已驗證 | 原生系統匣 | 已驗證 | 已驗證 | 已驗證 |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | 已驗證 | 原生系統匣 | 已驗證 | 已驗證 | 已驗證 |
+| Hyprland | 尚未驗證 | 尚未驗證 | 尚未驗證 | 尚未驗證 | 尚未驗證 |
+
+<!-- END desktops -->
+
+- **已驗證**：測試在該桌面環境通過；**尚未驗證**：還沒在該桌面環境測試。
+- **工作階段**：ya-line 能啟動、顯示與停止 LINE。**系統匣**：「原生系統匣」表示圖示放在桌面自己的系統匣；「經 ya-line 橋接」表示透過 ya-line 的系統匣橋接，顯示在 StatusNotifierItem 主機上；「無」表示完全沒有系統匣，要從選單項目或 ya-line 視窗叫出 LINE。**桌面通知**：能以桌面通知提示新訊息。**隱藏陰影框**：LINE 畫在視窗四周、會擋住下方視窗點擊的陰影框會被隱藏。**彈出視窗不搶焦點**：LINE 的彈出視窗出現時，您輸入的文字仍會送到您的視窗。
+- 搭配真正的 LINE，i3 與 sway 已經人工檢查過；GNOME、KDE Plasma 與 Xfce 還沒有。
+
+</details>
+
+<details>
+<summary>
+
+## 已知問題與回報問題
+
+</summary>
+
+哪些地方和在 Windows 上不一樣，以及各自的因應方式，都記載在 [docs/known-issues.md](docs/known-issues.md)。最可能遇到的有：
+
+- [通話需要 ya-line 建議的執行環境](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine)：在其他 Wine 上無法開始通話，表情符號也只有單色。
+- [影片訊息需要 GStreamer 的 libav 外掛](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-a-video-sent-from-the-computer-may-go-as-a-file)才能播放，而從電腦傳送的影片可能會以檔案的形式送出。
+- [在 sway 與 i3 上，請讓合成器規則保持開啟](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3)：關閉時，LINE 的主視窗會進入全螢幕，蓋住它的其他視窗。
+- [在 GNOME 上，沒有 AppIndicator 擴充功能就沒有系統匣圖示](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension)。
+- [在沒有合成器的 X11 上，LINE 的選單周圍會有黑框](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor)。
+- [已結束的通話可能仍被當作進行中](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)，直到 LINE 重新啟動。
+- [郵件連結不會開啟](docs/known-issues.md#mail-links-the-application-opens)。
+
+遇到問題時：
+
+1. 先看 Doctor 怎麼說：「您的電腦」頁面，或 `ya-line doctor`。未通過的檢查會說明該怎麼做。ya-line 回報的每個錯誤都有代碼，[docs/error-codes.md](docs/error-codes.md) 說明每個代碼與處理方式；這一頁是 ya-line 從它的代碼清單產生的（`ya-line codes --markdown`）。
+2. 有東西壞掉時，「維護」設定中的「修復」會重新套用 ya-line 的設定，「重新安裝」會放回 LINE 的程式檔案，並保留您的登入（[docs/reset.md](docs/reset.md)）。
+3. 要回報問題，請產生診斷報告：在「維護」設定中按「產生報告」，再按「複製」或「儲存…」，或執行 `ya-line report > ya-line-report.txt`。報告包含 ya-line、執行環境與 LINE 的版本，您的發行版、桌面、輸入法、縮放比例與顯示卡驅動程式，Doctor 的檢查結果、設定，以及 ya-line 記錄檔的最後幾行。您的家目錄路徑、使用者名稱與電腦名稱會換成 `<home>`、`<user>` 與 `<host>`，報告中也沒有任何 LINE 視窗或訊息的內容（[docs/report.md](docs/report.md)）。ya-line 不會把它傳送到任何地方：請先讀過一遍，再貼到您的問題回報中，並寫下您做了什麼、預期的結果，以及實際發生的狀況。
+
+</details>
+
+<details>
+<summary>
+
+## 移除 ya-line
+
+</summary>
+
+「維護」設定中的「清除」會移除 ya-line 放在電腦上的所有東西：LINE 與它在這台電腦上的資料（包括您的登入）、執行環境、ya-line 下載的字型、它的記錄檔，以及 LINE 的選單項目與登入時啟動。勾選「也移除我的設定」，就連設定也一併移除。LINE 存到共用資料夾裡的東西會保留，例如您的「下載」。在終端機中執行時，若 LINE 正在執行，會先停止它：
+
+```bash
+./ya-line-VERSION-x86_64.AppImage reset wipe --settings --stop
+```
+
+最後刪除 AppImage 檔案即可。
+
+</details>
+
+## 文件
+
+- [說明文件](docs/README.md)：所有文件的索引，分為使用者與貢獻者兩部分。
+- [變更記錄](CHANGELOG.md)，以及[如何回報安全性問題](SECURITY.md)。
+
+這份 README 以外的文件都以英文撰寫。
+
+## 參與貢獻
+
+如何建置 ya-line、執行檢查與參與開發，請見 [CONTRIBUTING.md](CONTRIBUTING.md)。設計記錄在 [CONTEXT.md](CONTEXT.md)（專案用語）、[docs/adr/](docs/adr/)（設計決策）、[docs/research/](docs/research/)（Wine 與桌面整合的背景研究，附出處），以及 `.scratch/v1/`（v1 規格與工作項目）。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。AppImage 內附的其他元件各自採用自己的授權，列在 ya-line 的「關於」設定中。
