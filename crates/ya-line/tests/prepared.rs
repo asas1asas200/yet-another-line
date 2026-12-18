@@ -1,0 +1,338 @@
+//! The prepared Environment (`docs/checks.md`, `tests/common/prepared.rs`), which the tests that
+//! need the Stand-in installed start from, against an Environment installed from nothing, in each
+//! Bench kind the whole check uses, one pair each:
+//!
+//! - A copy of the template, made ready by `ya-line provision` in a Bench of the template's kind,
+//!   is one installed there: its Provisioning installs nothing again, neither the Prefix nor the
+//!   application; a further `ya-line provision` finds every step satisfied in both and keeps both
+//!   stamps fresh; `ya-line status` and `ya-line doctor` say the same of both, but for what is each
+//!   Bench's own, the Environment's paths and the X display; both hold the same files, but those
+//!   named after paths; and nothing of the copy's ya-line root, no file's bytes and no link's
+//!   target, names the Bench the template was made in, which the template's font configuration
+//!   names.
+//! - Two first uses of an empty store at once make one template, and copies share no file with it
+//!   or with each other: one copy's registry damaged in place leaves the template and the next
+//!   copy as installed.
+//!
+//! Needs the built Stand-in and the pinned Runtime's archive.
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Barrier;
+use std::time::Instant;
+
+use bench::Kind;
+use common::Run;
+use common::fixture::{Fixture, get};
+use common::prepared;
+use common::stand_in::target_dir;
+use ya_line::records::Record;
+
+#[test]
+fn a_copy_made_ready_is_an_environment_installed_there_in_an_x11_bench() {
+    same_as_installed(Kind::X11);
+}
+
+#[test]
+fn a_copy_made_ready_is_an_environment_installed_there_in_a_sway_bench() {
+    same_as_installed(Kind::Sway);
+}
+
+/// The steps of a Provisioning, as `id state`, each step's last state.
+fn last_states(run: &Run) -> Vec<(String, String)> {
+    let mut states: Vec<(String, String)> = Vec::new();
+    for record in run.of_kind("step") {
+        let (id, state) = (get(record, "id"), get(record, "state"));
+        match states.iter_mut().find(|(known, _)| known == id) {
+            Some(entry) => entry.1 = state.to_owned(),
+            None => states.push((id.to_owned(), state.to_owned())),
+        }
+    }
+    states
+}
+
+/// A further `ya-line provision` finds every step satisfied, and the stamp stays fresh.
+fn ready(f: &Fixture) {
+    let run = f.succeed(&["provision"]);
+    let states = last_states(&run);
+    assert!(!states.is_empty(), "{}", run.stdout);
+    assert!(
+        states.iter().all(|(_, state)| state == "satisfied"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+}
+
+/// The fields of `records`, with what is the Fixture's own in each value said as a name: its
+/// ya-line root `<root>` and its Bench's directory `<bench>`, the Environment's own paths, and the
+/// Bench's X display `<display>`, a word of its own.
+fn own_paths_aside(f: &Fixture, records: &[&Record]) -> Vec<Vec<(String, String)>> {
+    let root = f.root.to_string_lossy().into_owned();
+    let bench = f.bench.dir().to_string_lossy().into_owned();
+    let display = f.bench.display();
+    let aside = |value: &str| -> String {
+        value
+            .replace(&root, "<root>")
+            .replace(&bench, "<bench>")
+            .split(' ')
+            .map(|word| if word == display { "<display>" } else { word })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    records
+        .iter()
+        .map(|record| {
+            std::iter::once(("@@".to_owned(), record.kind().to_owned()))
+                .chain(
+                    record
+                        .fields()
+                        .iter()
+                        .map(|(key, value)| (key.clone(), aside(value))),
+                )
+                .collect()
+        })
+        .collect()
+}
+
+/// Every file, folder and link under `dir`, relative to it, with what it is, but those whose names
+/// follow paths that differ from one Environment to another: the links to the fonts Wine is shown,
+/// named after the font files' paths, and the caches, whose files are named after the folders they
+/// hold.
+fn files(dir: &Path) -> BTreeSet<String> {
+    const NAMED_AFTER_PATHS: [&str; 3] = ["wine-fonts", "fontconfig-cache", "cache"];
+    let mut found = BTreeSet::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(at) = pending.pop() {
+        for entry in fs::read_dir(&at).expect("a folder").filter_map(Result::ok) {
+            let path = entry.path();
+            let relative = path.strip_prefix(dir).expect("inside").to_owned();
+            if at == dir
+                && NAMED_AFTER_PATHS
+                    .iter()
+                    .any(|name| entry.file_name() == *name)
+            {
+                continue;
+            }
+            let kind = entry.file_type().expect("a type");
+            let what = if kind.is_symlink() {
+                "link"
+            } else if kind.is_dir() {
+                pending.push(path);
+                "folder"
+            } else {
+                "file"
+            };
+            found.insert(format!("{what} {}", relative.display()));
+        }
+    }
+    found
+}
+
+/// Every place at or under `path`, links not followed, whose bytes or whose link's target hold
+/// `name`, as UTF-8 or as UTF-16, as Windows programs write text.
+fn naming(path: &Path, name: &str) -> Vec<String> {
+    let utf8 = name.as_bytes().to_vec();
+    let utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let holds = |bytes: &[u8]| contains(bytes, &utf8) || contains(bytes, &utf16);
+    let mut found = Vec::new();
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(at) = pending.pop() {
+        let kind = fs::symlink_metadata(&at).expect("a place").file_type();
+        if kind.is_symlink() {
+            let target = fs::read_link(&at).expect("a link's target");
+            if holds(target.as_os_str().as_encoded_bytes()) {
+                found.push(format!("{} -> {}", at.display(), target.display()));
+            }
+        } else if kind.is_dir() {
+            pending.extend(
+                fs::read_dir(&at)
+                    .expect("a folder")
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path()),
+            );
+        } else if kind.is_file() && fs::read(&at).is_ok_and(|bytes| holds(&bytes)) {
+            found.push(at.display().to_string());
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Whether `bytes` hold `needle`.
+fn contains(bytes: &[u8], needle: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(at) = bytes[from..].iter().position(|b| *b == needle[0]) {
+        if bytes[from + at..].starts_with(needle) {
+            return true;
+        }
+        from += at + 1;
+    }
+    false
+}
+
+fn same_as_installed(kind: Kind) {
+    let installed = Fixture::new(kind);
+    let run = installed.succeed(&["provision"]);
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+
+    let copied = Fixture::new(kind);
+    let started = Instant::now();
+    let restored = prepared::restore(&prepared::store(), &copied.bench, &copied.root.join("data"));
+    let copy_took = started.elapsed();
+    let started = Instant::now();
+    let run = copied.succeed(&["provision"]);
+    let ready_took = started.elapsed();
+    let states = last_states(&run);
+    eprintln!(
+        "{kind:?}: the template {}, copied in {copy_took:?}, made ready in {ready_took:?}: \
+         {states:?}",
+        if restored.made { "made" } else { "found" }
+    );
+    // The copy saved the install: its Provisioning made no Prefix and ran no installer.
+    for step in ["runtime", "prefix", "application"] {
+        assert!(
+            states.contains(&(step.to_owned(), "satisfied".to_owned())),
+            "{step}: {}",
+            run.stdout
+        );
+    }
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+
+    ready(&installed);
+    ready(&copied);
+
+    let status = |f: &Fixture| own_paths_aside(f, &[&f.status()]);
+    assert_eq!(status(&copied), status(&installed));
+    let doctor = |f: &Fixture| {
+        let run = f.ya_line(&["doctor"]);
+        own_paths_aside(f, &run.of_kind("check"))
+    };
+    let (of_copy, of_install) = (doctor(&copied), doctor(&installed));
+    let differ: Vec<_> = of_copy
+        .iter()
+        .zip(&of_install)
+        .filter(|(a, b)| a != b)
+        .collect();
+    assert!(
+        differ.is_empty() && of_copy.len() == of_install.len(),
+        "Doctor says otherwise of the copy: {differ:#?}"
+    );
+
+    let environment = |f: &Fixture| f.root.join("data/environments/default");
+    let (copy_files, install_files) = (
+        files(&environment(&copied)),
+        files(&environment(&installed)),
+    );
+    assert!(
+        copy_files == install_files,
+        "only in the copy: {:#?}\nonly in the one installed: {:#?}",
+        copy_files.difference(&install_files).collect::<Vec<_>>(),
+        install_files.difference(&copy_files).collect::<Vec<_>>()
+    );
+
+    let made_in = restored.made_in();
+    let name = made_in
+        .file_name()
+        .expect("a Bench's directory")
+        .to_string_lossy()
+        .into_owned();
+    let named = naming(&copied.root, &name);
+    assert!(
+        named.is_empty(),
+        "the copy names the Bench the template was made in, {}: {named:#?}",
+        made_in.display()
+    );
+    // The template names it, in the font configuration Provisioning wrote there: the search finds
+    // what it looks for.
+    let template = restored.template.join("environments/default");
+    assert_eq!(
+        naming(&template.join("fonts.conf"), &name),
+        [template.join("fonts.conf").display().to_string()]
+    );
+    copied.bench.stop().expect("the Bench stops");
+    installed.bench.stop().expect("the Bench stops");
+}
+
+/// A first use of `store`: a Fixture with a copy of its template, made ready.
+fn first_use(store: &Path, barrier: &Barrier) -> (bool, PathBuf, Fixture) {
+    let f = Fixture::new(Kind::X11);
+    barrier.wait();
+    let restored = prepared::restore(store, &f.bench, &f.root.join("data"));
+    let run = f.succeed(&["provision"]);
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+    (restored.made, restored.template, f)
+}
+
+#[test]
+fn two_first_uses_at_once_make_one_template_and_copies_share_no_file() {
+    let store = tempfile::Builder::new()
+        .prefix("test-environments-")
+        .tempdir_in(target_dir())
+        .expect("a store of its own");
+    let barrier = Barrier::new(2);
+    let (one, other) = std::thread::scope(|s| {
+        let other = s.spawn(|| first_use(store.path(), &barrier));
+        (
+            first_use(store.path(), &barrier),
+            other.join().expect("the other first use"),
+        )
+    });
+    assert!(one.0 != other.0, "one of the two made the template");
+    assert_eq!(one.1, other.1);
+    let template = one.1;
+    for f in [&one.2, &other.2] {
+        let status = f.status();
+        assert_eq!(get(&status, "installed"), "yes", "{}", status.to_line());
+        assert_eq!(get(&status, "application.version"), "1.0.0");
+    }
+
+    // One copy's registry, damaged in place: a hard link would carry it to the template.
+    let kept = template.join("environments/default/prefix/user.reg");
+    let before = fs::read(&kept).expect("the template's registry");
+    fs::write(one.2.prefix().join("user.reg"), "damaged").expect("the registry damaged");
+    assert_eq!(fs::read(&kept).expect("the template's registry"), before);
+    assert_ne!(
+        fs::read(other.2.prefix().join("user.reg")).expect("the other copy's registry"),
+        b"damaged"
+    );
+    let next = Fixture::new(Kind::X11);
+    let restored = prepared::restore(store.path(), &next.bench, &next.root.join("data"));
+    assert!(!restored.made, "the template was made again");
+    let run = next.succeed(&["provision"]);
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+    let status = next.status();
+    assert_eq!(get(&status, "installed"), "yes", "{}", status.to_line());
+    assert_eq!(get(&status, "application.version"), "1.0.0");
+    for f in [one.2, other.2, next] {
+        f.bench.stop().expect("the Bench stops");
+    }
+}

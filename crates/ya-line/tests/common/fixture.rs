@@ -88,8 +88,38 @@ pub struct Fixture {
 }
 
 impl Fixture {
+    /// A Fixture with nothing installed, for the tests of what installing does.
     pub fn new(kind: Kind) -> Self {
         Self::with_options(&Options::new(kind))
+    }
+
+    /// A Fixture with the Stand-in installed and its Environment ready, as `ya-line provision`
+    /// reports it: a copy of the prepared Environment, made ready for this Bench
+    /// ([`super::prepared`]), or, with `YA_LINE_TEST_FRESH`, one installed from nothing. For the
+    /// tests that need the Stand-in installed and look at nothing a first install leaves.
+    pub fn prepared(kind: Kind) -> Self {
+        Self::prepared_with_options(&Options::new(kind))
+    }
+
+    /// [`Self::prepared`] on a Bench started with `options`. The template was made on a Bench of
+    /// the same kind with the default options: what the options change, Provisioning puts right.
+    pub fn prepared_with_options(options: &Options) -> Self {
+        let fixture = Self::with_options(options);
+        if !super::prepared::fresh_forced() {
+            super::prepared::restore(
+                &super::prepared::store(),
+                &fixture.bench,
+                &fixture.root.join("data"),
+            );
+        }
+        let run = fixture.succeed(&["provision"]);
+        assert_eq!(
+            get(run.first("provision"), "stamp"),
+            "fresh",
+            "{}",
+            run.stdout
+        );
+        fixture
     }
 
     /// A Fixture on a Bench started with `options`.
