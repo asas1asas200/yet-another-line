@@ -4,9 +4,11 @@ import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
 import {
   LANGUAGES,
+  OFFERED_LOCALES,
   STATUS,
   compatibilityLine,
   count,
+  localeLine,
   open,
   pushStatus,
   reached,
@@ -39,21 +41,6 @@ const EMPTY = TABS.filter((tab) => !FILLED.includes(tab))
 
 const language = (value: string, extra = 'restart=no'): string =>
   `@@config key=general.language value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} ${extra}`
-
-/** The application's language and region, which reaches it at its next start. */
-const localeSetting = (value: string): string =>
-  `@@config key=environment.default.locale value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} restart=yes`
-
-/** The locales the General tab offers, each by its language's own name and the locale's name. */
-const OFFERED_LOCALES: [string, string][] = [
-  ['en', 'en_US.UTF-8'],
-  ['ja', 'ja_JP.UTF-8'],
-  ['zh-TW', 'zh_TW.UTF-8'],
-  ['zh-CN', 'zh_CN.UTF-8'],
-  ['ko', 'ko_KR.UTF-8'],
-  ['th', 'th_TH.UTF-8'],
-  ['id', 'id_ID.UTF-8'],
-]
 
 const runtimeSelected = (value: string): string =>
   `@@config key=runtime.selected value=${value} default=recommended set=${value === 'recommended' ? 'no' : 'yes'} restart=no`
@@ -186,7 +173,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
     status: [STATUS.stopped],
     responses: {
       'config get general.language': { lines: [language('system')] },
-      'config get environment.default.locale': { lines: [localeSetting('system')] },
+      'config get environment.default.locale': { lines: [localeLine('system')] },
       'config get general.start_on_login': { lines: [startOnLogin('false')] },
       'config get tray.bridge': { lines: [trayBridge('true')] },
       'config get compatibility.fetch': { lines: [compatibilityFetch('true')] },
@@ -457,16 +444,17 @@ for (const lang of LANGUAGES) {
         page,
         scenario({
           'config set environment.default.locale ja_JP.UTF-8': {
-            lines: [localeSetting('ja_JP.UTF-8')],
+            lines: [localeLine('ja_JP.UTF-8')],
           },
-          'config set environment.default.locale system': { lines: [localeSetting('system')] },
+          'config set environment.default.locale system': { lines: [localeLine('system')] },
         }),
       )
       await openSettings(page)
       const select = page.getByTestId('setting-locale')
       await expect(select).toContainText(t('settings.general.locale'))
       await expect(select).toContainText(t('settings.general.locales.system'))
-      // One sentence says what it changes and that it takes effect at the next start.
+      // One sentence says what it changes: LINE's language at its first start, which LINE keeps,
+      // and, changed later, dates, numbers and the code page from the next start.
       await expect(localeMessagesOf(page)).toHaveText(t('settings.general.localeHint'))
       await select.click()
       const offered = [
@@ -493,7 +481,7 @@ for (const lang of LANGUAGES) {
       await open(page, {
         ...scenario({
           'config set environment.default.locale zh_TW.UTF-8': {
-            lines: [localeSetting('zh_TW.UTF-8')],
+            lines: [localeLine('zh_TW.UTF-8')],
           },
         }),
         status: [STATUS.running],
@@ -512,7 +500,7 @@ for (const lang of LANGUAGES) {
       await open(
         page,
         scenario({
-          'config get environment.default.locale': { lines: [localeSetting('fr_FR.UTF-8')] },
+          'config get environment.default.locale': { lines: [localeLine('fr_FR.UTF-8')] },
           'config set environment.default.locale ko_KR.UTF-8': {
             exitCode: 1,
             lines: [
@@ -536,7 +524,7 @@ for (const lang of LANGUAGES) {
         page,
         scenario({
           'config get environment.default.locale': {
-            script: [{ hold: 'locale' }, { out: localeSetting('th_TH.UTF-8') }],
+            script: [{ hold: 'locale' }, { out: localeLine('th_TH.UTF-8') }],
           },
         }),
       )

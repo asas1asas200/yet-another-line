@@ -156,6 +156,26 @@ export function compatibilityLine(fields: Record<string, string> = {}): string {
 /** The old shorthand of the status tests. */
 export const NOT_INSTALLED = STATUS.notInstalled
 
+/**
+ * The locales the General tab and the guide's Languages page offer for the application's language
+ * and region, after the system's, each by its language's own name, as the translations name it,
+ * and its locale's name.
+ */
+export const OFFERED_LOCALES: [string, string][] = [
+  ['en', 'en_US.UTF-8'],
+  ['ja', 'ja_JP.UTF-8'],
+  ['zh-TW', 'zh_TW.UTF-8'],
+  ['zh-CN', 'zh_CN.UTF-8'],
+  ['ko', 'ko_KR.UTF-8'],
+  ['th', 'th_TH.UTF-8'],
+  ['id', 'id_ID.UTF-8'],
+]
+
+/** The `config` record of the application's language and region, which reaches it at its next start. */
+export function localeLine(value: string): string {
+  return `@@config key=environment.default.locale value=${value} default=system set=${value === 'system' ? 'no' : 'yes'} restart=yes`
+}
+
 export interface Language {
   /** The system language the browser reports. */
   locale: string

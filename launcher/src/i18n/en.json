@@ -509,7 +509,7 @@
         "ja": "日本語"
       },
       "locale": "Application language and region",
-      "localeHint": "The language the application shows, and how it writes dates and numbers; a change takes effect when the application starts again.",
+      "localeHint": "LINE takes its interface language from this at its first start and keeps it; a later change reaches dates, numbers and the code page, not its language, from its next start.",
       "locales": {
         "system": "System locale",
         "en": "English",
@@ -828,6 +828,7 @@
     },
     "languages": {
       "title": "Languages",
+      "locale": "LINE takes its language from this at its first start, and keeps it.",
       "hint": "The font that shows each language in LINE.",
       "willDownload": "ya-line will download {name} for LINE.",
       "notDownloaded": "ya-line will not download fonts: {languages} will show as boxes until a font covers them. The Display tab of the settings can download one later.",

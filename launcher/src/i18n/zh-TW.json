@@ -509,7 +509,7 @@
         "ja": "日本語"
       },
       "locale": "應用程式的語言與地區",
-      "localeHint": "應用程式顯示的語言，以及日期與數字的寫法；變更會在應用程式下次啟動時生效。",
+      "localeHint": "LINE 會在第一次啟動時依這個設定決定介面語言，之後一直沿用；之後再變更，會從下次啟動起改變日期與數字的寫法和字碼頁，不會改變介面語言。",
       "locales": {
         "system": "系統的地區設定",
         "en": "English",
@@ -828,6 +828,7 @@
     },
     "languages": {
       "title": "語言",
+      "locale": "LINE 會在第一次啟動時依這個設定決定介面語言，之後一直沿用。",
       "hint": "LINE 顯示各語言所用的字型。",
       "willDownload": "ya-line 會為 LINE 下載 {name}。",
       "notDownloaded": "ya-line 不會下載字型：在有字型涵蓋之前，{languages}會顯示成方框。之後可以在設定的「顯示」分頁下載。",
