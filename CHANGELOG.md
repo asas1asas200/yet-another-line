@@ -1,0 +1,40 @@
+# Changelog
+
+The changes to ya-line a user can see, newest first. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+
+The first version, v1.
+
+### Added
+
+- One AppImage for x86_64, in two variants: one that downloads the Runtime when it installs, and a
+  full one that carries it, for a slow or metered connection.
+- The Launcher window, in English, Traditional Chinese and Japanese: an installation guide that
+  shows what ya-line found and installs LINE with Next alone, a main view that starts, shows and
+  stops LINE, and settings in eight tabs.
+- The first-run notice, which says what ya-line is and that installing LINE means accepting LY
+  Corporation's terms of use, acknowledged once before anything is installed.
+- A Runtime ya-line manages: its own build of Wine, with the fixes LINE's calls and emoji in colour
+  need, which moves to a newer one only when the user agrees and goes back without a download. The
+  system's Wine, or a Wine at a path, can be selected instead.
+- The Compatibility list, fetched once a day with a request that identifies nobody, which warns
+  when the installed LINE is known not to work and says what to do, and announces a newer ya-line.
+- LINE's tray icon in the desktop's tray, or, through the Tray bridge, in a panel that shows only
+  StatusNotifierItems.
+- Desktop notifications, in place of LINE's own popups or beside them, which say only that
+  something arrived.
+- Links, files and folders LINE opens, opened with the desktop's applications; LINE's personal
+  folders shared with the user's own.
+- Chinese, Japanese and Korean input with fcitx5 or ibus; fonts for Chinese, Japanese, Korean, Thai
+  and emoji, downloaded when the computer has none; the display scale, guessed from the desktop.
+- LINE in the application menu, and, when the user asks, started hidden on login.
+- On sway and i3, rules that bring LINE's windows into view and keep its popups from taking the
+  keyboard; on every desktop, LINE's shadow frames hidden.
+- Doctor, which checks the computer and the installation, and names the command that installs what
+  is missing.
+- The Diagnostic report, with the home folder's path, the user name and the computer's name taken
+  out, which ya-line sends nowhere.
+- Repair, Reinstall and Wipe.
+- The `ya-line` command, for everything the Launcher window does.
