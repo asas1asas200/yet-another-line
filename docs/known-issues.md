@@ -106,6 +106,20 @@ What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repai
 the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
 same made LINE fetch its plug-ins again at its next start.
 
+## A camera numbered above /dev/video9, or one only PipeWire offers, does not show in calls
+
+Wine hands the Host's cameras to Windows programs through Video4Linux. Its list of video capture
+devices holds `/dev/video0` to `/dev/video9` only, and it opens a device that offers single-planar
+capture with plain reads in 24-bit BGR, or any format when it has libv4l2 to convert
+(`dlls/devenum`, `dlls/qcap`). So a camera whose device has a higher number, as a second virtual
+camera can get, does not show in LINE's camera list, and neither does a camera that only PipeWire or
+libcamera offers, with no Video4Linux device. Wine also reports each camera format's frame rate as
+0; LINE's call engine captured from a v4l2loopback camera at its own rate nonetheless (ticket 40).
+
+What to do: give the camera a number from 0 to 9, for a v4l2loopback camera with `video_nr=`; a
+v4l2loopback camera seen as `/dev/video0` showed in LINE's camera list, its preview and its calls.
+No way is proven yet for a camera only PipeWire offers.
+
 ## Installing LINE on Arch Linux needs osslsigncode from the AUR
 
 yal's LINE step signs Wine's libraries with `osslsigncode` and `openssl` (ADR 0008), so that LINE's
