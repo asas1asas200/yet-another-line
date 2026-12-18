@@ -43,6 +43,10 @@ MUSL_TARGET=x86_64-unknown-linux-musl
 # address only a Bench's local server answers, and a release build given no address, which never
 # fetches (docs/compatibility.md); an address set for other builds is not theirs.
 unset YA_LINE_COMPATIBILITY_URL
+# Those are the builds it tests, the ones it makes: a binary the caller named would be tested in
+# their place, by the development build's test files and the Launcher window's tests, which the
+# check names none for.
+unset YA_LINE_TEST_BINARY YA_LINE_STATIC_BINARY
 # Every part reads build output from one place, even when the caller set its own target dir.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 STATIC_YA_LINE="$CARGO_TARGET_DIR/$MUSL_TARGET/release/ya-line"
