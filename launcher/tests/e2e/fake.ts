@@ -165,6 +165,7 @@ export const OFFERED_LOCALES: [string, string][] = [
   ['en', 'en_US.UTF-8'],
   ['ja', 'ja_JP.UTF-8'],
   ['zh-TW', 'zh_TW.UTF-8'],
+  ['zh-HK', 'zh_HK.UTF-8'],
   ['zh-CN', 'zh_CN.UTF-8'],
   ['ko', 'ko_KR.UTF-8'],
   ['th', 'th_TH.UTF-8'],

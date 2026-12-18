@@ -25,6 +25,7 @@ const OFFERED: readonly { value: string; language: string }[] = [
   { value: 'en_US.UTF-8', language: 'en' },
   { value: 'ja_JP.UTF-8', language: 'ja' },
   { value: 'zh_TW.UTF-8', language: 'zh-TW' },
+  { value: 'zh_HK.UTF-8', language: 'zh-HK' },
   { value: 'zh_CN.UTF-8', language: 'zh-CN' },
   { value: 'ko_KR.UTF-8', language: 'ko' },
   { value: 'th_TH.UTF-8', language: 'th' },
