@@ -140,6 +140,18 @@ The Host's opener, `xdg-open` on the launch environment's `PATH`, which yal hand
 - **When it fails:** Links the application opens cannot reach your browser the way yal hands them on.
 - **What to do:** Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.
 
+## `host/media-decoders`
+
+The Host's GStreamer, which Wine plays video messages with, has a software decoder for H.264 video and one for AAC sound: libav's, or openh264 and faad or fdkaac, in GStreamer's plugin folders.
+
+- **Severity:** warning
+- **When it fails:** Video messages may not play in the application: the Host's GStreamer, which Wine plays media with, has no decoder for H.264 video or AAC sound.
+- **What to do:** Install GStreamer's libav plugin (gstreamer1.0-libav on Debian and Ubuntu, gst-libav on Arch Linux; on Fedora and openSUSE it comes from RPM Fusion or Packman), then start the application again.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `gstreamer1.0-libav` | `gstreamer1-libav` | `gst-libav` | `gstreamer-plugins-libav` |
+
 ## `host/shared-folders`
 
 Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.

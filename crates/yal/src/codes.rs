@@ -281,6 +281,9 @@ registry! {
     HOST_OPENER: "host/opener" =>
         "Links the application opens cannot reach your browser the way yal hands them on.",
         "Install xdg-utils, which provides xdg-open; where it is installed, keep yal's data directory on a path without a comma or a quote.";
+    HOST_MEDIA_DECODERS: "host/media-decoders" =>
+        "Video messages may not play in the application: the Host's GStreamer, which Wine plays media with, has no decoder for H.264 video or AAC sound.",
+        "Install GStreamer's libav plugin (gstreamer1.0-libav on Debian and Ubuntu, gst-libav on Arch Linux; on Fedora and openSUSE it comes from RPM Fusion or Packman), then start the application again.";
     HOST_SHARED_FOLDERS: "host/shared-folders" =>
         "A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.",
         "Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `yal folders share`; or stop sharing it there or with `yal config set folders.downloads false` (`yal config unset folders.drive.d` for a drive). The application sees the change from its next start.";

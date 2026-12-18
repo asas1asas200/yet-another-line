@@ -118,19 +118,23 @@ What to do: Repair, in the Launcher window's Maintenance tab or `yal reset repai
 the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by hand, the
 same made LINE fetch its plug-ins again at its next start.
 
-## A video sent from the computer arrives as a file, and "Open file" does nothing
+## Video messages need GStreamer's libav plugin, and a video sent from the computer arrives as a file
 
-Under Wine, LINE for the computer sends a video as a file rather than as a video message: Wine's
-media support, which LINE asks to read the video, could not read an H.264 and AAC MP4. Pressing
-"Open file" on such a file only shows Wine's message "There is no Windows program configured to
-open this type of file". Seen with LINE 26.7.0.4043, by the attach button and by dragging the file
-in from a Linux window. Photos open in LINE's viewer since yal has Wine load the viewer's own
-`msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on i3); a video message sent
-from a phone, which would open in the same viewer, is not tested yet.
+Wine plays media through the Host's GStreamer. A video message, as LINE on Windows or a phone sends
+it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video and
+AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error" (seen
+with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52). Doctor warns
+(`host/media-decoders`). Under Wine, LINE for the computer sends a video you attach as a file rather
+than as a video message, and pressing "Open file" on such a file only shows Wine's message "There is
+no Windows program configured to open this type of file". Photos open in LINE's viewer since yal has
+Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven on
+i3).
 
-What to do: press Save, or the file itself, and open the video from your Downloads folder with your
-own player: Save puts an exact copy there, and Downloads is shared with the Host by default
-(`docs/folders.md`). The same works for a photo. (Ticket 52.)
+What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
+on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.
+For a video that arrived as a file, press Save, or the file itself, and open it from your Downloads
+folder with your own player: Save puts an exact copy there, and Downloads is shared with the Host by
+default (`docs/folders.md`). (Ticket 52.)
 
 ## A camera numbered above /dev/video9, or one only PipeWire offers, does not show in calls
 
