@@ -2495,6 +2495,101 @@ mod tests {
         assert!(download.is_file(), "the kept download is gone");
     }
 
+    #[test]
+    fn repair_runs_the_kept_installer_unless_the_application_has_updated_itself() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let mut out = Out::to(Box::new(std::io::sink()));
+        // A `wine` that keeps a copy of the installer it is given on drive C:, and succeeds.
+        let wine = dir.path().join("own-wine/bin/wine");
+        fs::create_dir_all(wine.parent().unwrap()).unwrap();
+        let ran = dir.path().join("ran");
+        fs::write(
+            &wine,
+            format!(
+                "#!/bin/sh\ncat \"$WINEPREFIX/drive_c/windows/temp/ya-line/stand-in-setup.exe\" \
+                 > '{}'\n",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cx = repairing(
+            &paths,
+            Choice::Path(wine.clone()),
+            Runtime {
+                id: "own".into(),
+                source: runtime::Source::Path,
+                wine: Some(wine),
+            },
+        );
+        // An address where nothing listens: a download is refused at once.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        cx.profile.installer.url = format!("https://127.0.0.1:{port}/stand-in-setup.exe");
+        let kept = paths
+            .downloads()
+            .join(&cx.profile.id)
+            .join("stand-in-setup.exe");
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::write(&kept, b"the kept installer").unwrap();
+        // The version the registry holds, where the profile reads it.
+        let prefix = cx.environment.prefix();
+        fs::create_dir_all(&prefix).unwrap();
+        let section = r"[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\YaLineStandIn]";
+        let version_is = |version: &str| {
+            fs::write(
+                prefix.join("user.reg"),
+                format!(
+                    "WINE REGISTRY Version 2\n#arch=win64\n\n{section} 1734213742\n\
+                     \"DisplayVersion\"=\"{version}\"\n"
+                ),
+            )
+            .unwrap();
+        };
+        version_is("1.0.0");
+        let url = cx.profile.installer.url.clone();
+        write_installed(&cx.environment, "stand-in", &url, "ab", Some("1.0.0")).unwrap();
+
+        // Still the version it installed: the kept installer runs, and nothing is downloaded.
+        ApplicationStep.apply(&mut cx, &mut out).unwrap();
+        assert_eq!(fs::read(&ran).unwrap(), b"the kept installer");
+        assert!(kept.is_file(), "the kept installer is gone");
+        assert_eq!(
+            installed_text(&cx.environment, "version").as_deref(),
+            Some("1.0.0")
+        );
+
+        // Updated by itself since: the kept installer is forgotten, and the installer is asked of
+        // the server anew, which refuses here, before any runs.
+        fs::remove_file(&ran).unwrap();
+        version_is("9.9.9");
+        let err = ApplicationStep.apply(&mut cx, &mut out).unwrap_err();
+        assert_eq!(
+            err.code,
+            codes::APPLICATION_DOWNLOAD_FAILED,
+            "{}",
+            err.reason
+        );
+        assert!(!kept.exists(), "the kept installer was kept");
+        assert!(!ran.exists(), "an installer ran");
+
+        // Nothing recorded of the version it installed, as by an older ya-line: anew as well.
+        fs::write(&kept, b"the kept installer").unwrap();
+        version_is("1.0.0");
+        write_installed(&cx.environment, "stand-in", &url, "ab", None).unwrap();
+        let err = ApplicationStep.apply(&mut cx, &mut out).unwrap_err();
+        assert_eq!(
+            err.code,
+            codes::APPLICATION_DOWNLOAD_FAILED,
+            "{}",
+            err.reason
+        );
+        assert!(!kept.exists(), "the kept installer was kept");
+    }
+
     fn font_context(paths: &Paths) -> Context<'_> {
         Context {
             paths,

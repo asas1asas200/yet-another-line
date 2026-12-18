@@ -1,13 +1,14 @@
 //! The reset levels (ticket 30) with the Stand-in on the pinned Runtime in an X11 Bench:
 //!
-//! - Repair applies every step again: each step's work is damaged in turn, a Repair restores it,
-//!   and a Provisioning after it finds every step satisfied. What no check sees, a library of the
-//!   Runtime changed and one of Wine's programs gone from the Prefix, a Provisioning leaves and a
-//!   Repair puts back. Repair runs the installer kept since the install, or one downloaded anew
-//!   once the application has updated itself.
-//! - Repair clears what a plug-in download that did not finish left, a plug-in recorded with a
-//!   folder that holds no file, after it keeps a copy of the settings file, and leaves every
-//!   plug-in with a file and every other byte of the application's data as they were.
+//! - What no check sees, a library of the Runtime changed and one of Wine's programs gone from the
+//!   Prefix, a Provisioning leaves. Then, with the work of every step that leaves any damaged where
+//!   its check sees it, and what a plug-in download that did not finish left, one Repair applies
+//!   every step and puts all of it back with the installer kept since the install, clears that
+//!   plug-in and leaves every other byte of the application's data as it was; a Provisioning after
+//!   it finds every step satisfied. One Repair for all the damage proves what one for each would:
+//!   Repair applies every step whatever its check says, which a unit test of `src/provision.rs`
+//!   proves, as it proves that an application that updated itself gets its installer downloaded
+//!   anew; what Repair clears of plug-ins, and how, are the unit tests of `src/plugins.rs`.
 //! - Reinstall removes the program folder and installs again with the installer downloaded anew,
 //!   and the data folder, with a marker planted in it, is the same byte for byte.
 //! - Wipe removes ya-line's places but the settings, a downloaded font and the Environment's font
@@ -81,31 +82,14 @@ fn drop_user_value(f: &Fixture, name: &str) {
     fs::write(&path, kept).expect("user.reg written");
 }
 
-/// Sets a value of the Prefix's user hive in the section of `key`, as a program of the Prefix
-/// would have written it, while nothing runs there.
-fn set_user_value(f: &Fixture, key: &str, name: &str, data: &str) {
-    wait_until_idle(f);
-    let path = f.prefix().join("user.reg");
-    let text = fs::read_to_string(&path).expect("user.reg");
-    let header = format!("[{}]", key.replace('\\', "\\\\"));
-    let start = format!("\"{name}\"=");
-    let mut inside = false;
-    let mut set = false;
-    let mut kept = String::new();
-    for line in text.lines() {
-        if line.starts_with('[') {
-            inside = line.starts_with(&header);
-        }
-        if inside && line.starts_with(&start) {
-            kept.push_str(&format!("{start}\"{data}\"\n"));
-            set = true;
-        } else {
-            kept.push_str(line);
-            kept.push('\n');
-        }
-    }
-    assert!(set, "{name} was not under {key} in user.reg");
-    fs::write(&path, kept).expect("user.reg written");
+/// The steps whose check Doctor finds not satisfied, in their order.
+fn steps_doctor_finds_needed(f: &Fixture) -> Vec<String> {
+    let run = f.ya_line(&["doctor"]);
+    run.of_kind("check")
+        .into_iter()
+        .filter(|r| get(r, "code") == "environment/step" && get(r, "result") == "failed")
+        .map(|r| get(r, "step").to_owned())
+        .collect()
 }
 
 /// The recommended Runtime's identifier, the one the tests' store holds.
@@ -167,236 +151,158 @@ fn installer_asked(f: &Fixture) -> usize {
         .count()
 }
 
+/// One Repair, after a Provisioning that left what no check sees, and with the work of every step
+/// that leaves any damaged where its check sees it: Doctor sees each damage, the Repair applies
+/// every step and puts all of it back, running the installer kept since the install, clears what a
+/// plug-in download that did not finish left and nothing else of the application's data, and a
+/// Provisioning after it finds every step satisfied.
 #[test]
-fn repair_restores_each_steps_registry_values_in_turn() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["provision"]);
-    for (step, value) in [
-        ("prefix", "winemenubuilder.exe"),
-        ("graphics", "Graphics"),
-        ("input", "InputStyle"),
-        ("scale", "LogPixels"),
-    ] {
-        drop_user_value(&f, value);
-        let repair = f.succeed(&["reset", "repair"]);
-        let done = repair.of_kind("reset");
-        assert_eq!(get(done.last().expect("a reset record"), "state"), "done");
-        assert!(
-            steps(&repair).contains(&format!("{step} applied")),
-            "{step}: {:?}",
-            steps(&repair)
-        );
-        assert_all_satisfied(&f, &format!("{step} was damaged and repaired"));
-    }
-    f.bench.stop().expect("the Bench stops");
-}
-
-/// What a test does to a step's work.
-type Damage = Box<dyn Fn(&Fixture)>;
-
-#[test]
-fn repair_restores_each_steps_files_in_turn() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["provision"]);
-    let damages: [(&str, Damage); 6] = [
-        (
-            "dll-overrides",
-            Box::new(|f: &Fixture| {
-                let file = f.prefix().join("user.reg");
-                let user = fs::read_to_string(&file).expect("user.reg");
-                let changed = user.replace("\"msvcp140_2\"=\"\"", "\"msvcp140_2\"=\"builtin\"");
-                assert_ne!(changed, user, "the viewer's override is not in user.reg");
-                fs::write(&file, changed).expect("user.reg changes");
-            }),
-        ),
-        (
-            "fonts",
-            Box::new(|f: &Fixture| {
-                fs::remove_file(environment(f).join("fonts.conf")).expect("fonts.conf goes")
-            }),
-        ),
-        (
-            "handoff",
-            Box::new(|f: &Fixture| {
-                fs::remove_file(f.root.join("data/bin/ya-line-open-url")).expect("the handler goes")
-            }),
-        ),
-        (
-            "folders",
-            Box::new(|f: &Fixture| {
-                std::os::unix::fs::symlink("/", f.prefix().join("dosdevices/z:")).expect("Z:")
-            }),
-        ),
-        (
-            "application",
-            Box::new(|f: &Fixture| fs::remove_dir_all(program(f)).expect("the program goes")),
-        ),
-        (
-            "runtime",
-            Box::new(|f: &Fixture| {
-                fs::remove_file(f.root.join("data/runtimes").join(pinned()))
-                    .expect("the Runtime goes")
-            }),
-        ),
-    ];
-    for (step, damage) in damages {
-        wait_until_idle(&f);
-        damage(&f);
-        let repair = f.succeed(&["reset", "repair"]);
-        assert!(
-            steps(&repair).contains(&format!("{step} applied")),
-            "{step}: {:?}",
-            steps(&repair)
-        );
-        assert_all_satisfied(&f, &format!("{step} was damaged and repaired"));
-    }
-    f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn repair_puts_back_what_no_check_sees_and_a_provisioning_leaves() {
+fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
     let f = Fixture::new(Kind::X11);
     // A Runtime of this root's own, installed and recorded as ya-line installs one, rather than a
     // link to the tests' store, which Repair is not to change.
     let runtime = f.root.join("data/runtimes").join(pinned());
     fs::remove_file(&runtime).expect("the link to the store goes");
-    f.succeed(&["provision"]);
+    let installed = f.succeed(&["provision"]);
+    assert!(
+        steps(&installed).contains(&"runtime applied".to_owned()),
+        "{:?}",
+        steps(&installed)
+    );
     assert!(
         runtime.join(ya_line::runtime::seal::FILE).is_file(),
         "the Runtime's files were not recorded"
     );
-    // A library of the Runtime that `wine --version` does not load, changed.
+
+    // What no check sees, which a Provisioning leaves: a library of the Runtime that `wine
+    // --version` does not load, changed, and one of Wine's own programs, gone from the Prefix.
     let library = runtime.join("lib/wine/x86_64-windows/notepad.exe");
     let original = fs::read(&library).expect("the library");
     let mut changed = original.clone();
     changed.extend_from_slice(b"damage");
     fs::write(&library, &changed).expect("the library changed");
-    // One of Wine's own programs, gone from the Prefix.
     wait_until_idle(&f);
-    let program = f.prefix().join("drive_c/windows/system32/xcopy.exe");
-    assert!(program.is_file(), "the Prefix has no xcopy.exe");
-    fs::remove_file(&program).expect("xcopy.exe goes");
-
+    let xcopy = f.prefix().join("drive_c/windows/system32/xcopy.exe");
+    assert!(xcopy.is_file(), "the Prefix has no xcopy.exe");
+    fs::remove_file(&xcopy).expect("xcopy.exe goes");
     assert_all_satisfied(&f, "damage no check sees");
-    assert!(!program.exists(), "a Provisioning put xcopy.exe back");
+    assert!(!xcopy.exists(), "a Provisioning put xcopy.exe back");
     assert_eq!(fs::read(&library).expect("the library"), changed);
 
-    let repair = f.succeed(&["reset", "repair"]);
+    // The work of every step that leaves any, damaged where its check sees it: values of the
+    // registry taken out or changed, and files and links taken away or added.
+    for value in ["winemenubuilder.exe", "Graphics", "InputStyle", "LogPixels"] {
+        drop_user_value(&f, value);
+    }
+    let user = f.prefix().join("user.reg");
+    let hive = fs::read_to_string(&user).expect("user.reg");
+    let overridden = hive.replace("\"msvcp140_2\"=\"\"", "\"msvcp140_2\"=\"builtin\"");
+    assert_ne!(overridden, hive, "the viewer's override is not in user.reg");
+    fs::write(&user, overridden).expect("user.reg changes");
+    fs::remove_file(environment(&f).join("fonts.conf")).expect("fonts.conf goes");
+    fs::remove_file(f.root.join("data/bin/ya-line-open-url")).expect("the handler goes");
+    std::os::unix::fs::symlink("/", f.prefix().join("dosdevices/z:")).expect("Z:");
+    let launcher = program(&f).join("stand-in-launcher.exe");
+    assert!(launcher.is_file(), "the Stand-in is not installed");
+    fs::remove_dir_all(program(&f)).expect("the program goes");
     assert_eq!(
-        get(repair.of_kind("reset").last().expect("done"), "state"),
-        "done"
+        steps_doctor_finds_needed(&f),
+        [
+            "prefix",
+            "graphics",
+            "fonts",
+            "input",
+            "scale",
+            "dll-overrides",
+            "handoff",
+            "folders",
+            "application"
+        ],
+        "a damage its step's check does not see, or one it should not"
     );
-    assert_eq!(
-        fs::read(&library).expect("the library"),
-        original,
-        "the Runtime's library was not put back"
-    );
-    assert!(program.is_file(), "xcopy.exe was not put back");
-    assert_all_satisfied(&f, "a Repair");
-    f.bench.stop().expect("the Bench stops");
-}
 
-#[test]
-fn repair_runs_the_kept_installer_unless_the_application_has_updated_itself() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["provision"]);
-    let asked = installer_asked(&f);
-    f.succeed(&["reset", "repair"]);
-    assert_eq!(installer_asked(&f), asked, "the kept installer did not run");
-    // The application's version, as the registry holds it, is another now: it updated itself.
-    set_user_value(
-        &f,
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YaLineStandIn",
-        "DisplayVersion",
-        "9.9.9",
-    );
-    f.succeed(&["reset", "repair"]);
-    assert_eq!(
-        installer_asked(&f),
-        asked + 1,
-        "the installer was not downloaded anew"
-    );
-    assert_all_satisfied(&f, "a Repair after an update");
-    f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn repair_clears_what_a_plugin_download_that_did_not_finish_left_and_nothing_else() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["provision"]);
-    // What LINE leaves of a download that did not finish, laid out as the Stand-in's profile says:
+    // What a plug-in download that did not finish leaves, laid out as the Stand-in's profile says:
     // a plug-in recorded with a folder that holds no file, beside one fully fetched; and the rest
     // of the application's data.
     let plugin = data(&f).join("plugin");
     fs::create_dir_all(plugin.join("Call/1.0.0.940")).expect("an empty plug-in folder");
     fs::create_dir_all(plugin.join("Media/1.2.0.671")).expect("a plug-in folder");
     fs::write(plugin.join("Media/1.2.0.671/media.dll"), "fetched").expect("a plug-in");
-    fs::write(plugin.join("plugin.bin"), [1u8, 2, 3]).expect("a file beside");
     fs::create_dir_all(data(&f).join("chats")).expect("a data folder");
     fs::write(data(&f).join("chats/one.db"), "a chat").expect("a file");
     let settings = data(&f).join("stand-in.ini");
-    let before = "[global]\r\nexecuted_plugin_version_Call=1.0.0.940\r\n\
-                  executed_plugin_version_Media=1.2.0.671\r\nother=1\r\n\
-                  [account]\r\nexecuted_plugin_version_Call=keep\r\n";
-    fs::write(&settings, before).expect("the settings file");
-    let kept = |digests: Vec<(String, String)>| -> Vec<(String, String)> {
-        digests
+    fs::write(
+        &settings,
+        "[global]\r\nexecuted_plugin_version_Call=1.0.0.940\r\n\
+         executed_plugin_version_Media=1.2.0.671\r\nother=1\r\n",
+    )
+    .expect("the settings file");
+    let others = || -> Vec<(String, String)> {
+        digests(&data(&f))
             .into_iter()
             .filter(|(name, _)| name != "stand-in.ini")
             .collect()
     };
-    let others = kept(digests(&data(&f)));
+    let before = others();
+    let asked = installer_asked(&f);
 
-    let run = f.succeed(&["reset", "repair"]);
-    let records = run.of_kind("reset");
+    let repair = f.succeed(&["reset", "repair"]);
+    let records = repair.of_kind("reset");
     assert_eq!(
         get(records[0], "removes"),
         "stale-plugins",
         "{}",
-        run.stdout
+        repair.stdout
     );
+    assert_eq!(get(records.last().expect("done"), "state"), "done");
+    // Every step was applied, the ones no damage reached as well.
+    let reported = steps(&repair);
+    let checked: Vec<&str> = reported
+        .iter()
+        .filter_map(|s| s.split_once(' '))
+        .filter(|(_, state)| ["satisfied", "needed", "unknown"].contains(state))
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(
+        checked.len(),
+        ya_line::provision::steps(&f.profile).len(),
+        "{reported:?}"
+    );
+    for id in checked {
+        assert!(
+            reported.contains(&format!("{id} applied")),
+            "{id}: {reported:?}"
+        );
+    }
+    // What no check sees is back.
+    assert_eq!(
+        fs::read(&library).expect("the library"),
+        original,
+        "the Runtime's library was not put back"
+    );
+    assert!(xcopy.is_file(), "xcopy.exe was not put back");
+    // The installer kept since the install ran: the program is there again, and the installer was
+    // not asked of the server.
+    assert!(launcher.is_file(), "the program was not installed again");
+    assert_eq!(installer_asked(&f), asked, "the kept installer did not run");
+    // The plug-in whose folder holds no file is cleared, its record and its folder; the one with a
+    // file and every other byte of the application's data are as they were.
     let cleared: Vec<_> = records
         .iter()
         .filter(|r| get(r, "state") == "cleared")
         .collect();
-    assert_eq!(cleared.len(), 1, "{}", run.stdout);
+    assert_eq!(cleared.len(), 1, "{}", repair.stdout);
     assert_eq!(get(cleared[0], "plugin"), "Call");
-    assert_eq!(get(records.last().expect("done"), "state"), "done");
-    // The record is gone, every other byte is as it was, and the copy is of the file as it was.
     assert_eq!(
         fs::read_to_string(&settings).expect("the settings file"),
-        "[global]\r\nexecuted_plugin_version_Media=1.2.0.671\r\nother=1\r\n\
-         [account]\r\nexecuted_plugin_version_Call=keep\r\n"
+        "[global]\r\nexecuted_plugin_version_Media=1.2.0.671\r\nother=1\r\n"
     );
-    let backup = PathBuf::from(get(cleared[0], "backup"));
-    assert!(
-        backup.starts_with(environment(&f).join("backups")),
-        "{backup:?}"
-    );
-    assert_eq!(fs::read_to_string(&backup).expect("the copy"), before);
-    // The empty folders are gone; every file of the data folder is as it was.
     assert!(
         !plugin.join("Call").exists(),
         "the empty plug-in folder stayed"
     );
-    assert_eq!(
-        kept(digests(&data(&f))),
-        others,
-        "the application's data changed"
-    );
-    assert_all_satisfied(&f, "a Repair that cleared a plug-in");
-
-    // Nothing is left to clear: a second Repair keeps no copy and changes nothing.
-    let after = fs::read(&settings).expect("the settings file");
-    let again = f.succeed(&["reset", "repair"]);
-    assert!(!again.stdout.contains("state=cleared"), "{}", again.stdout);
-    assert_eq!(fs::read(&settings).expect("the settings file"), after);
-    assert_eq!(
-        fs::read_dir(environment(&f).join("backups"))
-            .expect("the copies")
-            .count(),
-        1
-    );
+    assert_eq!(others(), before, "the application's data changed");
+    assert_all_satisfied(&f, "a Repair");
     f.bench.stop().expect("the Bench stops");
 }
 
