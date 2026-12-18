@@ -234,7 +234,7 @@
       },
       "provision/line-failed": {
         "message": "LINE could not be made ready to run under Wine.",
-        "remedy": "Install osslsigncode and openssl, which this step needs, then provision again. The reason says what failed."
+        "remedy": "Check that the disk is not full, then try again. If it fails again, run Repair in the Maintenance settings. The reason says what failed."
       },
       "provision/step-unsatisfied": {
         "message": "A Provisioning step ran, but the Environment is still not as it should be.",

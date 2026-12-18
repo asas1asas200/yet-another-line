@@ -6,10 +6,9 @@
 //! Shadow windows around it.
 //!
 //! Ignored by default: it needs LINE's installer among the test assets
-//! (`scripts/fetch-test-assets --line`), and `osslsigncode` and `openssl`, which the check
-//! container has; `scripts/check-line` runs it. The Environment unpacks a Runtime of its own: the
-//! LINE step signs the Runtime's libraries in place, which must not touch the one the other tests
-//! share.
+//! (`scripts/fetch-test-assets --line`); `scripts/check-line` runs it. The Environment unpacks a
+//! Runtime of its own: the LINE step signs the Runtime's libraries in place, which must not touch
+//! the one the other tests share.
 //!
 //! What it holds, by Structural signals only (ADR 0006):
 //!
@@ -27,7 +26,6 @@
 mod common;
 
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use bench::x11::XWindow;
@@ -46,28 +44,18 @@ const LOGIN_WINDOW: Duration = Duration::from_secs(240);
 const WATCH: Duration = Duration::from_secs(3);
 
 #[test]
-#[ignore = "needs LINE's installer in the test assets, osslsigncode and openssl; scripts/check-line runs it"]
+#[ignore = "needs LINE's installer in the test assets; scripts/check-line runs it"]
 fn line_reaches_its_login_window_in_an_x11_bench() {
     reaches_the_login_window(Kind::X11);
 }
 
 #[test]
-#[ignore = "needs LINE's installer in the test assets, osslsigncode and openssl; scripts/check-line runs it"]
+#[ignore = "needs LINE's installer in the test assets; scripts/check-line runs it"]
 fn line_reaches_its_login_window_in_a_sway_bench() {
     reaches_the_login_window(Kind::Sway);
 }
 
 fn reaches_the_login_window(kind: Kind) {
-    for tool in ["osslsigncode", "openssl"] {
-        let found = Command::new("sh")
-            .args(["-c", &format!("command -v {tool}")])
-            .output()
-            .is_ok_and(|o| o.status.success());
-        assert!(
-            found,
-            "{tool} is missing: run scripts/check-in-container scripts/check-line"
-        );
-    }
     let f = line_fixture(kind);
 
     f.succeed(&["config", "set", "environment.default.profile", "line"]);

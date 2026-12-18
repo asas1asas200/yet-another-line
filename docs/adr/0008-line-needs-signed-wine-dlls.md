@@ -14,12 +14,21 @@ The maintainer-supplied Provisioning step (ticket 14) makes LINE runnable from o
 processes (ADR 0002), by three idempotent actions in the Environment:
 
 - It creates the `Data` folder under LINE's local application data.
-- It signs the Runtime's Windows PE DLLs with a self-signed code-signing certificate, with
-  `osslsigncode`. (All of the Runtime's 64-bit `*-windows` DLLs, since LINE is 64-bit; the set LINE
-  actually checks is a subset, but signing all of them is cheaper than discovering and tracking the
-  subset across Runtime versions.)
+- It signs the Runtime's Windows PE DLLs with a self-signed code-signing certificate. (All of the
+  Runtime's 64-bit `*-windows` DLLs, since LINE is 64-bit; the set LINE actually checks is a subset,
+  but signing all of them is cheaper than discovering and tracking the subset across Runtime
+  versions.)
 - It imports that certificate into the Prefix's Root store, with the Runtime's own `certutil`, so
   that `WinVerifyTrust` finds a chain to a trusted root and the check passes.
+
+yal makes the key, the certificate and the signatures itself (`crates/yal/src/line_signing.rs`):
+the certificate as `openssl req -x509` made it, and each signature as `osslsigncode sign -h sha256`
+laid it out, which is what Wine's `WinVerifyTrust` reads (`dlls/wintrust/softpub.c` hashes the
+file as it lies, up to the certificate table, which must end the file). The step ran those two
+tools until 2026-12-18. Doing it in yal took away the only tools of the Host the step needed: Arch
+Linux has `osslsigncode` only in the AUR, so there Install failed at this step after its downloads,
+and Doctor would have had to look for the tools before it. A certificate the tools made is kept as
+it is, and the libraries they signed count as signed.
 
 The one fact that decides the shape of this: **LINE requires only that the signature chains to a
 root the Prefix trusts; it does not pin Microsoft's real root.** The certificate we trust is our
@@ -49,8 +58,9 @@ tampered with); and doing nothing, which leaves LINE unable to start at all.
 
 ## Consequences
 
-- `osslsigncode` is a dependency of this Provisioning step on the user's machine, and of the check
-  container. `certutil` comes with the Runtime.
+- The step needs nothing of the Host: yal signs by itself, and `certutil` comes with the Runtime.
+  The check container keeps `osslsigncode` and `openssl`, to check yal's certificate and signatures
+  against an implementation apart from yal's (`crates/yal/tests/line_signing.rs`).
 - The step re-runs whenever the Runtime changes: a new Runtime brings unsigned DLLs again, so a
   Runtime switch, Repair and Reinstall each make it necessary. Its `check` asks whether the
   Runtime's DLLs are signed and the certificate is trusted; its `apply` signs and trusts.

@@ -234,7 +234,7 @@
       },
       "provision/line-failed": {
         "message": "無法把 LINE 準備成能在 Wine 下執行。",
-        "remedy": "請安裝這一步需要的 osslsigncode 與 openssl,然後重新 provision;原因會說明哪裡失敗。"
+        "remedy": "請確認磁碟未滿，然後再試一次。若仍失敗，請在「維護」設定中執行「修復」。原因會說明哪裡失敗。"
       },
       "provision/step-unsatisfied": {
         "message": "佈建步驟已執行，但環境仍未達到應有的狀態。",
