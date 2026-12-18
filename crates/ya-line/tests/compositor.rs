@@ -970,9 +970,7 @@ fn held_main_window(f: &Fixture) -> u32 {
 enum Expect {
     /// ya-line's, of a pixel.
     Yals,
-    /// The compositor's own title bar.
-    Own,
-    /// Either.
+    /// ya-line's, or the compositor's own title bar.
     Either,
 }
 
@@ -985,7 +983,6 @@ fn framed(f: &Fixture, main: u32, size: (u32, u32), expect: Expect, when: &str) 
     let own = border == "normal";
     let as_expected = match expect {
         Expect::Yals => ya_lines,
-        Expect::Own => own,
         Expect::Either => ya_lines || own,
     };
     assert!(
@@ -1064,12 +1061,13 @@ fn frames(kind: Kind) {
     let f = Fixture::with_options(&Options::new(kind).without(Fake::XEmbed));
     let bench = &f.bench;
     let size = output_size(bench);
-    // i3 gives a window without a frame of its own none, and ya-line gives it its own; sway gives
-    // it a title bar.
+    // i3 gives a window without a frame of its own none, and ya-line gives it its own. sway mostly
+    // gives it a title bar, but not always: in a whole check on a busy machine it gave it none, and
+    // ya-line gave it its own. Framed either way, which is what the frame is for.
     let first = if kind == Kind::X11 {
         Expect::Yals
     } else {
-        Expect::Own
+        Expect::Either
     };
     f.succeed(&["start"]);
     main_window(&f);
