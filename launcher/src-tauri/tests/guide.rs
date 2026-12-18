@@ -10,12 +10,12 @@
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    attribute_of, click, launcher_binary, serve_stand_in, wait_for, wait_until, wait_within,
+    WAIT, attribute_of, click, launcher_binary, serve_stand_in, wait_for, wait_until, wait_within,
     ya_line_binary,
 };
 
@@ -25,6 +25,23 @@ const LONG: Duration = Duration::from_secs(300);
 /// The page the guide shows, by its name.
 fn page_of(window: &Window) -> Option<String> {
     attribute_of(window, "[data-testid=guide]", "data-page")
+}
+
+/// Waits until `ya-line config get KEY` under `root` reports `want`: the window shows a page as
+/// it asks for the step to be written, so the write may land a moment after the page shows.
+fn wait_setting(bench: &Bench, root: &std::path::Path, key: &str, want: &str) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let seen = setting(bench, root, key);
+        if seen == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{key}: wanted {want:?}, last saw {seen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// What `ya-line config get KEY` reports under `root`.
@@ -80,7 +97,7 @@ fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_
         click(&window, "[data-testid=guide-next]");
         wait_until(&window, &format!("the page after {from}"), to, page_of);
     }
-    assert_eq!(setting(&bench, &root, "guide.step"), "typing");
+    wait_setting(&bench, &root, "guide.step", "typing");
 
     // Closed on the fourth page, the window opens on it again.
     window.close().expect("the window closes");
@@ -120,7 +137,7 @@ fn next_alone_installs_and_starts_the_stand_in_and_a_closed_window_opens_on_its_
         |w| attribute_of(w, "[data-testid=action-primary]", "data-action"),
     );
     assert!(window.find("[data-testid=guide]").is_none());
-    assert_eq!(setting(&bench, &root, "guide.step"), "done");
+    wait_setting(&bench, &root, "guide.step", "done");
 
     let stopped = bench
         .command(&ya_line)
