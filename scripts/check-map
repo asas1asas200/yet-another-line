@@ -22,6 +22,7 @@ crates/ya-line/src/compositor.rs       compositor shadows minimized session
 crates/ya-line/src/scale.rs            scale provision reset doctor prepared
 crates/ya-line/src/fonts.rs            fonts provision reset doctor prepared
 crates/ya-line/src/input.rs            input provision reset doctor launcher_words prepared
+crates/ya-line/src/locale.rs           locale input doctor cli
 crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor prepared
 crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor prepared
 crates/ya-line/src/explorer.rs         open_folder

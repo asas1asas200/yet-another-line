@@ -175,7 +175,7 @@ launcher_built_alike() {
 # neither, as the second is what the first leaves. The quick check makes no static build: its test
 # files run against the development build.
 STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session tray notifications appimage report
-    notice about)
+    notice about locale)
 # The test files the quick check runs: those that start no real Wine (no install, Session, Prefix
 # or Stand-in), and of a file that also has tests that do, the others (LEAVE_OUT). static_binary's
 # and doctor_containers' tests are all ignored here and run in parts of their own.
@@ -183,9 +183,9 @@ QUICK_TESTS=(about appimage cli compatibility desktop doctor doctor_containers l
     paths provision records_vectors runtime static_binary)
 # The test files that start real Wine, or real LINE: the quick check leaves them out. Every test
 # file is in one of the two lists, never in neither (guarded below).
-WINE_TESTS=(compositor focus folders fonts handoff input line minimized notifications open_folder prepared
-    report reset runtime_pinned runtime_update scale session shadows stand_in stop tray tray_bridge
-    tray_double_click viewer zone)
+WINE_TESTS=(compositor focus folders fonts handoff input line locale minimized notifications open_folder
+    prepared report reset runtime_pinned runtime_update scale session shadows stand_in stop tray
+    tray_bridge tray_double_click viewer zone)
 # What the quick check leaves out of a quick file, by the test's exact name: the tests that start
 # real Wine, and one that waits 40 seconds for a Supervisor to end by itself. Each name must be a
 # test of its file (guarded below).

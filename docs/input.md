@@ -72,6 +72,9 @@ fails Doctor's `host/ibus-xim`. [Wine bug 60447], text typed into a window made 
 application's first window closed that is composed but never committed, does not show there: the
 Stand-in opens a first window and closes it before its main window, as an application that shows a
 login window first does, and text typed into the main window still commits, with the candidate
-window beside it (`docs/known-issues.md`).
+window beside it (`docs/known-issues.md`). With the application in a locale the Bench lacks,
+`zh_CN.UTF-8`, which ya-line compiled into its data folder and names in `LOCPATH`
+(`docs/session.md`), text still commits through fcitx5, with its candidates beside the text field:
+XIM needs a locale Xlib supports, which every UTF-8 locale the Launcher window offers is.
 
 [Wine bug 60447]: https://bugs.winehq.org/show_bug.cgi?id=60447

@@ -100,6 +100,14 @@ of the application: a font installed or removed on the Host changes the replacem
 start. The step writes all the values in one `reg import`; a value of a Windows font no font
 stands in for any more is removed.
 
+The choice goes by language, never by locale: neither the Host's locale nor the Environment's
+(`environment.<name>.locale`, `docs/session.md`) changes a replacement or the fonts ya-line
+offers, which cover Chinese, Japanese, Korean and Thai whatever the locale. The Environment's locale
+changes which of them Wine tries first for a character a font lacks, as Windows' does: Wine links
+its user-interface fonts to Japanese, Chinese or Korean fonts by the ANSI code page of the locale.
+With the application in Japanese, the Stand-in draws each language as it does in the Host's locale,
+Chinese, Japanese and Korean with nothing missing (`crates/ya-line/tests/locale.rs`).
+
 ## A language no font covers
 
 Doctor reports each language, passed with the font that shows it or failed with a remedy

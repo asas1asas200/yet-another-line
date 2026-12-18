@@ -21,6 +21,8 @@
 //!   closed: the Stand-in opens a first window and closes it before its main window, as an
 //!   application that shows a login window first does, and text typed into the main window still
 //!   commits, with the candidate window beside it: the pinned Runtime does not show the bug.
+//! - With the application in a locale the Bench lacks, which ya-line compiled into its data folder
+//!   (ticket 38), text still commits, in an X11 Bench.
 //!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs the built
 //! Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin engines (the check
@@ -451,6 +453,54 @@ fn exercise(kind: Kind) {
 #[test]
 fn input_methods_in_an_x11_bench() {
     exercise(Kind::X11);
+}
+
+/// Text typed through fcitx5 commits with the application in the locale its settings name, one
+/// the Bench lacks, which ya-line compiled into its data folder and names in `LOCPATH` (ticket 38):
+/// Xlib supports the locale, and Wine opens the input method in it.
+#[test]
+fn text_commits_in_a_locale_ya_line_compiled() {
+    const LOCALE: &str = "zh_CN.UTF-8";
+    let f = Fixture::prepared(Kind::X11);
+    let lacks = {
+        let out = f
+            .bench
+            .command("locale")
+            .arg("charmap")
+            .env("LC_ALL", LOCALE)
+            .output()
+            .expect("locale runs");
+        String::from_utf8_lossy(&out.stdout).trim() != "UTF-8"
+    };
+    f.succeed(&["config", "set", "environment.default.locale", LOCALE]);
+    let fcitx5 = start_fcitx5(&f.bench, true);
+    input_when(&f, "fcitx5's XIM server to answer", |r| {
+        get(r, "xim") == "yes"
+    });
+    start(&f);
+    let pid = stand_in_pid(&f);
+    let var = |name: &str| {
+        let prefix = format!("{name}=");
+        environ(pid)
+            .into_iter()
+            .find_map(|e| e.strip_prefix(&prefix).map(str::to_owned))
+    };
+    assert_eq!(var("LC_ALL").as_deref(), Some(LOCALE));
+    assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=fcitx"));
+    if lacks {
+        let compiled = f.root.join("data/locales");
+        assert_eq!(var("LOCPATH").as_deref(), compiled.to_str());
+    }
+    let typed = type_nihao(&f, || fcitx5_on(&f));
+    assert_eq!(typed.text, NIHAO, "what the text field holds in {LOCALE}");
+    assert_eq!(
+        typed.candidates,
+        Some(true),
+        "fcitx5's candidates next to the text field in {LOCALE}"
+    );
+    f.succeed(&["stop"]);
+    stop(&f, fcitx5);
+    f.bench.stop().expect("the Bench stops");
 }
 
 #[test]
