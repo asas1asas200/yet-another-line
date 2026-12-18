@@ -1,138 +1,189 @@
-# yet-another-line
+# ya-line
 
-An unofficial launcher that installs and runs the official LINE for Windows client on Linux
-desktops through Wine: one AppImage, one window, install and start.
+ya-line (yet-another-line) installs the official LINE for Windows on a Linux desktop and runs it
+through Wine, so that it behaves like the desktop's own applications: its icon in the tray, its
+notifications on the desktop, its links and files opened by your own programs. It comes as one
+AppImage, whose window, the Launcher window, installs, starts, stops and sets up LINE.
 
-> **Unofficial.** Not affiliated with, endorsed by, or supported by LY Corporation. LINE is a
-> trademark of its owner. This project ships no LINE files: the launcher downloads the official
-> installer from LINE's own servers on your machine. LINE lists emulators and virtual environments
-> as unsupported, so you use this at your own risk. Installing LINE means you accept LY
-> Corporation's terms of use; ya-line says so before it installs LINE (`docs/notice.md`).
+> **Unofficial.** ya-line is an unofficial launcher, not affiliated with LY Corporation, which
+> publishes LINE. It downloads LINE's official installer from LINE's servers and installs it on
+> this computer. LY Corporation does not support running LINE this way. Installing LINE means you
+> accept LY Corporation's terms of use.
 
-## Status
+ya-line shows these four sentences before it installs anything ([docs/notice.md](docs/notice.md)).
+It ships no file of LINE's and changes none; LINE is a trademark of its owner.
 
-Early development: the `ya-line` command-line program reports status and manages settings; the rest
-of v1 follows its tickets. The design lives in:
+## What you need
 
-- `CONTEXT.md`: the project's vocabulary
-- `docs/adr/`: decisions and the reasons behind them
-- `docs/research/`: sourced background on Wine and desktop integration
-- `.scratch/v1/`: the v1 spec and its tickets
+- A 64-bit x86 computer and a distribution with glibc 2.35 or newer, such as Ubuntu 22.04 or
+  Fedora 36 and later.
+- A desktop session on X11, or on Wayland with XWayland: see [Desktops](#desktops).
+- What a desktop installation brings: FUSE, which the AppImage mounts itself with, the X11,
+  FreeType and GnuTLS libraries Wine needs, a session bus, and `xdg-open` for links.
+- For some of LINE's features: a tray for its icon; a notification service for desktop
+  notifications; a sound server for calls; fcitx5, or ibus with its XIM server, to type Chinese,
+  Japanese or Korean; and GStreamer's libav plugin to play video messages (`gstreamer1.0-libav` on
+  Debian and Ubuntu, `gst-libav` on Arch Linux).
+- Disk space and a network connection for the downloads: the Runtime, the build of Wine ya-line
+  runs LINE with (about 98 MB, which the full AppImage carries), LINE's installer (about 78 MB), a
+  font for any language of LINE's your computer has none for, and LINE's call and media plug-ins
+  (about 255 MB), which LINE fetches by itself.
 
-## Building and checking
+Before it installs anything, ya-line's Doctor checks the computer and says what is missing, with
+the command that installs it on your distribution: on the "Your computer" page of the installation,
+or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every check).
 
-You need, on Debian or Ubuntu (other distributions have the same tools under similar names):
+## Download and first run
 
-- Rust 1.89 or newer with the `x86_64-unknown-linux-musl` target, and the musl C toolchain,
-  because `ya-line` is built as a static binary.
-- Node.js 22 with npm, for the Launcher window's frontend.
-- The libraries the Launcher window links against, which Tauri lists for Linux.
-- For the browser tests, Playwright's Chromium.
-- For the tests that run desktop sessions (Benches, see `docs/bench.md`) and drive the real
-  window: an X server, i3, sway with XWayland, a session bus, `tauri-driver` and
-  `WebKitWebDriver`.
-- For the Runtime tests: MinGW-w64 for 64-bit and 32-bit Windows, and `curl`. The tests use no
-  network; `scripts/fetch-test-assets`, which `scripts/check` runs, downloads the pinned Runtime
-  once beforehand (see `docs/runtime.md`).
-- For the Stand-in, ya-line's Windows test program (`docs/stand-in.md`): the Rust target
-  `x86_64-pc-windows-gnu`. `scripts/build-stand-in` builds it in the build container instead,
-  which needs Docker.
-- For the Provisioning tests: the distribution's Wine (`wine64`), which one test uses as a System
-  runtime because, unlike the pinned Runtime, it has Wine's menu builder (`docs/provisioning.md`).
+ya-line comes as an AppImage for x86_64 in two variants, the same but for the Runtime:
 
-```bash
-rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
-```
+- `ya-line-VERSION-x86_64.AppImage` downloads the Runtime the first time it installs;
+- `ya-line-VERSION-full-x86_64.AppImage` carries it, for a slow or metered connection.
 
-```bash
-sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl wine64
-```
+They are published on the project's release page; until the first release, build them with
+`scripts/build-appimage` ([CONTRIBUTING.md](CONTRIBUTING.md)). Make the file executable and start
+it:
 
 ```bash
-cargo install tauri-driver --locked
+chmod +x ya-line-VERSION-x86_64.AppImage
+./ya-line-VERSION-x86_64.AppImage
 ```
+
+The Launcher window opens on the installation guide, in English, Traditional Chinese or Japanese.
+Its pages show what ya-line found and ask only three things: that you accept the notice above, which
+of your folders LINE sees, and whether LINE starts when you log in. Next alone gives a working
+installation: the Runtime, the fonts LINE needs, LINE's installer from LINE's servers, then LINE
+itself, with each step's progress. A step that fails says why, and Try again goes on from there.
+When it is done, Start LINE and log in as on Windows.
+
+Every command of ya-line also runs through the AppImage; below, `ya-line COMMAND` stands for
+`./ya-line-VERSION-x86_64.AppImage COMMAND`. The same installation, with the same defaults, from a
+shell:
 
 ```bash
-npm --prefix launcher ci
+./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # accepts the notice and installs
+./ya-line-VERSION-x86_64.AppImage start
+./ya-line-VERSION-x86_64.AppImage --help                    # every command
 ```
+
+## Daily use
+
+- **Start** LINE from its entry in the application menu, with Start in the Launcher window, or with
+  `ya-line start`. Closing LINE's window hides it in the tray, as on Windows; LINE goes on running.
+- **Show** it again from its tray icon, its menu entry, Show in the Launcher window or `ya-line
+  show`. **Stop** it with Stop in the Launcher window or `ya-line stop`. Closing the Launcher window
+  stops nothing.
+- **The tray.** Where the desktop's panel has a tray, LINE's icon docks there. Where the panel shows
+  only StatusNotifierItems, as waybar does, ya-line's Tray bridge shows the icon there, with Show
+  LINE, Open ya-line and Quit LINE in its menu, and asks for attention while LINE has unread
+  messages.
+- **Notifications** are LINE's own popups. In the Notifications settings they can be desktop
+  notifications instead, or both. A desktop notification says only that something arrived, never
+  who or what, and clicking it shows LINE.
+- **Links, files and folders** open on your desktop: a web link in your browser, a file LINE opens,
+  such as a received document or video, in your application for its type, and LINE's "Open folder"
+  in your file manager.
+- **Shared folders.** LINE's Desktop, Documents, Downloads, Pictures and Videos are your own
+  folders, so a file LINE saves in its Downloads is in yours, and you attach files from yours. The
+  Files settings stop sharing one, or share another folder as a drive. They keep LINE's dialogs
+  tidy; they are no security boundary.
+- **Settings**: the gear of the Launcher window. General holds the window's language, start on
+  login, and how ya-line treats LINE's tray icon and windows; Input, Display and Files the input
+  method, the scale, the fonts and the Shared folders; Runtime the Runtime and its updates;
+  Maintenance the repairs and the Diagnostic report ([docs/launcher.md](docs/launcher.md)).
+- **Updates.** LINE updates itself, as on Windows. ya-line keeps a Compatibility list of the LINE
+  versions known to work, which it fetches from the project once a day unless General says
+  otherwise, with a request that identifies nobody; it warns when your LINE is known not to work,
+  and says what to do. When a newer Runtime is recommended, the Runtime settings offer it with its
+  size, and can go back to the one before without a download. A newer ya-line is announced with its
+  download page; ya-line never updates itself.
+
+## Desktops
+
+ya-line runs LINE on X11, and on Wayland through XWayland. What ya-line's tests proved on each
+desktop's own Bench, with ya-line's Stand-in, its own test program, in LINE's place
+([docs/desktops.md](docs/desktops.md) has the versions, the tests and the dates):
+
+<!-- BEGIN desktops: scripts/desktop-table makes this table from docs/desktops.md -->
+
+| Desktop | Session | Tray | Native notifications | Shadow windows hidden | Popups take no focus |
+|---|---|---|---|---|---|
+| i3 4.23 (X11) | proven | docks natively or bridged by ya-line | proven | proven | proven |
+| sway 1.9 | proven | docks natively or bridged by ya-line | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively | proven | proven | proven |
+| GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none | not verified | not verified | not verified |
+| KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively | proven | proven | proven |
+| Xfce 4.16 (panel 4.16.3, xfwm4 4.16.1), Xubuntu 22.04.5 | proven | docks natively | proven | proven | proven |
+| Hyprland | not verified | not verified | not verified | not verified | not verified |
+
+<!-- END desktops -->
+
+- **proven**: the tests passed there; **not verified**: not tested there yet.
+- **Session**: ya-line starts, shows and stops LINE. **Tray**: docks natively, in the desktop's own
+  tray; bridged by ya-line, at a StatusNotifierItem host through ya-line's Tray bridge; none, no
+  tray at all, and LINE is shown from its menu entry or the Launcher window. **Native
+  notifications**: desktop notifications. **Shadow windows hidden**: the frames LINE draws around
+  its windows, which would catch clicks meant for the windows beneath, are hidden. **Popups take no
+  focus**: what you type goes on reaching your window while LINE's popups come.
+- With LINE itself, i3 and sway were checked by hand; GNOME, KDE Plasma and Xfce were not yet.
+
+## Known issues
+
+What does not work as on Windows, and what you can do about each, is in
+[docs/known-issues.md](docs/known-issues.md). The ones you are most likely to meet:
+
+- [Calls need ya-line's recommended Runtime](docs/known-issues.md#calls-do-not-start-and-emoji-show-in-one-colour-on-another-wine):
+  on another Wine they do not start, and emoji show in one colour.
+- [Video messages need GStreamer's libav plugin](docs/known-issues.md#video-messages-need-gstreamers-libav-plugin-and-a-video-sent-from-the-computer-arrives-as-a-file),
+  and a video you send arrives as a file.
+- [On sway and i3, keep the Compositor rules on](docs/known-issues.md#windows-under-a-full-screen-main-window-on-sway-and-i3):
+  without them LINE's main window goes full screen and hides its other windows.
+- [No tray icon on GNOME without an AppIndicator extension](docs/known-issues.md#no-tray-icon-on-gnome-without-an-appindicator-extension).
+- [A black frame around LINE's menus on X11 without a compositor](docs/known-issues.md#a-black-frame-around-lines-menus-on-x11-without-a-compositor).
+- [Stopping LINE in a call leaves the other side connected](docs/known-issues.md#stopping-the-application-in-a-call-leaves-the-other-side-connected),
+  and [a call that ended can still count as going on](docs/known-issues.md#a-call-that-ended-still-counts-as-going-on)
+  until LINE starts again.
+- [LINE's menus may not show with desktop notifications alone](docs/known-issues.md#lines-menus-may-not-show-with-desktop-notifications-alone).
+- [Mail links do not open](docs/known-issues.md#mail-links-the-application-opens).
+
+## Reporting a problem
+
+1. See what Doctor says: the "Your computer" page, or `ya-line doctor`. A failed check says what to
+   do. Every error ya-line reports carries a code, which
+   [docs/error-codes.md](docs/error-codes.md) explains with what to do; ya-line generates that page
+   from its list of codes (`ya-line codes --markdown`).
+2. When something is broken, Repair in the Maintenance settings applies ya-line's setup again, and
+   Reinstall puts LINE's program files back, keeping your login ([docs/reset.md](docs/reset.md)).
+3. To report a problem, build the Diagnostic report: Build the report in the Maintenance settings,
+   then Copy or Save, or `ya-line report > ya-line-report.txt`. It holds the versions of ya-line,
+   the Runtime and LINE, your distribution, desktop, input method, scale and graphics driver,
+   Doctor's findings, the settings, and the last lines of ya-line's logs. Your home folder's path,
+   user name and computer name are replaced by `<home>`, `<user>` and `<host>`, and nothing of
+   LINE's windows or messages is in it ([docs/report.md](docs/report.md)). ya-line sends it nowhere:
+   read it, then paste it into your report with what you did, what you expected and what happened.
+
+## Removing ya-line
+
+Wipe, in the Maintenance settings, removes everything ya-line put on the computer: LINE and its
+data on this computer, your login among them, the Runtimes, the fonts ya-line downloaded, its logs,
+and LINE's menu entry and start on login. Tick "Also remove my settings" to remove those too. It
+leaves what LINE saved into your Shared folders, such as your Downloads. From a shell, with LINE
+stopped first if it runs:
 
 ```bash
-npx --prefix launcher playwright install chromium
+./ya-line-VERSION-x86_64.AppImage reset wipe --settings --stop
 ```
 
-On a Host that lacks some of these tools (some distributions do not package `WebKitWebDriver` at
-all), run the check in a container instead: an Ubuntu 24.04 image with every tool above, which
-needs only Docker on the Host. The first run builds the image `ya-line-check:24.04`; Playwright's
-Chromium is installed once into the container's home:
+Then delete the AppImage.
 
-```bash
-scripts/check-in-container npm --prefix launcher ci
-```
+## Contributing
 
-```bash
-scripts/check-in-container npx --prefix launcher playwright install chromium
-```
-
-```bash
-scripts/check-in-container
-```
-
-Any other command runs in it the same way, for example
-`scripts/check-in-container cargo test -p ya-line --test paths`.
-
-Build the command-line program as it ships, statically linked:
-
-```bash
-cargo build --release -p ya-line --target x86_64-unknown-linux-musl
-```
-
-The result is `target/x86_64-unknown-linux-musl/release/ya-line`. A plain `cargo build -p ya-line`
-gives a quicker development build that links the C library dynamically. The Launcher window embeds
-its built frontend, so build that first (`npm --prefix launcher run build`); a Rust build of the
-Launcher refuses a built frontend older than its sources.
-
-Run the checks with one command. It stops at the first part that fails and exits non-zero, and
-says how long each part took. With no argument it is the quick check, for each change: formatting,
-lints, type checks, the unit tests, the browser tests and every test that starts no real Wine.
-`--test FILE...` runs ya-line's named test files whole, those that start real Wine among them, with
-what they need; `--whole` runs every part and every test file, the static build too, before a
-release; `--plan` before any of them says what it would run, and what each test file leaves out
-(`docs/checks.md`). ya-line's test files run a few at a time (`YA_LINE_CHECK_LANES` sets how many),
-so that their Benches do not crowd the machine:
-
-```bash
-scripts/check
-scripts/check --test tray
-scripts/check --whole
-```
-
-Build the AppImage, as it ships, from the last commit, in an Ubuntu 22.04 container that needs only
-Docker on the Host, and run its tests (`docs/appimage.md`):
-
-```bash
-scripts/build-appimage
-scripts/check-appimage
-```
-
-Play a new user who installs and starts that AppImage on a clean machine, a container of a
-distribution's default desktop installation (`docs/fresh-install.md`):
-
-```bash
-scripts/fresh-install-run ubuntu-22.04
-scripts/fresh-install-run arch --kind sway --keep 5901
-```
-
-The record format every command reports in is described in `docs/records.md`, the error codes in
-`docs/error-codes.md`, and Doctor's checks (`ya-line doctor`) in `docs/doctor.md`. The Launcher
-window is described in `docs/launcher.md`, Runtimes in `docs/runtime.md`, the Compatibility list in
-`docs/compatibility.md`, Provisioning in `docs/provisioning.md`, Sessions and the Supervisor in
-`docs/session.md`, input methods in `docs/input.md`, fonts in `docs/fonts.md`, the display scale in
-`docs/scale.md`, links in `docs/handoff.md`, Shared folders in `docs/folders.md`, the reset levels
-in `docs/reset.md`, the Diagnostic report in `docs/report.md`, App profiles in
-`docs/app-profile.md`, the Stand-in in `docs/stand-in.md`, Benches in `docs/bench.md`, the AppImage
-in `docs/appimage.md`, and Fresh-install runs in `docs/fresh-install.md`. What does not work as on
-Windows, and what to do about it, is in `docs/known-issues.md`.
+How to build ya-line, run its checks and add to it: [CONTRIBUTING.md](CONTRIBUTING.md). The design
+lives in [CONTEXT.md](CONTEXT.md), the project's vocabulary, [docs/adr/](docs/adr/), its decisions,
+[docs/research/](docs/research/), sourced background on Wine and desktop integration, and
+`.scratch/v1/`, the v1 spec and its tickets.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT, in [LICENSE](LICENSE). The AppImage carries other components under their own licences, which
+its About settings list.
