@@ -86,6 +86,12 @@ pub fn login_first_file() -> PathBuf {
     data_dir().join("login-first")
 }
 
+/// The file that, while it exists, has the Stand-in make its main window without a frame, as
+/// LINE's main window is (`frameless`).
+pub fn frameless_file() -> PathBuf {
+    data_dir().join("frameless")
+}
+
 /// An open key under `HKEY_CURRENT_USER`, closed when dropped.
 #[derive(Debug)]
 pub struct Key(HKEY);

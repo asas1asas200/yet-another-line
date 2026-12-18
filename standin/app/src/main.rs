@@ -21,8 +21,8 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use stand_in_common::{
-    MAIN_CLASS, SHOW_MESSAGE, VIEWER_EXE, apply_pending_version, install_dir, login_first_file,
-    second_start_delay_file, set_pending_version, viewer_file, wide,
+    MAIN_CLASS, SHOW_MESSAGE, VIEWER_EXE, apply_pending_version, frameless_file, install_dir,
+    login_first_file, second_start_delay_file, set_pending_version, viewer_file, wide,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT,
@@ -49,20 +49,21 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BS_PUSHBUTTON, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, EndMenu,
-    EnumThreadWindows, FindWindowW, GW_OWNER, GetClassNameW, GetClientRect, GetCursorPos,
-    GetMessageW, GetWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HMENU,
-    IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE,
-    SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
-    SetCursor, SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW,
-    ShowWindow, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE,
-    WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE,
-    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-    WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
+    GetCursorPos, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible,
+    KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG, MoveWindow, PM_REMOVE,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+    SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW, SetForegroundWindow,
+    SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND,
+    WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK,
+    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NULL, WM_PAINT, WM_QUERYENDSESSION,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
+    WS_CAPTION, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -268,11 +269,19 @@ fn main() {
         if login_first_file().exists() {
             open_and_close_a_first_window(instance);
         }
+        // Without a frame when a test asks (`frameless`), as LINE's main window is: a popup with a
+        // system menu, the buttons to minimize and maximize it and a sizing frame it draws no part
+        // of, which Wine has the window manager manage as resizable and gives no decorations.
+        let style = if frameless_file().exists() {
+            WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+        } else {
+            WS_OVERLAPPEDWINDOW
+        };
         let main = CreateWindowExW(
             0,
             wide(MAIN_CLASS).as_ptr(),
             wide("Stand-in").as_ptr(),
-            WS_OVERLAPPEDWINDOW,
+            style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             480,
@@ -441,6 +450,13 @@ fn is_minimized(window: HWND) -> bool {
 
 // The main window.
 
+/// Whether `window` has a caption.
+fn has_caption(window: HWND) -> bool {
+    // SAFETY: reads a window's style; a window that is gone reads as none.
+    let style = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32;
+    style & WS_CAPTION == WS_CAPTION
+}
+
 unsafe extern "system" fn main_proc(
     window: HWND,
     message: u32,
@@ -450,6 +466,9 @@ unsafe extern "system" fn main_proc(
     // SAFETY: called by the system with a valid window; every call below follows its contract.
     unsafe {
         match message {
+            // Without a caption, the whole window is its client area (`frameless`): no frame
+            // shows, as LINE draws its own.
+            WM_NCCALCSIZE if wparam != 0 && !has_caption(window) => 0,
             WM_CREATE => {
                 let create = &*(lparam as *const CREATESTRUCTW);
                 create_controls(window, create.hInstance);
@@ -1545,6 +1564,17 @@ fn run(
                     let _ = std::fs::remove_file(&file);
                 }
                 _ => return Err("login-first takes on or off".into()),
+            }
+            done(Answer::new())
+        }
+        "frameless" => {
+            let file = frameless_file();
+            match word {
+                "on" => std::fs::write(&file, b"").map_err(|e| e.to_string())?,
+                "off" => {
+                    let _ = std::fs::remove_file(&file);
+                }
+                _ => return Err("frameless takes on or off".into()),
             }
             done(Answer::new())
         }

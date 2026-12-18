@@ -30,6 +30,25 @@
 //!   configuration directory changed. That yal sends a compositor nothing but commands for one
 //!   window is for the compositor module's own tests to show.
 //!
+//! And in a Bench of each kind of its own (ticket 48), the Stand-in's main window without a frame,
+//! as LINE's is (`frameless`), alone on its workspace. i3 tiles it over its whole output without a
+//! frame, and sway, with a title bar, tells it that it is maximized, which has Wine maximize it
+//! over the whole monitor: either way Wine puts it in full screen.
+//!
+//! - With the rules on, the compositor holds the main window not full screen, with a frame: on i3
+//!   yal's of a pixel, on sway its own title bar (yal's once sway takes the window shown again
+//!   without one), and yal's once sway is configured without borders, as many are. The window does not cover its output. A second window of the Session's
+//!   then shows beside it: viewable, and tiled by the compositor on the same workspace, apart from
+//!   the main window. Alone again, the main window stays out of full screen; so it does after a
+//!   dialog that has Wine set its motif hints anew, from which i3 takes the window's frame anew,
+//!   and when hidden and shown again. The compositor holds none of the Session's other windows,
+//!   its Shadow windows among them, and a call's window, which the profile does not call a main
+//!   window, gets no frame of yal's.
+//! - With the rules off, Wine has the main window full screen, and the second window opens on the
+//!   same workspace, tiled under it: i3 does not map it, and sway tells it is not visible. Switched
+//!   on, and taken over by a Supervisor started again, the main window is framed and left in full
+//!   screen.
+//!
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
 mod common;
@@ -880,6 +899,303 @@ fn exercise(kind: Kind) {
     assert_eq!(rules(bench), rules_before);
     assert_eq!(files(&config_home), config_before);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// The compositor's rectangle of `node`: x, y, width and height.
+fn rect(node: &Value) -> (i64, i64, i64, i64) {
+    let field = |name: &str| node["rect"][name].as_i64().unwrap_or_default();
+    (field("x"), field("y"), field("width"), field("height"))
+}
+
+/// Whether two rectangles share any area.
+fn overlap(a: (i64, i64, i64, i64), b: (i64, i64, i64, i64)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+/// The size of the compositor's only output.
+fn output_size(bench: &Bench) -> (u32, u32) {
+    let outputs = msg(bench, &["-t", "get_outputs"]);
+    let output = outputs
+        .as_array()
+        .expect("outputs")
+        .iter()
+        .find(|o| o["active"] == true)
+        .expect("an active output");
+    let (_, _, width, height) = rect(output);
+    (
+        u32::try_from(width).expect("a width"),
+        u32::try_from(height).expect("a height"),
+    )
+}
+
+/// Whether the compositor holds the X window `window` full screen.
+fn full_screen(bench: &Bench, window: u32) -> bool {
+    node_of(bench, window).is_some_and(|node| node["fullscreen_mode"] != 0)
+}
+
+/// The border the compositor draws around the X window `window`, and its width.
+fn border_of(bench: &Bench, window: u32) -> (String, i64) {
+    let node = node_of(bench, window).expect("the window in the tree");
+    (
+        node["border"].as_str().unwrap_or_default().to_owned(),
+        node["current_border_width"].as_i64().unwrap_or_default(),
+    )
+}
+
+/// The X window `window`, as X shows it now.
+fn x_window(f: &Fixture, window: u32) -> XWindow {
+    f.bench
+        .x11_windows()
+        .expect("the windows")
+        .into_iter()
+        .find(|w| w.id == window)
+        .expect("the window")
+}
+
+/// Waits for the compositor to hold the Session's main window, and for what comes of it to settle;
+/// gives the window.
+fn held_main_window(f: &Fixture) -> u32 {
+    let main = main_window(f);
+    eventually("the compositor to hold the main window", || {
+        node_of(&f.bench, main).map(|_| ())
+    });
+    std::thread::sleep(QUIET);
+    main
+}
+
+/// The frame a test expects the compositor to hold a window with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    /// yal's, of a pixel.
+    Yals,
+    /// The compositor's own title bar.
+    Own,
+    /// Either.
+    Either,
+}
+
+/// Checks that the compositor holds the main window `main` not full screen and with the frame
+/// `expect`, and that the window does not cover the output `size`.
+fn framed(f: &Fixture, main: u32, size: (u32, u32), expect: Expect, when: &str) {
+    assert!(!full_screen(&f.bench, main), "{when}: {}", about(f, main));
+    let (border, width) = border_of(&f.bench, main);
+    let yals = (border.as_str(), width) == ("pixel", 1);
+    let own = border == "normal";
+    let as_expected = match expect {
+        Expect::Yals => yals,
+        Expect::Own => own,
+        Expect::Either => yals || own,
+    };
+    assert!(
+        as_expected,
+        "{when}: {border} {width}, not {expect:?}: {}",
+        about(f, main)
+    );
+    let window = x_window(f, main);
+    assert!(window.viewable, "{when}: {}", about(f, main));
+    assert!(
+        window.width < size.0 && window.height < size.1,
+        "{when}: {window:?} on an output of {size:?}"
+    );
+}
+
+/// Opens the Stand-in's second window beside the main window `main`, which holds the frame
+/// `expect`, and checks that it shows: viewable, and tiled by the compositor on the main window's
+/// workspace, apart from it. Closes it again.
+fn second_shows(f: &Fixture, main: u32, size: (u32, u32), expect: Expect) {
+    let bench = &f.bench;
+    let workspace = place_of(bench, main).expect("the main window's place").0;
+    let (second, node) = open_second(f, main);
+    assert!(x_window(f, second).viewable, "{}", about(f, second));
+    if f.bench.kind() == Kind::Sway {
+        assert_eq!(node["visible"], true, "{node}");
+    }
+    assert_eq!(place_of(bench, second), Some((workspace, false)));
+    let main_node = node_of(bench, main).expect("the main window");
+    assert!(
+        !overlap(rect(&node), rect(&main_node)),
+        "the second window {node} and the main window {main_node}"
+    );
+    framed(f, main, size, expect, "beside the second window");
+    close_second(f, second);
+}
+
+/// Hides the main window `main` and shows it again with `yal show`; gives it once the compositor
+/// holds it again.
+fn hide_and_show(f: &Fixture, main: u32) -> u32 {
+    f.ask("hide");
+    until(
+        "the hidden main window to leave the tree",
+        || place_of(&f.bench, main).is_none(),
+        || about(f, main),
+    );
+    f.succeed(&["show"]);
+    held_main_window(f)
+}
+
+/// Opens the Stand-in's second window and waits for the compositor to hold it, and for what comes
+/// of it to settle; gives the window and its node.
+fn open_second(f: &Fixture, main: u32) -> (u32, Value) {
+    f.ask("second");
+    let second = eventually("the second window in the tree", || {
+        let members = f.members();
+        main_windows(&f.bench, |pid| members.contains(&pid))
+            .into_iter()
+            .find(|w| *w != main && node_of(&f.bench, *w).is_some())
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    (
+        second,
+        node_of(&f.bench, second).expect("the second window"),
+    )
+}
+
+/// Closes the Stand-in's second window and waits for it to go.
+fn close_second(f: &Fixture, second: u32) {
+    f.ask("close-second");
+    eventually("the second window to go", || {
+        place_of(&f.bench, second).is_none().then_some(())
+    });
+}
+
+fn frames(kind: Kind) {
+    let f = Fixture::with_options(&Options::new(kind).without(Fake::XEmbed));
+    let bench = &f.bench;
+    let size = output_size(bench);
+    // i3 gives a window without a frame of its own none, and yal gives it its own; sway gives it a
+    // title bar.
+    let first = if kind == Kind::X11 {
+        Expect::Yals
+    } else {
+        Expect::Own
+    };
+    f.succeed(&["start"]);
+    main_window(&f);
+    f.ask("frameless on");
+    f.succeed(&["stop"]);
+    eventually("the Session's processes to end", || {
+        f.members().is_empty().then_some(())
+    });
+
+    // With the rules on: not full screen, and framed.
+    f.succeed(&["start"]);
+    let main = held_main_window(&f);
+    assert!(f.log().contains("event=frame windows=on"), "{}", f.log());
+    framed(&f, main, size, first, "as it started");
+    // The Session's other windows, its Shadow windows among them, are none of the frame's
+    // business: the compositor holds none of them.
+    let held: Vec<u32> = session_windows(&f)
+        .into_iter()
+        .filter(|w| w.id != main && place_of(bench, w.id).is_some())
+        .map(|w| w.id)
+        .collect();
+    assert!(held.is_empty(), "{held:?}: {}", about(&f, main));
+    second_shows(&f, main, size, first);
+
+    // A call's window, which the profile floats and does not call a main window, keeps the frame
+    // the compositor gives it, or none.
+    let (call, place) = open_call(&f);
+    assert!(place.1, "{}", about(&f, call.id));
+    std::thread::sleep(QUIET);
+    assert_ne!(
+        border_of(bench, call.id),
+        ("pixel".to_owned(), 1),
+        "{}",
+        about(&f, call.id)
+    );
+    f.ask("close-call");
+
+    // Alone again, it does not cover the output, and stays out of full screen.
+    std::thread::sleep(QUIET);
+    framed(&f, main, size, first, "alone again");
+
+    // A dialog the main window opens disables it, and enabled again as the dialog closes: both
+    // times Wine sets its motif hints anew, and i3 takes its frame from them anew.
+    f.ask("file-dialog");
+    std::thread::sleep(Duration::from_secs(1));
+    f.ask("file-dialog-cancel");
+    std::thread::sleep(QUIET);
+    framed(&f, main, size, first, "after a dialog");
+
+    // Hidden and shown again, as from its tray. sway 1.9 takes a window shown again without a
+    // frame, unlike the first time, and yal gives it its own then.
+    let main = hide_and_show(&f, main);
+    let again = if kind == Kind::X11 {
+        Expect::Yals
+    } else {
+        Expect::Either
+    };
+    framed(&f, main, size, again, "shown again");
+
+    // A sway without borders, as many are configured, gives the window no frame: yal gives it its
+    // own.
+    if kind == Kind::Sway {
+        let done = msg(bench, &["default_border none"]);
+        assert_eq!(done[0]["success"], true, "{done}");
+        let main = hide_and_show(&f, main);
+        framed(&f, main, size, Expect::Yals, "on a sway without borders");
+        second_shows(&f, main, size, Expect::Yals);
+        std::thread::sleep(QUIET);
+        framed(
+            &f,
+            main,
+            size,
+            Expect::Yals,
+            "alone again on a sway without borders",
+        );
+    }
+    f.succeed(&["stop"]);
+    eventually("the Session's processes to end", || {
+        f.members().is_empty().then_some(())
+    });
+
+    // With the rules off: Wine has it full screen, and the second window opens under it.
+    f.succeed(&["config", "set", "compositor.rules", "false"]);
+    f.succeed(&["start"]);
+    let main = main_window(&f);
+    until(
+        "Wine to have the main window full screen",
+        || full_screen(bench, main),
+        || about(&f, main),
+    );
+    assert!(f.log().contains("event=frame windows=off"), "{}", f.log());
+    let workspace = place_of(bench, main).expect("the main window's place").0;
+    let (second, node) = open_second(&f, main);
+    assert_eq!(place_of(bench, second), Some((workspace, false)));
+    assert!(full_screen(bench, main), "{}", about(&f, main));
+    // i3 does not even map it; sway, which maps every X window, tells it does not show.
+    if kind == Kind::Sway {
+        assert_eq!(node["visible"], false, "{node}");
+    } else {
+        assert!(!x_window(&f, second).viewable, "{}", about(&f, second));
+    }
+    close_second(&f, second);
+
+    // Switched on and taken over by a Supervisor that starts again: the main window, to which the
+    // compositor gives no frame (sway's borders are off by now), is framed as the Popup watch
+    // begins, and left in full screen, which the watch cannot tell from one the application asked
+    // for.
+    f.succeed(&["config", "set", "compositor.rules", "true"]);
+    f.succeed(&["restart-supervisor"]);
+    until(
+        "the main window to be framed as the watch begins",
+        || border_of(bench, main) == ("pixel".to_owned(), 1),
+        || about(&f, main),
+    );
+    std::thread::sleep(QUIET);
+    assert!(full_screen(bench, main), "{}", about(&f, main));
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn frames_in_an_x11_bench() {
+    frames(Kind::X11);
+}
+
+#[test]
+fn frames_in_a_sway_bench() {
+    frames(Kind::Sway);
 }
 
 #[test]

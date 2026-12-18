@@ -408,6 +408,12 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // floats float while the rules are on.
     let float = hide_minimized;
     log.write(&event(name, "float").field("windows", if float { "on" } else { "off" }));
+    // On sway and i3, which let a window cover its monitor, i3 one it tiles alone without a frame
+    // and sway one it tells that it is maximized, where Wine puts it in full screen, the Popup
+    // watch has the compositor frame the application's windows it shows without a frame, and takes
+    // back the full screen they get as they map, while the rules are on.
+    let frame = compositor.clone().filter(|c| rules && c.asked());
+    log.write(&event(name, "frame").field("windows", if frame.is_some() { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -419,6 +425,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             hide_shadows,
             hide_minimized,
             float,
+            frame,
         },
         &mut log,
     );
@@ -567,6 +574,7 @@ fn start_notifications(
         && !duties.hide_shadows
         && !duties.hide_minimized
         && !duties.float
+        && duties.frame.is_none()
     {
         return notifications;
     }
@@ -610,6 +618,7 @@ fn start_notifications(
             hide_shadows: duties.hide_shadows,
             hide_minimized: duties.hide_minimized,
             float: duties.float,
+            frame: duties.frame.clone(),
         })
     };
     match start_watch() {
@@ -967,7 +976,7 @@ fn start_compositor(
 }
 
 /// What the Popup watch does besides telling of Popups, as the Supervisor started.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Duties {
     /// Keep the application's override-redirect windows from sway's keyboard focus.
     no_focus: bool,
@@ -977,6 +986,10 @@ struct Duties {
     hide_minimized: bool,
     /// Have the windows the App profile floats float, as sway and i3 would tile them.
     float: bool,
+    /// Have this compositor frame the application's windows it shows without a frame, and take
+    /// back the full screen Wine puts them in as they map, as sway and i3 let them cover their
+    /// monitor.
+    frame: Option<Compositor>,
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
