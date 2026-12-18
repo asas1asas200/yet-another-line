@@ -68,11 +68,14 @@ and a Rollback leaves them, as the plain library neither writes nor removes them
 the classes registered and the library refusing them. Wine 11.21 registers none of these classes, so
 the step takes nothing of a plain Runtime's.
 
-Amended in place on 2026-12-19, before the revision was published: LINE, traced on `ya-line3`, read
-the video's file, its clip, its duration and its picture, then asked for
-`Windows.Graphics.Imaging.BitmapDecoder` to read the picture, which Wine 11.21 does not have either.
-The third patch now serves it too, with `BitmapTransform` and `SoftwareBitmap`, in the same
-`windows.storage.dll`, beside the picture's stream it reads, rather than in a library of its own,
-which Wine's build would have to learn. The revision keeps its identifier, as it was never pushed or
-published; its `windows.storage.dll` pins changed, and an Environment installed with the earlier
-files installs it again at its next `ya-line runtime update`, as the Runtime's record names them.
+Amended in place twice on 2026-12-19, before the revision was published. LINE, traced on `ya-line3`,
+read the video's file, its clip, its duration and its picture, then asked for
+`Windows.Graphics.Imaging.BitmapDecoder` to read the picture; traced again with the decoder, it
+decoded the picture and asked for `Windows.Storage.StorageFolder`, most likely to save it. Wine
+11.21 has neither. The third patch now serves the decoder, with `BitmapTransform` and
+`SoftwareBitmap`, and what saving the picture likely takes: the folder, a file opened as a stream,
+and `BitmapEncoder` with its options, all in the same `windows.storage.dll`, beside the picture's
+stream they read, rather than in a library of their own, which Wine's build would have to learn. The
+revision keeps its identifier, as it was never pushed or published; its `windows.storage.dll` pins
+changed each time, and an Environment installed with earlier files installs it again at its next
+`ya-line runtime update`, as the Runtime's record names them.

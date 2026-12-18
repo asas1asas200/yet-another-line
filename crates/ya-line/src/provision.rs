@@ -1342,15 +1342,19 @@ impl Step for DllOverridesStep {
 pub struct WinRtClassesStep;
 
 /// The classes, by the names the application asks for them by: the file, the clip and the
-/// composition that makes its picture, and the decoder, the transform and the bitmap that read the
-/// picture.
-pub const VIDEO_CLASSES: [&str; 6] = [
+/// composition that makes its picture; the decoder, the transform and the bitmap that read the
+/// picture; and the folder, the encoder and its options that save it.
+pub const VIDEO_CLASSES: [&str; 10] = [
     "Windows.Storage.StorageFile",
     "Windows.Media.Editing.MediaClip",
     "Windows.Media.Editing.MediaComposition",
     "Windows.Graphics.Imaging.BitmapDecoder",
     "Windows.Graphics.Imaging.BitmapTransform",
     "Windows.Graphics.Imaging.SoftwareBitmap",
+    "Windows.Storage.StorageFolder",
+    "Windows.Graphics.Imaging.BitmapEncoder",
+    "Windows.Graphics.Imaging.BitmapPropertySet",
+    "Windows.Graphics.Imaging.BitmapTypedValue",
 ];
 
 /// Where Windows Runtime classes are registered under `HKEY_LOCAL_MACHINE`, for 64-bit programs and
@@ -2672,7 +2676,7 @@ mod tests {
         // A Prefix without them: each class in each view, with the library and the mark.
         let empty = Hive::parse("WINE REGISTRY Version 2\n#arch=win64\n");
         let added = class_changes(&empty, true);
-        assert_eq!(added.len(), 12);
+        assert_eq!(added.len(), 20);
         assert!(added.contains(&(
             r"HKEY_LOCAL_MACHINE\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.StorageFile"
                 .to_owned(),
@@ -2707,30 +2711,29 @@ mod tests {
 
         // Some of them, as a build that served fewer classes registered: the others are added on a
         // Runtime that has them; only those there go on one without.
-        let some = hive(&VIDEO_CLASSES[..3], &dll_path);
+        let first_build = [
+            "Windows.Storage.StorageFile",
+            "Windows.Media.Editing.MediaClip",
+            "Windows.Media.Editing.MediaComposition",
+        ];
+        let of_first_build = |key: &str| first_build.iter().any(|class| key.ends_with(class));
+        let some = hive(&first_build, &dll_path);
         let added = class_changes(&some, true);
-        assert_eq!(added.len(), 6);
+        assert_eq!(added.len(), 14);
         assert!(
-            added
-                .iter()
-                .all(|(key, _)| key.contains(r"\Windows.Graphics.Imaging.")),
+            !added.iter().any(|(key, _)| of_first_build(key)),
             "{added:?}"
         );
         let removed = removals(&class_changes(&some, false));
         assert_eq!(removed.len(), 6);
-        assert!(
-            removed
-                .iter()
-                .all(|key| !key.contains(r"\Windows.Graphics.Imaging.")),
-            "{removed:?}"
-        );
+        assert!(removed.iter().all(|key| of_first_build(key)), "{removed:?}");
 
         // Another library: registered again, with the mark, on a Runtime that has the classes, and
         // removed on one without.
         let other = hive(&VIDEO_CLASSES, &|_, _| {
             "\"DllPath\"=\"C:\\\\other\\\\windows.storage.dll\"".to_owned()
         });
-        assert_eq!(class_changes(&other, true).len(), 12);
+        assert_eq!(class_changes(&other, true).len(), 20);
         assert_eq!(removals(&class_changes(&other, false)), every_key);
 
         // Wine's own class is never among the changes.

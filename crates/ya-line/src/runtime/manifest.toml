@@ -103,10 +103,10 @@ size = 524701
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-windows/windows.storage.dll"
-sha256 = "d0f486d702165261b0ecb9767163bbd1ec6b6254c5e9e9119b7f51106a7ae069"
-size = 286029
+sha256 = "249f21c7563c3f4291698d036f008280d96571680b83a2e61ea50b84a6b81d30"
+size = 360757
 
 [[runtime.overlay]]
 path = "lib/wine/i386-windows/windows.storage.dll"
-sha256 = "21a7207266b6de3a6ea0801ecb1a95a091387d1529081a7c5505b6e1a1cc1302"
-size = 307032
+sha256 = "c683d0ff3b3c3344bd11dbe01b447d0f6a9b1a888ca50d30d4b3abae250e868b"
+size = 398218
