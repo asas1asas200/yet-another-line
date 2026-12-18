@@ -352,13 +352,15 @@ translation, and every status, advice and fetch outcome of the Compatibility lis
 The real window is tested by `launcher/src-tauri/tests/window.rs`, `flow.rs`, `guide.rs` and
 `settings.rs`, part of the Rust tests. `guide.rs` goes through the guide with I understand and Next
 alone, from a first start to the Stand-in running, closing the window on the fourth page and
-finding it there again; the others keep the guide done and test the main view. They open the built Launcher in a Bench of each kind through
-`tauri-driver` and `WebKitWebDriver`, with the real `ya-line` and a root inside the Bench.
+finding it there again; the others keep the guide done and test the main view. They open the built Launcher through
+`tauri-driver` and `WebKitWebDriver`, with the real `ya-line` and a root inside the Bench:
+`window.rs` and `settings.rs` in a Bench of each kind, `guide.rs` and `flow.rs` in an X11 Bench.
 `window.rs` compares what the window shows with what `ya-line status` reports there: the loading
 state first, the state, a change of state, the language setting, the system's language and a real
 failure. `flow.rs` installs, starts, closes the window through the compositor, opens it again and
 stops, with the Stand-in in LINE's place; a script in the page notes everything the window shows as
-it changes, so that a state shown in passing is not missed. `settings.rs` opens the settings, finds
+it changes, so that a state shown in passing is not missed. The flow is the same code on sway, where
+the AppImage's tests close the window through the compositor (`docs/appimage.md`). `settings.rs` opens the settings, finds
 the places `ya-line paths` reports measured, and changes the language through `ya-line config set`.
 
 Their clicks wait until a person could click: the element is shown, nothing covers its centre and

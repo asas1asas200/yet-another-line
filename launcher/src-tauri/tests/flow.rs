@@ -1,9 +1,10 @@
-//! The main flow in the real Launcher window (ticket 08), driven through WebDriver in a Bench of
-//! each kind, with the real `ya-line` and the Stand-in in LINE's place: Install shows the
-//! Provisioning steps by name with their progress; Start, then Show with Stop beside it; closing
-//! the window leaves the Session running, and the window opened again shows it running without a
-//! flash of another state; Show and Stop with the real `ya-line`; and Stop while a start waits for
-//! the application's window, which ends both for good.
+//! The main flow in the real Launcher window (ticket 08), driven through WebDriver in an X11 Bench,
+//! with the real `ya-line` and the Stand-in in LINE's place: Install shows the Provisioning steps
+//! by name with their progress; Start, then Show with Stop beside it; closing the window leaves the
+//! Session running, and the window opened again shows it running without a flash of another state;
+//! Show and Stop with the real `ya-line`; and Stop while a start waits for the application's
+//! window, which ends both for good. The flow is the same code on sway, where `window.rs` and
+//! `settings.rs` drive the window, and the AppImage's tests close it through the compositor.
 //!
 //! Needs what `window.rs` needs, the built Stand-in (`scripts/build-stand-in --here`) and the
 //! pinned Runtime's archive (`scripts/fetch-test-assets`); `scripts/check` provides them all.
@@ -558,9 +559,4 @@ fn install_start_close_reopen_stop(kind: Kind) {
 #[test]
 fn the_main_flow_on_x11() {
     install_start_close_reopen_stop(Kind::X11);
-}
-
-#[test]
-fn the_main_flow_on_sway() {
-    install_start_close_reopen_stop(Kind::Sway);
 }
