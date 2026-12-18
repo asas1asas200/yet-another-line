@@ -1,7 +1,9 @@
 //! `ya-line provision` in a Bench with the Stand-in's App profile: from an empty root to an
-//! Environment with the Stand-in installed; a second run that changes nothing; a run killed at each
-//! step and run again; the Host left without menu entries or associations; registry changes that
-//! survive the wine server; the stamp's states; and each failure path's code.
+//! Environment with the Stand-in installed; a second run that changes nothing; a run killed and run
+//! again at each moment that leaves something of its own behind (while it makes the Prefix, while a
+//! step changes the registry through Wine, while it downloads the installer, while the installer
+//! runs and after it ended); the Host left without menu entries or associations; registry changes
+//! that survive the wine server; the stamp's states; and each failure path's code.
 //!
 //! Needs the built Stand-in (`scripts/build-stand-in --here`), the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`) and `x86_64-w64-mingw32-gcc`, which `scripts/check` provides, and
@@ -588,13 +590,13 @@ fn stdout_of(mut command: Command) -> String {
 
 /// Kills `ya-line provision` once the step `id` is being applied, then runs it again.
 fn kill_at(id: &str) {
-    kill_at_record(&format!("@@step id={id} state=applying"), id == "runtime");
+    kill_at_record(&format!("@@step id={id} state=applying"));
 }
 
 /// Kills `ya-line provision` as soon as it reports a line that starts with `marker`, then runs it
 /// again and expects the state an uninterrupted run leaves.
-fn kill_at_record(marker: &str, unpack_the_runtime: bool) {
-    kill_at_moment(marker, unpack_the_runtime, false);
+fn kill_at_record(marker: &str) {
+    kill_at_moment(marker, false);
 }
 
 /// Whether the Stand-in's installer runs in `prefix`.
@@ -606,12 +608,15 @@ fn installer_runs(prefix: &Path) -> bool {
 
 /// [`kill_at_record`], and with `while_installing` the kill comes only once the installer's own
 /// process is seen. The installer is then told to wait before it installs (`docs/stand-in.md`):
-/// an install takes well under a second, and looking for it every so often can miss it.
-fn kill_at_moment(marker: &str, unpack_the_runtime: bool, while_installing: bool) {
+/// an install takes well under a second, and looking for it every so often can miss it. The
+/// Runtime is shared from earlier runs: an install of it cut short, and the next that finishes it
+/// from what it left, are `runtime.rs`'s, with a fake Runtime
+/// (`an_interrupted_download_resumes_where_it_stopped`,
+/// `an_interrupted_unpack_never_leaves_a_runtime_that_can_be_selected`); the Runtime's step
+/// installs through the same code as `ya-line runtime update`.
+fn kill_at_moment(marker: &str, while_installing: bool) {
     let f = Fixture::new();
-    if !unpack_the_runtime {
-        f.share_runtimes();
-    }
+    f.share_runtimes();
     let mut command = f.command(&["provision"]);
     if while_installing {
         command.env("YA_LINE_STANDIN_SETUP_HOLD", "5");
@@ -650,19 +655,7 @@ fn kill_at_moment(marker: &str, unpack_the_runtime: bool, while_installing: bool
         "no install is recorded"
     );
     assert_ready(&f);
-    let partial_runtimes: Vec<String> = fs::read_dir(f.root.join("data/runtimes"))
-        .expect("runtimes")
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(".partial-"))
-        .collect();
-    assert!(partial_runtimes.is_empty(), "{partial_runtimes:?}");
     f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn a_run_killed_while_installing_the_runtime_is_finished_by_the_next() {
-    kill_at("runtime");
 }
 
 #[test]
@@ -670,39 +663,26 @@ fn a_run_killed_while_creating_the_prefix_is_finished_by_the_next() {
     kill_at("prefix");
 }
 
-#[test]
-fn a_run_killed_while_setting_the_graphics_driver_is_finished_by_the_next() {
-    kill_at("graphics");
-}
-
-#[test]
-fn a_run_killed_while_setting_the_input_style_is_finished_by_the_next() {
-    kill_at("input");
-}
-
+/// The fonts step stands for every step that changes the Prefix's registry through Wine: a run
+/// killed in any of them leaves a Wine program and its wine server in the Prefix, and a step
+/// half done, which the next run waits for and applies again. It does the most of them: it writes
+/// a file of the Environment's, links the fonts Wine is shown, and imports values from a file it
+/// puts on drive C:.
 #[test]
 fn a_run_killed_while_naming_the_fonts_is_finished_by_the_next() {
     kill_at("fonts");
 }
 
-#[test]
-fn a_run_killed_while_setting_the_scale_is_finished_by_the_next() {
-    kill_at("scale");
-}
-
-#[test]
-fn a_run_killed_while_naming_ya_lines_handler_of_links_is_finished_by_the_next() {
-    kill_at("handoff");
-}
-
+/// Killed once the download of the installer has begun, which has made its file by then. A run
+/// killed as the application's step begins, a moment before, leaves less: no file, or that one.
 #[test]
 fn a_run_killed_while_downloading_the_installer_is_finished_by_the_next() {
-    kill_at_record("@@progress step=download", false);
+    kill_at_record("@@progress step=download");
 }
 
 #[test]
 fn a_run_killed_while_the_installer_runs_is_finished_by_the_next() {
-    kill_at_moment("@@progress step=install", false, true);
+    kill_at_moment("@@progress step=install", true);
 }
 
 /// A run killed after the installer had finished, before the install was recorded as complete,
@@ -769,11 +749,6 @@ fn an_installer_download_cut_short_starts_again_from_the_beginning() {
         .collect();
     assert_eq!(requests, ["", ""], "a request asked for part of the file");
     f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn a_run_killed_while_installing_the_application_is_finished_by_the_next() {
-    kill_at("application");
 }
 
 /// What an interrupted run left of a Prefix it was making is ended and removed by the next run,
