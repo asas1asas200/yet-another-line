@@ -14,7 +14,7 @@ import FontOffers from '../settings/sections/FontOffers.vue'
  * Languages: the font that shows each language and emoji, as `ya-line fonts` reports it. Before the
  * application is installed, the fonts ya-line will download for what no font covers, each with its
  * size and licence, while `fonts.download` is on; Change shows that switch. Once it is installed,
- * the Display tab's offers, each downloaded with its button. /
+ * the Display tab's offers, each downloaded with its button.
  */
 const props = defineProps<{ adapter: Adapter; installed: boolean }>()
 const { t, te, locale } = useI18n()

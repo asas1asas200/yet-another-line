@@ -8,7 +8,7 @@ import vectors from '../../../crates/ya-line/tests/vectors/compatibility.json'
  * The Compatibility list's source in the repository against its published schema, and the
  * schema against the shared vectors: it accepts and refuses each list as the vectors say, beside
  * ya-line's own reader, which `crates/ya-line/src/compatibility/tests.rs` holds to the same
- * vectors. /
+ * vectors.
  */
 
 type Change = { set: string; to: unknown } | { remove: string }

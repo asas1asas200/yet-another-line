@@ -6,7 +6,7 @@ import StartOnLogin from '../settings/sections/StartOnLogin.vue'
 /**
  * Menu and login: that ya-line adds the application to the application menu (`docs/desktop.md`),
  * and the start-on-login switch with its sentence, which says how to show the application where the
- * status finds no tray. /
+ * status finds no tray.
  */
 defineProps<{ adapter: Adapter; status: Record<string, string> }>()
 const { t } = useI18n()

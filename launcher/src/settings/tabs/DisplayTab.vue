@@ -13,7 +13,7 @@ import ScaleSetting from '../sections/ScaleSetting.vue'
  * emoji, as `ya-line fonts` reports it, with, for a language no font covers and for emoji, the
  * open-licence font ya-line offers to download into the Environment, with its size and licence.
  * Either reaches a running application when it restarts. The guide's pages show the same sections
- * (`../sections`). /
+ * (`../sections`).
  */
 // `status` is the dialog's for every tab; Display does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()

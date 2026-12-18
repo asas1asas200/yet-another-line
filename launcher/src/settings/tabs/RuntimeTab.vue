@@ -41,7 +41,7 @@ const unlisted = computed(() => ['system', 'path'].includes(status.value['runtim
 /**
  * What the application misses on the selected Runtime, as the status names its capabilities
  * (`docs/runtime.md`): what it lacks of ya-line's fixes, that ya-line cannot tell, or nothing;
- * nothing either while the selection is not known. /
+ * nothing either while the selection is not known.
  */
 const lacks = computed(() => {
   const named = status.value['runtime.capabilities']

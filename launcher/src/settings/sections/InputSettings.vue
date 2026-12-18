@@ -10,7 +10,7 @@ import { createSetting } from '../../composables/setting'
  * The input method the desktop runs, as ya-line found it, and the input method and the input style
  * Wine is set up for, each of which can be named instead of left to ya-line. The Input tab shows
  * the choices; the guide's Typing page shows the values in two lines (`summary`) until Change asks
- * for the choices. /
+ * for the choices.
  */
 const props = defineProps<{ adapter: Adapter; summary?: boolean }>()
 const { t, te } = useI18n()

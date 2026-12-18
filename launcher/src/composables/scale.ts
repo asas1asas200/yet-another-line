@@ -7,7 +7,7 @@ import type { Failure } from './flow'
 /**
  * The scale as `ya-line scale` reports it (`docs/scale.md`): ya-line's guess at what the desktop
  * wants, which Automatic stands for, and where it came from. Each is undefined until ya-line has
- * reported it, and again after a report that failed. /
+ * reported it, and again after a report that failed.
  */
 export interface ScaleState {
   /** The percentage ya-line guessed. */

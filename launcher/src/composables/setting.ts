@@ -7,7 +7,7 @@ import type { Failure } from './flow'
 /**
  * One setting as the settings dialog shows it: read with `ya-line config get`, changed with
  * `ya-line config set`, and nothing else. The value is what ya-line last reported; a change that
- * ya-line refused leaves it as it was and keeps the failure beside the control. /
+ * ya-line refused leaves it as it was and keeps the failure beside the control.
  */
 export interface SettingState {
   /** The value ya-line reported; undefined until it has. */

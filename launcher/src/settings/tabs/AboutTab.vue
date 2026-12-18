@@ -13,7 +13,7 @@ import { selectedRuntime } from '../../format/runtime'
  * About: the first-run notice's statement, with the terms of use; ya-line's version, the selected
  * Runtime with its version, and the application's version; ya-line's licence; and the components
  * the AppImage carries, each with its version and licence, as `ya-line about` reports them from the
- * list the AppImage's build made (`docs/appimage.md`). /
+ * list the AppImage's build made (`docs/appimage.md`).
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, locale } = useI18n()

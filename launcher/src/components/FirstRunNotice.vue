@@ -8,7 +8,7 @@ import ErrorAlert from './ErrorAlert.vue'
  * The first-run notice (`docs/notice.md`): what ya-line is, in four short sentences, with a way to
  * the terms of use and one acknowledgement. The main view shows it while the status says it is not
  * acknowledged; until then nothing can be installed. An acknowledgement that could not be recorded
- * says why, and the button stays, to try again. /
+ * says why, and the button stays, to try again.
  */
 const props = defineProps<{ notice: Notice }>()
 const { t, locale } = useI18n()

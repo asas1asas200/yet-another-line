@@ -69,7 +69,7 @@ export function noticeFor(adapter: Adapter): Notice {
  * The first-run notice (`docs/notice.md`): what ya-line is, shown until the user acknowledges it
  * once. ya-line keeps the acknowledgement in the settings and every status record says whether it
  * is there, so the window follows the status, never a memory of its own: a Wipe that removes the
- * settings, from the window or from a shell, brings the notice back. /
+ * settings, from the window or from a shell, brings the notice back.
  */
 export function createNotice(adapter: Adapter): Notice {
   const state = reactive<NoticeState>({

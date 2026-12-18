@@ -7,7 +7,7 @@ import { runCommand } from './ya-line'
 /**
  * Doctor's checks of the Host (`docs/doctor.md`), as `ya-line doctor` reports them: one per code,
  * with the worst of its findings. The records' words are English; the window says each check in its
- * own language by its code (`doctor.<code>.name`, and the code's message and remedy). /
+ * own language by its code (`doctor.<code>.name`, and the code's message and remedy).
  */
 export interface DoctorCheck {
   code: string

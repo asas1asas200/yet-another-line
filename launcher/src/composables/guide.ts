@@ -27,7 +27,7 @@ export const STEP_SETTING = 'guide.step'
 /**
  * `first`: the guide of an installation, shown in place of the main view until it ends, its place
  * kept in ya-line's settings. `again`: the guide run again from the settings, a detour of the
- * user's own that keeps nothing and may be left. /
+ * user's own that keeps nothing and may be left.
  */
 export type GuideMode = 'first' | 'again'
 

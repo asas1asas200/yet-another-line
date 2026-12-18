@@ -7,7 +7,7 @@ import type { YaLineState } from '../composables/ya-line'
 /**
  * Says that a Supervisor of another version of ya-line looks after the running application, as
  * after the AppImage was replaced while it ran, and offers to restart it (docs/appimage.md). The
- * restart leaves the application running; it waits while another action is under way. /
+ * restart leaves the application running; it waits while another action is under way.
  */
 const props = defineProps<{ yaLine: YaLineState; flow: FlowState; held?: string }>()
 const emit = defineEmits<{ run: [activity: Activity] }>()

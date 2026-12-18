@@ -11,7 +11,7 @@ import ErrorAlert from './ErrorAlert.vue'
 /**
  * Says that the Compatibility list names a ya-line newer than this one (`ya-line.newer=yes`), and
  * offers its download page, which `ya-line compatibility open-download-page` opens in the web
- * browser. Nothing is downloaded: the user downloads from the page. /
+ * browser. Nothing is downloaded: the user downloads from the page.
  */
 const props = defineProps<{ yaLine: YaLineState; adapter: Adapter | null }>()
 const { t, te } = useI18n()

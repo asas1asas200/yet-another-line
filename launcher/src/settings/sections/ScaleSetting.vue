@@ -9,7 +9,7 @@ import { createSetting } from '../../composables/setting'
 /**
  * The scale the application draws at (`display.scale`), Automatic naming ya-line's guess as
  * `ya-line scale` reports it. The Display tab shows the choice; the guide's Display page shows the
- * value in one line (`summary`) until Change asks for the choice. /
+ * value in one line (`summary`) until Change asks for the choice.
  */
 const props = defineProps<{ adapter: Adapter; summary?: boolean }>()
 const { t, te } = useI18n()

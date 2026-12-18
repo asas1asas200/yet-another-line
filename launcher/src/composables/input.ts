@@ -7,7 +7,7 @@ import type { Failure } from './flow'
 /**
  * The input method as `ya-line input` reports it (`docs/input.md`): what the desktop runs, and what
  * Wine is set up for. Each is undefined until ya-line has reported it, and again after a report
- * that failed, so that nothing stale shows. /
+ * that failed, so that nothing stale shows.
  */
 export interface InputState {
   /** The input method the desktop runs: `fcitx5`, `ibus`, `other` or `none`. */

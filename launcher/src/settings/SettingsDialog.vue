@@ -9,7 +9,7 @@ import { CONTENT, TABS, type TabId } from './tabs'
 /**
  * The settings dialog: one tab per area, each tab's content its own component (`tabs.ts`), given
  * the adapter and the status ya-line reports now. The body keeps one height whichever tab is shown;
- * a tab longer than it scrolls inside. /
+ * a tab longer than it scrolls inside.
  */
 defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const open = defineModel<boolean>({ default: false })

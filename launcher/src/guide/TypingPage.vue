@@ -7,7 +7,7 @@ import InputSettings from '../settings/sections/InputSettings.vue'
 
 /**
  * Typing: the input method the desktop runs and what Wine will use, as `ya-line input` reports it,
- * with Change for the Input tab's two choices. /
+ * with Change for the Input tab's two choices.
  */
 defineProps<{ adapter: Adapter }>()
 const { t } = useI18n()

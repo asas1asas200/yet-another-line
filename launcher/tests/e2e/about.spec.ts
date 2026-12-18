@@ -6,7 +6,7 @@ import { LANGUAGES, STATUS, count, open, statusLine, tr } from './fake'
  * terms of use, ya-line's version, the selected Runtime with its version, the application's
  * version, ya-line's licence with its text, and the components the AppImage carries by group, as
  * `ya-line about` reports them; a build that carries no list, or one that cannot be read, says so.
- * /
+ *
  */
 
 const STOPPED = statusLine({
