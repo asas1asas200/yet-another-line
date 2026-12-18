@@ -48,3 +48,4 @@ pub mod supervisor;
 pub mod tray;
 pub mod version;
 pub mod x11;
+pub mod zone;
