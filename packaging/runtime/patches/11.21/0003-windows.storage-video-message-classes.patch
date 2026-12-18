@@ -1,0 +1,3730 @@
+Add the Windows Runtime classes an application asks for when it sends a video as a video message:
+Windows.Storage.StorageFile, and Windows.Media.Editing.MediaClip and MediaComposition, in
+windows.storage.dll, as LINE 26.7.0.4043 calls them (ya-line's ticket 59). Wine 11.21 declares
+StorageFile with no statics and has no Windows.Media.Editing at all: LINE gets REGDB_E_CLASSNOTREG
+for StorageFile and sends every video as a file.
+
+- StorageFile: IStorageFileStatics::GetFileFromPathAsync, and the file's IStorageFile (FileType,
+  ContentType from its type's class) and IStorageItem (Name, Path, Attributes, DateCreated, IsOfType).
+- MediaClip: IMediaClipStatics::CreateFromFileAsync, its duration read by Media Foundation's source
+  reader (the file must have a video stream); OriginalDuration, TrimmedDuration, the trims, Volume,
+  the selected audio track and Clone.
+- MediaComposition, activatable: Clips, a working IVector<MediaClip>, BackgroundAudioTracks, Duration,
+  and GetThumbnailAsync: the frame shown at the time asked (or the key frame before it, for
+  NearestKeyFrame) read with the source reader, decoded and converted to RGB32 by its video
+  processing, scaled into the width and height asked keeping its shape, centred and black where it
+  does not reach, as a composition shows a clip of another shape, and encoded as JPEG by WIC. The
+  image comes as a Windows.Graphics.Imaging.ImageStream: an InMemoryRandomAccessStream with the
+  content type image/jpeg, which answers IRandomAccessStreamWithContentType and IContentTypeProvider.
+- InMemoryRandomAccessStream gains GetInputStreamAt and CloneStream, over a copy of its data, answers
+  IAgileObject, and frees itself when released.
+- The rest of these classes' methods are stubs that return E_NOTIMPL and say so (FIXME); a
+  QueryInterface for another interface says so too.
+
+The interfaces are declared in include/windows.media.editing.idl, from the vtables of the Windows
+SDK's metadata; a parameter whose type Wine does not declare (MediaStreamSource,
+StreamedFileDataRequestedHandler) is IInspectable in its place. StorageFile, MediaClip and
+MediaComposition are registered with windows.storage.dll's other classes.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21. ya-line builds only windows.storage.dll from this patch, for x86_64-windows and
+i386-windows.
+
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -1063,6 +1063,7 @@
+ 	windows.media.closedcaptioning.idl \
+ 	windows.media.core.idl \
+ 	windows.media.devices.idl \
++	windows.media.editing.idl \
+ 	windows.media.effects.idl \
+ 	windows.media.faceanalysis.idl \
+ 	windows.media.idl \
+--- a/include/windows.graphics.imaging.idl
++++ b/include/windows.graphics.imaging.idl
+@@ -42,6 +42,7 @@
+     interface ISoftwareBitmapStatics;
+ 
+     runtimeclass BitmapBuffer;
++    runtimeclass ImageStream;
+     runtimeclass SoftwareBitmap;
+ 
+     declare {
+@@ -50,6 +51,13 @@
+         interface Windows.Foundation.Collections.IIterator<Windows.Graphics.Imaging.BitmapPixelFormat>;
+         interface Windows.Foundation.Collections.IIterator<Windows.Graphics.Imaging.SoftwareBitmap *>;
+         interface Windows.Foundation.Collections.IVectorView<Windows.Graphics.Imaging.BitmapPixelFormat>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Graphics.Imaging.ImageStream *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Graphics.Imaging.ImageStream *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Graphics.Imaging.ImageStream *>;
++        interface Windows.Foundation.IAsyncOperation<Windows.Graphics.Imaging.ImageStream *>;
++        interface Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Windows.Graphics.Imaging.ImageStream *> *>;
++        interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Graphics.Imaging.ImageStream *>;
++        interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Foundation.Collections.IVectorView<Windows.Graphics.Imaging.ImageStream *> *>;
+         interface Windows.Foundation.IAsyncOperation<Windows.Graphics.Imaging.SoftwareBitmap *>;
+         interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Graphics.Imaging.SoftwareBitmap *>;
+         interface Windows.Foundation.IReference<Windows.Graphics.Imaging.BitmapBounds>;
+@@ -232,6 +240,20 @@
+     }
+ 
+     [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile)
++    ]
++    runtimeclass ImageStream
++    {
++        [default] interface Windows.Storage.Streams.IRandomAccessStreamWithContentType;
++        interface Windows.Storage.Streams.IContentTypeProvider;
++        interface Windows.Storage.Streams.IRandomAccessStream;
++        interface Windows.Storage.Streams.IOutputStream;
++        interface Windows.Foundation.IClosable;
++        interface Windows.Storage.Streams.IInputStream;
++    }
++
++    [
+         activatable(Windows.Graphics.Imaging.ISoftwareBitmapFactory, Windows.Foundation.UniversalApiContract, 1.0),
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
+         marshaling_behavior(agile),
+--- /dev/null
++++ b/include/windows.media.editing.idl
+@@ -0,0 +1,260 @@
++/*
++ * Copyright 2026 yet-another-line contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifdef __WIDL__
++#pragma winrt ns_prefix
++#endif
++
++import "inspectable.idl";
++import "asyncinfo.idl";
++import "eventtoken.idl";
++import "windowscontracts.idl";
++import "windows.foundation.idl";
++import "windows.graphics.imaging.idl";
++import "windows.media.core.idl";
++import "windows.media.effects.idl";
++import "windows.media.mediaproperties.idl";
++import "windows.media.transcoding.idl";
++import "windows.storage.idl";
++import "windows.storage.streams.idl";
++import "windows.ui.idl";
++
++namespace Windows.Media.Editing {
++    typedef enum MediaTrimmingPreference MediaTrimmingPreference;
++    typedef enum VideoFramePrecision VideoFramePrecision;
++
++    interface IBackgroundAudioTrack;
++    interface IEmbeddedAudioTrack;
++    interface IMediaClip;
++    interface IMediaClipStatics;
++    interface IMediaComposition;
++    interface IMediaCompositionStatics;
++
++    runtimeclass BackgroundAudioTrack;
++    runtimeclass EmbeddedAudioTrack;
++    runtimeclass MediaClip;
++    runtimeclass MediaComposition;
++
++    declare {
++        interface Windows.Foundation.Collections.IIterable<Windows.Foundation.TimeSpan>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Foundation.TimeSpan>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Media.Editing.BackgroundAudioTrack *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Media.Editing.BackgroundAudioTrack *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Media.Editing.BackgroundAudioTrack *>;
++        interface Windows.Foundation.Collections.IVector<Windows.Media.Editing.BackgroundAudioTrack *>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Media.Editing.EmbeddedAudioTrack *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Media.Editing.EmbeddedAudioTrack *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Media.Editing.EmbeddedAudioTrack *>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.Collections.IVector<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Media.Editing.MediaComposition *>;
++        interface Windows.Foundation.IAsyncOperation<Windows.Media.Editing.MediaClip *>;
++        interface Windows.Foundation.IAsyncOperation<Windows.Media.Editing.MediaComposition *>;
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0)
++    ]
++    enum MediaTrimmingPreference
++    {
++        Fast    = 0,
++        Precise = 1,
++    };
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0)
++    ]
++    enum VideoFramePrecision
++    {
++        NearestFrame    = 0,
++        NearestKeyFrame = 1,
++    };
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.BackgroundAudioTrack),
++        uuid(4b91b3bd-9e21-4266-a9c2-67dd011a2357)
++    ]
++    interface IBackgroundAudioTrack : IInspectable
++    {
++        [propget] HRESULT TrimTimeFromStart([out, retval] Windows.Foundation.TimeSpan *value);
++        [propput] HRESULT TrimTimeFromStart([in] Windows.Foundation.TimeSpan value);
++        [propget] HRESULT TrimTimeFromEnd([out, retval] Windows.Foundation.TimeSpan *value);
++        [propput] HRESULT TrimTimeFromEnd([in] Windows.Foundation.TimeSpan value);
++        [propget] HRESULT OriginalDuration([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT TrimmedDuration([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT UserData([out, retval] Windows.Foundation.Collections.IMap<HSTRING, HSTRING> **value);
++        [propput] HRESULT Delay([in] Windows.Foundation.TimeSpan value);
++        [propget] HRESULT Delay([out, retval] Windows.Foundation.TimeSpan *value);
++        [propput] HRESULT Volume([in] DOUBLE value);
++        [propget] HRESULT Volume([out, retval] DOUBLE *value);
++        HRESULT Clone([out, retval] Windows.Media.Editing.BackgroundAudioTrack **value);
++        HRESULT GetAudioEncodingProperties([out, retval] Windows.Media.MediaProperties.AudioEncodingProperties **value);
++        [propget] HRESULT AudioEffectDefinitions([out, retval] Windows.Foundation.Collections.IVector<Windows.Media.Effects.IAudioEffectDefinition *> **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.EmbeddedAudioTrack),
++        uuid(55ee5a7a-2d30-3fba-a190-4f1a6454f88f)
++    ]
++    interface IEmbeddedAudioTrack : IInspectable
++    {
++        HRESULT GetAudioEncodingProperties([out, retval] Windows.Media.MediaProperties.AudioEncodingProperties **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.MediaClip),
++        uuid(53f25366-5fba-3ea4-8693-24761811140a)
++    ]
++    interface IMediaClip : IInspectable
++    {
++        [propget] HRESULT TrimTimeFromStart([out, retval] Windows.Foundation.TimeSpan *value);
++        [propput] HRESULT TrimTimeFromStart([in] Windows.Foundation.TimeSpan value);
++        [propget] HRESULT TrimTimeFromEnd([out, retval] Windows.Foundation.TimeSpan *value);
++        [propput] HRESULT TrimTimeFromEnd([in] Windows.Foundation.TimeSpan value);
++        [propget] HRESULT OriginalDuration([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT TrimmedDuration([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT UserData([out, retval] Windows.Foundation.Collections.IMap<HSTRING, HSTRING> **value);
++        HRESULT Clone([out, retval] Windows.Media.Editing.MediaClip **result);
++        [propget] HRESULT StartTimeInComposition([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT EndTimeInComposition([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT EmbeddedAudioTracks([out, retval] Windows.Foundation.Collections.IVectorView<Windows.Media.Editing.EmbeddedAudioTrack *> **value);
++        [propget] HRESULT SelectedEmbeddedAudioTrackIndex([out, retval] UINT32 *value);
++        [propput] HRESULT SelectedEmbeddedAudioTrackIndex([in] UINT32 value);
++        [propput] HRESULT Volume([in] DOUBLE value);
++        [propget] HRESULT Volume([out, retval] DOUBLE *value);
++        HRESULT GetVideoEncodingProperties([out, retval] Windows.Media.MediaProperties.VideoEncodingProperties **value);
++        [propget] HRESULT AudioEffectDefinitions([out, retval] Windows.Foundation.Collections.IVector<Windows.Media.Effects.IAudioEffectDefinition *> **value);
++        [propget] HRESULT VideoEffectDefinitions([out, retval] Windows.Foundation.Collections.IVector<Windows.Media.Effects.IVideoEffectDefinition *> **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.MediaClip),
++        uuid(fa402b68-928f-43c4-bc6e-783a1a359656)
++    ]
++    interface IMediaClipStatics : IInspectable
++    {
++        HRESULT CreateFromColor([in] Windows.UI.Color color, [in] Windows.Foundation.TimeSpan original_duration,
++                                [out, retval] Windows.Media.Editing.MediaClip **value);
++        HRESULT CreateFromFileAsync([in] Windows.Storage.IStorageFile *file,
++                                    [out, retval] Windows.Foundation.IAsyncOperation<Windows.Media.Editing.MediaClip *> **operation);
++        HRESULT CreateFromImageFileAsync([in] Windows.Storage.IStorageFile *file, [in] Windows.Foundation.TimeSpan original_duration,
++                                         [out, retval] Windows.Foundation.IAsyncOperation<Windows.Media.Editing.MediaClip *> **operation);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.MediaComposition),
++        uuid(2e06e605-dc71-41d6-b837-2d2bc14a2947)
++    ]
++    interface IMediaComposition : IInspectable
++    {
++        [propget] HRESULT Duration([out, retval] Windows.Foundation.TimeSpan *value);
++        [propget] HRESULT Clips([out, retval] Windows.Foundation.Collections.IVector<Windows.Media.Editing.MediaClip *> **value);
++        [propget] HRESULT BackgroundAudioTracks([out, retval] Windows.Foundation.Collections.IVector<Windows.Media.Editing.BackgroundAudioTrack *> **value);
++        [propget] HRESULT UserData([out, retval] Windows.Foundation.Collections.IMap<HSTRING, HSTRING> **value);
++        HRESULT Clone([out, retval] Windows.Media.Editing.MediaComposition **result);
++        HRESULT SaveAsync([in] Windows.Storage.IStorageFile *file, [out, retval] Windows.Foundation.IAsyncAction **operation);
++        HRESULT GetThumbnailAsync([in] Windows.Foundation.TimeSpan time_from_start, [in] INT32 scaled_width, [in] INT32 scaled_height,
++                                  [in] Windows.Media.Editing.VideoFramePrecision frame_precision,
++                                  [out, retval] Windows.Foundation.IAsyncOperation<Windows.Graphics.Imaging.ImageStream *> **operation);
++        HRESULT GetThumbnailsAsync([in] Windows.Foundation.Collections.IIterable<Windows.Foundation.TimeSpan> *times_from_start,
++                                   [in] INT32 scaled_width, [in] INT32 scaled_height,
++                                   [in] Windows.Media.Editing.VideoFramePrecision frame_precision,
++                                   [out, retval] Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Windows.Graphics.Imaging.ImageStream *> *> **operation);
++        [overload("RenderToFileAsync")]
++        HRESULT RenderToFileAsync([in] Windows.Storage.IStorageFile *destination,
++                                  [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Media.Transcoding.TranscodeFailureReason, DOUBLE> **operation);
++        [overload("RenderToFileAsync")]
++        HRESULT RenderToFileWithTrimmingPreferenceAsync([in] Windows.Storage.IStorageFile *destination,
++                                                        [in] Windows.Media.Editing.MediaTrimmingPreference trimming_preference,
++                                                        [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Media.Transcoding.TranscodeFailureReason, DOUBLE> **operation);
++        [overload("RenderToFileAsync")]
++        HRESULT RenderToFileWithProfileAsync([in] Windows.Storage.IStorageFile *destination,
++                                             [in] Windows.Media.Editing.MediaTrimmingPreference trimming_preference,
++                                             [in] Windows.Media.MediaProperties.MediaEncodingProfile *encoding_profile,
++                                             [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Media.Transcoding.TranscodeFailureReason, DOUBLE> **operation);
++        HRESULT CreateDefaultEncodingProfile([out, retval] Windows.Media.MediaProperties.MediaEncodingProfile **value);
++        /* These three return a Windows.Media.Core.MediaStreamSource, which Wine does not declare. */
++        [overload("GenerateMediaStreamSource")]
++        HRESULT GenerateMediaStreamSource([out, retval] IInspectable **value);
++        [overload("GenerateMediaStreamSource")]
++        HRESULT GenerateMediaStreamSourceWithProfile([in] Windows.Media.MediaProperties.MediaEncodingProfile *encoding_profile,
++                                                     [out, retval] IInspectable **value);
++        HRESULT GeneratePreviewMediaStreamSource([in] INT32 scaled_width, [in] INT32 scaled_height, [out, retval] IInspectable **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Media.Editing.MediaComposition),
++        uuid(87a08f04-e32a-45ce-8f66-a30df0766224)
++    ]
++    interface IMediaCompositionStatics : IInspectable
++    {
++        HRESULT LoadAsync([in] Windows.Storage.StorageFile *file,
++                          [out, retval] Windows.Foundation.IAsyncOperation<Windows.Media.Editing.MediaComposition *> **operation);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile),
++        threading(both)
++    ]
++    runtimeclass BackgroundAudioTrack
++    {
++        [default] interface Windows.Media.Editing.IBackgroundAudioTrack;
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile)
++    ]
++    runtimeclass EmbeddedAudioTrack
++    {
++        [default] interface Windows.Media.Editing.IEmbeddedAudioTrack;
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile),
++        static(Windows.Media.Editing.IMediaClipStatics, Windows.Foundation.UniversalApiContract, 1.0),
++        threading(both)
++    ]
++    runtimeclass MediaClip
++    {
++        [default] interface Windows.Media.Editing.IMediaClip;
++    }
++
++    [
++        activatable(Windows.Foundation.UniversalApiContract, 1.0),
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        marshaling_behavior(agile),
++        static(Windows.Media.Editing.IMediaCompositionStatics, Windows.Foundation.UniversalApiContract, 1.0),
++        threading(both)
++    ]
++    runtimeclass MediaComposition
++    {
++        [default] interface Windows.Media.Editing.IMediaComposition;
++    }
++}
+--- a/include/windows.media.effects.idl
++++ b/include/windows.media.effects.idl
+@@ -32,9 +32,11 @@
+ 
+     interface IAudioCaptureEffectsManager;
+     interface IAudioEffect;
++    interface IAudioEffectDefinition;
+     interface IAudioEffectsManagerStatics;
+     interface IAudioRenderEffectsManager;
+     interface IAudioRenderEffectsManager2;
++    interface IVideoEffectDefinition;
+ 
+     runtimeclass AudioCaptureEffectsManager;
+     runtimeclass AudioEffect;
+@@ -45,6 +47,14 @@
+         interface Windows.Foundation.Collections.IIterable<Windows.Media.Effects.AudioEffect *>;
+         interface Windows.Foundation.Collections.IIterator<Windows.Media.Effects.AudioEffect *>;
+         interface Windows.Foundation.Collections.IVectorView<Windows.Media.Effects.AudioEffect *>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Media.Effects.IAudioEffectDefinition *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Media.Effects.IAudioEffectDefinition *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Media.Effects.IAudioEffectDefinition *>;
++        interface Windows.Foundation.Collections.IVector<Windows.Media.Effects.IAudioEffectDefinition *>;
++        interface Windows.Foundation.Collections.IIterable<Windows.Media.Effects.IVideoEffectDefinition *>;
++        interface Windows.Foundation.Collections.IIterator<Windows.Media.Effects.IVideoEffectDefinition *>;
++        interface Windows.Foundation.Collections.IVectorView<Windows.Media.Effects.IVideoEffectDefinition *>;
++        interface Windows.Foundation.Collections.IVector<Windows.Media.Effects.IVideoEffectDefinition *>;
+         interface Windows.Foundation.TypedEventHandler<Windows.Media.Effects.AudioCaptureEffectsManager *, IInspectable *>;
+         interface Windows.Foundation.TypedEventHandler<Windows.Media.Effects.AudioRenderEffectsManager *, IInspectable *>;
+     }
+@@ -109,6 +119,16 @@
+ 
+     [
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
++        uuid(e4d7f974-7d80-4f73-9089-e31c9db9c294)
++    ]
++    interface IAudioEffectDefinition : IInspectable
++    {
++        [propget] HRESULT ActivatableClassId([out, retval] HSTRING *value);
++        [propget] HRESULT Properties([out, retval] Windows.Foundation.Collections.IPropertySet **value);
++    }
++
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
+         exclusiveto(Windows.Media.Effects.AudioEffectsManager),
+         uuid(66406c04-86fa-47cc-a315-f489d8c3fe10)
+     ]
+@@ -178,6 +198,16 @@
+     }
+ 
+     [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        uuid(39f38cf0-8d0f-4f3e-84fc-2d46a5297943)
++    ]
++    interface IVideoEffectDefinition : IInspectable
++    {
++        [propget] HRESULT ActivatableClassId([out, retval] HSTRING *value);
++        [propget] HRESULT Properties([out, retval] Windows.Foundation.Collections.IPropertySet **value);
++    }
++
++    [
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
+         marshaling_behavior(agile),
+         threading(mta)
+--- a/include/windows.storage.idl
++++ b/include/windows.storage.idl
+@@ -594,6 +594,48 @@
+         HRESULT IsOfType([in] Windows.Storage.StorageItemTypes type, [out, retval] boolean *value);
+     }
+ 
++    /* data_requested is a Windows.Storage.StreamedFileDataRequestedHandler, which Wine does not declare. */
++    [
++        contract(Windows.Foundation.UniversalApiContract, 1.0),
++        exclusiveto(Windows.Storage.StorageFile),
++        uuid(5984c710-daf2-43c8-8bb4-a4d3eacfd03f)
++    ]
++    interface IStorageFileStatics : IInspectable
++    {
++        HRESULT GetFileFromPathAsync(
++            [in] HSTRING path,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++        HRESULT GetFileFromApplicationUriAsync(
++            [in] Windows.Foundation.Uri *uri,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++        HRESULT CreateStreamedFileAsync(
++            [in] HSTRING display_name_with_extension,
++            [in] IInspectable *data_requested,
++            [in] Windows.Storage.Streams.IRandomAccessStreamReference *thumbnail,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++        HRESULT ReplaceWithStreamedFileAsync(
++            [in] Windows.Storage.IStorageFile *file_to_replace,
++            [in] IInspectable *data_requested,
++            [in] Windows.Storage.Streams.IRandomAccessStreamReference *thumbnail,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++        HRESULT CreateStreamedFileFromUriAsync(
++            [in] HSTRING display_name_with_extension,
++            [in] Windows.Foundation.Uri *uri,
++            [in] Windows.Storage.Streams.IRandomAccessStreamReference *thumbnail,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++        HRESULT ReplaceWithStreamedFileFromUriAsync(
++            [in] Windows.Storage.IStorageFile *file_to_replace,
++            [in] Windows.Foundation.Uri *uri,
++            [in] Windows.Storage.Streams.IRandomAccessStreamReference *thumbnail,
++            [out, retval] Windows.Foundation.IAsyncOperation<Windows.Storage.StorageFile *> **operation
++        );
++    }
++
+     [
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
+         exclusiveto(Windows.Storage.StorageStreamTransaction),
+@@ -668,7 +710,7 @@
+ 
+     [
+         contract(Windows.Foundation.UniversalApiContract, 1.0),
+-        /* static(Windows.Storage.IStorageFileStatics, Windows.Foundation.UniversalApiContract, 1.0), */
++        static(Windows.Storage.IStorageFileStatics, Windows.Foundation.UniversalApiContract, 1.0)
+         /* static(Windows.Storage.IStorageFileStatics2, Windows.Foundation.UniversalApiContract, 10.0) */
+     ]
+     runtimeclass StorageFile
+--- a/dlls/windows.storage/Makefile.in
++++ b/dlls/windows.storage/Makefile.in
+@@ -1,9 +1,12 @@
+ MODULE  = windows.storage.dll
+-IMPORTS = shell32 combase
++IMPORTS = shell32 combase advapi32 mfplat mfreadwrite mfuuid
+ 
+ SOURCES = \
+ 	async.c \
+ 	async_private.idl \
+ 	classes.idl \
++	editing.c \
++	file.c \
+ 	main.c \
+-	streams.c
++	streams.c \
++	vector.c
+--- a/dlls/windows.storage/async.c
++++ b/dlls/windows.storage/async.c
+@@ -540,3 +540,152 @@
+         IAsyncOperationProgressHandler_UINT32_UINT32, \
+         IAsyncOperationWithProgressCompletedHandler_UINT32_UINT32, \
+         "UInt32,UInt32", async_uint32_uint32, UINT32, VT_UI4, ulVal, async_operation_uint32_uint32_create )
++
++struct async_inspectable
++{
++    IAsyncOperation_IInspectable IAsyncOperation_IInspectable_iface;
++    IAsyncInfoImpl *IAsyncInfoImpl_inner;
++    LONG ref;
++    const GUID *iid;
++};
++
++static inline struct async_inspectable *impl_from_IAsyncOperation_IInspectable( IAsyncOperation_IInspectable *iface )
++{
++    return CONTAINING_RECORD( iface, struct async_inspectable, IAsyncOperation_IInspectable_iface );
++}
++
++static HRESULT WINAPI async_inspectable_QueryInterface( IAsyncOperation_IInspectable *iface, REFIID iid, void **out )
++{
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, impl->iid ))
++    {
++        IInspectable_AddRef( (*out = &impl->IAsyncOperation_IInspectable_iface) );
++        return S_OK;
++    }
++
++    return IAsyncInfoImpl_QueryInterface( impl->IAsyncInfoImpl_inner, iid, out );
++}
++
++static ULONG WINAPI async_inspectable_AddRef( IAsyncOperation_IInspectable *iface )
++{
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI async_inspectable_Release( IAsyncOperation_IInspectable *iface )
++{
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++
++    if (!ref)
++    {
++        /* guard against re-entry if inner releases an outer iface */
++        InterlockedIncrement( &impl->ref );
++        IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
++        free( impl );
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI async_inspectable_GetIids( IAsyncOperation_IInspectable *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI async_inspectable_GetRuntimeClassName( IAsyncOperation_IInspectable *iface, HSTRING *class_name )
++{
++    return WindowsCreateString( L"Windows.Foundation.IAsyncOperation`1<IInspectable>",
++                                ARRAY_SIZE(L"Windows.Foundation.IAsyncOperation`1<IInspectable>"),
++                                class_name );
++}
++
++static HRESULT WINAPI async_inspectable_GetTrustLevel( IAsyncOperation_IInspectable *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI async_inspectable_put_Completed( IAsyncOperation_IInspectable *iface, IAsyncOperationCompletedHandler_IInspectable *bool_handler )
++{
++    IAsyncOperationCompletedHandlerImpl *handler = (IAsyncOperationCompletedHandlerImpl *)bool_handler;
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++    TRACE( "iface %p, handler %p.\n", iface, handler );
++    return IAsyncInfoImpl_put_Completed( impl->IAsyncInfoImpl_inner, handler );
++}
++
++static HRESULT WINAPI async_inspectable_get_Completed( IAsyncOperation_IInspectable *iface, IAsyncOperationCompletedHandler_IInspectable **bool_handler )
++{
++    IAsyncOperationCompletedHandlerImpl **handler = (IAsyncOperationCompletedHandlerImpl **)bool_handler;
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++    TRACE( "iface %p, handler %p.\n", iface, handler );
++    return IAsyncInfoImpl_get_Completed( impl->IAsyncInfoImpl_inner, handler );
++}
++
++static HRESULT WINAPI async_inspectable_GetResults( IAsyncOperation_IInspectable *iface, IInspectable **results )
++{
++    struct async_inspectable *impl = impl_from_IAsyncOperation_IInspectable( iface );
++    PROPVARIANT result = {.vt = VT_UNKNOWN};
++    HRESULT hr;
++
++    TRACE( "iface %p, results %p.\n", iface, results );
++
++    if (SUCCEEDED(hr = IAsyncInfoImpl_get_Result( impl->IAsyncInfoImpl_inner, &result )))
++    {
++        if ((*results = (IInspectable *)result.punkVal)) IInspectable_AddRef( *results );
++        PropVariantClear( &result );
++    }
++
++    return hr;
++}
++
++static const struct IAsyncOperation_IInspectableVtbl async_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    async_inspectable_QueryInterface,
++    async_inspectable_AddRef,
++    async_inspectable_Release,
++    /* IInspectable methods */
++    async_inspectable_GetIids,
++    async_inspectable_GetRuntimeClassName,
++    async_inspectable_GetTrustLevel,
++    /* IAsyncOperation<IInspectable> */
++    async_inspectable_put_Completed,
++    async_inspectable_get_Completed,
++    async_inspectable_GetResults,
++};
++
++HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, IUnknown *param, async_operation_callback callback,
++                                            IAsyncOperation_IInspectable **out )
++{
++    struct async_inspectable *impl;
++    HRESULT hr;
++
++    *out = NULL;
++    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    impl->IAsyncOperation_IInspectable_iface.lpVtbl = &async_inspectable_vtbl;
++    impl->ref = 1;
++    impl->iid = iid;
++
++    if (FAILED(hr = async_info_create( invoker, param, callback, (IInspectable *)&impl->IAsyncOperation_IInspectable_iface, &impl->IAsyncInfoImpl_inner )) ||
++        FAILED(hr = IAsyncInfoImpl_Start( impl->IAsyncInfoImpl_inner )))
++    {
++        if (impl->IAsyncInfoImpl_inner) IAsyncInfoImpl_Release( impl->IAsyncInfoImpl_inner );
++        free( impl );
++        return hr;
++    }
++
++    *out = &impl->IAsyncOperation_IInspectable_iface;
++    TRACE( "created IAsyncOperation_IInspectable %p\n", *out );
++    return S_OK;
++}
+--- a/dlls/windows.storage/classes.idl
++++ b/dlls/windows.storage/classes.idl
+@@ -28,8 +28,18 @@
+ import "windowscontracts.idl";
+ import "windows.system.idl";
+ import "windows.storage.idl";
++import "windows.media.editing.idl";
++
++namespace Windows.Storage {
++    runtimeclass StorageFile;
++}
+ 
+ namespace Windows.Storage.Streams {
+     runtimeclass RandomAccessStreamReference;
+     runtimeclass InMemoryRandomAccessStream;
+ }
++
++namespace Windows.Media.Editing {
++    runtimeclass MediaClip;
++    runtimeclass MediaComposition;
++}
+--- /dev/null
++++ b/dlls/windows.storage/editing.c
+@@ -0,0 +1,1422 @@
++/* WinRT Windows.Media.Editing Implementation
++ *
++ * Copyright 2026 yet-another-line contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++#include "mfapi.h"
++#include "mfidl.h"
++#include "mfreadwrite.h"
++#include "mferror.h"
++
++#include "initguid.h"
++#include "wincodec.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(storage);
++
++/* How many frames a thumbnail may decode after a seek before it takes the last one it decoded. */
++#define MAX_FRAMES_AFTER_SEEK 1000
++
++/* The format of a source reader's position: GUID_NULL, 100-nanosecond units. */
++static const GUID position_format = {0};
++
++static const struct vector_iids clip_vector_iids =
++{
++    .iterable = &IID_IIterable_MediaClip,
++    .iterator = &IID_IIterator_MediaClip,
++    .vector = &IID_IVector_MediaClip,
++    .view = &IID_IVectorView_MediaClip,
++};
++
++static const struct vector_iids audio_track_vector_iids =
++{
++    .iterable = &IID_IIterable_BackgroundAudioTrack,
++    .iterator = &IID_IIterator_BackgroundAudioTrack,
++    .vector = &IID_IVector_BackgroundAudioTrack,
++    .view = &IID_IVectorView_BackgroundAudioTrack,
++};
++
++/* Media Foundation and COM for one piece of work on a thread of the pool. */
++static HRESULT media_work_begin( HRESULT *com )
++{
++    HRESULT hr;
++
++    *com = CoInitializeEx( NULL, COINIT_MULTITHREADED );
++    if (FAILED(hr = MFStartup( MF_VERSION, MFSTARTUP_FULL )))
++    {
++        if (SUCCEEDED(*com)) CoUninitialize();
++        return hr;
++    }
++    return S_OK;
++}
++
++static void media_work_end( HRESULT com )
++{
++    MFShutdown();
++    if (SUCCEEDED(com)) CoUninitialize();
++}
++
++/* The duration of the file at path, which must have a video stream Media Foundation reads. */
++static HRESULT read_duration( const WCHAR *path, TimeSpan *duration )
++{
++    IMFSourceReader *reader;
++    IMFMediaType *type;
++    PROPVARIANT value;
++    HRESULT hr;
++
++    if (FAILED(hr = MFCreateSourceReaderFromURL( path, NULL, &reader )))
++    {
++        WARN( "cannot read %s, hr %#lx.\n", debugstr_w( path ), hr );
++        return hr;
++    }
++
++    if (FAILED(hr = IMFSourceReader_GetNativeMediaType( reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &type )))
++        WARN( "%s has no video stream, hr %#lx.\n", debugstr_w( path ), hr );
++    else
++    {
++        IMFMediaType_Release( type );
++        PropVariantInit( &value );
++        if (SUCCEEDED(hr = IMFSourceReader_GetPresentationAttribute( reader, MF_SOURCE_READER_MEDIASOURCE,
++                                                                     &MF_PD_DURATION, &value )))
++        {
++            if (value.vt == VT_UI8) duration->Duration = value.uhVal.QuadPart;
++            else hr = MF_E_ATTRIBUTENOTFOUND;
++            PropVariantClear( &value );
++        }
++    }
++
++    IMFSourceReader_Release( reader );
++    return hr;
++}
++
++/* A video frame as 32-bit BGRX pixels, top row first, with the shape of its pixels. */
++struct video_frame
++{
++    BYTE *data;
++    UINT32 width;
++    UINT32 height;
++    UINT32 aspect_x;
++    UINT32 aspect_y;
++};
++
++/* Copies the visible part of a sample of the reader's current RGB32 type into frame. */
++static HRESULT copy_frame( IMFSourceReader *reader, IMFSample *sample, struct video_frame *frame )
++{
++    UINT32 width, height, stride32, x0 = 0, y0 = 0, y;
++    BYTE *data = NULL, *scanline0;
++    IMF2DBuffer *buffer2d = NULL;
++    IMFMediaBuffer *buffer;
++    MFVideoArea aperture;
++    UINT64 size, ratio;
++    IMFMediaType *type;
++    DWORD length = 0;
++    LONG pitch;
++    HRESULT hr;
++
++    if (FAILED(hr = IMFSourceReader_GetCurrentMediaType( reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, &type )))
++        return hr;
++    if (FAILED(hr = IMFMediaType_GetUINT64( type, &MF_MT_FRAME_SIZE, &size )))
++    {
++        IMFMediaType_Release( type );
++        return hr;
++    }
++    width = size >> 32;
++    height = (UINT32)size;
++    /* Rows of 4 bytes a pixel, the top row first unless the default stride is negative, or absent, as for an RGB
++     * picture whose bottom row comes first. Its size is not taken: a type the reader converted to keeps the stride of
++     * the decoder's YUV rows. */
++    pitch = width * 4;
++    if (FAILED(IMFMediaType_GetUINT32( type, &MF_MT_DEFAULT_STRIDE, &stride32 )) || (INT32)stride32 < 0)
++        pitch = -pitch;
++
++    frame->aspect_x = frame->aspect_y = 1;
++    if (SUCCEEDED(IMFMediaType_GetUINT64( type, &MF_MT_PIXEL_ASPECT_RATIO, &ratio )) && (ratio >> 32) && (UINT32)ratio)
++    {
++        frame->aspect_x = ratio >> 32;
++        frame->aspect_y = (UINT32)ratio;
++    }
++
++    /* The part of the frame that is shown, without the rows a decoder pads the picture with. */
++    frame->width = width;
++    frame->height = height;
++    if (SUCCEEDED(IMFMediaType_GetBlob( type, &MF_MT_MINIMUM_DISPLAY_APERTURE, (UINT8 *)&aperture, sizeof(aperture), NULL ))
++            && aperture.OffsetX.value >= 0 && aperture.OffsetY.value >= 0 && aperture.Area.cx > 0 && aperture.Area.cy > 0
++            && aperture.OffsetX.value + aperture.Area.cx <= width && aperture.OffsetY.value + aperture.Area.cy <= height)
++    {
++        x0 = aperture.OffsetX.value;
++        y0 = aperture.OffsetY.value;
++        frame->width = aperture.Area.cx;
++        frame->height = aperture.Area.cy;
++    }
++    IMFMediaType_Release( type );
++
++    if (!frame->width || !frame->height) return MF_E_INVALIDMEDIATYPE;
++
++    if (FAILED(hr = IMFSample_ConvertToContiguousBuffer( sample, &buffer ))) return hr;
++
++    if (SUCCEEDED(IMFMediaBuffer_QueryInterface( buffer, &IID_IMF2DBuffer, (void **)&buffer2d )))
++        hr = IMF2DBuffer_Lock2D( buffer2d, &scanline0, &pitch );
++    else if (SUCCEEDED(hr = IMFMediaBuffer_Lock( buffer, &data, NULL, &length )))
++    {
++        /* A negative stride is a picture whose bottom row comes first. */
++        scanline0 = pitch < 0 ? data + (SIZE_T)(height - 1) * -pitch : data;
++        if ((UINT64)abs( pitch ) * (height - 1) + (UINT64)width * 4 > length) hr = MF_E_BUFFERTOOSMALL;
++    }
++
++    if (SUCCEEDED(hr) && abs( pitch ) < (LONG)width * 4) hr = MF_E_INVALIDMEDIATYPE;
++    if (SUCCEEDED(hr) && !(frame->data = malloc( (SIZE_T)frame->width * frame->height * 4 ))) hr = E_OUTOFMEMORY;
++    if (SUCCEEDED(hr))
++    {
++        for (y = 0; y < frame->height; y++)
++            memcpy( frame->data + (SIZE_T)y * frame->width * 4,
++                    scanline0 + (y0 + y) * (INT_PTR)pitch + x0 * 4, (SIZE_T)frame->width * 4 );
++    }
++
++    if (buffer2d)
++    {
++        IMF2DBuffer_Unlock2D( buffer2d );
++        IMF2DBuffer_Release( buffer2d );
++    }
++    else if (data) IMFMediaBuffer_Unlock( buffer );
++    IMFMediaBuffer_Release( buffer );
++    return hr;
++}
++
++/* Reads the frame shown at the given time of the file at path, or the nearest key frame before it, decoded and
++ * converted to RGB by the source reader. A time past the last frame gives the last frame. */
++static HRESULT read_frame( const WCHAR *path, LONGLONG time, VideoFramePrecision precision, struct video_frame *frame )
++{
++    IMFAttributes *attributes;
++    IMFSourceReader *reader;
++    unsigned int count, frames;
++    IMFSample *best = NULL;
++    IMFMediaType *type;
++    PROPVARIANT position;
++    HRESULT hr;
++
++    if (FAILED(hr = MFCreateAttributes( &attributes, 1 ))) return hr;
++    IMFAttributes_SetUINT32( attributes, &MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE );
++    hr = MFCreateSourceReaderFromURL( path, attributes, &reader );
++    IMFAttributes_Release( attributes );
++    if (FAILED(hr))
++    {
++        WARN( "cannot read %s, hr %#lx.\n", debugstr_w( path ), hr );
++        return hr;
++    }
++
++    IMFSourceReader_SetStreamSelection( reader, MF_SOURCE_READER_ALL_STREAMS, FALSE );
++    IMFSourceReader_SetStreamSelection( reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE );
++    if (SUCCEEDED(hr = MFCreateMediaType( &type )))
++    {
++        IMFMediaType_SetGUID( type, &MF_MT_MAJOR_TYPE, &MFMediaType_Video );
++        IMFMediaType_SetGUID( type, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32 );
++        hr = IMFSourceReader_SetCurrentMediaType( reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, NULL, type );
++        IMFMediaType_Release( type );
++    }
++    if (FAILED(hr))
++    {
++        WARN( "no RGB frames from %s, hr %#lx.\n", debugstr_w( path ), hr );
++        IMFSourceReader_Release( reader );
++        return hr;
++    }
++
++    /* Decoding goes on from the key frame before the time until the frame the time falls in. When that gives no frame
++     * at all, as for a time past the end, the first frame is taken. */
++    for (count = 0;; count++)
++    {
++        if (time > 0 || count)
++        {
++            position.vt = VT_I8;
++            position.hVal.QuadPart = time;
++            if (FAILED(hr = IMFSourceReader_SetCurrentPosition( reader, &position_format, &position )))
++                WARN( "cannot seek to %s, hr %#lx.\n", wine_dbgstr_longlong( time ), hr );
++        }
++
++        for (frames = 0; frames < MAX_FRAMES_AFTER_SEEK; frames++)
++        {
++            LONGLONG timestamp, sample_time, sample_duration;
++            IMFSample *sample = NULL;
++            DWORD flags = 0;
++
++            if (FAILED(hr = IMFSourceReader_ReadSample( reader, MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, NULL, &flags,
++                                                        &timestamp, &sample )))
++                break;
++            if (sample)
++            {
++                if (best) IMFSample_Release( best );
++                best = sample;
++            }
++            if (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) break;
++            if (!best) continue;
++            if (precision == VideoFramePrecision_NearestKeyFrame) break;
++            if (FAILED(IMFSample_GetSampleTime( best, &sample_time ))) break;
++            if (FAILED(IMFSample_GetSampleDuration( best, &sample_duration ))) sample_duration = 0;
++            if (sample_time + sample_duration > time) break;
++        }
++
++        if (best || time <= 0) break;
++        TRACE( "no frame from %s on, taking the first frame.\n", wine_dbgstr_longlong( time ) );
++        time = 0;
++    }
++
++    if (!best) hr = FAILED(hr) ? hr : MF_E_END_OF_STREAM;
++    else
++    {
++        hr = copy_frame( reader, best, frame );
++        IMFSample_Release( best );
++    }
++
++    IMFSourceReader_Release( reader );
++    return hr;
++}
++
++/* Scales the frame into a box of width by height pixels at dst, rows of stride bytes in 24-bit BGR, each pixel the
++ * average of the pixels of the frame it covers. */
++static void scale_frame( const struct video_frame *frame, BYTE *dst, UINT32 stride, UINT32 width, UINT32 height )
++{
++    UINT32 x, y, sx, sy, x0, x1, y0, y1;
++
++    for (y = 0; y < height; y++)
++    {
++        y0 = (UINT64)y * frame->height / height;
++        y1 = max( y0 + 1, (UINT64)(y + 1) * frame->height / height );
++
++        for (x = 0; x < width; x++)
++        {
++            UINT64 sum[3] = {0}, n = 0;
++
++            x0 = (UINT64)x * frame->width / width;
++            x1 = max( x0 + 1, (UINT64)(x + 1) * frame->width / width );
++
++            for (sy = y0; sy < y1; sy++)
++            {
++                const BYTE *src = frame->data + ((SIZE_T)sy * frame->width + x0) * 4;
++
++                for (sx = x0; sx < x1; sx++, src += 4, n++)
++                {
++                    sum[0] += src[0];
++                    sum[1] += src[1];
++                    sum[2] += src[2];
++                }
++            }
++
++            dst[y * stride + x * 3] = sum[0] / n;
++            dst[y * stride + x * 3 + 1] = sum[1] / n;
++            dst[y * stride + x * 3 + 2] = sum[2] / n;
++        }
++    }
++}
++
++/* The frame as a JPEG image of width by height pixels: the frame scaled to fit inside, keeping its shape, centred, and
++ * black where it does not reach, as a composition shows a clip of another shape. */
++static HRESULT encode_thumbnail( const struct video_frame *frame, UINT32 width, UINT32 height,
++                                 IRandomAccessStreamWithContentType **out )
++{
++    IWICBitmapFrameEncode *frame_encode = NULL;
++    IWICBitmapEncoder *encoder = NULL;
++    IWICImagingFactory *factory = NULL;
++    IPropertyBag2 *options = NULL;
++    UINT64 shape_x, shape_y;
++    UINT32 fit_width, fit_height, stride;
++    WICPixelFormatGUID format;
++    IStream *stream = NULL;
++    HGLOBAL global;
++    STATSTG stat;
++    BYTE *pixels;
++    void *data;
++    HRESULT hr;
++
++    shape_x = (UINT64)frame->width * frame->aspect_x;
++    shape_y = (UINT64)frame->height * frame->aspect_y;
++    if (shape_x * height > shape_y * width)
++    {
++        fit_width = width;
++        fit_height = max( 1, (shape_y * width + shape_x / 2) / shape_x );
++    }
++    else
++    {
++        fit_height = height;
++        fit_width = max( 1, (shape_x * height + shape_y / 2) / shape_y );
++    }
++    fit_width = min( fit_width, width );
++    fit_height = min( fit_height, height );
++
++    stride = (width * 3 + 3) & ~3;
++    if (!(pixels = calloc( height, stride ))) return E_OUTOFMEMORY;
++    scale_frame( frame, pixels + (height - fit_height) / 2 * stride + (width - fit_width) / 2 * 3, stride,
++                 fit_width, fit_height );
++
++    format = GUID_WICPixelFormat24bppBGR;
++    if (SUCCEEDED(hr = CoCreateInstance( &CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory,
++                                         (void **)&factory ))
++            && SUCCEEDED(hr = IWICImagingFactory_CreateEncoder( factory, &GUID_ContainerFormatJpeg, NULL, &encoder ))
++            && SUCCEEDED(hr = CreateStreamOnHGlobal( NULL, TRUE, &stream ))
++            && SUCCEEDED(hr = IWICBitmapEncoder_Initialize( encoder, stream, WICBitmapEncoderNoCache ))
++            && SUCCEEDED(hr = IWICBitmapEncoder_CreateNewFrame( encoder, &frame_encode, &options ))
++            && SUCCEEDED(hr = IWICBitmapFrameEncode_Initialize( frame_encode, options ))
++            && SUCCEEDED(hr = IWICBitmapFrameEncode_SetSize( frame_encode, width, height ))
++            && SUCCEEDED(hr = IWICBitmapFrameEncode_SetPixelFormat( frame_encode, &format )))
++    {
++        if (!IsEqualGUID( &format, &GUID_WICPixelFormat24bppBGR ))
++        {
++            ERR( "the JPEG encoder takes %s, not 24-bit BGR.\n", debugstr_guid( &format ) );
++            hr = WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
++        }
++        else if (SUCCEEDED(hr = IWICBitmapFrameEncode_WritePixels( frame_encode, height, stride, stride * height, pixels ))
++                && SUCCEEDED(hr = IWICBitmapFrameEncode_Commit( frame_encode ))
++                && SUCCEEDED(hr = IWICBitmapEncoder_Commit( encoder ))
++                && SUCCEEDED(hr = IStream_Stat( stream, &stat, STATFLAG_NONAME ))
++                && SUCCEEDED(hr = GetHGlobalFromStream( stream, &global )))
++        {
++            if (!(data = GlobalLock( global ))) hr = HRESULT_FROM_WIN32( GetLastError() );
++            else
++            {
++                hr = image_stream_create( data, stat.cbSize.QuadPart, L"image/jpeg", out );
++                GlobalUnlock( global );
++            }
++        }
++    }
++    if (FAILED(hr)) WARN( "cannot encode the thumbnail, hr %#lx.\n", hr );
++
++    if (options) IPropertyBag2_Release( options );
++    if (frame_encode) IWICBitmapFrameEncode_Release( frame_encode );
++    if (stream) IStream_Release( stream );
++    if (encoder) IWICBitmapEncoder_Release( encoder );
++    if (factory) IWICImagingFactory_Release( factory );
++    free( pixels );
++    return hr;
++}
++
++/*
++ * MediaClip
++ */
++
++struct media_clip
++{
++    IMediaClip IMediaClip_iface;
++    LONG ref;
++
++    IStorageFile *file;
++    HSTRING path;
++    TimeSpan original_duration;
++    TimeSpan trim_start;
++    TimeSpan trim_end;
++    UINT32 audio_track;
++    DOUBLE volume;
++};
++
++static const struct IMediaClipVtbl media_clip_vtbl;
++
++static inline struct media_clip *impl_from_IMediaClip( IMediaClip *iface )
++{
++    return CONTAINING_RECORD( iface, struct media_clip, IMediaClip_iface );
++}
++
++/* The clip of ours an element of a composition's clips is, or NULL for one of another implementation. */
++static struct media_clip *media_clip_from_inspectable( IInspectable *element )
++{
++    struct media_clip *impl = NULL;
++    IMediaClip *clip;
++
++    if (SUCCEEDED(IInspectable_QueryInterface( element, &IID_IMediaClip, (void **)&clip )))
++    {
++        if (clip->lpVtbl == &media_clip_vtbl) impl = impl_from_IMediaClip( clip );
++        IMediaClip_Release( clip );
++    }
++    return impl;
++}
++
++static HRESULT media_clip_create( IStorageFile *file, HSTRING path, TimeSpan duration, IMediaClip **out );
++
++static HRESULT WINAPI media_clip_QueryInterface( IMediaClip *iface, REFIID iid, void **out )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IMediaClip ))
++    {
++        IInspectable_AddRef( (*out = &impl->IMediaClip_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI media_clip_AddRef( IMediaClip *iface )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI media_clip_Release( IMediaClip *iface )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++
++    if (!ref)
++    {
++        if (impl->file) IStorageFile_Release( impl->file );
++        WindowsDeleteString( impl->path );
++        free( impl );
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI media_clip_GetIids( IMediaClip *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_GetRuntimeClassName( IMediaClip *iface, HSTRING *class_name )
++{
++    TRACE( "iface %p, class_name %p.\n", iface, class_name );
++    return WindowsCreateString( RuntimeClass_Windows_Media_Editing_MediaClip,
++                                wcslen( RuntimeClass_Windows_Media_Editing_MediaClip ), class_name );
++}
++
++static HRESULT WINAPI media_clip_GetTrustLevel( IMediaClip *iface, TrustLevel *trust_level )
++{
++    TRACE( "iface %p, trust_level %p.\n", iface, trust_level );
++    *trust_level = BaseTrust;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_TrimTimeFromStart( IMediaClip *iface, TimeSpan *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    *value = impl->trim_start;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_put_TrimTimeFromStart( IMediaClip *iface, TimeSpan value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %s.\n", iface, wine_dbgstr_longlong( value.Duration ) );
++
++    if (value.Duration < 0 || value.Duration > impl->original_duration.Duration - impl->trim_end.Duration)
++        return E_INVALIDARG;
++    impl->trim_start = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_TrimTimeFromEnd( IMediaClip *iface, TimeSpan *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    *value = impl->trim_end;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_put_TrimTimeFromEnd( IMediaClip *iface, TimeSpan value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %s.\n", iface, wine_dbgstr_longlong( value.Duration ) );
++
++    if (value.Duration < 0 || value.Duration > impl->original_duration.Duration - impl->trim_start.Duration)
++        return E_INVALIDARG;
++    impl->trim_end = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_OriginalDuration( IMediaClip *iface, TimeSpan *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    *value = impl->original_duration;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_TrimmedDuration( IMediaClip *iface, TimeSpan *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    value->Duration = impl->original_duration.Duration - impl->trim_start.Duration - impl->trim_end.Duration;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_UserData( IMediaClip *iface, IMap_HSTRING_HSTRING **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_Clone( IMediaClip *iface, IMediaClip **result )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface ), *copy;
++    HRESULT hr;
++
++    TRACE( "iface %p, result %p.\n", iface, result );
++
++    if (FAILED(hr = media_clip_create( impl->file, impl->path, impl->original_duration, result ))) return hr;
++    copy = impl_from_IMediaClip( *result );
++    copy->trim_start = impl->trim_start;
++    copy->trim_end = impl->trim_end;
++    copy->audio_track = impl->audio_track;
++    copy->volume = impl->volume;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_StartTimeInComposition( IMediaClip *iface, TimeSpan *value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_get_EndTimeInComposition( IMediaClip *iface, TimeSpan *value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_get_EmbeddedAudioTracks( IMediaClip *iface, IVectorView_EmbeddedAudioTrack **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_get_SelectedEmbeddedAudioTrackIndex( IMediaClip *iface, UINT32 *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    *value = impl->audio_track;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_put_SelectedEmbeddedAudioTrackIndex( IMediaClip *iface, UINT32 value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %u.\n", iface, value );
++
++    impl->audio_track = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_put_Volume( IMediaClip *iface, DOUBLE value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %f.\n", iface, value );
++
++    if (!(value >= 0)) return E_INVALIDARG;
++    impl->volume = value;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_get_Volume( IMediaClip *iface, DOUBLE *value )
++{
++    struct media_clip *impl = impl_from_IMediaClip( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    *value = impl->volume;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_clip_GetVideoEncodingProperties( IMediaClip *iface, IVideoEncodingProperties **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_get_AudioEffectDefinitions( IMediaClip *iface, IVector_IAudioEffectDefinition **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_get_VideoEffectDefinitions( IMediaClip *iface, IVector_IVideoEffectDefinition **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static const struct IMediaClipVtbl media_clip_vtbl =
++{
++    media_clip_QueryInterface,
++    media_clip_AddRef,
++    media_clip_Release,
++    /* IInspectable methods */
++    media_clip_GetIids,
++    media_clip_GetRuntimeClassName,
++    media_clip_GetTrustLevel,
++    /* IMediaClip methods */
++    media_clip_get_TrimTimeFromStart,
++    media_clip_put_TrimTimeFromStart,
++    media_clip_get_TrimTimeFromEnd,
++    media_clip_put_TrimTimeFromEnd,
++    media_clip_get_OriginalDuration,
++    media_clip_get_TrimmedDuration,
++    media_clip_get_UserData,
++    media_clip_Clone,
++    media_clip_get_StartTimeInComposition,
++    media_clip_get_EndTimeInComposition,
++    media_clip_get_EmbeddedAudioTracks,
++    media_clip_get_SelectedEmbeddedAudioTrackIndex,
++    media_clip_put_SelectedEmbeddedAudioTrackIndex,
++    media_clip_put_Volume,
++    media_clip_get_Volume,
++    media_clip_GetVideoEncodingProperties,
++    media_clip_get_AudioEffectDefinitions,
++    media_clip_get_VideoEffectDefinitions,
++};
++
++static HRESULT media_clip_create( IStorageFile *file, HSTRING path, TimeSpan duration, IMediaClip **out )
++{
++    struct media_clip *impl;
++    HRESULT hr;
++
++    *out = NULL;
++    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    impl->IMediaClip_iface.lpVtbl = &media_clip_vtbl;
++    impl->ref = 1;
++    impl->original_duration = duration;
++    impl->volume = 1.0;
++
++    if (FAILED(hr = WindowsDuplicateString( path, &impl->path )))
++    {
++        free( impl );
++        return hr;
++    }
++    if ((impl->file = file)) IStorageFile_AddRef( impl->file );
++
++    TRACE( "created MediaClip %p of %s, %s long.\n", impl, debugstr_hstring( path ), wine_dbgstr_longlong( duration.Duration ) );
++    *out = &impl->IMediaClip_iface;
++    return S_OK;
++}
++
++struct media_clip_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    IMediaClipStatics IMediaClipStatics_iface;
++    LONG ref;
++};
++
++static inline struct media_clip_statics *media_clip_statics_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct media_clip_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI media_clip_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct media_clip_statics *impl = media_clip_statics_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IMediaClipStatics ))
++    {
++        IInspectable_AddRef( (*out = &impl->IMediaClipStatics_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI media_clip_factory_AddRef( IActivationFactory *iface )
++{
++    struct media_clip_statics *impl = media_clip_statics_from_IActivationFactory( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI media_clip_factory_Release( IActivationFactory *iface )
++{
++    struct media_clip_statics *impl = media_clip_statics_from_IActivationFactory( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static HRESULT WINAPI media_clip_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
++{
++    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_clip_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
++{
++    TRACE( "iface %p, instance %p.\n", iface, instance );
++
++    /* MediaClip is made by its static methods only. */
++    *instance = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct IActivationFactoryVtbl media_clip_factory_vtbl =
++{
++    media_clip_factory_QueryInterface,
++    media_clip_factory_AddRef,
++    media_clip_factory_Release,
++    /* IInspectable methods */
++    media_clip_factory_GetIids,
++    media_clip_factory_GetRuntimeClassName,
++    media_clip_factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    media_clip_factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( media_clip_statics, IMediaClipStatics, struct media_clip_statics, IActivationFactory_iface )
++
++static HRESULT WINAPI media_clip_statics_CreateFromColor( IMediaClipStatics *iface, Color color, TimeSpan original_duration,
++                                                          IMediaClip **value )
++{
++    FIXME( "iface %p, color %#x, original_duration %s, value %p stub!\n", iface,
++           (color.A << 24) | (color.R << 16) | (color.G << 8) | color.B, wine_dbgstr_longlong( original_duration.Duration ), value );
++    return E_NOTIMPL;
++}
++
++struct create_clip_params
++{
++    IUnknown IUnknown_iface;
++    LONG ref;
++
++    IStorageFile *file;
++};
++
++static void create_clip_params_destroy( struct create_clip_params *params )
++{
++    IStorageFile_Release( params->file );
++    free( params );
++}
++
++DEFINE_ASYNC_PARAMS( create_clip_params )
++
++static HRESULT create_clip_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
++{
++    struct create_clip_params *params = create_clip_params_from_IUnknown( param );
++    TimeSpan duration = {0};
++    IStorageItem *item;
++    IMediaClip *clip;
++    HSTRING path;
++    HRESULT hr, com;
++
++    if (!called_async) return STATUS_PENDING;
++
++    if (FAILED(hr = IStorageFile_QueryInterface( params->file, &IID_IStorageItem, (void **)&item ))) return hr;
++    hr = IStorageItem_get_Path( item, &path );
++    IStorageItem_Release( item );
++    if (FAILED(hr)) return hr;
++
++    if (SUCCEEDED(hr = media_work_begin( &com )))
++    {
++        hr = read_duration( WindowsGetStringRawBuffer( path, NULL ), &duration );
++        media_work_end( com );
++    }
++    if (SUCCEEDED(hr) && SUCCEEDED(hr = media_clip_create( params->file, path, duration, &clip )))
++    {
++        result->vt = VT_UNKNOWN;
++        result->punkVal = (IUnknown *)clip;
++    }
++
++    WindowsDeleteString( path );
++    return hr;
++}
++
++static HRESULT WINAPI media_clip_statics_CreateFromFileAsync( IMediaClipStatics *iface, IStorageFile *file,
++                                                              IAsyncOperation_MediaClip **operation )
++{
++    struct create_clip_params *params;
++    HRESULT hr;
++
++    TRACE( "iface %p, file %p, operation %p.\n", iface, file, operation );
++
++    if (!operation) return E_POINTER;
++    *operation = NULL;
++    if (!file) return E_INVALIDARG;
++
++    if (!(params = create_clip_params_alloc())) return E_OUTOFMEMORY;
++    IStorageFile_AddRef( (params->file = file) );
++    hr = async_operation_inspectable_create( &IID_IAsyncOperation_MediaClip, (IUnknown *)iface, &params->IUnknown_iface,
++                                             create_clip_async, (IAsyncOperation_IInspectable **)operation );
++    IUnknown_Release( &params->IUnknown_iface );
++    return hr;
++}
++
++static HRESULT WINAPI media_clip_statics_CreateFromImageFileAsync( IMediaClipStatics *iface, IStorageFile *file,
++                                                                   TimeSpan original_duration, IAsyncOperation_MediaClip **operation )
++{
++    FIXME( "iface %p, file %p, original_duration %s, operation %p stub!\n", iface, file,
++           wine_dbgstr_longlong( original_duration.Duration ), operation );
++    return E_NOTIMPL;
++}
++
++static const struct IMediaClipStaticsVtbl media_clip_statics_vtbl =
++{
++    media_clip_statics_QueryInterface,
++    media_clip_statics_AddRef,
++    media_clip_statics_Release,
++    /* IInspectable methods */
++    media_clip_statics_GetIids,
++    media_clip_statics_GetRuntimeClassName,
++    media_clip_statics_GetTrustLevel,
++    /* IMediaClipStatics methods */
++    media_clip_statics_CreateFromColor,
++    media_clip_statics_CreateFromFileAsync,
++    media_clip_statics_CreateFromImageFileAsync,
++};
++
++static struct media_clip_statics media_clip_statics =
++{
++    {&media_clip_factory_vtbl},
++    {&media_clip_statics_vtbl},
++    1,
++};
++
++IActivationFactory *media_clip_factory = &media_clip_statics.IActivationFactory_iface;
++
++/*
++ * MediaComposition
++ */
++
++struct media_composition
++{
++    IMediaComposition IMediaComposition_iface;
++    LONG ref;
++
++    IVector_IInspectable *clips;
++    IVector_IInspectable *background_audio_tracks;
++};
++
++static inline struct media_composition *impl_from_IMediaComposition( IMediaComposition *iface )
++{
++    return CONTAINING_RECORD( iface, struct media_composition, IMediaComposition_iface );
++}
++
++static HRESULT WINAPI media_composition_QueryInterface( IMediaComposition *iface, REFIID iid, void **out )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IMediaComposition ))
++    {
++        IInspectable_AddRef( (*out = &impl->IMediaComposition_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI media_composition_AddRef( IMediaComposition *iface )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI media_composition_Release( IMediaComposition *iface )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++
++    if (!ref)
++    {
++        IVector_IInspectable_Release( impl->clips );
++        IVector_IInspectable_Release( impl->background_audio_tracks );
++        free( impl );
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI media_composition_GetIids( IMediaComposition *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_GetRuntimeClassName( IMediaComposition *iface, HSTRING *class_name )
++{
++    TRACE( "iface %p, class_name %p.\n", iface, class_name );
++    return WindowsCreateString( RuntimeClass_Windows_Media_Editing_MediaComposition,
++                                wcslen( RuntimeClass_Windows_Media_Editing_MediaComposition ), class_name );
++}
++
++static HRESULT WINAPI media_composition_GetTrustLevel( IMediaComposition *iface, TrustLevel *trust_level )
++{
++    TRACE( "iface %p, trust_level %p.\n", iface, trust_level );
++    *trust_level = BaseTrust;
++    return S_OK;
++}
++
++/* The trimmed duration of the clip at index. */
++static HRESULT clip_duration( IVector_IInspectable *clips, UINT32 index, IMediaClip **clip, TimeSpan *duration )
++{
++    IInspectable *element;
++    HRESULT hr;
++
++    if (FAILED(hr = IVector_IInspectable_GetAt( clips, index, &element ))) return hr;
++    hr = IInspectable_QueryInterface( element, &IID_IMediaClip, (void **)clip );
++    IInspectable_Release( element );
++    if (SUCCEEDED(hr) && FAILED(hr = IMediaClip_get_TrimmedDuration( *clip, duration )))
++        IMediaClip_Release( *clip );
++    return hr;
++}
++
++static HRESULT WINAPI media_composition_get_Duration( IMediaComposition *iface, TimeSpan *value )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++    TimeSpan duration;
++    IMediaClip *clip;
++    UINT32 i, count;
++    HRESULT hr;
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    value->Duration = 0;
++    if (FAILED(hr = IVector_IInspectable_get_Size( impl->clips, &count ))) return hr;
++    for (i = 0; i < count; i++)
++    {
++        if (FAILED(hr = clip_duration( impl->clips, i, &clip, &duration ))) return hr;
++        IMediaClip_Release( clip );
++        value->Duration += duration.Duration;
++    }
++    return S_OK;
++}
++
++static HRESULT WINAPI media_composition_get_Clips( IMediaComposition *iface, IVector_MediaClip **value )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return IVector_IInspectable_QueryInterface( impl->clips, &IID_IVector_MediaClip, (void **)value );
++}
++
++static HRESULT WINAPI media_composition_get_BackgroundAudioTracks( IMediaComposition *iface, IVector_BackgroundAudioTrack **value )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return IVector_IInspectable_QueryInterface( impl->background_audio_tracks, &IID_IVector_BackgroundAudioTrack, (void **)value );
++}
++
++static HRESULT WINAPI media_composition_get_UserData( IMediaComposition *iface, IMap_HSTRING_HSTRING **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_Clone( IMediaComposition *iface, IMediaComposition **result )
++{
++    FIXME( "iface %p, result %p stub!\n", iface, result );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_SaveAsync( IMediaComposition *iface, IStorageFile *file, IAsyncAction **operation )
++{
++    FIXME( "iface %p, file %p, operation %p stub!\n", iface, file, operation );
++    return E_NOTIMPL;
++}
++
++struct thumbnail_params
++{
++    IUnknown IUnknown_iface;
++    LONG ref;
++
++    HSTRING path;
++    LONGLONG time;
++    UINT32 width;
++    UINT32 height;
++    VideoFramePrecision precision;
++};
++
++static void thumbnail_params_destroy( struct thumbnail_params *params )
++{
++    WindowsDeleteString( params->path );
++    free( params );
++}
++
++DEFINE_ASYNC_PARAMS( thumbnail_params )
++
++static HRESULT thumbnail_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
++{
++    struct thumbnail_params *params = thumbnail_params_from_IUnknown( param );
++    IRandomAccessStreamWithContentType *stream;
++    struct video_frame frame = {0};
++    HRESULT hr, com;
++
++    if (!called_async) return STATUS_PENDING;
++
++    if (FAILED(hr = media_work_begin( &com ))) return hr;
++    if (SUCCEEDED(hr = read_frame( WindowsGetStringRawBuffer( params->path, NULL ), params->time, params->precision, &frame )))
++    {
++        TRACE( "frame of %ux%u, pixels %u:%u, for a thumbnail of %ux%u.\n", frame.width, frame.height, frame.aspect_x,
++               frame.aspect_y, params->width, params->height );
++        hr = encode_thumbnail( &frame, params->width, params->height, &stream );
++        free( frame.data );
++    }
++    media_work_end( com );
++
++    if (FAILED(hr)) return hr;
++    result->vt = VT_UNKNOWN;
++    result->punkVal = (IUnknown *)stream;
++    return S_OK;
++}
++
++static HRESULT WINAPI media_composition_GetThumbnailAsync( IMediaComposition *iface, TimeSpan time_from_start, INT32 scaled_width,
++                                                           INT32 scaled_height, VideoFramePrecision frame_precision,
++                                                           IAsyncOperation_ImageStream **operation )
++{
++    struct media_composition *impl = impl_from_IMediaComposition( iface );
++    struct thumbnail_params *params;
++    struct media_clip *found = NULL;
++    TimeSpan duration, start = {0};
++    LONGLONG time = 0;
++    IMediaClip *clip;
++    UINT32 i, count;
++    HRESULT hr;
++
++    TRACE( "iface %p, time_from_start %s, scaled_width %d, scaled_height %d, frame_precision %d, operation %p.\n", iface,
++           wine_dbgstr_longlong( time_from_start.Duration ), scaled_width, scaled_height, frame_precision, operation );
++
++    if (!operation) return E_POINTER;
++    *operation = NULL;
++    if (time_from_start.Duration < 0 || scaled_width <= 0 || scaled_height <= 0) return E_INVALIDARG;
++
++    /* The clip the time falls in, and the time in its file; past the end, the end of the last clip. */
++    if (FAILED(hr = IVector_IInspectable_get_Size( impl->clips, &count ))) return hr;
++    for (i = 0; i < count; i++)
++    {
++        if (FAILED(hr = clip_duration( impl->clips, i, &clip, &duration ))) return hr;
++        found = media_clip_from_inspectable( (IInspectable *)clip );
++        IMediaClip_Release( clip );
++        if (!found)
++        {
++            FIXME( "clip %u is not one of this implementation's.\n", i );
++            return E_NOTIMPL;
++        }
++        time = found->trim_start.Duration + min( time_from_start.Duration - start.Duration, duration.Duration );
++        if (time_from_start.Duration < start.Duration + duration.Duration) break;
++        start.Duration += duration.Duration;
++    }
++    if (!found)
++    {
++        WARN( "the composition has no clip.\n" );
++        return E_ILLEGAL_METHOD_CALL;
++    }
++
++    if (!(params = thumbnail_params_alloc())) return E_OUTOFMEMORY;
++    params->time = time;
++    params->width = scaled_width;
++    params->height = scaled_height;
++    params->precision = frame_precision;
++    if (SUCCEEDED(hr = WindowsDuplicateString( found->path, &params->path )))
++        hr = async_operation_inspectable_create( &IID_IAsyncOperation_ImageStream, (IUnknown *)iface, &params->IUnknown_iface,
++                                                 thumbnail_async, (IAsyncOperation_IInspectable **)operation );
++    IUnknown_Release( &params->IUnknown_iface );
++    return hr;
++}
++
++static HRESULT WINAPI media_composition_GetThumbnailsAsync( IMediaComposition *iface, IIterable_TimeSpan *times_from_start,
++                                                            INT32 scaled_width, INT32 scaled_height, VideoFramePrecision frame_precision,
++                                                            IAsyncOperation_IVectorView_ImageStream **operation )
++{
++    FIXME( "iface %p, times_from_start %p, scaled_width %d, scaled_height %d, frame_precision %d, operation %p stub!\n",
++           iface, times_from_start, scaled_width, scaled_height, frame_precision, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_RenderToFileAsync( IMediaComposition *iface, IStorageFile *destination,
++                                                           IAsyncOperationWithProgress_TranscodeFailureReason_DOUBLE **operation )
++{
++    FIXME( "iface %p, destination %p, operation %p stub!\n", iface, destination, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_RenderToFileWithTrimmingPreferenceAsync( IMediaComposition *iface, IStorageFile *destination,
++                                                                                 MediaTrimmingPreference trimming_preference,
++                                                                                 IAsyncOperationWithProgress_TranscodeFailureReason_DOUBLE **operation )
++{
++    FIXME( "iface %p, destination %p, trimming_preference %d, operation %p stub!\n", iface, destination,
++           trimming_preference, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_RenderToFileWithProfileAsync( IMediaComposition *iface, IStorageFile *destination,
++                                                                      MediaTrimmingPreference trimming_preference,
++                                                                      IMediaEncodingProfile *encoding_profile,
++                                                                      IAsyncOperationWithProgress_TranscodeFailureReason_DOUBLE **operation )
++{
++    FIXME( "iface %p, destination %p, trimming_preference %d, encoding_profile %p, operation %p stub!\n", iface,
++           destination, trimming_preference, encoding_profile, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_CreateDefaultEncodingProfile( IMediaComposition *iface, IMediaEncodingProfile **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_GenerateMediaStreamSource( IMediaComposition *iface, IInspectable **value )
++{
++    FIXME( "iface %p, value %p stub!\n", iface, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_GenerateMediaStreamSourceWithProfile( IMediaComposition *iface,
++                                                                              IMediaEncodingProfile *encoding_profile,
++                                                                              IInspectable **value )
++{
++    FIXME( "iface %p, encoding_profile %p, value %p stub!\n", iface, encoding_profile, value );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_GeneratePreviewMediaStreamSource( IMediaComposition *iface, INT32 scaled_width,
++                                                                          INT32 scaled_height, IInspectable **value )
++{
++    FIXME( "iface %p, scaled_width %d, scaled_height %d, value %p stub!\n", iface, scaled_width, scaled_height, value );
++    return E_NOTIMPL;
++}
++
++static const struct IMediaCompositionVtbl media_composition_vtbl =
++{
++    media_composition_QueryInterface,
++    media_composition_AddRef,
++    media_composition_Release,
++    /* IInspectable methods */
++    media_composition_GetIids,
++    media_composition_GetRuntimeClassName,
++    media_composition_GetTrustLevel,
++    /* IMediaComposition methods */
++    media_composition_get_Duration,
++    media_composition_get_Clips,
++    media_composition_get_BackgroundAudioTracks,
++    media_composition_get_UserData,
++    media_composition_Clone,
++    media_composition_SaveAsync,
++    media_composition_GetThumbnailAsync,
++    media_composition_GetThumbnailsAsync,
++    media_composition_RenderToFileAsync,
++    media_composition_RenderToFileWithTrimmingPreferenceAsync,
++    media_composition_RenderToFileWithProfileAsync,
++    media_composition_CreateDefaultEncodingProfile,
++    media_composition_GenerateMediaStreamSource,
++    media_composition_GenerateMediaStreamSourceWithProfile,
++    media_composition_GeneratePreviewMediaStreamSource,
++};
++
++static HRESULT media_composition_create( IMediaComposition **out )
++{
++    struct media_composition *impl;
++    HRESULT hr;
++
++    *out = NULL;
++    if (!(impl = calloc( 1, sizeof(*impl) ))) return E_OUTOFMEMORY;
++    impl->IMediaComposition_iface.lpVtbl = &media_composition_vtbl;
++    impl->ref = 1;
++
++    if (FAILED(hr = vector_inspectable_create( &clip_vector_iids, &impl->clips )) ||
++        FAILED(hr = vector_inspectable_create( &audio_track_vector_iids, &impl->background_audio_tracks )))
++    {
++        if (impl->clips) IVector_IInspectable_Release( impl->clips );
++        free( impl );
++        return hr;
++    }
++
++    TRACE( "created MediaComposition %p.\n", impl );
++    *out = &impl->IMediaComposition_iface;
++    return S_OK;
++}
++
++struct media_composition_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    IMediaCompositionStatics IMediaCompositionStatics_iface;
++    LONG ref;
++};
++
++static inline struct media_composition_statics *media_composition_statics_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct media_composition_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI media_composition_factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct media_composition_statics *impl = media_composition_statics_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IMediaCompositionStatics ))
++    {
++        IInspectable_AddRef( (*out = &impl->IMediaCompositionStatics_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI media_composition_factory_AddRef( IActivationFactory *iface )
++{
++    struct media_composition_statics *impl = media_composition_statics_from_IActivationFactory( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI media_composition_factory_Release( IActivationFactory *iface )
++{
++    struct media_composition_statics *impl = media_composition_statics_from_IActivationFactory( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static HRESULT WINAPI media_composition_factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
++{
++    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI media_composition_factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
++{
++    IMediaComposition *composition;
++    HRESULT hr;
++
++    TRACE( "iface %p, instance %p.\n", iface, instance );
++
++    *instance = NULL;
++    if (FAILED(hr = media_composition_create( &composition ))) return hr;
++    *instance = (IInspectable *)composition;
++    return S_OK;
++}
++
++static const struct IActivationFactoryVtbl media_composition_factory_vtbl =
++{
++    media_composition_factory_QueryInterface,
++    media_composition_factory_AddRef,
++    media_composition_factory_Release,
++    /* IInspectable methods */
++    media_composition_factory_GetIids,
++    media_composition_factory_GetRuntimeClassName,
++    media_composition_factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    media_composition_factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( media_composition_statics, IMediaCompositionStatics, struct media_composition_statics, IActivationFactory_iface )
++
++static HRESULT WINAPI media_composition_statics_LoadAsync( IMediaCompositionStatics *iface, IStorageFile *file,
++                                                           IAsyncOperation_MediaComposition **operation )
++{
++    FIXME( "iface %p, file %p, operation %p stub!\n", iface, file, operation );
++    return E_NOTIMPL;
++}
++
++static const struct IMediaCompositionStaticsVtbl media_composition_statics_vtbl =
++{
++    media_composition_statics_QueryInterface,
++    media_composition_statics_AddRef,
++    media_composition_statics_Release,
++    /* IInspectable methods */
++    media_composition_statics_GetIids,
++    media_composition_statics_GetRuntimeClassName,
++    media_composition_statics_GetTrustLevel,
++    /* IMediaCompositionStatics methods */
++    media_composition_statics_LoadAsync,
++};
++
++static struct media_composition_statics media_composition_statics =
++{
++    {&media_composition_factory_vtbl},
++    {&media_composition_statics_vtbl},
++    1,
++};
++
++IActivationFactory *media_composition_factory = &media_composition_statics.IActivationFactory_iface;
+--- /dev/null
++++ b/dlls/windows.storage/file.c
+@@ -0,0 +1,618 @@
++/* WinRT Windows.Storage.StorageFile Implementation
++ *
++ * Copyright 2026 yet-another-line contributors
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++#include "winreg.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(storage);
++
++struct storage_file
++{
++    IStorageFile IStorageFile_iface;
++    IStorageItem IStorageItem_iface;
++    LONG ref;
++
++    HSTRING path;
++    HSTRING name;
++};
++
++static inline struct storage_file *impl_from_IStorageFile( IStorageFile *iface )
++{
++    return CONTAINING_RECORD( iface, struct storage_file, IStorageFile_iface );
++}
++
++static HRESULT WINAPI storage_file_QueryInterface( IStorageFile *iface, REFIID iid, void **out )
++{
++    struct storage_file *impl = impl_from_IStorageFile( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IStorageFile ))
++    {
++        IInspectable_AddRef( (*out = &impl->IStorageFile_iface) );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IStorageItem ))
++    {
++        IInspectable_AddRef( (*out = &impl->IStorageItem_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI storage_file_AddRef( IStorageFile *iface )
++{
++    struct storage_file *impl = impl_from_IStorageFile( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI storage_file_Release( IStorageFile *iface )
++{
++    struct storage_file *impl = impl_from_IStorageFile( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++
++    if (!ref)
++    {
++        WindowsDeleteString( impl->path );
++        WindowsDeleteString( impl->name );
++        free( impl );
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI storage_file_GetIids( IStorageFile *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_GetRuntimeClassName( IStorageFile *iface, HSTRING *class_name )
++{
++    TRACE( "iface %p, class_name %p.\n", iface, class_name );
++    return WindowsCreateString( RuntimeClass_Windows_Storage_StorageFile,
++                                wcslen( RuntimeClass_Windows_Storage_StorageFile ), class_name );
++}
++
++static HRESULT WINAPI storage_file_GetTrustLevel( IStorageFile *iface, TrustLevel *trust_level )
++{
++    TRACE( "iface %p, trust_level %p.\n", iface, trust_level );
++    *trust_level = BaseTrust;
++    return S_OK;
++}
++
++/* The extension of the file's name with its dot, or an empty string. */
++static const WCHAR *file_extension( HSTRING name )
++{
++    const WCHAR *buffer = WindowsGetStringRawBuffer( name, NULL ), *dot = wcsrchr( buffer, '.' );
++    return dot ? dot : buffer + wcslen( buffer );
++}
++
++static HRESULT WINAPI storage_file_get_FileType( IStorageFile *iface, HSTRING *value )
++{
++    struct storage_file *impl = impl_from_IStorageFile( iface );
++    const WCHAR *extension = file_extension( impl->name );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return WindowsCreateString( extension, wcslen( extension ), value );
++}
++
++static HRESULT WINAPI storage_file_get_ContentType( IStorageFile *iface, HSTRING *value )
++{
++    struct storage_file *impl = impl_from_IStorageFile( iface );
++    const WCHAR *extension = file_extension( impl->name );
++    WCHAR type[MAX_PATH];
++    DWORD size = sizeof(type);
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    /* As the file type's class says, as Windows does; a type that names none is plain data. */
++    if (!*extension || RegGetValueW( HKEY_CLASSES_ROOT, extension, L"Content Type", RRF_RT_REG_SZ, NULL, type, &size ))
++        wcscpy( type, L"application/octet-stream" );
++    return WindowsCreateString( type, wcslen( type ), value );
++}
++
++static HRESULT WINAPI storage_file_OpenAsync( IStorageFile *iface, FileAccessMode mode, IAsyncOperation_IRandomAccessStream **operation )
++{
++    FIXME( "iface %p, mode %d, operation %p stub!\n", iface, mode, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_OpenTransactedWriteAsync( IStorageFile *iface, IAsyncOperation_StorageStreamTransaction **operation )
++{
++    FIXME( "iface %p, operation %p stub!\n", iface, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_CopyOverloadDefaultNameAndOptions( IStorageFile *iface, IStorageFolder *folder,
++                                                                      IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, folder %p, operation %p stub!\n", iface, folder, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_CopyOverloadDefaultOptions( IStorageFile *iface, IStorageFolder *folder, HSTRING name,
++                                                               IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, folder %p, name %s, operation %p stub!\n", iface, folder, debugstr_hstring( name ), operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_CopyOverload( IStorageFile *iface, IStorageFolder *folder, HSTRING name,
++                                                 NameCollisionOption option, IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, folder %p, name %s, option %d, operation %p stub!\n", iface, folder, debugstr_hstring( name ),
++           option, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_CopyAndReplaceAsync( IStorageFile *iface, IStorageFile *file, IAsyncAction **operation )
++{
++    FIXME( "iface %p, file %p, operation %p stub!\n", iface, file, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_MoveOverloadDefaultNameAndOptions( IStorageFile *iface, IStorageFolder *folder,
++                                                                      IAsyncAction **operation )
++{
++    FIXME( "iface %p, folder %p, operation %p stub!\n", iface, folder, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_MoveOverloadDefaultOptions( IStorageFile *iface, IStorageFolder *folder, HSTRING name,
++                                                               IAsyncAction **operation )
++{
++    FIXME( "iface %p, folder %p, name %s, operation %p stub!\n", iface, folder, debugstr_hstring( name ), operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_MoveOverload( IStorageFile *iface, IStorageFolder *folder, HSTRING name,
++                                                 NameCollisionOption option, IAsyncAction **operation )
++{
++    FIXME( "iface %p, folder %p, name %s, option %d, operation %p stub!\n", iface, folder, debugstr_hstring( name ),
++           option, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_MoveAndReplaceAsync( IStorageFile *iface, IStorageFile *file, IAsyncAction **operation )
++{
++    FIXME( "iface %p, file %p, operation %p stub!\n", iface, file, operation );
++    return E_NOTIMPL;
++}
++
++static const struct IStorageFileVtbl storage_file_vtbl =
++{
++    storage_file_QueryInterface,
++    storage_file_AddRef,
++    storage_file_Release,
++    /* IInspectable methods */
++    storage_file_GetIids,
++    storage_file_GetRuntimeClassName,
++    storage_file_GetTrustLevel,
++    /* IStorageFile methods */
++    storage_file_get_FileType,
++    storage_file_get_ContentType,
++    storage_file_OpenAsync,
++    storage_file_OpenTransactedWriteAsync,
++    storage_file_CopyOverloadDefaultNameAndOptions,
++    storage_file_CopyOverloadDefaultOptions,
++    storage_file_CopyOverload,
++    storage_file_CopyAndReplaceAsync,
++    storage_file_MoveOverloadDefaultNameAndOptions,
++    storage_file_MoveOverloadDefaultOptions,
++    storage_file_MoveOverload,
++    storage_file_MoveAndReplaceAsync,
++};
++
++DEFINE_IINSPECTABLE( storage_item, IStorageItem, struct storage_file, IStorageFile_iface )
++
++static HRESULT WINAPI storage_item_RenameAsyncOverloadDefaultOptions( IStorageItem *iface, HSTRING name, IAsyncAction **operation )
++{
++    FIXME( "iface %p, name %s, operation %p stub!\n", iface, debugstr_hstring( name ), operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_item_RenameAsync( IStorageItem *iface, HSTRING name, NameCollisionOption option,
++                                                IAsyncAction **operation )
++{
++    FIXME( "iface %p, name %s, option %d, operation %p stub!\n", iface, debugstr_hstring( name ), option, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_item_DeleteAsyncOverloadDefaultOptions( IStorageItem *iface, IAsyncAction **operation )
++{
++    FIXME( "iface %p, operation %p stub!\n", iface, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_item_DeleteAsync( IStorageItem *iface, StorageDeleteOption option, IAsyncAction **operation )
++{
++    FIXME( "iface %p, option %d, operation %p stub!\n", iface, option, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_item_GetBasicPropertiesAsync( IStorageItem *iface, IAsyncOperation_BasicProperties **operation )
++{
++    FIXME( "iface %p, operation %p stub!\n", iface, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_item_get_Name( IStorageItem *iface, HSTRING *value )
++{
++    struct storage_file *impl = impl_from_IStorageItem( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return WindowsDuplicateString( impl->name, value );
++}
++
++static HRESULT WINAPI storage_item_get_Path( IStorageItem *iface, HSTRING *value )
++{
++    struct storage_file *impl = impl_from_IStorageItem( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return WindowsDuplicateString( impl->path, value );
++}
++
++static HRESULT WINAPI storage_item_get_Attributes( IStorageItem *iface, FileAttributes *value )
++{
++    struct storage_file *impl = impl_from_IStorageItem( iface );
++    DWORD attributes;
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    if ((attributes = GetFileAttributesW( WindowsGetStringRawBuffer( impl->path, NULL ) )) == INVALID_FILE_ATTRIBUTES)
++        return HRESULT_FROM_WIN32( GetLastError() );
++
++    *value = attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_TEMPORARY);
++    return S_OK;
++}
++
++static HRESULT WINAPI storage_item_get_DateCreated( IStorageItem *iface, DateTime *value )
++{
++    struct storage_file *impl = impl_from_IStorageItem( iface );
++    WIN32_FILE_ATTRIBUTE_DATA data;
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    if (!GetFileAttributesExW( WindowsGetStringRawBuffer( impl->path, NULL ), GetFileExInfoStandard, &data ))
++        return HRESULT_FROM_WIN32( GetLastError() );
++
++    /* Both count 100-nanosecond intervals since 1601. */
++    value->UniversalTime = ((INT64)data.ftCreationTime.dwHighDateTime << 32) | data.ftCreationTime.dwLowDateTime;
++    return S_OK;
++}
++
++static HRESULT WINAPI storage_item_IsOfType( IStorageItem *iface, StorageItemTypes type, boolean *value )
++{
++    TRACE( "iface %p, type %d, value %p.\n", iface, type, value );
++
++    *value = type == StorageItemTypes_File;
++    return S_OK;
++}
++
++static const struct IStorageItemVtbl storage_item_vtbl =
++{
++    storage_item_QueryInterface,
++    storage_item_AddRef,
++    storage_item_Release,
++    /* IInspectable methods */
++    storage_item_GetIids,
++    storage_item_GetRuntimeClassName,
++    storage_item_GetTrustLevel,
++    /* IStorageItem methods */
++    storage_item_RenameAsyncOverloadDefaultOptions,
++    storage_item_RenameAsync,
++    storage_item_DeleteAsyncOverloadDefaultOptions,
++    storage_item_DeleteAsync,
++    storage_item_GetBasicPropertiesAsync,
++    storage_item_get_Name,
++    storage_item_get_Path,
++    storage_item_get_Attributes,
++    storage_item_get_DateCreated,
++    storage_item_IsOfType,
++};
++
++/* Whether the path is a full one, a drive's (C:\) or a share's (\\server\share), as Windows asks. */
++static BOOL is_full_path( const WCHAR *path )
++{
++    if (((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) && path[1] == ':')
++        return path[2] == '\\' || path[2] == '/';
++    return (path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/');
++}
++
++/* A StorageFile for the file at the full path given, which must be there and not a folder. */
++static HRESULT storage_file_create( const WCHAR *path, IStorageFile **out )
++{
++    struct storage_file *impl;
++    WCHAR *full, *name;
++    DWORD attributes, length;
++    HRESULT hr;
++
++    *out = NULL;
++
++    if (!path || !is_full_path( path ))
++        return E_INVALIDARG;
++    if ((attributes = GetFileAttributesW( path )) == INVALID_FILE_ATTRIBUTES)
++        return HRESULT_FROM_WIN32( GetLastError() );
++    if (attributes & FILE_ATTRIBUTE_DIRECTORY)
++        return E_INVALIDARG;
++
++    if (!(length = GetFullPathNameW( path, 0, NULL, NULL ))) return HRESULT_FROM_WIN32( GetLastError() );
++    if (!(full = malloc( length * sizeof(WCHAR) ))) return E_OUTOFMEMORY;
++    if (!GetFullPathNameW( path, length, full, &name ) || !name)
++    {
++        free( full );
++        return E_INVALIDARG;
++    }
++
++    if (!(impl = calloc( 1, sizeof(*impl) )))
++    {
++        free( full );
++        return E_OUTOFMEMORY;
++    }
++    impl->IStorageFile_iface.lpVtbl = &storage_file_vtbl;
++    impl->IStorageItem_iface.lpVtbl = &storage_item_vtbl;
++    impl->ref = 1;
++
++    if (FAILED(hr = WindowsCreateString( full, wcslen( full ), &impl->path )) ||
++        FAILED(hr = WindowsCreateString( name, wcslen( name ), &impl->name )))
++    {
++        free( full );
++        IStorageFile_Release( &impl->IStorageFile_iface );
++        return hr;
++    }
++    free( full );
++
++    TRACE( "created StorageFile %p for %s.\n", impl, debugstr_hstring( impl->path ) );
++    *out = &impl->IStorageFile_iface;
++    return S_OK;
++}
++
++struct storage_file_statics
++{
++    IActivationFactory IActivationFactory_iface;
++    IStorageFileStatics IStorageFileStatics_iface;
++    LONG ref;
++};
++
++static inline struct storage_file_statics *impl_from_IActivationFactory( IActivationFactory *iface )
++{
++    return CONTAINING_RECORD( iface, struct storage_file_statics, IActivationFactory_iface );
++}
++
++static HRESULT WINAPI factory_QueryInterface( IActivationFactory *iface, REFIID iid, void **out )
++{
++    struct storage_file_statics *impl = impl_from_IActivationFactory( iface );
++
++    TRACE( "iface %p, iid %s, out %p.\n", iface, debugstr_guid( iid ), out );
++
++    if (IsEqualGUID( iid, &IID_IUnknown ) ||
++        IsEqualGUID( iid, &IID_IInspectable ) ||
++        IsEqualGUID( iid, &IID_IAgileObject ) ||
++        IsEqualGUID( iid, &IID_IActivationFactory ))
++    {
++        IInspectable_AddRef( (*out = &impl->IActivationFactory_iface) );
++        return S_OK;
++    }
++
++    if (IsEqualGUID( iid, &IID_IStorageFileStatics ))
++    {
++        IInspectable_AddRef( (*out = &impl->IStorageFileStatics_iface) );
++        return S_OK;
++    }
++
++    FIXME( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ) );
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI factory_AddRef( IActivationFactory *iface )
++{
++    struct storage_file_statics *impl = impl_from_IActivationFactory( iface );
++    ULONG ref = InterlockedIncrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static ULONG WINAPI factory_Release( IActivationFactory *iface )
++{
++    struct storage_file_statics *impl = impl_from_IActivationFactory( iface );
++    ULONG ref = InterlockedDecrement( &impl->ref );
++    TRACE( "iface %p, ref %lu.\n", iface, ref );
++    return ref;
++}
++
++static HRESULT WINAPI factory_GetIids( IActivationFactory *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetRuntimeClassName( IActivationFactory *iface, HSTRING *class_name )
++{
++    FIXME( "iface %p, class_name %p stub!\n", iface, class_name );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_GetTrustLevel( IActivationFactory *iface, TrustLevel *trust_level )
++{
++    FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInspectable **instance )
++{
++    TRACE( "iface %p, instance %p.\n", iface, instance );
++
++    /* StorageFile is not activatable. */
++    *instance = NULL;
++    return E_NOTIMPL;
++}
++
++static const struct IActivationFactoryVtbl factory_vtbl =
++{
++    factory_QueryInterface,
++    factory_AddRef,
++    factory_Release,
++    /* IInspectable methods */
++    factory_GetIids,
++    factory_GetRuntimeClassName,
++    factory_GetTrustLevel,
++    /* IActivationFactory methods */
++    factory_ActivateInstance,
++};
++
++DEFINE_IINSPECTABLE( storage_file_statics, IStorageFileStatics, struct storage_file_statics, IActivationFactory_iface )
++
++struct get_file_params
++{
++    IUnknown IUnknown_iface;
++    LONG ref;
++
++    HSTRING path;
++};
++
++static void get_file_params_destroy( struct get_file_params *params )
++{
++    WindowsDeleteString( params->path );
++    free( params );
++}
++
++DEFINE_ASYNC_PARAMS( get_file_params )
++
++static HRESULT get_file_async( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
++{
++    struct get_file_params *params = get_file_params_from_IUnknown( param );
++    IStorageFile *file;
++    HRESULT hr;
++
++    if (!called_async) return STATUS_PENDING;
++
++    if (FAILED(hr = storage_file_create( WindowsGetStringRawBuffer( params->path, NULL ), &file )))
++    {
++        WARN( "no file at %s, hr %#lx.\n", debugstr_hstring( params->path ), hr );
++        return hr;
++    }
++
++    result->vt = VT_UNKNOWN;
++    result->punkVal = (IUnknown *)file;
++    return S_OK;
++}
++
++static HRESULT WINAPI storage_file_statics_GetFileFromPathAsync( IStorageFileStatics *iface, HSTRING path,
++                                                                 IAsyncOperation_StorageFile **operation )
++{
++    struct get_file_params *params;
++    HRESULT hr;
++
++    TRACE( "iface %p, path %s, operation %p.\n", iface, debugstr_hstring( path ), operation );
++
++    if (!operation) return E_POINTER;
++    *operation = NULL;
++
++    if (!(params = get_file_params_alloc())) return E_OUTOFMEMORY;
++    if (SUCCEEDED(hr = WindowsDuplicateString( path, &params->path )))
++        hr = async_operation_inspectable_create( &IID_IAsyncOperation_StorageFile, (IUnknown *)iface, &params->IUnknown_iface,
++                                                 get_file_async, (IAsyncOperation_IInspectable **)operation );
++    IUnknown_Release( &params->IUnknown_iface );
++    return hr;
++}
++
++static HRESULT WINAPI storage_file_statics_GetFileFromApplicationUriAsync( IStorageFileStatics *iface, IUriRuntimeClass *uri,
++                                                                           IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, uri %p, operation %p stub!\n", iface, uri, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_statics_CreateStreamedFileAsync( IStorageFileStatics *iface, HSTRING name,
++                                                                    IInspectable *data_requested, IRandomAccessStreamReference *thumbnail,
++                                                                    IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, name %s, data_requested %p, thumbnail %p, operation %p stub!\n", iface, debugstr_hstring( name ),
++           data_requested, thumbnail, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_statics_ReplaceWithStreamedFileAsync( IStorageFileStatics *iface, IStorageFile *file,
++                                                                         IInspectable *data_requested, IRandomAccessStreamReference *thumbnail,
++                                                                         IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, file %p, data_requested %p, thumbnail %p, operation %p stub!\n", iface, file, data_requested,
++           thumbnail, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_statics_CreateStreamedFileFromUriAsync( IStorageFileStatics *iface, HSTRING name,
++                                                                           IUriRuntimeClass *uri, IRandomAccessStreamReference *thumbnail,
++                                                                           IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, name %s, uri %p, thumbnail %p, operation %p stub!\n", iface, debugstr_hstring( name ), uri,
++           thumbnail, operation );
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI storage_file_statics_ReplaceWithStreamedFileFromUriAsync( IStorageFileStatics *iface, IStorageFile *file,
++                                                                                IUriRuntimeClass *uri, IRandomAccessStreamReference *thumbnail,
++                                                                                IAsyncOperation_StorageFile **operation )
++{
++    FIXME( "iface %p, file %p, uri %p, thumbnail %p, operation %p stub!\n", iface, file, uri, thumbnail, operation );
++    return E_NOTIMPL;
++}
++
++static const struct IStorageFileStaticsVtbl storage_file_statics_vtbl =
++{
++    storage_file_statics_QueryInterface,
++    storage_file_statics_AddRef,
++    storage_file_statics_Release,
++    /* IInspectable methods */
++    storage_file_statics_GetIids,
++    storage_file_statics_GetRuntimeClassName,
++    storage_file_statics_GetTrustLevel,
++    /* IStorageFileStatics methods */
++    storage_file_statics_GetFileFromPathAsync,
++    storage_file_statics_GetFileFromApplicationUriAsync,
++    storage_file_statics_CreateStreamedFileAsync,
++    storage_file_statics_ReplaceWithStreamedFileAsync,
++    storage_file_statics_CreateStreamedFileFromUriAsync,
++    storage_file_statics_ReplaceWithStreamedFileFromUriAsync,
++};
++
++static struct storage_file_statics storage_file_statics =
++{
++    {&factory_vtbl},
++    {&storage_file_statics_vtbl},
++    1,
++};
++
++IActivationFactory *storage_file_factory = &storage_file_statics.IActivationFactory_iface;
+--- a/dlls/windows.storage/main.c
++++ b/dlls/windows.storage/main.c
+@@ -40,6 +40,12 @@
+         IActivationFactory_QueryInterface( random_access_stream_reference_factory, &IID_IActivationFactory, (void **)factory );
+     if (!wcscmp( buffer, RuntimeClass_Windows_Storage_Streams_InMemoryRandomAccessStream ))
+         IActivationFactory_QueryInterface( memory_stream_activation_factory, &IID_IActivationFactory, (void **)factory );
++    if (!wcscmp( buffer, RuntimeClass_Windows_Storage_StorageFile ))
++        IActivationFactory_QueryInterface( storage_file_factory, &IID_IActivationFactory, (void **)factory );
++    if (!wcscmp( buffer, RuntimeClass_Windows_Media_Editing_MediaClip ))
++        IActivationFactory_QueryInterface( media_clip_factory, &IID_IActivationFactory, (void **)factory );
++    if (!wcscmp( buffer, RuntimeClass_Windows_Media_Editing_MediaComposition ))
++        IActivationFactory_QueryInterface( media_composition_factory, &IID_IActivationFactory, (void **)factory );
+ 
+     if (*factory) return S_OK;
+     return CLASS_E_CLASSNOTAVAILABLE;
+--- a/dlls/windows.storage/private.h
++++ b/dlls/windows.storage/private.h
+@@ -38,6 +38,14 @@
+ #define WIDL_using_Windows_Storage_Streams
+ #include "windows.storage.h"
+ #include "windows.storage.streams.h"
++#define WIDL_using_Windows_UI
++#include "windows.ui.h"
++#define WIDL_using_Windows_Graphics_Imaging
++#include "windows.graphics.imaging.h"
++#define WIDL_using_Windows_Media_MediaProperties
++#define WIDL_using_Windows_Media_Transcoding
++#define WIDL_using_Windows_Media_Editing
++#include "windows.media.editing.h"
+ #include "robuffer.h"
+ #include "async_private.h"
+ 
+@@ -45,9 +53,26 @@
+         IAsyncOperationWithProgress_IBuffer_UINT32 **out );
+ HRESULT async_operation_uint32_uint32_create( IUnknown *invoker, IUnknown *param, async_operation_callback callback,
+         IAsyncOperationWithProgress_UINT32_UINT32 **out );
++HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, IUnknown *param, async_operation_callback callback,
++        IAsyncOperation_IInspectable **out );
++
++struct vector_iids
++{
++    const GUID *iterable;
++    const GUID *iterator;
++    const GUID *vector;
++    const GUID *view;
++};
++
++HRESULT vector_inspectable_create( const struct vector_iids *iids, IVector_IInspectable **out );
++
++HRESULT image_stream_create( const BYTE *data, UINT32 size, const WCHAR *content_type, IRandomAccessStreamWithContentType **out );
+ 
+ extern IActivationFactory *random_access_stream_reference_factory;
+ extern IActivationFactory *memory_stream_activation_factory;
++extern IActivationFactory *storage_file_factory;
++extern IActivationFactory *media_clip_factory;
++extern IActivationFactory *media_composition_factory;
+ 
+ #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
+     static inline impl_type *impl_from( iface_type *iface )                                        \
+--- a/dlls/windows.storage/streams.c
++++ b/dlls/windows.storage/streams.c
+@@ -177,6 +177,8 @@
+     IInputStream IInputStream_iface;
+     IOutputStream IOutputStream_iface;
+     IClosable IClosable_iface;
++    IRandomAccessStreamWithContentType IRandomAccessStreamWithContentType_iface;
++    IContentTypeProvider IContentTypeProvider_iface;
+     LONG ref;
+ 
+     BYTE *buffer;
+@@ -184,8 +186,11 @@
+     size_t size;
+     size_t pos;
+     BOOL closed;
++    HSTRING content_type; /* set for a stream with a content type, such as an image */
+ };
+ 
++static HRESULT memory_stream_alloc( const BYTE *data, size_t size, HSTRING content_type, struct memory_stream **out );
++
+ static void memory_stream_read( struct memory_stream *impl, IBuffer *buffer, UINT32 count )
+ {
+     IBufferByteAccess *access;
+@@ -236,6 +241,7 @@
+ 
+     if (IsEqualGUID( iid, &IID_IUnknown )
+             || IsEqualGUID( iid, &IID_IInspectable )
++            || IsEqualGUID( iid, &IID_IAgileObject )
+             || IsEqualGUID( iid, &IID_IRandomAccessStream ))
+     {
+         *out = iface;
+@@ -252,6 +258,14 @@
+     {
+         *out = &impl->IClosable_iface;
+     }
++    else if (impl->content_type && IsEqualGUID( iid, &IID_IRandomAccessStreamWithContentType ))
++    {
++        *out = &impl->IRandomAccessStreamWithContentType_iface;
++    }
++    else if (impl->content_type && IsEqualGUID( iid, &IID_IContentTypeProvider ))
++    {
++        *out = &impl->IContentTypeProvider_iface;
++    }
+     else
+     {
+         WARN( "%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid( iid ));
+@@ -279,7 +293,11 @@
+     TRACE( "iface %p, ref %lu.\n", iface, ref );
+ 
+     if (!ref)
++    {
++        WindowsDeleteString( impl->content_type );
+         free( impl->buffer );
++        free( impl );
++    }
+ 
+     return ref;
+ }
+@@ -339,10 +357,25 @@
+ static HRESULT WINAPI memory_stream_random_access_GetInputStreamAt( IRandomAccessStream *iface, UINT64 position,
+         IInputStream **stream )
+ {
+-    FIXME( "iface %p, position %I64u, stream %p stub!\n", iface, position, stream );
++    struct memory_stream *impl = impl_from_IRandomAccessStream( iface );
++    struct memory_stream *copy;
++    HRESULT hr;
++
++    TRACE( "iface %p, position %I64u, stream %p.\n", iface, position, stream );
+ 
+     *stream = NULL;
+-    return E_NOTIMPL;
++
++    if (impl->closed)
++        return RO_E_CLOSED;
++
++    /* An input stream of its own over a copy of the data as it is now, at the position given. */
++    if (FAILED(hr = memory_stream_alloc( impl->buffer, impl->size, NULL, &copy )))
++        return hr;
++
++    copy->pos = position;
++    IInputStream_AddRef( (*stream = &copy->IInputStream_iface) );
++    IRandomAccessStream_Release( &copy->IRandomAccessStream_iface );
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI memory_stream_random_access_GetOutputStreamAt( IRandomAccessStream *iface, UINT64 position,
+@@ -379,10 +412,23 @@
+ 
+ static HRESULT WINAPI memory_stream_random_access_CloneStream( IRandomAccessStream *iface, IRandomAccessStream **stream )
+ {
+-    FIXME( "iface %p, stream %p stub!\n", iface, stream );
++    struct memory_stream *impl = impl_from_IRandomAccessStream( iface );
++    struct memory_stream *copy;
++    HRESULT hr;
++
++    TRACE( "iface %p, stream %p.\n", iface, stream );
+ 
+     *stream = NULL;
+-    return E_NOTIMPL;
++
++    if (impl->closed)
++        return RO_E_CLOSED;
++
++    /* A stream of its own, at position 0, over a copy of the data as it is now. */
++    if (FAILED(hr = memory_stream_alloc( impl->buffer, impl->size, impl->content_type, &copy )))
++        return hr;
++
++    *stream = &copy->IRandomAccessStream_iface;
++    return S_OK;
+ }
+ 
+ static HRESULT WINAPI memory_stream_random_access_get_CanRead( IRandomAccessStream *iface, BOOLEAN *value )
+@@ -449,6 +495,45 @@
+     memory_stream_closable_Close,
+ };
+ 
++DEFINE_IINSPECTABLE( memory_stream_with_content_type, IRandomAccessStreamWithContentType, struct memory_stream, IRandomAccessStream_iface )
++
++static const struct IRandomAccessStreamWithContentTypeVtbl memory_stream_with_content_type_vtbl =
++{
++    /* IUnknown methods */
++    memory_stream_with_content_type_QueryInterface,
++    memory_stream_with_content_type_AddRef,
++    memory_stream_with_content_type_Release,
++    /* IInspectable methods */
++    memory_stream_with_content_type_GetIids,
++    memory_stream_with_content_type_GetRuntimeClassName,
++    memory_stream_with_content_type_GetTrustLevel,
++};
++
++DEFINE_IINSPECTABLE( memory_stream_content_type, IContentTypeProvider, struct memory_stream, IRandomAccessStream_iface )
++
++static HRESULT WINAPI memory_stream_content_type_get_ContentType( IContentTypeProvider *iface, HSTRING *value )
++{
++    struct memory_stream *impl = impl_from_IContentTypeProvider( iface );
++
++    TRACE( "iface %p, value %p.\n", iface, value );
++
++    return WindowsDuplicateString( impl->content_type, value );
++}
++
++static const struct IContentTypeProviderVtbl memory_stream_content_type_vtbl =
++{
++    /* IUnknown methods */
++    memory_stream_content_type_QueryInterface,
++    memory_stream_content_type_AddRef,
++    memory_stream_content_type_Release,
++    /* IInspectable methods */
++    memory_stream_content_type_GetIids,
++    memory_stream_content_type_GetRuntimeClassName,
++    memory_stream_content_type_GetTrustLevel,
++    /* IContentTypeProvider methods */
++    memory_stream_content_type_get_ContentType,
++};
++
+ struct read_async_params
+ {
+     IUnknown IUnknown_iface;
+@@ -704,28 +789,78 @@
+     memory_stream_output_FlushAsync,
+ };
+ 
+-static HRESULT memory_stream_create( IRandomAccessStream **out )
++/* A stream holding a copy of the size bytes at data, at position 0, with the content type given unless it is NULL. */
++static HRESULT memory_stream_alloc( const BYTE *data, size_t size, HSTRING content_type, struct memory_stream **out )
+ {
+     struct memory_stream *impl;
++    HRESULT hr;
+ 
+-    TRACE( "out %p.\n", out );
++    *out = NULL;
+ 
+     if (!(impl = calloc( 1, sizeof(*impl) )))
+-    {
+-        *out = NULL;
+         return E_OUTOFMEMORY;
+-    }
+ 
+     impl->ref = 1;
+     impl->IRandomAccessStream_iface.lpVtbl = &memory_stream_random_access_vtbl;
+     impl->IInputStream_iface.lpVtbl = &memory_stream_input_vtbl;
+     impl->IOutputStream_iface.lpVtbl = &memory_stream_output_vtbl;
+     impl->IClosable_iface.lpVtbl = &memory_stream_closable_vtbl;
++    impl->IRandomAccessStreamWithContentType_iface.lpVtbl = &memory_stream_with_content_type_vtbl;
++    impl->IContentTypeProvider_iface.lpVtbl = &memory_stream_content_type_vtbl;
++
++    if (FAILED(hr = WindowsDuplicateString( content_type, &impl->content_type ))
++            || FAILED(hr = memory_stream_require_capacity( impl, size )))
++    {
++        IRandomAccessStream_Release( &impl->IRandomAccessStream_iface );
++        return hr;
++    }
++
++    if (size) memcpy( impl->buffer, data, size );
++    impl->size = size;
++
++    *out = impl;
++    return S_OK;
++}
++
++static HRESULT memory_stream_create( IRandomAccessStream **out )
++{
++    struct memory_stream *impl;
++    HRESULT hr;
++
++    TRACE( "out %p.\n", out );
++
++    *out = NULL;
++
++    if (FAILED(hr = memory_stream_alloc( NULL, 0, NULL, &impl )))
++        return hr;
+ 
+     *out = &impl->IRandomAccessStream_iface;
+     return S_OK;
+ }
+ 
++/* The stream of an image, Windows.Graphics.Imaging.ImageStream: a copy of the size bytes at data, at position 0, with
++ * its content type. */
++HRESULT image_stream_create( const BYTE *data, UINT32 size, const WCHAR *content_type, IRandomAccessStreamWithContentType **out )
++{
++    struct memory_stream *impl;
++    HSTRING type;
++    HRESULT hr;
++
++    TRACE( "data %p, size %u, content_type %s, out %p.\n", data, size, debugstr_w( content_type ), out );
++
++    *out = NULL;
++
++    if (FAILED(hr = WindowsCreateString( content_type, wcslen( content_type ), &type )))
++        return hr;
++    hr = memory_stream_alloc( data, size, type, &impl );
++    WindowsDeleteString( type );
++    if (FAILED(hr))
++        return hr;
++
++    *out = &impl->IRandomAccessStreamWithContentType_iface;
++    return S_OK;
++}
++
+ struct memory_stream_factory
+ {
+     IActivationFactory IActivationFactory_iface;
+--- /dev/null
++++ b/dlls/windows.storage/vector.c
+@@ -0,0 +1,714 @@
++/* WinRT IVector<IInspectable*> implementation
++ *
++ * Copyright 2022 Bernhard Kölbl for CodeWeavers
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#include "private.h"
++
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(storage);
++
++/*
++ *
++ * IIterator<Inspectable*>
++ *
++ */
++
++struct iterator_inspectable
++{
++    IIterator_IInspectable IIterator_IInspectable_iface;
++    const GUID *iid;
++    LONG ref;
++
++    IVectorView_IInspectable *view;
++    UINT32 index;
++    UINT32 size;
++};
++
++static inline struct iterator_inspectable *impl_from_IIterator_IInspectable( IIterator_IInspectable *iface )
++{
++    return CONTAINING_RECORD(iface, struct iterator_inspectable, IIterator_IInspectable_iface);
++}
++
++static HRESULT WINAPI iterator_inspectable_QueryInterface( IIterator_IInspectable *iface, REFIID iid, void **out )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++
++    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) ||
++        IsEqualGUID(iid, &IID_IInspectable) ||
++        IsEqualGUID(iid, &IID_IAgileObject) ||
++        IsEqualGUID(iid, impl->iid))
++    {
++        IInspectable_AddRef((*out = &impl->IIterator_IInspectable_iface));
++        return S_OK;
++    }
++
++    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI iterator_inspectable_AddRef( IIterator_IInspectable *iface )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++    ULONG ref = InterlockedIncrement(&impl->ref);
++    TRACE("iface %p increasing refcount to %lu.\n", iface, ref);
++    return ref;
++}
++
++static ULONG WINAPI iterator_inspectable_Release( IIterator_IInspectable *iface )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++    ULONG ref = InterlockedDecrement(&impl->ref);
++
++    TRACE("iface %p decreasing refcount to %lu.\n", iface, ref);
++
++    if (!ref)
++    {
++        IVectorView_IInspectable_Release(impl->view);
++        free(impl);
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI iterator_inspectable_GetIids( IIterator_IInspectable *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI iterator_inspectable_GetRuntimeClassName( IIterator_IInspectable *iface, HSTRING *class_name )
++{
++    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI iterator_inspectable_GetTrustLevel( IIterator_IInspectable *iface, TrustLevel *trust_level )
++{
++    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI iterator_inspectable_get_Current( IIterator_IInspectable *iface, IInspectable **value )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++    TRACE("iface %p, value %p.\n", iface, value);
++    return IVectorView_IInspectable_GetAt(impl->view, impl->index, value);
++}
++
++static HRESULT WINAPI iterator_inspectable_get_HasCurrent( IIterator_IInspectable *iface, boolean *value )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    *value = impl->index < impl->size;
++    return S_OK;
++}
++
++static HRESULT WINAPI iterator_inspectable_MoveNext( IIterator_IInspectable *iface, boolean *value )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    if (impl->index < impl->size) impl->index++;
++    return IIterator_IInspectable_get_HasCurrent(iface, value);
++}
++
++static HRESULT WINAPI iterator_inspectable_GetMany( IIterator_IInspectable *iface, UINT32 items_size,
++                                                    IInspectable **items, UINT *count )
++{
++    struct iterator_inspectable *impl = impl_from_IIterator_IInspectable(iface);
++    TRACE("iface %p, items_size %u, items %p, count %p.\n", iface, items_size, items, count);
++    return IVectorView_IInspectable_GetMany(impl->view, impl->index, items_size, items, count);
++}
++
++static const IIterator_IInspectableVtbl iterator_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    iterator_inspectable_QueryInterface,
++    iterator_inspectable_AddRef,
++    iterator_inspectable_Release,
++    /* IInspectable methods */
++    iterator_inspectable_GetIids,
++    iterator_inspectable_GetRuntimeClassName,
++    iterator_inspectable_GetTrustLevel,
++    /* IIterator<IInspectable*> methods */
++    iterator_inspectable_get_Current,
++    iterator_inspectable_get_HasCurrent,
++    iterator_inspectable_MoveNext,
++    iterator_inspectable_GetMany
++};
++
++/*
++ *
++ * IVectorView<Inspectable*>
++ *
++ */
++
++struct vector_view_inspectable
++{
++    IVectorView_IInspectable IVectorView_IInspectable_iface;
++    IIterable_IInspectable IIterable_IInspectable_iface;
++    struct vector_iids iids;
++    LONG ref;
++
++    UINT32 size;
++    IInspectable *elements[];
++};
++
++C_ASSERT(sizeof(struct vector_view_inspectable) == offsetof(struct vector_view_inspectable, elements[0]));
++
++static inline struct vector_view_inspectable *impl_from_IVectorView_IInspectable( IVectorView_IInspectable *iface )
++{
++    return CONTAINING_RECORD(iface, struct vector_view_inspectable, IVectorView_IInspectable_iface);
++}
++
++static HRESULT WINAPI vector_view_inspectable_QueryInterface( IVectorView_IInspectable *iface, REFIID iid, void **out )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++
++    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) ||
++        IsEqualGUID(iid, &IID_IInspectable) ||
++        IsEqualGUID(iid, &IID_IAgileObject) ||
++        IsEqualGUID(iid, impl->iids.view))
++    {
++        IInspectable_AddRef((*out = &impl->IVectorView_IInspectable_iface));
++        return S_OK;
++    }
++
++    if (IsEqualGUID(iid, impl->iids.iterable))
++    {
++        IInspectable_AddRef((*out = &impl->IIterable_IInspectable_iface));
++        return S_OK;
++    }
++
++    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI vector_view_inspectable_AddRef( IVectorView_IInspectable *iface )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++    ULONG ref = InterlockedIncrement(&impl->ref);
++    TRACE("iface %p increasing refcount to %lu.\n", iface, ref);
++    return ref;
++}
++
++static ULONG WINAPI vector_view_inspectable_Release( IVectorView_IInspectable *iface )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++    ULONG i, ref = InterlockedDecrement(&impl->ref);
++
++    TRACE("iface %p decreasing refcount to %lu.\n", iface, ref);
++
++    if (!ref)
++    {
++        for (i = 0; i < impl->size; ++i) IInspectable_Release(impl->elements[i]);
++        free(impl);
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI vector_view_inspectable_GetIids( IVectorView_IInspectable *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_view_inspectable_GetRuntimeClassName( IVectorView_IInspectable *iface, HSTRING *class_name )
++{
++    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_view_inspectable_GetTrustLevel( IVectorView_IInspectable *iface, TrustLevel *trust_level )
++{
++    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_view_inspectable_GetAt( IVectorView_IInspectable *iface, UINT32 index, IInspectable **value )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++
++    TRACE("iface %p, index %u, value %p.\n", iface, index, value);
++
++    *value = NULL;
++    if (index >= impl->size) return E_BOUNDS;
++
++    IInspectable_AddRef((*value = impl->elements[index]));
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_view_inspectable_get_Size( IVectorView_IInspectable *iface, UINT32 *value )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    *value = impl->size;
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_view_inspectable_IndexOf( IVectorView_IInspectable *iface, IInspectable *element,
++                                                       UINT32 *index, BOOLEAN *found )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++    ULONG i;
++
++    TRACE("iface %p, element %p, index %p, found %p.\n", iface, element, index, found);
++
++    for (i = 0; i < impl->size; ++i) if (impl->elements[i] == element) break;
++    if ((*found = (i < impl->size))) *index = i;
++    else *index = 0;
++
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_view_inspectable_GetMany( IVectorView_IInspectable *iface, UINT32 start_index,
++                                                       UINT32 items_size, IInspectable **items, UINT *count )
++{
++    struct vector_view_inspectable *impl = impl_from_IVectorView_IInspectable(iface);
++    UINT32 i;
++
++    TRACE("iface %p, start_index %u, items_size %u, items %p, count %p.\n",
++           iface, start_index, items_size, items, count);
++
++    if (start_index > impl->size) return E_BOUNDS;
++
++    for (i = start_index; i < impl->size; ++i)
++    {
++        if (i - start_index >= items_size) break;
++        IInspectable_AddRef((items[i - start_index] = impl->elements[i]));
++    }
++    *count = i - start_index;
++
++    return S_OK;
++}
++
++static const struct IVectorView_IInspectableVtbl vector_view_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    vector_view_inspectable_QueryInterface,
++    vector_view_inspectable_AddRef,
++    vector_view_inspectable_Release,
++    /* IInspectable methods */
++    vector_view_inspectable_GetIids,
++    vector_view_inspectable_GetRuntimeClassName,
++    vector_view_inspectable_GetTrustLevel,
++    /* IVectorView<IInspectable*> methods */
++    vector_view_inspectable_GetAt,
++    vector_view_inspectable_get_Size,
++    vector_view_inspectable_IndexOf,
++    vector_view_inspectable_GetMany
++};
++
++/*
++ *
++ * IIterable<Inspectable*>
++ *
++ */
++
++DEFINE_IINSPECTABLE_(iterable_view_inspectable, IIterable_IInspectable, struct vector_view_inspectable,
++                     view_impl_from_IIterable_IInspectable, IIterable_IInspectable_iface, &impl->IVectorView_IInspectable_iface)
++
++static HRESULT WINAPI iterable_view_inspectable_First( IIterable_IInspectable *iface, IIterator_IInspectable **value )
++{
++    struct vector_view_inspectable *impl = view_impl_from_IIterable_IInspectable(iface);
++    struct iterator_inspectable *iter;
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    if (!(iter = calloc(1, sizeof(struct iterator_inspectable)))) return E_OUTOFMEMORY;
++    iter->IIterator_IInspectable_iface.lpVtbl = &iterator_inspectable_vtbl;
++    iter->iid = impl->iids.iterator;
++    iter->ref = 1;
++
++    IVectorView_IInspectable_AddRef((iter->view = &impl->IVectorView_IInspectable_iface));
++    iter->size = impl->size;
++
++    *value = &iter->IIterator_IInspectable_iface;
++    return S_OK;
++}
++
++static const struct IIterable_IInspectableVtbl iterable_view_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    iterable_view_inspectable_QueryInterface,
++    iterable_view_inspectable_AddRef,
++    iterable_view_inspectable_Release,
++    /* IInspectable methods */
++    iterable_view_inspectable_GetIids,
++    iterable_view_inspectable_GetRuntimeClassName,
++    iterable_view_inspectable_GetTrustLevel,
++    /* IIterable<IInspectable*> methods */
++    iterable_view_inspectable_First
++};
++
++/*
++ *
++ * IVector<Inspectable*>
++ *
++ */
++
++struct vector_inspectable
++{
++    IVector_IInspectable IVector_IInspectable_iface;
++    IIterable_IInspectable IIterable_IInspectable_iface;
++    struct vector_iids iids;
++    LONG ref;
++
++    UINT32 size;
++    UINT32 capacity;
++    IInspectable **elements;
++};
++
++static inline struct vector_inspectable *impl_from_IVector_IInspectable( IVector_IInspectable *iface )
++{
++    return CONTAINING_RECORD(iface, struct vector_inspectable, IVector_IInspectable_iface);
++}
++
++static HRESULT WINAPI vector_inspectable_QueryInterface( IVector_IInspectable *iface, REFIID iid, void **out )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p, iid %s, out %p.\n", iface, debugstr_guid(iid), out);
++
++    if (IsEqualGUID(iid, &IID_IUnknown) ||
++        IsEqualGUID(iid, &IID_IInspectable) ||
++        IsEqualGUID(iid, &IID_IAgileObject) ||
++        IsEqualGUID(iid, impl->iids.vector))
++    {
++        IInspectable_AddRef((*out = &impl->IVector_IInspectable_iface));
++        return S_OK;
++    }
++
++    if (IsEqualGUID(iid, impl->iids.iterable))
++    {
++        IInspectable_AddRef((*out = &impl->IIterable_IInspectable_iface));
++        return S_OK;
++    }
++
++    WARN("%s not implemented, returning E_NOINTERFACE.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG WINAPI vector_inspectable_AddRef( IVector_IInspectable *iface )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    ULONG ref = InterlockedIncrement(&impl->ref);
++    TRACE("iface %p increasing refcount to %lu.\n", iface, ref);
++    return ref;
++}
++
++static ULONG WINAPI vector_inspectable_Release( IVector_IInspectable *iface )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    ULONG ref = InterlockedDecrement(&impl->ref);
++
++    TRACE("iface %p decreasing refcount to %lu.\n", iface, ref);
++
++    if (!ref)
++    {
++        IVector_IInspectable_Clear(iface);
++        free(impl);
++    }
++
++    return ref;
++}
++
++static HRESULT WINAPI vector_inspectable_GetIids( IVector_IInspectable *iface, ULONG *iid_count, IID **iids )
++{
++    FIXME("iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_inspectable_GetRuntimeClassName( IVector_IInspectable *iface, HSTRING *class_name )
++{
++    FIXME("iface %p, class_name %p stub!\n", iface, class_name);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_inspectable_GetTrustLevel( IVector_IInspectable *iface, TrustLevel *trust_level )
++{
++    FIXME("iface %p, trust_level %p stub!\n", iface, trust_level);
++    return E_NOTIMPL;
++}
++
++static HRESULT WINAPI vector_inspectable_GetAt( IVector_IInspectable *iface, UINT32 index, IInspectable **value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p, index %u, value %p.\n", iface, index, value);
++
++    *value = NULL;
++    if (index >= impl->size) return E_BOUNDS;
++
++    IInspectable_AddRef((*value = impl->elements[index]));
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_get_Size( IVector_IInspectable *iface, UINT32 *value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    TRACE("iface %p, value %p.\n", iface, value);
++    *value = impl->size;
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_GetView( IVector_IInspectable *iface, IVectorView_IInspectable **value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    struct vector_view_inspectable *view;
++    ULONG i;
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    if (!(view = calloc(1, offsetof(struct vector_view_inspectable, elements[impl->size])))) return E_OUTOFMEMORY;
++    view->IVectorView_IInspectable_iface.lpVtbl = &vector_view_inspectable_vtbl;
++    view->IIterable_IInspectable_iface.lpVtbl = &iterable_view_inspectable_vtbl;
++    view->iids = impl->iids;
++    view->ref = 1;
++
++    for (i = 0; i < impl->size; ++i) IInspectable_AddRef((view->elements[view->size++] = impl->elements[i]));
++
++    *value = &view->IVectorView_IInspectable_iface;
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_IndexOf( IVector_IInspectable *iface,
++                                                  IInspectable *element, UINT32 *index, BOOLEAN *found )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    ULONG i;
++
++    TRACE("iface %p, element %p, index %p, found %p.\n", iface, element, index, found);
++
++    for (i = 0; i < impl->size; ++i) if (impl->elements[i] == element) break;
++    if ((*found = (i < impl->size))) *index = i;
++    else *index = 0;
++
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_SetAt( IVector_IInspectable *iface, UINT32 index, IInspectable *value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p, index %u, value %p.\n", iface, index, value);
++
++    if (index >= impl->size) return E_BOUNDS;
++    IInspectable_Release(impl->elements[index]);
++    IInspectable_AddRef((impl->elements[index] = value));
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_InsertAt( IVector_IInspectable *iface, UINT32 index, IInspectable *value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    IInspectable **tmp = impl->elements;
++
++    TRACE("iface %p, index %u, value %p.\n", iface, index, value);
++
++    if (index > impl->size) return E_BOUNDS;
++    if (impl->size == impl->capacity)
++    {
++        impl->capacity = max(32, impl->capacity * 3 / 2);
++        if (!(impl->elements = realloc(impl->elements, impl->capacity * sizeof(*impl->elements))))
++        {
++            impl->elements = tmp;
++            return E_OUTOFMEMORY;
++        }
++    }
++
++    memmove(impl->elements + index + 1, impl->elements + index, (impl->size++ - index) * sizeof(*impl->elements));
++    IInspectable_AddRef((impl->elements[index] = value));
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_RemoveAt( IVector_IInspectable *iface, UINT32 index )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p, index %u.\n", iface, index);
++
++    if (index >= impl->size) return E_BOUNDS;
++    IInspectable_Release(impl->elements[index]);
++    memmove(impl->elements + index, impl->elements + index + 1, (--impl->size - index) * sizeof(*impl->elements));
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_Append( IVector_IInspectable *iface, IInspectable *value )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    return IVector_IInspectable_InsertAt(iface, impl->size, value);
++}
++
++static HRESULT WINAPI vector_inspectable_RemoveAtEnd( IVector_IInspectable *iface )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p.\n", iface);
++
++    if (impl->size) IInspectable_Release(impl->elements[--impl->size]);
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_Clear( IVector_IInspectable *iface )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++
++    TRACE("iface %p.\n", iface);
++
++    while (impl->size) IVector_IInspectable_RemoveAtEnd(iface);
++    free(impl->elements);
++    impl->capacity = 0;
++    impl->elements = NULL;
++
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_GetMany( IVector_IInspectable *iface, UINT32 start_index,
++                                                  UINT32 items_size, IInspectable **items, UINT *count )
++{
++    struct vector_inspectable *impl = impl_from_IVector_IInspectable(iface);
++    UINT32 i;
++
++    TRACE("iface %p, start_index %u, items_size %u, items %p, count %p.\n",
++           iface, start_index, items_size, items, count);
++
++    if (start_index > impl->size) return E_BOUNDS;
++
++    for (i = start_index; i < impl->size; ++i)
++    {
++        if (i - start_index >= items_size) break;
++        IInspectable_AddRef((items[i - start_index] = impl->elements[i]));
++    }
++    *count = i - start_index;
++
++    return S_OK;
++}
++
++static HRESULT WINAPI vector_inspectable_ReplaceAll( IVector_IInspectable *iface, UINT32 count, IInspectable **items )
++{
++    HRESULT hr;
++    ULONG i;
++
++    TRACE("iface %p, count %u, items %p.\n", iface, count, items);
++
++    hr = IVector_IInspectable_Clear(iface);
++    for (i = 0; i < count && SUCCEEDED(hr); ++i) hr = IVector_IInspectable_Append(iface, items[i]);
++    return hr;
++}
++
++static const struct IVector_IInspectableVtbl vector_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    vector_inspectable_QueryInterface,
++    vector_inspectable_AddRef,
++    vector_inspectable_Release,
++    /* IInspectable methods */
++    vector_inspectable_GetIids,
++    vector_inspectable_GetRuntimeClassName,
++    vector_inspectable_GetTrustLevel,
++    /* IVector<IInspectable*> methods */
++    vector_inspectable_GetAt,
++    vector_inspectable_get_Size,
++    vector_inspectable_GetView,
++    vector_inspectable_IndexOf,
++    vector_inspectable_SetAt,
++    vector_inspectable_InsertAt,
++    vector_inspectable_RemoveAt,
++    vector_inspectable_Append,
++    vector_inspectable_RemoveAtEnd,
++    vector_inspectable_Clear,
++    vector_inspectable_GetMany,
++    vector_inspectable_ReplaceAll
++};
++
++/*
++ *
++ * IIterable<Inspectable*>
++ *
++ */
++
++DEFINE_IINSPECTABLE(iterable_inspectable, IIterable_IInspectable, struct vector_inspectable, IVector_IInspectable_iface)
++
++static HRESULT WINAPI iterable_inspectable_First( IIterable_IInspectable *iface, IIterator_IInspectable **value )
++{
++    struct vector_inspectable *impl = impl_from_IIterable_IInspectable(iface);
++    IIterable_IInspectable *iterable;
++    IVectorView_IInspectable *view;
++    HRESULT hr;
++
++    TRACE("iface %p, value %p.\n", iface, value);
++
++    if (FAILED(hr = IVector_IInspectable_GetView(&impl->IVector_IInspectable_iface, &view))) return hr;
++
++    hr = IVectorView_IInspectable_QueryInterface(view, impl->iids.iterable, (void **)&iterable);
++    IVectorView_IInspectable_Release(view);
++    if (FAILED(hr)) return hr;
++
++    hr = IIterable_IInspectable_First(iterable, value);
++    IIterable_IInspectable_Release(iterable);
++    return hr;
++}
++
++static const struct IIterable_IInspectableVtbl iterable_inspectable_vtbl =
++{
++    /* IUnknown methods */
++    iterable_inspectable_QueryInterface,
++    iterable_inspectable_AddRef,
++    iterable_inspectable_Release,
++    /* IInspectable methods */
++    iterable_inspectable_GetIids,
++    iterable_inspectable_GetRuntimeClassName,
++    iterable_inspectable_GetTrustLevel,
++    /* IIterable<IInspectable*> methods */
++    iterable_inspectable_First
++};
++
++HRESULT vector_inspectable_create( const struct vector_iids *iids, IVector_IInspectable **out )
++{
++    struct vector_inspectable *impl;
++
++    TRACE("iid %s, out %p.\n", debugstr_guid(iids->vector), out);
++
++    if (!(impl = calloc(1, sizeof(*impl)))) return E_OUTOFMEMORY;
++    impl->IVector_IInspectable_iface.lpVtbl = &vector_inspectable_vtbl;
++    impl->IIterable_IInspectable_iface.lpVtbl = &iterable_inspectable_vtbl;
++    impl->iids = *iids;
++    impl->ref = 1;
++
++    *out = &impl->IVector_IInspectable_iface;
++    TRACE("created %p\n", *out);
++    return S_OK;
++}
