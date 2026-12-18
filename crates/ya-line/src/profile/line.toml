@@ -34,9 +34,9 @@ path = '%LOCALAPPDATA%\LINE\bin\LineLauncher.exe'
 arguments = []
 
 # What Reinstall replaces, and what it keeps byte for byte (docs/reset.md). confirmed 2026-12-16:
-# LINE's installer puts its programs in bin, as the entry point above. unconfirmed: that LINE keeps
-# its user's data, the login among it, in Data and not in bin; ticket 36 sees it with the test
-# account, through a Reinstall that leaves the account logged in.
+# LINE's installer puts its programs in bin, as the entry point above. confirmed 2026-12-18 (LINE
+# 26.7.0.4043, ticket 14): LINE keeps its user's data, the login among it, in Data and not in bin;
+# after a Reinstall of the test account's Environment, LINE started logged in.
 [files]
 program = ['%LOCALAPPDATA%\LINE\bin']
 data = ['%LOCALAPPDATA%\LINE\Data']

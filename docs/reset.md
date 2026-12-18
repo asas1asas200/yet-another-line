@@ -104,8 +104,8 @@ program folder in a data folder, is refused (`docs/app-profile.md`). The record 
 a Reinstall cut short leaves an application that the next Provisioning installs again.
 
 With the Stand-in, a Bench test shows the data folder byte for byte the same after a Reinstall.
-That LINE keeps its user logged in through it, as its data folder holds the login, is not
-confirmed yet with LINE itself (`line.toml`).
+LINE keeps its user logged in through it, as its data folder holds the login: after a Reinstall
+of the test account's Environment, LINE 26.7.0.4043 started logged in (2026-12-18, `line.toml`).
 
 ## Wipe
 
