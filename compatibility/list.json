@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "published": "2026-12-18T00:00:00Z",
+  "published": "2026-12-18T14:19:00Z",
   "recommended": "kron4ek-11.21-wow64-ya-line2",
   "runtimes": [
     {
@@ -34,7 +34,17 @@
     }
   ],
   "applications": {
-    "line": [],
+    "line": [
+      {
+        "version": "26.7.0.4043",
+        "status": {
+          "kron4ek-11.21-wow64": "broken",
+          "kron4ek-11.21-wow64-ya-line1": "works",
+          "kron4ek-11.21-wow64-ya-line2": "works"
+        },
+        "advisory": "switch-runtime"
+      }
+    ],
     "stand-in": [
       {
         "version": "1.0.0",
