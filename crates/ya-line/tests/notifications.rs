@@ -3,17 +3,22 @@
 //!
 //! - popups, the default: a Popup the Stand-in raises shows, and the Bench's notification service
 //!   receives nothing.
-//! - native: a burst of Popups brings one Native notification, under the application's name, with
-//!   a fixed sentence, ya-line's icon and an action that shows the application; a Popup a few
-//!   seconds later is of the same burst, one more than ten seconds after the last brings the next.
-//!   Neither the Popups nor the windows they own show, their Shadow windows among them with
-//!   `shadows.hide` off (ticket 21 hides them otherwise): each is unmapped within a moment of its
-//!   map, as another client of the display sees, and stays so when the Stand-in moves it and shows
-//!   it again; the Stand-in still counts them open. Its tray menu still shows. Nothing any Popup
-//!   says reaches the service or any session log. Clicking the notification shows the application;
-//!   a click on another program's does not. The Unread indicator turning to yes without a Popup
-//!   brings a notification of its own once the burst is over.
-//! - both: the Popup shows, and one Native notification comes; so it does for the indicator.
+//! - native: the Stand-in's More menu, which a click on its button opens a few pixels from the
+//!   pointer, in a Popup's shape, is no Popup (ticket 62): it shows and stays, also when the
+//!   Stand-in moves it and shows it again while the pointer is away, and brings no notification;
+//!   Escape closes it, and so does a click elsewhere. Then, the pointer away from where they come,
+//!   a burst of Popups brings one Native notification, under the application's name, with a fixed
+//!   sentence, ya-line's icon and an action that shows the application; a Popup a few seconds
+//!   later is of the same burst, one more than ten seconds after the last brings the next. Neither
+//!   the Popups nor the windows they own show, their Shadow windows among them with `shadows.hide`
+//!   off (ticket 21 hides them otherwise): each is unmapped within a moment of its map, as another
+//!   client of the display sees, and stays so when the Stand-in moves it and shows it again; the
+//!   Stand-in still counts them open. Its tray menu still shows. Nothing any Popup says reaches the
+//!   service or any session log. Clicking the notification shows the application; a click on
+//!   another program's does not. The Unread indicator turning to yes without a Popup brings a
+//!   notification of its own once the burst is over.
+//! - both: the More menu brings no notification; a Popup, the pointer away, shows, and one Native
+//!   notification comes; so it does for the indicator.
 //! - native again, with the Shadow windows hidden as by default: a Popup is hidden while the
 //!   notification service serves the bus; when the service goes, the Popup shows again within the
 //!   two seconds in which the Supervisor asks, and none of its Shadow windows maps.
@@ -88,6 +93,138 @@ fn check<'a>(run: &'a Run, code: &str) -> &'a Record {
         .unwrap_or_else(|| panic!("no {code} check in:\n{}", run.stdout))
 }
 
+fn xdotool(f: &Fixture, args: &[&str]) {
+    let out = f
+        .bench
+        .command("xdotool")
+        .args(args)
+        .output()
+        .expect("xdotool runs");
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// Where the pointer rests away from every window these tests open: the middle of the screen, far
+/// from the Popups at the screen's bottom right and from the More menu beneath its button. Not a
+/// corner: with the pointer in the top left one, the X11 Bench's Wine showed the tray icon's
+/// tooltip, a window of `explorer.exe` that maps for five seconds.
+fn away(f: &Fixture) -> (i64, i64) {
+    let (width, height) = f.bench.screen_size().expect("the screen's size");
+    (i64::from(width / 2), i64::from(height / 2))
+}
+
+/// Moves the pointer to `x`, `y` on the screen, and clicks there with the left button when asked,
+/// as a person does.
+fn point(f: &Fixture, (x, y): (i64, i64), click: bool) {
+    let (x, y) = (x.to_string(), y.to_string());
+    let mut args = vec!["mousemove", x.as_str(), y.as_str()];
+    if click {
+        args.extend(["click", "1"]);
+    }
+    xdotool(f, &args);
+}
+
+/// The middle of a rectangle the Stand-in gave, `[left, top, right, bottom]` on the screen.
+fn middle(rect: &Value) -> (i64, i64) {
+    let edge = |i: usize| rect[i].as_i64().expect("an edge");
+    ((edge(0) + edge(2)) / 2, (edge(1) + edge(3)) / 2)
+}
+
+/// Whether the Stand-in's More menu is open, as the Stand-in tells.
+fn more_menu_open(f: &Fixture) -> bool {
+    f.ask("state")["more_menu"] == true
+}
+
+/// Opens the Stand-in's More menu with a click in the middle of its button, as a person does: the
+/// menu opens beneath the button, a few pixels from the pointer. Gives its window, once it shows.
+fn open_more_menu(f: &Fixture) -> u32 {
+    point(f, middle(&f.ask("rects")["more"]), true);
+    eventually("the More menu to open", || more_menu_open(f).then_some(()));
+    eventually("the More menu to show", || {
+        let stand_in: Vec<u32> = f
+            .members()
+            .into_iter()
+            .filter(|pid| {
+                ya_line::procs::image(*pid)
+                    .is_some_and(|image| image.eq_ignore_ascii_case("stand-in.exe"))
+            })
+            .collect();
+        let shown: Vec<u32> = f
+            .bench
+            .x11_windows()
+            .ok()?
+            .into_iter()
+            .filter(|w| {
+                w.viewable
+                    && w.pid.is_some_and(|pid| stand_in.contains(&pid))
+                    && f.profile.classify(&ya_line::profile::WindowFacts {
+                        override_redirect: w.override_redirect,
+                        transient: w.transient_for.is_some(),
+                        width: w.width,
+                        height: w.height,
+                        image: None,
+                    }) == ya_line::profile::WindowClass::Popup
+            })
+            .map(|w| w.id)
+            .collect();
+        match shown.as_slice() {
+            [menu] => Some(*menu),
+            _ => None,
+        }
+    })
+}
+
+/// Closes the More menu with Escape, and waits until it is gone.
+fn escape_more_menu(f: &Fixture) {
+    xdotool(f, &["key", "Escape"]);
+    eventually("Escape to close the More menu", || {
+        (!more_menu_open(f)).then_some(())
+    });
+    f.status_until("windows.popup", "0");
+}
+
+/// In native mode, the Stand-in's More menu, of a Popup's shape, is no Popup (ticket 62): opened by
+/// a click, it shows and stays, also when the Stand-in hides it, moves it and shows it again while
+/// the pointer is away, and brings no notification. Escape closes it, and so does a click
+/// elsewhere once it is open again.
+fn menus_show(f: &Fixture) {
+    let sent = notified(f).len();
+    let maps = Maps::start(&f.bench);
+    let menu = open_more_menu(f);
+    // ya-line counts it among the Popups, by its shape.
+    f.status_until("windows.popup", "1");
+    std::thread::sleep(Duration::from_secs(1));
+    // The pointer goes away, and the Stand-in moves the menu: it maps again, and shows still.
+    point(f, away(f), false);
+    f.ask("more-menu-move");
+    std::thread::sleep(QUIET);
+    for _ in 0..5 {
+        let now = f.status();
+        assert_eq!(get(&now, "windows.popup"), "1", "{}", now.to_line());
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    assert!(more_menu_open(f));
+    // Of its two maps, only the first was undone, by the Stand-in as it moved it: none a moment
+    // after the map.
+    let (shown, mapped) = maps.shown_of(|w| w == menu);
+    assert_eq!(mapped, 2, "the menu's maps: {mapped}, shown for {shown:?}");
+    assert!(
+        shown.iter().all(|d| *d > SHOWN_AT_MOST),
+        "the menu was hidden after {shown:?}"
+    );
+    drop(maps);
+    escape_more_menu(f);
+    // Open again, a click elsewhere closes it: in the text field.
+    open_more_menu(f);
+    f.status_until("windows.popup", "1");
+    point(f, middle(&f.ask("edit-rect")["edit"]), true);
+    eventually("a click elsewhere to close the More menu", || {
+        (!more_menu_open(f)).then_some(())
+    });
+    f.status_until("windows.popup", "0");
+    std::thread::sleep(QUIET);
+    assert_eq!(notified(f).len(), sent, "{:#?}", notified(f));
+}
+
 /// Every session log the Fixture's Environment has, the current one and those moved along.
 fn all_logs(f: &Fixture) -> String {
     let dir = f.root.join("state/logs/default");
@@ -121,12 +258,16 @@ fn exercise(kind: Kind) {
     f.ask("close-popups");
     f.succeed(&["stop"]);
 
-    // Native: a burst of Popups brings one notification, and none of them shows. Shadow windows are
-    // left to show, so that those of the Popups are hidden as windows a hidden Popup owns.
+    // Native: a menu the Stand-in opens is no Popup, and shows unannounced (ticket 62).
     f.succeed(&["config", "set", "shadows.hide", "false"]);
     f.succeed(&["config", "set", "notifications.mode", "native"]);
     f.succeed(&["start"]);
     f.main_until("shown");
+    menus_show(&f);
+    // A burst of Popups, the pointer away from where they come, brings one notification, and none
+    // of them shows. Shadow windows are left to show, so that those of the Popups are hidden as
+    // windows a hidden Popup owns.
+    point(&f, away(&f), false);
     let before = f.status_until("windows.popup", "0");
     let maps = Maps::start(&f.bench);
     for n in 1..=3 {
@@ -235,11 +376,18 @@ fn exercise(kind: Kind) {
     f.succeed(&["stop"]);
     drop(maps);
 
-    // Both: the Popup shows, and one notification comes; so it does for the indicator.
+    // Both: the More menu shows, and brings no notification (ticket 62); a Popup, the pointer away,
+    // shows, and one notification comes; so it does for the indicator.
     f.succeed(&["config", "set", "notifications.mode", "both"]);
     f.succeed(&["start"]);
     f.main_until("shown");
     f.status_until("windows.popup", "0");
+    open_more_menu(&f);
+    f.status_until("windows.popup", "1");
+    std::thread::sleep(QUIET);
+    assert_eq!(notified(&f).len(), 3, "{:#?}", notified(&f));
+    escape_more_menu(&f);
+    point(&f, away(&f), false);
     f.ask(&format!("popup 0 {SECRET}"));
     f.status_until("windows.popup", "1");
     notified_exactly(&f, 4);
