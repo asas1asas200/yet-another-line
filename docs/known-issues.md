@@ -85,15 +85,6 @@ did not stop it.
 
 What to do: delete the `:Zone.Identifier` files; they hold nothing but the mark. (Ticket 46.)
 
-## "Open folder" does not open the Host's file manager
-
-Under a file it saved, LINE offers "Open folder", which opens Wine's own file browser rather than
-the Host's file manager, and on sway and i3 that browser stays under a full-screen main window
-(above). yal hands the Host only web links (`docs/handoff.md`).
-
-What to do: open the folder from the Host's file manager: LINE saves into Downloads, or the folder
-chosen with "Save as". (Ticket 47.)
-
 ## A call ends in "Unable to download plug in"
 
 LINE downloads its call and media plug-ins by itself, a while after its first start (about 255 MB,

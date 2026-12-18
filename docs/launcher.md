@@ -199,7 +199,13 @@ field for the full path of another folder with a button that shares it (`yal fol
 picks the letter); the button is disabled, and says why, until the field holds a full path other
 than the root. A change made while the application runs says it takes effect when the application
 restarts. A list `yal folders` could not give, or a change yal refused, says why, and a list that
-failed shows no folder.
+failed shows no folder. Under "Opening folders", a select says how a folder the application opens
+shows (`folders.open_with`, `docs/handoff.md`): in the file manager, in Wine's file browser, or with
+a command, each with a sentence that says where shared and other folders go. With a command, a
+field holds it (`folders.open_command`), with a sentence on `%f` and `%d` and, while there is none,
+one that says folders open in Wine's file browser meanwhile; its Save button, and Enter, save it
+once it differs from yal's, and a command yal refuses says why beside the field. Both reach a
+running application at its next folder, so neither says it waits for a restart.
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback

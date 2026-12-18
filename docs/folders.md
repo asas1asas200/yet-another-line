@@ -63,14 +63,17 @@ be of no use to anyone. What the application itself writes while it runs goes wh
 |---|---|---|
 | `folders.desktop`, `folders.documents`, `folders.downloads`, `folders.pictures`, `folders.videos` | `true`, shared; `false`, a folder of the Prefix's own | `true` |
 | `folders.drive.d` to `folders.drive.y` | the absolute path of a Host folder other than its root, which the application sees as that drive | none |
+| `folders.open_with` | how a folder the application opens shows: `native`, in the Host's file manager when it is a shared folder; `wine`, in Wine's own file browser; `command`, by `folders.open_command` when it is a shared folder (`docs/handoff.md`) | `native` |
+| `folders.open_command` | the command for `command`: a program and its arguments, split as a shell splits them and run without one, `%f` the item to select (the folder when there is none), `%d` the folder, `%%` a percent sign; with neither `%f` nor `%d` the folder comes last | none |
 
 `yal folders share /home/me/Projects` shares a folder as a drive, under the first letter from D to
 Y that no setting and no drive of the default Environment's Prefix takes; a folder shared already
 keeps its letter, and `folders/no-free-letter` says when every letter is taken. `yal config set
 folders.drive.e /home/me/Projects` names the letter itself, and `yal config unset folders.drive.e`
 stops sharing it. Other names than one letter from d to y are no setting (`config/unknown-key`). A
-change reaches a running application when it restarts. The Launcher window's Files tab holds the
-same (`docs/launcher.md`).
+change of what is shared reaches a running application when it restarts; `folders.open_with` and
+`folders.open_command` reach it at the next folder it opens. The Launcher window's Files tab holds
+the same (`docs/launcher.md`).
 
 ## Looking at it
 
