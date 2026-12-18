@@ -1,15 +1,16 @@
 # Fresh-install runs
 
-A Fresh-install run plays a new user on a clean machine. A new container of a distribution's
-default desktop installation, with an empty home and no Wine, gets the built AppImage as if just
-downloaded. In a Bench there (`docs/bench.md`), the user makes it executable, meets the first-run
-notice (`docs/notice.md`) when an install stops for it, installs with its acknowledgement
-(`ya-line provision --acknowledge`), starts (`ya-line start`), sees that a Session runs and shows its application's main window
-(`ya-line status`), opens the Launcher window and closes it, and stops the Session (`ya-line stop`); then
-wipes everything ya-line put there, the settings too (`ya-line reset wipe --settings`,
-`docs/reset.md`), meets the notice again, and installs and starts again; with `--no-wipe` the run
-ends once the first Session stopped, and what this list says of the Wipe and after it is not
-checked. The run passes only when all of this holds:
+A Fresh-install run plays a new user on a clean machine. A new container of a distribution's default
+desktop installation, with an empty home and no Wine, gets the built AppImage as if just downloaded.
+In a Bench there (`docs/bench.md`), the user makes it executable, meets the first-run notice
+(`docs/notice.md`) when an install stops for it, installs with its acknowledgement (`ya-line
+provision --acknowledge`), starts (`ya-line start`), sees that a Session runs and shows its
+application's main window (`ya-line status`), opens the Launcher window and closes it, stops the
+Session (`ya-line stop`), and starts and stops it once more; then wipes everything ya-line put
+there, the settings too (`ya-line reset wipe --settings`, `docs/reset.md`), meets the notice again,
+and installs and starts again; with `--no-wipe` the run ends once the Session stopped the second
+time, and what this list says of the Wipe and after it is not checked. The run passes only when all
+of this holds:
 
 - before the notice is acknowledged, an install prints it and stops with `notice/unacknowledged`,
   both on the first run and after the Wipe;
@@ -30,6 +31,8 @@ checked. The run passes only when all of this holds:
   through the compositor its program ends (`window.log` in the evidence);
 - after Stop, `ya-line status` reports the Session stopped with no process, and no process runs any
   of Wine's executables; the run says the level Stop needed (`docs/session.md`);
+- started again after Stop, the Session shows the application's main window again, and after its
+  Stop, as after the first, nothing of it runs;
 - after the Wipe, the user's home holds what it held before ya-line first ran: every folder by its
   path, every link by its path and where it leads, every file by its path and SHA-256, so that a
   file ya-line changed shows as well as one it left; the downloaded AppImage left aside
@@ -43,7 +46,8 @@ checked. The run passes only when all of this holds:
   the desktop's settings store makes the first time a program reads the desktop's settings, as the
   window's start reads the colour scheme (`docs/appimage.md`): every session that ran such a program
   has it, and it goes when the session ends;
-- after the Wipe, ya-line installs and starts a Session again from the beginning.
+- after the Wipe, ya-line installs and starts a Session again from the beginning, to the
+  application's main window.
 
 ```bash
 scripts/fresh-install-run ubuntu-22.04
@@ -170,7 +174,7 @@ failed, was interrupted or timed out leaves its records and logs in
 | File | What it holds |
 |---|---|
 | `steps.log` | The steps of the run, and why it failed. |
-| `NAME.log`, `NAME.err` | The records of each command (`profile`, `install`, `start`, `running`, `window`, `stop`, `stopped`), and what else it printed. |
+| `NAME.log`, `NAME.err` | The records of each command (`profile`, `install`, `start`, `running`, `window`, `stop`, `stopped`; with `-second` and `-again`, after the second Start and after the Wipe), and what else it printed. |
 | `doctor.log` | `ya-line doctor` at the failure. |
 | `session-logs/` | ya-line's logs (`docs/session.md`). |
 | `bench-recordings/` | What the Bench's fakes recorded, the requests to the local server among them; with the Stand-in's profile only, since with another one they hold the application's Content (ADR 0006). |

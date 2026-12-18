@@ -130,6 +130,35 @@ has() {
     esac
 }
 
+# After WHAT, no process runs one of Wine's executables, checked besides the status: the Bench's
+# teardown would end a leftover without a word. A process that is just exiting gets two seconds.
+no_wine_left() {
+    left=$(wine_processes)
+    i=0
+    while [ -n "$left" ] && [ "$i" -lt 4 ]; do
+        sleep 0.5
+        left=$(wine_processes)
+        i=$((i + 1))
+    done
+    if [ -n "$left" ]; then
+        names=$(for pid in $left; do readlink "/proc/$pid/exe"; done | sed 's|.*/||' | sort | uniq -c)
+        fail "Wine still runs after $1: $(echo $names)"
+    fi
+}
+
+# Waits up to a minute after a Start for the application's main window by its App profile's rules;
+# the last status goes to NAME.log, and the run fails without one.
+main_window() {
+    for _ in $(seq 1 60); do
+        run "$1" status || fail "the status could not be read: $(why "$1")"
+        case " $(record "$1" status) " in
+        *" windows.main="[1-9]*) return 0 ;;
+        esac
+        sleep 1
+    done
+    fail "the application showed no main window within a minute: $(record "$1" status)"
+}
+
 # The processes that run one of Wine's own executables (`wine`, `wine64-preloader`, `wineserver`
 # and the like), as ya-line tells them: a Wine program's command name is its Windows image.
 wine_processes() {
@@ -301,16 +330,7 @@ say "A Session runs."
 # The application's first window, its main window by its profile's rules (LINE's login window, the
 # Stand-in's main window), shows within a minute; the status says which version runs and what the
 # Compatibility list says of it.
-shown=no
-for _ in $(seq 1 60); do
-    run window status || fail "the status could not be read: $(why window)"
-    case " $(record window status) " in
-    *" windows.main=0 "*) sleep 1 ;;
-    *" windows.main="[1-9]*) shown=yes; break ;;
-    *) sleep 1 ;;
-    esac
-done
-[ "$shown" = yes ] || fail "the application showed no main window within a minute: $(record window status)"
+main_window window
 version=$(record window status | grep -o 'application\.version=[^ ]*' | cut -d= -f2)
 compatibility=$(record window status | grep -o 'application\.compatibility=[^ ]*' | cut -d= -f2)
 say "The application's main window shows: version ${version:-unknown}, Compatibility list: ${compatibility:-no entry}."
@@ -445,22 +465,22 @@ run stopped status || fail "the status could not be read: $(why stopped)"
 if ! has stopped state=stopped || ! has stopped processes=0; then
     fail "something runs after Stop: $(record stopped status)"
 fi
-# Checked here as well, by Wine's executables: the Bench's teardown would end a leftover without a
-# word. A process that is just exiting gets two seconds.
-left=$(wine_processes)
-i=0
-while [ -n "$left" ] && [ "$i" -lt 4 ]; do
-    sleep 0.5
-    left=$(wine_processes)
-    i=$((i + 1))
-done
-if [ -n "$left" ]; then
-    names=$(for pid in $left; do readlink "/proc/$pid/exe"; done | sed 's|.*/||' | sort | uniq -c)
-    fail "Wine still runs after Stop: $(echo $names)"
-fi
+no_wine_left "Stop"
 # The level the Stop needed: end-session, the gentlest, unless the application held out.
 level=$(record stop stop | grep -o ' level=[^ ]*' | cut -d= -f2)
 say "The Session stopped at the ${level:-unnamed} level, and nothing of it runs."
+
+# Started again after Stop, as a person starts it the next day, the application shows its main
+# window again, and stops as cleanly.
+run start-second start || fail "a second Start after Stop failed: $(why start-second)"
+main_window window-second
+run stop-second stop || fail "Stop after the second Start failed: $(why stop-second)"
+run stopped-second status || fail "the status could not be read: $(why stopped-second)"
+if ! has stopped-second state=stopped || ! has stopped-second processes=0; then
+    fail "something runs after the second Stop: $(record stopped-second status)"
+fi
+no_wine_left "the second Stop"
+say "Started again after Stop, the application showed its main window again and stopped."
 
 if [ "$wipe" = no ]; then
     say "The Wipe and the second install are left out."
@@ -509,6 +529,7 @@ run start-again start || fail "Start after Wipe failed: $(why start-again)"
 run running-again status || fail "the status could not be read: $(why running-again)"
 has running-again state=running ||
     fail "no Session runs after Start after Wipe: $(record running-again status)"
+main_window window-again
 run stop-again stop || fail "Stop after Wipe failed: $(why stop-again)"
-say "After Wipe, ya-line installed and started again from the beginning."
+say "After Wipe, ya-line installed and started again from the beginning, to the main window."
 finish 0
