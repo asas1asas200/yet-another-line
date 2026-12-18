@@ -26,7 +26,7 @@ const { t, locale } = useI18n()
     <div class="d-flex flex-wrap align-center mt-3" style="gap: 12px">
       <v-btn
         color="primary"
-        variant="flat"
+        variant="tonal"
         :loading="props.notice.state.acknowledging"
         data-testid="notice-acknowledge"
         @click="props.notice.acknowledge()"
@@ -34,7 +34,6 @@ const { t, locale } = useI18n()
         {{ t('notice.acknowledge') }}
       </v-btn>
       <v-btn
-        color="primary"
         variant="text"
         :append-icon="mdiOpenInNew"
         data-testid="notice-terms"

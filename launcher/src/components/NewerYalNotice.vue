@@ -47,8 +47,7 @@ async function open(): Promise<void> {
       <template #activator="{ props: tooltip }">
         <span v-bind="tooltip" class="d-inline-block mt-3" data-testid="newer-yal-open-area">
           <v-btn
-            color="primary"
-            variant="flat"
+            variant="text"
             :append-icon="mdiOpenInNew"
             :loading="opening"
             :disabled="opening || !adapter"

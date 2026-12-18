@@ -19,7 +19,7 @@ const { t } = useI18n()
 
 <template>
   <v-dialog v-model="open" max-width="760">
-    <v-card data-testid="settings">
+    <v-card border data-testid="settings">
       <v-card-title class="d-flex align-center">
         <span>{{ t('settings.title') }}</span>
         <v-spacer />

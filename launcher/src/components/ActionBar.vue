@@ -110,7 +110,7 @@ function press(button: Button): void {
         <span v-bind="tooltip" data-testid="action-primary-area">
           <v-btn
             color="primary"
-            variant="flat"
+            variant="tonal"
             size="large"
             min-width="140"
             data-testid="action-primary"
@@ -136,10 +136,10 @@ function press(button: Button): void {
       <template #activator="{ props: tooltip }">
         <span v-bind="tooltip" data-testid="action-stop-area">
           <v-btn
-            color="primary"
-            variant="outlined"
+            color="warning"
+            variant="tonal"
             size="large"
-            min-width="120"
+            min-width="140"
             data-testid="action-stop"
             :data-loading="stop.loading ? 'yes' : 'no'"
             :disabled="stop.disabled"

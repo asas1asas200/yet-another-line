@@ -161,7 +161,13 @@ onMounted(() => {
         <v-tooltip :text="addReason" :disabled="!addReason" location="bottom">
           <template #activator="{ props: activator }">
             <span v-bind="activator" data-testid="drive-add-area">
-              <v-btn color="primary" :disabled="!!addReason" data-testid="drive-add" @click="add">
+              <v-btn
+                color="primary"
+                variant="tonal"
+                :disabled="!!addReason"
+                data-testid="drive-add"
+                @click="add"
+              >
                 {{ t('settings.files.add') }}
               </v-btn>
             </span>

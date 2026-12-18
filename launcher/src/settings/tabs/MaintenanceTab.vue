@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mdiContentCopy, mdiContentSaveOutline, mdiFolderOpenOutline } from '@mdi/js'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
@@ -48,6 +49,16 @@ async function saveReport(): Promise<void> {
 }
 
 const LEVELS: ResetLevel[] = ['repair', 'reinstall', 'wipe']
+
+/**
+ * Each level's colour says what its press does (docs/ui-guidelines.md): Repair applies the steps
+ * again, Reinstall replaces the program files, Wipe removes everything, after its own dialog.
+ */
+const COLOURS: Record<ResetLevel, string> = {
+  repair: 'primary',
+  reinstall: 'warning',
+  wipe: 'error',
+}
 
 /** Whether the application runs, as the status says. */
 const runs = computed(() => props.status?.state === 'running')
@@ -146,8 +157,9 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" :data-testid="`reset-${level}-area`">
             <v-btn
-              color="primary"
+              :color="COLOURS[level]"
               variant="tonal"
+              min-width="9rem"
               :disabled="!!why(level)"
               :data-testid="`reset-${level}-button`"
               @click="press(level)"
@@ -194,8 +206,8 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-copy-area">
             <v-btn
-              color="primary"
-              variant="tonal"
+              variant="text"
+              :prepend-icon="mdiContentCopy"
               :disabled="!!unread"
               data-testid="report-copy"
               @click="report.copy()"
@@ -209,8 +221,8 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-save-area">
             <v-btn
-              color="primary"
-              variant="tonal"
+              variant="text"
+              :prepend-icon="mdiContentSaveOutline"
               :disabled="!!unread"
               data-testid="report-save"
               @click="saveReport"
@@ -224,8 +236,8 @@ async function wipe(): Promise<void> {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="report-open-logs-area">
             <v-btn
-              color="primary"
-              variant="tonal"
+              variant="text"
+              :prepend-icon="mdiFolderOpenOutline"
               :loading="report.state.opening"
               :disabled="!!resetting"
               data-testid="report-open-logs"
@@ -278,7 +290,7 @@ async function wipe(): Promise<void> {
     </v-sheet>
 
     <v-dialog v-model="confirming" max-width="520" data-testid="wipe-confirm">
-      <v-card>
+      <v-card border>
         <v-card-title>{{ t('settings.maintenance.confirm.title') }}</v-card-title>
         <v-card-text>
           <p class="text-body-medium mb-2" data-testid="wipe-confirm-text">
@@ -294,10 +306,10 @@ async function wipe(): Promise<void> {
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn data-testid="wipe-cancel" @click="confirming = false">
+          <v-btn variant="text" data-testid="wipe-cancel" @click="confirming = false">
             {{ t('settings.maintenance.confirm.cancel') }}
           </v-btn>
-          <v-btn color="primary" variant="flat" data-testid="wipe-confirmed" @click="wipe">
+          <v-btn color="error" variant="tonal" data-testid="wipe-confirmed" @click="wipe">
             {{ t(`settings.maintenance.confirm.${alsoSettings ? 'buttonAll' : 'buttonKeep'}`) }}
           </v-btn>
         </v-card-actions>

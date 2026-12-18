@@ -214,7 +214,7 @@ onMounted(() => {
               <div v-bind="activator" class="d-inline-block" data-testid="offer-download-area">
                 <v-btn
                   color="primary"
-                  variant="flat"
+                  variant="tonal"
                   :loading="fonts.state.downloading === offer.id"
                   :disabled="!!busy"
                   data-testid="offer-download"

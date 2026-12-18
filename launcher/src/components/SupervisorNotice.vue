@@ -33,7 +33,7 @@ const why = computed(() => {
         <span v-bind="tooltip" class="d-inline-block mt-3" data-testid="supervisor-restart-area">
           <v-btn
             color="primary"
-            variant="flat"
+            variant="tonal"
             :loading="flow.busy.restart"
             :disabled="flow.busy.restart || otherAction || !!held"
             data-testid="supervisor-restart"

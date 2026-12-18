@@ -183,6 +183,7 @@ onMounted(() => {
           <span v-bind="activator" data-testid="runtime-update-area">
             <v-btn
               color="primary"
+              variant="tonal"
               :disabled="!!busy"
               data-testid="runtime-update"
               @click="runtimes.update()"
@@ -203,7 +204,7 @@ onMounted(() => {
         <template #activator="{ props: activator }">
           <span v-bind="activator" data-testid="runtime-rollback-area">
             <v-btn
-              color="primary"
+              color="warning"
               variant="tonal"
               :disabled="!!rollbackReason"
               data-testid="runtime-rollback"
@@ -293,6 +294,7 @@ onMounted(() => {
           <span v-bind="activator" data-testid="runtime-path-use-area">
             <v-btn
               color="primary"
+              variant="tonal"
               :disabled="!!pathReason"
               data-testid="runtime-path-use"
               @click="usePath"

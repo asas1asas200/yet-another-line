@@ -17,7 +17,7 @@ const { t } = useI18n()
     testid="action-error"
     :data-activity="failure.activity"
   >
-    <v-btn color="primary" variant="flat" data-testid="retry" @click="emit('retry')">
+    <v-btn color="primary" variant="tonal" data-testid="retry" @click="emit('retry')">
       {{ t('action.retry') }}
     </v-btn>
   </ErrorAlert>
@@ -37,7 +37,7 @@ const { t } = useI18n()
       }}
     </div>
     <div class="mt-3">
-      <v-btn color="primary" variant="flat" data-testid="retry" @click="emit('retry')">
+      <v-btn color="primary" variant="tonal" data-testid="retry" @click="emit('retry')">
         {{ t('action.retry') }}
       </v-btn>
     </div>
