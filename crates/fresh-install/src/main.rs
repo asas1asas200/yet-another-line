@@ -1,13 +1,14 @@
 //! `ya-line-fresh-install`: a Fresh-install run (docs/fresh-install.md). It plays a new user on a
 //! clean machine: a new container of a distribution's default desktop installation
 //! (`container/desktop/images`), with no Wine, gets the built AppImage as if just downloaded and,
-//! in a Bench with an empty home, installs, starts, reads the status and stops. It exits 0 only
-//! when a Session ran and then stopped cleanly. A run that failed leaves its records and logs in a
-//! directory it names; the container it started is removed by its identifier whatever happens.
+//! in a Bench with an empty home, installs, starts, reads the status and stops, then wipes and
+//! installs again unless `--no-wipe` leaves that out. It exits 0 only when a Session ran and then
+//! stopped cleanly. A run that failed leaves its records and logs in a directory it names; the
+//! container it started is removed by its identifier whatever happens.
 //!
 //! ```text
 //! ya-line-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] [--profile ID] [--network]
-//!                   [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
+//!                   [--no-runtime-route] [--no-wipe] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
 //! ya-line-fresh-install --list
 //! ```
 //!
@@ -35,7 +36,8 @@ use ya_line::profile::{self, Profile};
 use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
 const USAGE: &str = "usage: ya-line-fresh-install DISTRIBUTION APPIMAGE [--kind x11|sway] \
-[--profile ID] [--network] [--no-runtime-route] [--keep [ADDRESS:]PORT] [--timeout MINUTES]
+[--profile ID] [--network] [--no-runtime-route] [--no-wipe] [--keep [ADDRESS:]PORT] \
+[--timeout MINUTES]
        ya-line-fresh-install --list";
 
 /// The list of distributions, in the checkout.
@@ -74,6 +76,10 @@ struct Asked {
     /// Whether the Runtime's download address has a route: without one, as for the full
     /// AppImage, which carries the Runtime's archive, the local server does not serve it.
     runtime_route: bool,
+    /// Whether the run wipes everything, the settings too, once the first Session stopped, and
+    /// installs and starts again; `--no-wipe` leaves that out, for a run that proves nothing else
+    /// the Wipe would differ in (`scripts/release-check`).
+    wipe: bool,
     /// The Host's address and port to publish the Bench's VNC on, when the run is kept.
     keep: Option<SocketAddr>,
     timeout: Duration,
@@ -116,6 +122,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         profile: None,
         network: false,
         runtime_route: true,
+        wipe: true,
         keep: None,
         timeout: Duration::from_secs(30 * 60),
     };
@@ -130,6 +137,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "--profile" => asked.profile = Some(value()?.clone()),
             "--network" => asked.network = true,
             "--no-runtime-route" => asked.runtime_route = false,
+            "--no-wipe" => asked.wipe = false,
             "--keep" => asked.keep = Some(keep_at(value()?)?),
             "--timeout" => {
                 let minutes = value()?
@@ -492,6 +500,7 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
         yes_no(asked.network),
         yes_no(asked.keep.is_some()),
         yes_no(asked.runtime_route),
+        yes_no(asked.wipe),
     ]);
     args
 }
@@ -583,7 +592,7 @@ fn fresh_install(asked: &Asked) -> Result<bool, String> {
 /// `evidence` unless the run passed.
 fn run(asked: &Asked, parts: &Parts, evidence: &Path) -> Result<bool, String> {
     println!(
-        "Fresh-install run: {}, Bench {}, App profile {}, {}",
+        "Fresh-install run: {}, Bench {}, App profile {}, {}{}",
         asked.distribution,
         asked.kind,
         asked.profile(),
@@ -591,6 +600,11 @@ fn run(asked: &Asked, parts: &Parts, evidence: &Path) -> Result<bool, String> {
             "downloads from the network"
         } else {
             "downloads from the Bench's local server without any network"
+        },
+        if asked.wipe {
+            ""
+        } else {
+            ", without the Wipe and the second install"
         }
     );
     // From here an interrupt ends the run through its teardown: nothing started is left behind.
@@ -811,6 +825,10 @@ mod tests {
                 .unwrap()
                 .runtime_route
         );
+        assert!(asked.wipe);
+        let unwiped = parse(&args("arch a --no-wipe --no-runtime-route")).unwrap();
+        assert!(!unwiped.wipe);
+        assert!(!unwiped.runtime_route);
         assert!(parse(&args("arch a --network --no-runtime-route")).is_err());
         assert_eq!(asked.keep, None);
         let kept = parse(&args("arch a --kind sway --keep 5901 --timeout 5")).unwrap();
@@ -889,18 +907,32 @@ mod tests {
         assert!(!open.iter().any(|a| a.contains("/test/installer")));
         assert!(!open.iter().any(|a| a.contains("/test/runtime-archive")));
         assert!(!open.iter().any(|a| a.contains(FONTS_WWW)));
-        // The last arguments are run-inside's: paths, profile, network, keep, runtime route.
-        assert_eq!(open[open.len() - 4..], ["", "yes", "no", "yes"]);
+        // The last arguments are run-inside's: paths, profile, network, keep, runtime route, wipe.
+        assert_eq!(open[open.len() - 5..], ["", "yes", "no", "yes", "yes"]);
         let named = parse(&args("arch a --profile stand-in")).unwrap();
         let named = run_args(&named, &parts(true), evidence, false);
-        assert_eq!(named[named.len() - 4..], ["stand-in", "no", "no", "yes"]);
+        assert_eq!(
+            named[named.len() - 5..],
+            ["stand-in", "no", "no", "yes", "yes"]
+        );
         // Without a route to the Runtime's address, nothing serves it.
         let full = parse(&args("arch a --no-runtime-route")).unwrap();
         let mut without = parts(true);
         without.runtime_archive = None;
         let full = run_args(&full, &without, evidence, false);
         assert!(!full.iter().any(|a| a.contains("/test/runtime-archive")));
-        assert_eq!(full[full.len() - 1], "no");
+        assert_eq!(full[full.len() - 2..], ["no", "yes"]);
+        // Without the Wipe, run-inside is told so, and nothing else changes.
+        let unwiped = parse(&args("arch a --no-wipe")).unwrap();
+        let unwiped = run_args(&unwiped, &parts(true), evidence, false);
+        let wiped = run_args(
+            &parse(&args("arch a")).unwrap(),
+            &parts(true),
+            evidence,
+            false,
+        );
+        assert_eq!(unwiped[unwiped.len() - 1], "no");
+        assert_eq!(unwiped[..unwiped.len() - 1], wiped[..wiped.len() - 1]);
     }
 
     #[test]

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # A Fresh-install run (docs/fresh-install.md): a new user downloads ya-line's AppImage onto a clean
 # machine, a new container of a distribution's default desktop installation, installs it, starts it
-# and stops it. It exits 0 only when a Session ran and then stopped cleanly; a failed run leaves its
-# records and logs in a directory it names. It runs in the check container, which first builds what
-# the run needs: a static ya-line-bench, the Stand-in and the pinned Runtime's archive.
+# and stops it, then, unless --no-wipe leaves it out, wipes it and installs it again. It exits 0
+# only when a Session ran and then stopped cleanly, and the Wipe left the machine as it was; a
+# failed run leaves its records and logs in a directory it names. It runs in the check container,
+# which first builds what the run needs: a static ya-line-bench, the Stand-in and the pinned
+# Runtime's archive.
 #
 #   scripts/fresh-install-run DISTRIBUTION [APPIMAGE] [OPTION...]
 #   scripts/fresh-install-run --list        the distributions of container/desktop/images
@@ -15,6 +17,8 @@
 #   --network                download from the real addresses instead of the Bench's local server
 #   --no-runtime-route       serve no Runtime archive, for the full AppImage, which carries it; the
 #                            run checks the Runtime came from it and outlives the deleted AppImage
+#   --no-wipe                end once the first Session stopped, without the Wipe and the second
+#                            install
 #   --keep [ADDRESS:]PORT    once the Session runs, keep it and serve its desktop by VNC on the
 #                            Host's PORT (on 127.0.0.1 unless an ADDRESS is named), until Enter or
 #                            an interrupt

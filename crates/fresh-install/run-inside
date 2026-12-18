@@ -12,14 +12,15 @@
 # go to /evidence. The steps are said on the standard output, which the run shows; the standard
 # error is the Bench's log (/evidence/bench.log).
 #
-#   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP ROUTE
+#   run-inside RUNTIME-PATH INSTALLER-PATH PROFILE NETWORK KEEP ROUTE WIPE
 #
 # RUNTIME-PATH and INSTALLER-PATH are where the local server serves the Runtime's archive and the
 # installer (their addresses without `https://`); PROFILE is the App profile to choose, empty for
 # ya-line's default; NETWORK is `yes` to download from the real addresses instead; KEEP is `yes` to
 # wait, once the Session runs or the run failed, until /evidence/release appears; ROUTE is `no` when
 # nothing serves the Runtime's archive, for the full AppImage, which carries it: the run then
-# checks that nothing asked for it, and that the Session runs on after the AppImage is deleted.
+# checks that nothing asked for it, and that the Session runs on after the AppImage is deleted;
+# WIPE is `no` to end once the first Session stopped, without the Wipe and the second install.
 set -u
 runtime_path=$1
 installer_path=$2
@@ -27,6 +28,7 @@ profile=$3
 network=$4
 keep=$5
 route=${6:-yes}
+wipe=${7:-yes}
 
 evidence=/evidence
 app=$HOME/Downloads/ya-line-x86_64.AppImage
@@ -231,8 +233,10 @@ others() {
         find /tmp -mindepth 1 -maxdepth 2 -user "$(id -u)" -printf 'tmp %p\n' 2>/dev/null
     ) | LC_ALL=C sort
 }
-listing >"$evidence/home-before.txt" || fail "the home could not be listed"
-others >"$evidence/others-before.txt" || fail "the runtime folder and /tmp could not be listed"
+if [ "$wipe" = yes ]; then
+    listing >"$evidence/home-before.txt" || fail "the home could not be listed"
+    others >"$evidence/others-before.txt" || fail "the runtime folder and /tmp could not be listed"
+fi
 
 # The downloads: from the Bench's local server, unless the real network was asked for.
 if [ "$network" = yes ]; then
@@ -439,6 +443,11 @@ if [ -n "$left" ]; then
     fail "Wine still runs after Stop: $(echo $names)"
 fi
 say "The Session stopped, and nothing of it runs."
+
+if [ "$wipe" = no ]; then
+    say "The Wipe and the second install are left out."
+    finish 0
+fi
 
 # The first Session's logs, before Wipe removes them.
 logs=${XDG_STATE_HOME:-$HOME/.local/state}/ya-line/logs

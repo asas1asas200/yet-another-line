@@ -7,8 +7,9 @@ notice (`docs/notice.md`) when an install stops for it, installs with its acknow
 (`ya-line provision --acknowledge`), starts (`ya-line start`), sees that a Session runs (`ya-line
 status`), opens the Launcher window and closes it, and stops the Session (`ya-line stop`); then
 wipes everything ya-line put there, the settings too (`ya-line reset wipe --settings`,
-`docs/reset.md`), meets the notice again, and installs and starts again. The run passes only when
-all of this holds:
+`docs/reset.md`), meets the notice again, and installs and starts again; with `--no-wipe` the run
+ends once the first Session stopped, and what this list says of the Wipe and after it is not
+checked. The run passes only when all of this holds:
 
 - before the notice is acknowledged, an install prints it and stops with `notice/unacknowledged`,
   both on the first run and after the Wipe;
@@ -73,6 +74,7 @@ the caller's user ID, with an entry in the user database that only root can chan
 | `--profile ID` | The App profile, chosen in the configuration (`environment.default.profile`, `docs/app-profile.md`) before the install, as a user would choose it. Without it the run uses the Stand-in's, whatever ya-line's default is. |
 | `--network` | Download from the real addresses. |
 | `--no-runtime-route` | Serve no Runtime archive: its address has no route, as for a run with the full AppImage, which carries it. The run then checks that the recommended Runtime is installed with nothing asked of the server for it, and that the Session runs on, through the data folder's copy of `ya-line`, after the AppImage is deleted; the AppImage is put back for the rest of the run. |
+| `--no-wipe` | End once the first Session stopped: no Wipe, no comparison of the home, the runtime folder and `/tmp` with what they held before, and no second install. What the Wipe proves depends neither on the distribution nor on the variant of the AppImage, so the release check asks it of one run (`docs/checks.md`). |
 | `--keep [ADDRESS:]PORT` | Once the Session runs, or once the run failed, keep it, and serve the Bench's desktop by VNC on the Host's `PORT`, on `127.0.0.1` unless an `ADDRESS` is named. |
 | `--timeout MINUTES` | How long the run may take before it is ended, from 1 to 1440 minutes; 30 by default. |
 

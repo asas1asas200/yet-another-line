@@ -27,10 +27,27 @@ parts=(
     "appimage-tests-plain" "scripts/check-appimage $PLAIN"
     "appimage-tests-full" "scripts/check-appimage $FULL"
 )
-for distribution in $(scripts/build-desktop-image --list); do
-    parts+=("fresh-install-$distribution-plain" "scripts/fresh-install-run $distribution $PLAIN")
-    parts+=("fresh-install-$distribution-full"
-        "scripts/fresh-install-run $distribution $FULL --no-runtime-route")
+# The Fresh-install runs (docs/fresh-install.md): the plain AppImage on every distribution; the
+# Wipe and the install after it, which depend neither on the distribution nor on the variant, on
+# WIPE_ON alone; and the full AppImage, which differs from the plain one only in the Runtime's
+# archive it carries, on FULL_ON alone, with no route to the Runtime.
+WIPE_ON=ubuntu-22.04
+FULL_ON=ubuntu-22.04
+distributions=$(scripts/build-desktop-image --list)
+for named in "$WIPE_ON" "$FULL_ON"; do
+    if ! grep -qxF "$named" <<<"$distributions"; then
+        echo "release-check: $named is no distribution of container/desktop/images" >&2
+        exit 2
+    fi
+done
+for distribution in $distributions; do
+    wipe=""
+    [ "$distribution" = "$WIPE_ON" ] || wipe=" --no-wipe"
+    parts+=("fresh-install-$distribution-plain" "scripts/fresh-install-run $distribution $PLAIN$wipe")
+    if [ "$distribution" = "$FULL_ON" ]; then
+        parts+=("fresh-install-$distribution-full"
+            "scripts/fresh-install-run $distribution $FULL --no-runtime-route --no-wipe")
+    fi
 done
 for desktop in gnome xfce kde; do
     parts+=("desktop-bench-$desktop" "scripts/check-desktop-bench $desktop")
