@@ -1350,24 +1350,31 @@ impl Step for DllOverridesStep {
 /// (ticket 59, `docs/runtime.md`): while the selected Runtime serves them (`video-messages`), each
 /// is registered in the Prefix for 64-bit programs and for 32-bit ones, under
 /// `HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId`, as Wine registers the classes of its
-/// own libraries. Wine does that when it makes a Prefix or brings one up to another Wine, but not
-/// for another Runtime of the same release, which shares its `wine.inf`, so a Prefix another of
-/// ya-line's Runtimes made lacks them. Each key ya-line writes carries its mark; on a Runtime
-/// without the classes, the keys with the mark go, and a key Wine registered, which Wine writes
-/// anew without it each time, stays.
+/// own libraries. Wine does that when it makes a Prefix or brings one up to another Wine; a Prefix
+/// another of ya-line's Runtimes made, which Wine did not bring up to this one, as for a Runtime of
+/// the same release whose `wine.inf` has the same time, lacks them, and ya-line writes them, each
+/// key with its mark. On a Runtime without the classes, every key of theirs goes, whoever wrote it:
+/// Wine 11.21 registers none of them, so a key of theirs came from a patched Runtime, most often
+/// from Wine as it brought the Prefix up to one, and a Rollback leaves it, as the plain library
+/// neither writes nor removes it. Wine's registrations of other classes stay.
 #[derive(Debug)]
 pub struct WinRtClassesStep;
 
-/// The classes, by the names the application asks for them by.
-const VIDEO_CLASSES: [&str; 3] = [
+/// The classes, by the names the application asks for them by: the file, the clip and the
+/// composition that makes its picture, and the decoder, the transform and the bitmap that read the
+/// picture.
+pub const VIDEO_CLASSES: [&str; 6] = [
     "Windows.Storage.StorageFile",
     "Windows.Media.Editing.MediaClip",
     "Windows.Media.Editing.MediaComposition",
+    "Windows.Graphics.Imaging.BitmapDecoder",
+    "Windows.Graphics.Imaging.BitmapTransform",
+    "Windows.Graphics.Imaging.SoftwareBitmap",
 ];
 
 /// Where Windows Runtime classes are registered under `HKEY_LOCAL_MACHINE`, for 64-bit programs and
 /// for 32-bit ones.
-const CLASS_VIEWS: [&str; 2] = [
+pub const CLASS_VIEWS: [&str; 2] = [
     r"Software\Microsoft\WindowsRuntime\ActivatableClassId",
     r"Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId",
 ];
@@ -1376,12 +1383,13 @@ const CLASS_VIEWS: [&str; 2] = [
 /// `system32` is the Prefix's `syswow64`.
 const CLASS_LIBRARY: &str = r"C:\windows\system32\windows.storage.dll";
 
-/// The value that marks a class's key as one ya-line wrote, and its data.
+/// The value that marks a class's key as one ya-line wrote, and its data: for a person who reads the
+/// registry, as the step removes the keys whoever wrote them.
 const CLASS_MARK: (&str, &str) = ("ya-line", "video-messages");
 
 /// What the machine hive `hive` needs, as `.reg` sections, for the classes to be registered while
-/// `wanted`, or otherwise for none of ya-line's registrations of them to be left; none when it is
-/// so. A class registered with another library is registered again, with the mark.
+/// `wanted`, or otherwise for no key of theirs to be left, whoever wrote it; none when it is so. A
+/// class registered with another library is registered again, with the mark.
 fn class_changes(hive: &Hive, wanted: bool) -> Vec<RegSection<'static>> {
     let mut sections = Vec::new();
     for root in CLASS_VIEWS {
@@ -1400,7 +1408,7 @@ fn class_changes(hive: &Hive, wanted: bool) -> Vec<RegSection<'static>> {
                         ],
                     ));
                 }
-            } else if hive.value(&key, CLASS_MARK.0).is_some() {
+            } else if hive.has_key(&key) {
                 sections.push((format!(r"-HKEY_LOCAL_MACHINE\{key}"), Vec::new()));
             }
         }
@@ -2646,14 +2654,17 @@ mod tests {
     }
 
     #[test]
-    fn the_video_classes_are_registered_on_a_runtime_that_has_them_and_only_ya_lines_go_otherwise()
-    {
+    fn the_video_classes_are_registered_on_a_runtime_that_has_them_and_go_whoever_wrote_them_otherwise()
+     {
         let key = |view: usize, class: &str| format!(r"{}\{class}", CLASS_VIEWS[view]);
-        // `system.reg` with a key for each class in each view, with the values given.
-        let hive = |values: &dyn Fn(usize, &str) -> String| {
+        // Wine's own registration of a class of its library, which stays whatever happens.
+        let wines_own = "Windows.Storage.Streams.InMemoryRandomAccessStream";
+        // `system.reg` with Wine's own class and a key for each of `classes` in each view, with the
+        // values given.
+        let hive = |classes: &[&str], values: &dyn Fn(usize, &str) -> String| {
             let mut text = String::from("WINE REGISTRY Version 2\n#arch=win64\n");
             for view in 0..CLASS_VIEWS.len() {
-                for class in VIDEO_CLASSES {
+                for class in classes.iter().chain([&wines_own]) {
                     text.push_str(&format!(
                         "\n[{}] 1734213742\n{}\n",
                         key(view, class).replace('\\', "\\\\"),
@@ -2663,12 +2674,26 @@ mod tests {
             }
             Hive::parse(&text)
         };
-        let dll_path = |_: usize| format!("\"DllPath\"={}", reg_quoted(CLASS_LIBRARY));
+        let dll_path = |_: usize, _: &str| format!("\"DllPath\"={}", reg_quoted(CLASS_LIBRARY));
+        let removals = |changes: &[RegSection<'static>]| -> Vec<String> {
+            changes
+                .iter()
+                .map(|(key, values)| {
+                    assert!(values.is_empty(), "{key}: {values:?}");
+                    key.strip_prefix(r"-HKEY_LOCAL_MACHINE\")
+                        .unwrap_or_else(|| panic!("not a removal: {key}"))
+                        .to_owned()
+                })
+                .collect()
+        };
+        let every_key: Vec<String> = (0..CLASS_VIEWS.len())
+            .flat_map(|view| VIDEO_CLASSES.map(|class| key(view, class)))
+            .collect();
 
         // A Prefix without them: each class in each view, with the library and the mark.
         let empty = Hive::parse("WINE REGISTRY Version 2\n#arch=win64\n");
         let added = class_changes(&empty, true);
-        assert_eq!(added.len(), 6);
+        assert_eq!(added.len(), 12);
         assert!(added.contains(&(
             r"HKEY_LOCAL_MACHINE\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.StorageFile"
                 .to_owned(),
@@ -2678,7 +2703,7 @@ mod tests {
             ]
         )));
         assert!(added.contains(&(
-            r"HKEY_LOCAL_MACHINE\Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.Editing.MediaComposition"
+            r"HKEY_LOCAL_MACHINE\Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Graphics.Imaging.BitmapDecoder"
                 .to_owned(),
             vec![
                 ("DllPath", Some(r"C:\windows\system32\windows.storage.dll")),
@@ -2687,43 +2712,58 @@ mod tests {
         )));
         assert!(class_changes(&empty, false).is_empty());
 
-        // Registered by Wine, as a Prefix the patched Runtime made has them: nothing to do, and
-        // nothing goes on another Runtime, as the keys are Wine's.
-        let wines = hive(&|view, _| dll_path(view));
+        // Registered by Wine, as the patched Runtime registers them when it makes the Prefix or
+        // brings it up: nothing to do on a Runtime that has them; on one without, after a Rollback,
+        // every key goes, though Wine wrote it, and Wine's own class stays.
+        let wines = hive(&VIDEO_CLASSES, &dll_path);
         assert!(class_changes(&wines, true).is_empty());
-        assert!(class_changes(&wines, false).is_empty());
+        assert_eq!(removals(&class_changes(&wines, false)), every_key);
 
-        // Registered by ya-line: kept on a Runtime that has the classes, removed on one without.
-        let ours = hive(&|view, _| format!("{}\n\"ya-line\"=\"video-messages\"", dll_path(view)));
-        assert!(class_changes(&ours, true).is_empty());
-        let removed = class_changes(&ours, false);
-        assert_eq!(removed.len(), 6);
-        assert!(removed.contains(&(
-            r"-HKEY_LOCAL_MACHINE\Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.Editing.MediaClip"
-                .to_owned(),
-            vec![]
-        )));
-
-        // A Wine that registered one class anew, without the mark, keeps it; ya-line's others go.
-        let mixed = hive(&|view, class| {
-            if class == "Windows.Storage.StorageFile" {
-                dll_path(view)
-            } else {
-                format!("{}\n\"ya-line\"=\"video-messages\"", dll_path(view))
-            }
+        // Registered by ya-line, with its mark: the same.
+        let ours = hive(&VIDEO_CLASSES, &|view, class| {
+            format!("{}\n\"ya-line\"=\"video-messages\"", dll_path(view, class))
         });
-        let removed = class_changes(&mixed, false);
-        assert_eq!(removed.len(), 4);
+        assert!(class_changes(&ours, true).is_empty());
+        assert_eq!(removals(&class_changes(&ours, false)), every_key);
+
+        // Some of them, as a build that served fewer classes registered: the others are added on a
+        // Runtime that has them; only those there go on one without.
+        let some = hive(&VIDEO_CLASSES[..3], &dll_path);
+        let added = class_changes(&some, true);
+        assert_eq!(added.len(), 6);
         assert!(
-            !removed
+            added
                 .iter()
-                .any(|(key, _)| key.ends_with("Windows.Storage.StorageFile"))
+                .all(|(key, _)| key.contains(r"\Windows.Graphics.Imaging.")),
+            "{added:?}"
+        );
+        let removed = removals(&class_changes(&some, false));
+        assert_eq!(removed.len(), 6);
+        assert!(
+            removed
+                .iter()
+                .all(|key| !key.contains(r"\Windows.Graphics.Imaging.")),
+            "{removed:?}"
         );
 
-        // Another library: registered again, with the mark, on a Runtime that has the classes.
-        let other = hive(&|_, _| "\"DllPath\"=\"C:\\\\other\\\\windows.storage.dll\"".to_owned());
-        assert_eq!(class_changes(&other, true).len(), 6);
-        assert!(class_changes(&other, false).is_empty());
+        // Another library: registered again, with the mark, on a Runtime that has the classes, and
+        // removed on one without.
+        let other = hive(&VIDEO_CLASSES, &|_, _| {
+            "\"DllPath\"=\"C:\\\\other\\\\windows.storage.dll\"".to_owned()
+        });
+        assert_eq!(class_changes(&other, true).len(), 12);
+        assert_eq!(removals(&class_changes(&other, false)), every_key);
+
+        // Wine's own class is never among the changes.
+        for hive in [&empty, &wines, &ours, &some, &other] {
+            for wanted in [true, false] {
+                assert!(
+                    !class_changes(hive, wanted)
+                        .iter()
+                        .any(|(key, _)| key.contains(wines_own))
+                );
+            }
+        }
     }
 
     #[test]

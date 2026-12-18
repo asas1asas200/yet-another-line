@@ -6,7 +6,9 @@
 //! a probe of ya-line's own asks it, for one glyph and for two, of Twemoji Mozilla. It has the
 //! Windows Runtime classes LINE asks for to send a video as a video message (ticket 59): another
 //! probe makes LINE's calls in LINE's order on a small H.264 video, as a 64-bit and as a 32-bit
-//! program, and gets the file, the clip, its duration and the picture of the size asked.
+//! program, and gets the file, the clip, its duration and the picture of the size asked, then reads
+//! the picture with the decoder LINE asks for next: its pixels as they are, scaled and turned, and
+//! as a bitmap, from the picture's stream and from a stream of another library's.
 //!
 //! Needs the archive in the test-asset directory (`scripts/fetch-test-assets` puts it there), and
 //! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, Twemoji Mozilla among
@@ -419,6 +421,65 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
         assert!(r > 200 && g > 200 && b > 200, "not white: {output}");
         let [r, g, b] = colour_of(thumbnail, "corner");
         assert!(r < 60 && g < 60 && b < 60, "not black: {output}");
+
+        // The picture read with the decoder, as LINE asks next: one frame of 500 by 280, B G R A
+        // with no alpha; its pixels as they are, half their size turned a quarter clockwise as
+        // R G B A (the white top now at the right), and as a bitmap read through its buffer; and
+        // the same picture through a stream the decoder does not know.
+        let green = |[r, g, b]: [i64; 3]| r < 80 && g > 170 && b < 80;
+        let white = |[r, g, b]: [i64; 3]| r > 200 && g > 200 && b > 200;
+        let black = |[r, g, b]: [i64; 3]| r < 60 && g < 60 && b < 60;
+        assert!(
+            line_of(&output, "bitmap-decoder-statics").contains("hr=0x00000000"),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "create-decoder").contains(
+                "hr=0x00000000 status=1 frames=1 format=87 alpha=2 dpi=96x96 size=500x280"
+            ),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "get-frame")
+                .contains("hr=0x00000000 status=1 size-hr=0x00000000 size=500x280"),
+            "{output}"
+        );
+        let pixels = line_of(&output, "pixel-data");
+        assert!(
+            pixels.contains("hr=0x00000000 status=1 detach-hr=0x00000000"),
+            "{output}"
+        );
+        assert_eq!(number_of(pixels, "bytes"), 500 * 280 * 4, "{output}");
+        assert!(green(colour_of(pixels, "centre")), "{output}");
+        assert!(white(colour_of(pixels, "top")), "{output}");
+        assert!(black(colour_of(pixels, "corner")), "{output}");
+        assert!(
+            line_of(&output, "bitmap-transform").contains("hr=0x00000000"),
+            "{output}"
+        );
+        let turned = line_of(&output, "transformed");
+        assert!(
+            turned.contains("hr=0x00000000 status=1 detach-hr=0x00000000")
+                && turned.contains("size=140x250"),
+            "{output}"
+        );
+        assert_eq!(number_of(turned, "bytes"), 140 * 250 * 4, "{output}");
+        assert!(green(colour_of(turned, "centre")), "{output}");
+        assert!(white(colour_of(turned, "right")), "{output}");
+        assert!(black(colour_of(turned, "corner")), "{output}");
+        let bitmap = line_of(&output, "software-bitmap");
+        assert!(
+            bitmap.contains(
+                "hr=0x00000000 status=1 size=500x280 format=87 alpha=2 buffer-hr=0x00000000 \
+                 plane=500x280 stride=2000 capacity=560000"
+            ),
+            "{output}"
+        );
+        assert!(green(colour_of(bitmap, "centre")), "{output}");
+        assert!(
+            line_of(&output, "foreign-stream").contains("hr=0x00000000 status=1 size=500x280"),
+            "{output}"
+        );
         assert!(output.contains("\ndone\n"), "{output}");
     }
     x11.stop().expect("the X11 Bench stops");

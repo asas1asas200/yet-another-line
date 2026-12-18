@@ -13,6 +13,10 @@
 //!   personal folders still the Host's.
 //! - `ya-line runtime rollback` and the next start: the Stand-in runs on the first again, the
 //!   Prefix brought back to its Wine.
+//! - The first Runtime is the patched one the built-in list recommends, the other the plain archive
+//!   under another identifier (ticket 59): the Prefix the first made registers the Windows Runtime
+//!   classes of video messages, Wine having written the keys, without ya-line's mark; the start on
+//!   the plain one leaves no key of theirs, and the Rollback brings them back.
 //!
 //! Its Runtimes are its own, links into the store every run shares, as every Session test's are:
 //! an update removes the Runtimes ya-line no longer keeps, which unlinks them only. The Stand-in
@@ -102,6 +106,24 @@ fn has_key(f: &Fixture, key: &str) -> bool {
         .expect("system.reg")
         .has_key(key)
 }
+
+/// The keys of the Windows Runtime classes of video messages the Prefix's machine-wide hive holds,
+/// in either view, each with whether it carries ya-line's mark (`docs/provisioning.md`).
+fn video_class_keys(f: &Fixture) -> Vec<(String, bool)> {
+    let hive = ya_line::registry::Hive::read(&f.prefix().join("system.reg")).expect("system.reg");
+    ya_line::provision::CLASS_VIEWS
+        .iter()
+        .flat_map(|view| ya_line::provision::VIDEO_CLASSES.map(|class| format!(r"{view}\{class}")))
+        .filter(|key| hive.has_key(key))
+        .map(|key| {
+            let marked = hive.value(&key, "ya-line").is_some();
+            (key, marked)
+        })
+        .collect()
+}
+
+/// Every class in both views, once the Session stopped and Wine wrote its registry.
+const ALL_VIDEO_CLASS_KEYS: usize = 2 * ya_line::provision::VIDEO_CLASSES.len();
 
 /// The Prefix was brought up to another Wine, and the Shared folders step, satisfied before that,
 /// was checked again and applied after it, for what Wine's update brought back: its shell lists
@@ -278,6 +300,11 @@ fn an_update_and_a_rollback_with_the_stand_in_running() {
     assert_eq!(get(&status, "runtime.previous"), pinned);
     assert!(runtime_dir(&f, &pinned).join("bin/wine").is_file());
     f.succeed(&["stop"]);
+    // The Session ran on the patched Runtime, which made the Prefix: Wine registered its classes,
+    // and no key carries ya-line's mark.
+    let keys = video_class_keys(&f);
+    assert_eq!(keys.len(), ALL_VIDEO_CLASS_KEYS, "{keys:?}");
+    assert!(keys.iter().all(|(_, marked)| !marked), "{keys:?}");
 
     // Another Wine build's wine.inf: the next start brings the Prefix up to it, then checks again
     // the steps that were satisfied before it.
@@ -302,6 +329,8 @@ fn an_update_and_a_rollback_with_the_stand_in_running() {
     assert_tidy(&f, "on the new Runtime");
     assert_shared(&f, &home, "on the new Runtime");
     f.succeed(&["stop"]);
+    // The plain Runtime: no key of the classes it does not have is left, though Wine wrote them.
+    assert_eq!(video_class_keys(&f), Vec::new());
 
     // The Rollback: the first Runtime again from the next start, and the Prefix back to its Wine.
     let back = f.succeed(&["runtime", "rollback"]);
@@ -325,5 +354,7 @@ fn an_update_and_a_rollback_with_the_stand_in_running() {
     assert_tidy(&f, "after the Rollback");
     assert_shared(&f, &home, "after the Rollback");
     f.succeed(&["stop"]);
+    let keys = video_class_keys(&f);
+    assert_eq!(keys.len(), ALL_VIDEO_CLASS_KEYS, "{keys:?}");
     f.bench.stop().expect("the Bench stops");
 }
