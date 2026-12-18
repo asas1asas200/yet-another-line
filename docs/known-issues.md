@@ -29,6 +29,19 @@ showed a soft grey shadow, without LINE being started again; in a sway Bench, sw
 itself and the menu showed the shadow too. GNOME and KDE Plasma composite by themselves as well and
 are expected to show it the same way; they are not verified yet (ticket 34). (Ticket 36.)
 
+## LINE's menus may not show with desktop notifications alone
+
+ya-line tells the application's Popups from its other windows by their shape alone
+(`docs/session.md`), and LINE's menus have a Popup's shape: its "..." menu and a chat's call menu
+are taken for Popups. With desktop notifications alone (`notifications.mode` set to `native`),
+ya-line hides each Popup as it shows and sends a desktop notification in its place, so it would hide
+those menus too. With `both`, the menus show, but opening one counts as something new and can send
+a desktop notification. This follows from how ya-line tells Popups apart; it was not tried with
+LINE.
+
+What to do: keep the application's own popups, the default, in the Notifications settings
+(`notifications.mode` set to `popups`). (Tickets 19 and 40.)
+
 ## Typing after a login window (Wine bug 60447)
 
 Wine bug 60447 reports that text typed with an input method into a window made after an
@@ -53,6 +66,28 @@ the application's other fonts lack show as boxes: download Noto Emoji from the D
 `ya-line fonts download noto-emoji`, and start the application again; or install one on the
 computer, such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which fonts
 show them. (Tickets 23 and 50; `docs/fonts.md`.)
+
+## Text in a script no font of the computer's covers shows as boxes
+
+The application draws text with the fonts Wine is shown: the computer's, and those ya-line
+downloads for Chinese, Japanese, Korean, Thai and emoji (`docs/fonts.md`). Text in a script none of
+them covers, such as Devanagari, mathematical letters or rare Chinese characters (CJK Extension B),
+shows as boxes: seen with LINE 26.7.0.4043. The text itself is whole: pasted, it arrived intact at
+the other end.
+
+What to do: no remedy is proven yet. A font of the computer's that covers the script is among the
+fonts Wine is shown, but whether LINE falls back to it was not tried. (Ticket 36.)
+
+## Latin text set unevenly without Noto Sans
+
+LINE sets its Latin text in Windows' Segoe UI, which Wine does not have. ya-line has Noto Sans stand
+in for it when the computer has Noto Sans; without it, Wine takes Liberation Sans or another font
+of its own choice, in which LINE's Latin text is set tight, or, in DejaVu Sans, wide and unevenly
+(seen with LINE 26.7.0.4043).
+
+What to do: install Noto Sans (`fonts-noto-core` on Debian and Ubuntu, `noto-fonts` on Arch Linux,
+`google-noto-sans-fonts` on Fedora), then start the application again. (Ticket 43;
+`docs/fonts.md`.)
 
 ## Calls do not start, and emoji show in one colour, on another Wine
 
@@ -97,6 +132,25 @@ window a frame of a pixel and takes back the full screen Wine puts it in as it m
 Checked with LINE 26.7.0.4043 and the rules on (2026-12-18): a chat popped out showed beside the
 main window, both tiled, on i3 and on sway; a call's window floated over it on both.
 
+## No tray icon on GNOME without an AppIndicator extension
+
+GNOME's own session, as Fedora and Arch Linux run it, has no tray of either kind: the application's
+icon shows nowhere, and Doctor says so (`host/tray`). Ubuntu's session has Ubuntu's AppIndicator
+extension, whose tray shows the icon (`docs/desktops.md`).
+
+What to do: show the application with its entry in the application menu, Show in the Launcher
+window, or `ya-line show`, which all ask ya-line to show it (`docs/session.md`, "The Tray bridge"):
+on a desktop with no tray, `ya-line show` brought LINE 26.7.0.4043 back within a second, four times
+in a row. With start on login on, the application starts hidden there too: show it the same way. An
+AppIndicator extension added to GNOME's own session was not tried. (Tickets 27, 34 and 36.)
+
+## Clicks that do not reach the application after a start
+
+Once, with LINE 26.7.0.4043 in an i3 Bench, the first clicks after a start did not reach LINE. It
+was not seen again in the four Sessions of that day, and its cause is not known.
+
+What to do: stop the application and start it again; after that the clicks reached it. (Ticket 36.)
+
 ## A `:Zone.Identifier` file beside a file LINE saved where ya-line does not look
 
 LINE marks each file it saves with Windows' zone information, a hidden part of the file on
@@ -122,12 +176,40 @@ What to do: Repair, in the Launcher window's Maintenance tab or `ya-line reset r
 what the download left, after a copy of LINE's settings file is kept (`docs/reset.md`). Done by
 hand, the same made LINE fetch its plug-ins again at its next start.
 
+## A call that ended still counts as going on
+
+After a call, LINE sometimes keeps it as going on: a dot shows on the chat's call button, the call
+menu does not open, and a call coming in is logged as missed without ringing. Seen three times with
+LINE 26.7.0.4043, after a call nobody answered and after one ended with End; LINE on Windows, at the
+other end, never did it. The cause is not known.
+
+What to do: stop the application and start it again (Stop, then Start, in the Launcher window, or
+`ya-line stop` and `ya-line start`): both times it was tried, that ended it. (Ticket 40.)
+
+## Stopping the application in a call leaves the other side connected
+
+Stopping the application from ya-line, with Stop in the Launcher window, Quit in the tray's menu or
+`ya-line stop`, ends LINE's call program without hanging up: the other person's LINE goes on showing
+the call as connected until they hang up there. On Windows, quitting LINE in a call ends it for
+both.
+
+What to do: end the call in LINE before you stop the application. (Tickets 40 and 61.)
+
+## No call without a microphone and a speaker
+
+LINE starts no call when it finds no microphone or speaker: it says "No microphone or speakers
+detected", as it did in a session that ran no sound server.
+
+What to do: check that the desktop's sound works, with its sound server running (PipeWire, or
+PulseAudio); with one, calls rang and carried sound both ways. (Ticket 40.)
+
 ## Video messages need GStreamer's libav plugin, and a video sent from the computer arrives as a file
 
 Wine plays media through the Host's GStreamer. A video message, as LINE on Windows or a phone sends
 it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video and
 AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error" (seen
-with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52). Doctor warns
+with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52), in a dialog whose
+shadow frames ya-line does not take for shadow frames and so leaves shown. Doctor warns
 (`host/media-decoders`). Under Wine, LINE for the computer sends a video you attach as a file rather
 than as a video message (ticket 59 says why); pressing the file opens it with the desktop's player
 since ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line
@@ -164,6 +246,27 @@ each refusal by its kind, `mailto` among them. A file opens with the Host's appl
 which for a PDF, which Wine hands its browser helper, is nowhere.
 
 What to do: copy a mail address into your mail program. (Tickets 26 and 60.)
+
+## A folder that is not shared opens in Wine's file browser
+
+LINE's "Open folder" shows the folder in the desktop's file manager only when it is a Shared folder
+(`docs/handoff.md`, "Folders"); any other folder, such as one of the application's own, opens in
+Wine's own file browser, whatever `folders.open_with` says. On sway and i3, that browser can stay
+hidden under the application's main window in full screen (above).
+
+What to do: save into a Shared folder, or share the folder in the Files settings. Desktop,
+Documents, Downloads, Pictures and Videos are shared by default. (Ticket 47.)
+
+## A file saved before its folder was shared seems gone
+
+A personal folder of the application's own that becomes a Shared folder, as Downloads does when it
+is shared after LINE saved files into its own, is set aside with what it holds, as `Downloads
+(kept)`, rather than emptied (`docs/folders.md`). LINE still counts each of those files as saved:
+"Open folder" under one starts nothing and turns back into "Save" (seen with LINE 26.7.0.4043).
+
+What to do: press "Save" again, which saves the file into the Shared folder. The folder set aside
+keeps the earlier copies; the Files settings and Doctor name it (`host/shared-folders`). (Ticket
+47.)
 
 ## Files outside the Shared folders still reach the application
 
