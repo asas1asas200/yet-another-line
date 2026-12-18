@@ -6,6 +6,9 @@
 //! Supervisors at once; `ya-line stop` by each of its levels; a start that sees no window; the
 //! clean child environment; and a session log without the window's title.
 //!
+//! None of it depends on the desktop: the desktops' own Benches (`docs/desktops.md`) run the
+//! suites that do, each of which starts and stops a Session there.
+//!
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
 
@@ -830,27 +833,6 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
 #[test]
 fn a_session_runs_under_its_supervisor_in_a_sway_bench() {
     exercise(Kind::Sway);
-}
-
-/// In GNOME's own session, which runs in a desktop image: `scripts/check-desktop-suites gnome`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
-fn a_session_runs_under_its_supervisor_in_a_gnome_bench() {
-    exercise(Kind::Gnome);
-}
-
-/// In Xfce, which runs in a desktop image: `scripts/check-desktop-suites xfce`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
-fn a_session_runs_under_its_supervisor_in_an_xfce_bench() {
-    exercise(Kind::Xfce);
-}
-
-/// In KDE Plasma, which runs in a desktop image: `scripts/check-desktop-suites kde`.
-#[test]
-#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
-fn a_session_runs_under_its_supervisor_in_a_kde_bench() {
-    exercise(Kind::Kde);
 }
 
 /// What `ya-line --version` prints after `ya-line `, such as `0.1.0+1a2b3c4d5e6f`.

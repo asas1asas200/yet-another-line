@@ -3,7 +3,8 @@
 # named, built in the check container as a static program, which runs on any distribution, runs in a
 # new container of the desktop's image with the checkout mounted read-only at its own path, and runs
 # its tests for that desktop's Bench kind (`..._in_a_gnome_bench`), which the quick check leaves
-# out.
+# out. The suites are those whose tests depend on the desktop; the Session's, which is the
+# Supervisor's logic, runs on i3 and sway in the whole check.
 #
 #   scripts/check-desktop-suites DESKTOP [TEST_FILE...]   DESKTOP: gnome, xfce or kde; the files
 #                                                         default to every desktop suite
@@ -32,7 +33,7 @@ case "$desktop" in
 esac
 files=("$@")
 if [ ${#files[@]} -eq 0 ]; then
-    files=(session tray tray_double_click notifications shadows focus)
+    files=(tray tray_double_click notifications shadows focus)
 fi
 
 if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
