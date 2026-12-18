@@ -205,24 +205,27 @@ detected", as it did in a session that ran no sound server.
 What to do: check that the desktop's sound works, with its sound server running (PipeWire, or
 PulseAudio); with one, calls rang and carried sound both ways. (Ticket 40.)
 
-## Video messages need GStreamer's libav plugin, and a video sent from the computer arrives as a file
+## Video messages need GStreamer's libav plugin; a video sent from the computer may go as a file
 
 Wine plays media through the Host's GStreamer. A video message, as LINE on Windows or a phone sends
-it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video and
-AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error" (seen
-with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52), in a dialog whose
-shadow frames ya-line does not take for shadow frames and so leaves shown. Doctor warns
-(`host/media-decoders`). Under Wine, LINE for the computer sends a video you attach as a file rather
-than as a video message (ticket 59 says why); pressing the file opens it with the desktop's player
-since ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line
-has Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven
-on i3).
+it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video
+and AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error"
+(seen with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52), in a dialog
+whose shadow frames ya-line does not take for shadow frames and so leaves shown. Doctor warns
+(`host/media-decoders`). On a Runtime without the `video-messages` capability, LINE for the computer
+sends a video you attach as a file rather than as a video message: Wine 11.21 lacks the Windows
+Runtime classes LINE makes the video's picture with (ticket 59). The recommended Runtime has them,
+and makes the picture through the same GStreamer, which needs the same decoder; that LINE then sends
+a video message is to be proven with LINE (ticket 59). A video that went as a file opens with the
+desktop's player when you press it, since ticket 60 (`docs/handoff.md`, "Files"). Photos open in
+LINE's viewer since ya-line has Wine load the viewer's own `msvcp140_2` and floats the viewer on
+sway and i3 (ticket 52, proven on i3).
 
 What to do: install GStreamer's libav plugin (`gstreamer1.0-libav` on Debian and Ubuntu, `gst-libav`
 on Arch Linux; on Fedora and openSUSE from RPM Fusion or Packman), then start the application again.
 A video that arrived as a file opens with your own player when you press it (ticket 60); Save also
 puts an exact copy in your Downloads folder, which is shared with the Host by default
-(`docs/folders.md`). (Tickets 52 and 60.)
+(`docs/folders.md`). (Tickets 52, 59 and 60.)
 
 ## A camera numbered above /dev/video9, or one only PipeWire offers, does not show in calls
 

@@ -398,7 +398,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::ENVIRONMENT_RUNTIME_FIXES,
         severity: Severity::Warning,
-        about: "Whether the selected Runtime has ya-line's fixes for the application, as the manifest declares them for ya-line's Runtimes (`docs/runtime.md`): calls, which need information class 44, and emoji in colour. ya-line cannot tell for the System runtime or a Wine at a path.",
+        about: "Whether the selected Runtime has ya-line's fixes for the application, as the manifest declares them for ya-line's Runtimes (`docs/runtime.md`): calls, which need information class 44, emoji in colour, and video messages, which need Windows Runtime classes Wine lacks. ya-line cannot tell for the System runtime or a Wine at a path.",
         packages: &[],
         run: environment::runtime_fixes,
     },

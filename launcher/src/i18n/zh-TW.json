@@ -86,6 +86,7 @@
     "fonts": "字型",
     "scale": "縮放比例",
     "dll-overrides": "程式庫",
+    "winrt-classes": "影片訊息",
     "handoff": "連結",
     "folders": "共用資料夾",
     "application": "應用程式",
@@ -428,7 +429,7 @@
         "remedy": "請用「安裝」按鈕或 ya-line provision 安裝，或選擇其他執行環境。"
       },
       "environment/runtime-fixes": {
-        "message": "所選的執行環境缺少 ya-line 為應用程式做的修正，或 ya-line 無法判斷它是否具備：沒有這些修正，通話無法開始，表情符號只會顯示單色。",
+        "message": "所選的執行環境缺少 ya-line 為應用程式做的修正，或 ya-line 無法判斷它是否具備：沒有這些修正，通話無法開始，表情符號只會顯示單色，影片會以檔案傳送。",
         "remedy": "請在「執行環境」設定中選擇 ya-line 建議的執行環境，有更新時一併更新。"
       },
       "environment/runtime-known": {
@@ -657,12 +658,17 @@
       "selected": "已選擇",
       "unlisted": "這個執行環境不在相容性清單上，因此無法判斷應用程式能否在上面運作。",
       "lacks": {
-        "both": "這個執行環境缺少 ya-line 為應用程式做的修正：通話無法開始，表情符號只會顯示單色。",
-        "calls": "這個執行環境缺少 ya-line 為應用程式做的一項修正：通話無法開始。",
-        "colourEmoji": "這個執行環境缺少 ya-line 為應用程式做的一項修正：表情符號只會顯示單色。",
-        "unknown": "ya-line 無法判斷這個 Wine 是否有 ya-line 為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色。"
+        "one": "這個執行環境缺少 ya-line 為應用程式做的一項修正：{0}。",
+        "two": "這個執行環境缺少 ya-line 為應用程式做的修正：{0}，{1}。",
+        "three": "這個執行環境缺少 ya-line 為應用程式做的修正：{0}，{1}，{2}。",
+        "unknown": "ya-line 無法判斷這個 Wine 是否有 ya-line 為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色，影片會以檔案傳送。"
       },
-      "otherLacks": "ya-line 無法判斷系統的 Wine 或指定路徑的 Wine 是否有它為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色。建議的執行環境有這些修正。",
+      "symptoms": {
+        "calls": "通話無法開始",
+        "colourEmoji": "表情符號只會顯示單色",
+        "videoMessages": "影片會以檔案傳送"
+      },
+      "otherLacks": "ya-line 無法判斷系統的 Wine 或指定路徑的 Wine 是否有它為應用程式做的修正：沒有這些修正，通話無法開始，表情符號只會顯示單色，影片會以檔案傳送。建議的執行環境有這些修正。",
       "offer": "相容性清單建議使用 Wine {version}。在您更新之前，不會下載任何東西。",
       "update": "更新（{size}）",
       "updating": "正在更新…",

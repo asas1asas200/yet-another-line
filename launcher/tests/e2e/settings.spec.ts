@@ -2002,16 +2002,23 @@ for (const lang of LANGUAGES) {
       })
       await openRuntime(page)
       const lacks = page.getByTestId('runtime-lacks')
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.both'))
+      const calls = t('settings.runtime.symptoms.calls')
+      const colour = t('settings.runtime.symptoms.colourEmoji')
+      const videos = t('settings.runtime.symptoms.videoMessages')
+      await expect(lacks).toHaveText(
+        t('settings.runtime.lacks.three', { 0: calls, 1: colour, 2: videos }),
+      )
       await expect(page.getByTestId('runtime-other-lacks')).toHaveText(
         t('settings.runtime.otherLacks'),
       )
       await pushStatus(page, on('managed', 'calls'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.colourEmoji'))
-      await pushStatus(page, on('managed', 'colour-emoji'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.calls'))
-      // ya-line's recommended Runtime has every fix: nothing is said.
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.two', { 0: colour, 1: videos }))
       await pushStatus(page, on('managed', 'calls,colour-emoji'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: videos }))
+      await pushStatus(page, on('managed', 'colour-emoji,video-messages'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: calls }))
+      // ya-line's recommended Runtime has every fix: nothing is said.
+      await pushStatus(page, on('managed', 'calls,colour-emoji,video-messages'))
       await expect(lacks).toHaveCount(0)
       // The system's Wine, or one at a path: ya-line cannot tell.
       await pushStatus(page, on('system', 'unknown'))

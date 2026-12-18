@@ -3,11 +3,15 @@
 //! as a 64-bit and as a 32-bit program. The 32-bit one runs through the new WoW64 mode, with no
 //! 32-bit part on the Unix side, which is the reason this build was pinned. Its DirectWrite gives
 //! the run a colour glyph starts with before the first `MoveNext`, as Windows 11 does (ticket 50):
-//! a probe of ya-line's own asks it, for one glyph and for two, of Twemoji Mozilla.
+//! a probe of ya-line's own asks it, for one glyph and for two, of Twemoji Mozilla. It has the
+//! Windows Runtime classes LINE asks for to send a video as a video message (ticket 59): another
+//! probe makes LINE's calls in LINE's order on a small H.264 video, as a 64-bit and as a 32-bit
+//! program, and gets the file, the clip, its duration and the picture of the size asked.
 //!
 //! Needs the archive in the test-asset directory (`scripts/fetch-test-assets` puts it there), and
-//! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, and Twemoji Mozilla
-//! among the test assets for the DirectWrite probe. No network is used.
+//! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, Twemoji Mozilla among
+//! the test assets for the DirectWrite probe, and `ffmpeg` to make the video and GStreamer's libav
+//! plugin, through which Wine decodes it, for the video probe. No network is used.
 
 mod common;
 
@@ -134,6 +138,78 @@ fn directwrite(bench: &Bench, wine: &Path, exe: &Path, font: &Path, case: &str) 
         "the DirectWrite probe failed: {text}"
     );
     text
+}
+
+/// A video of three seconds, 360 by 640 pixels at 25 frames a second, H.264 with AAC sound in MP4,
+/// as a phone held upright records one, made with ffmpeg: red for the first half second, green until
+/// two seconds, then blue, its top quarter white throughout, with one key frame, at the start, so
+/// that a frame after it is decoded from there.
+fn make_video(dir: &Path) -> PathBuf {
+    let video = dir.join("clip.mp4");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(["-f", "lavfi", "-i", "color=c=red:s=360x640:r=25:d=0.5"])
+        .args(["-f", "lavfi", "-i", "color=c=0x00ff00:s=360x640:r=25:d=1.5"])
+        .args(["-f", "lavfi", "-i", "color=c=blue:s=360x640:r=25:d=1"])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+        ])
+        .args([
+            "-filter_complex",
+            "[0:v][1:v][2:v]concat=n=3:v=1:a=0,drawbox=x=0:y=0:w=iw:h=ih/4:color=white:t=fill[v]",
+        ])
+        .args(["-map", "[v]", "-map", "3:a"])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "75"])
+        .args(["-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"])
+        .arg(&video)
+        .status()
+        .unwrap_or_else(|e| panic!("ffmpeg makes the test video (install ffmpeg): {e}"));
+    assert!(status.success(), "ffmpeg did not make the test video");
+    video
+}
+
+/// What the video probe (`tests/assets/videoprobe.c`) prints in `bench` on `wine` for the video at
+/// `video`, which it is given by its path on Wine's drive of the Host's root; it shows no window.
+fn video_messages(bench: &Bench, wine: &Path, exe: &Path, video: &Path) -> String {
+    let output = bench
+        .command(wine)
+        .arg(exe)
+        .arg(format!("Z:{}", video.to_string_lossy().replace('/', "\\")))
+        .env("WINEPREFIX", bench.dir().join("prefix"))
+        .env("WINEDEBUG", "-all")
+        .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .expect("wine runs the video probe");
+    let text = String::from_utf8_lossy(&output.stdout).replace('\r', "");
+    assert!(output.status.success(), "the video probe failed: {text}");
+    text
+}
+
+/// A number the probe printed after `name=` in `line`.
+fn number_of(line: &str, name: &str) -> i64 {
+    line.split_whitespace()
+        .find_map(|field| field.strip_prefix(&format!("{name}=")))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| panic!("no number {name} in: {line}"))
+}
+
+/// A colour the probe printed after `name=`, as `(r,g,b)`.
+fn colour_of(line: &str, name: &str) -> [i64; 3] {
+    let field = line
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix(&format!("{name}=(")))
+        .unwrap_or_else(|| panic!("no colour {name} in: {line}"));
+    let parts: Vec<i64> = field
+        .trim_end_matches(')')
+        .split(',')
+        .map(|part| part.parse().expect("a colour's part"))
+        .collect();
+    [parts[0], parts[1], parts[2]]
 }
 
 /// The line of the probe's output that `what` starts, without its padding.
@@ -271,6 +347,80 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
             && line_of(&measured, "GetCurrentRun before MoveNext").contains("off=NULL"),
         "{measured}"
     );
+
+    // The classes LINE asks for when it sends a video, in its order, with what it asks: the file,
+    // a clip of it, a composition holding the clip, the clip's duration, and the picture one second
+    // from the start, 500 by 280 pixels (ticket 59). The picture at one second is green below its
+    // white top; the video's shape, upright, is narrower than the box's, so it is fitted in by its
+    // height, and black is left at each side.
+    let video = make_video(root.path());
+    for (compiler, name, bits) in [
+        ("x86_64-w64-mingw32-gcc", "videoprobe64.exe", "bits=64"),
+        ("i686-w64-mingw32-gcc", "videoprobe32.exe", "bits=32"),
+    ] {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets/videoprobe.c");
+        let exe = root.path().join(name);
+        let status = Command::new(compiler)
+            .args(["-O1", "-municode", "-o"])
+            .arg(&exe)
+            .arg(&source)
+            .arg("-lole32")
+            .status()
+            .unwrap_or_else(|e| panic!("{compiler} builds the video probe: {e}"));
+        assert!(
+            status.success(),
+            "the video probe did not build with {compiler}"
+        );
+        let output = video_messages(&x11, &wine, &exe, &video);
+        assert!(output.contains(bits), "{output}");
+        assert!(
+            line_of(&output, "storage-file-statics").contains("hr=0x00000000"),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "get-file").contains("hr=0x00000000 status=1 name=clip.mp4 type=.mp4"),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "create-clip").contains("hr=0x00000000 status=1"),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "media-composition").contains("hr=0x00000000"),
+            "{output}"
+        );
+        assert!(
+            line_of(&output, "clips-append").contains("hr=0x00000000 size=1"),
+            "{output}"
+        );
+        let duration = line_of(&output, "original-duration");
+        assert!(duration.contains("hr=0x00000000"), "{output}");
+        let original = number_of(duration, "value");
+        // Three seconds, in 100-nanosecond units, give or take a tenth.
+        assert!((original - 30_000_000).abs() <= 1_000_000, "{output}");
+        assert_eq!(number_of(duration, "trimmed"), original, "{output}");
+        assert_eq!(number_of(duration, "composition"), original, "{output}");
+        let thumbnail = line_of(&output, "thumbnail");
+        assert!(
+            thumbnail.contains("hr=0x00000000 status=1")
+                && thumbnail.contains("content-type=image/jpeg")
+                && thumbnail.contains("image=500x280"),
+            "{output}"
+        );
+        assert_eq!(
+            number_of(thumbnail, "read"),
+            number_of(thumbnail, "bytes"),
+            "{output}"
+        );
+        let [r, g, b] = colour_of(thumbnail, "centre");
+        assert!(r < 80 && g > 170 && b < 80, "not green: {output}");
+        // Its top quarter is white: the picture is the right way up.
+        let [r, g, b] = colour_of(thumbnail, "top");
+        assert!(r > 200 && g > 200 && b > 200, "not white: {output}");
+        let [r, g, b] = colour_of(thumbnail, "corner");
+        assert!(r < 60 && g < 60 && b < 60, "not black: {output}");
+        assert!(output.contains("\ndone\n"), "{output}");
+    }
     x11.stop().expect("the X11 Bench stops");
 
     let sway = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a sway Bench");

@@ -263,24 +263,24 @@ what it does; a change made while the application runs says it takes effect when
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback
-made while it runs; that the Compatibility list cannot know it when it is the system's Wine or
-one at a path; and, in the warning colour, what the application misses on it when it lacks ya-line's
-fixes, calls that do not start and emoji in one colour, or that ya-line cannot tell for a Wine it
-did not build (`runtime.capabilities`). While the list recommends another Managed runtime, it says
-so with a button that names the download's size (`runtime.update.size`), or says it downloads
-nothing when that Runtime is kept already; nothing is downloaded until it is pressed, and then
-`ya-line runtime update` runs, its progress shown as it comes. A button goes back to the Runtime
-kept from before the last update (`ya-line runtime rollback`) and says that going back needs no
-download; with none kept, it is disabled and says why. Below, the Runtimes kept on the computer, as
-`ya-line runtime list` reports them, each with its Wine version, what it is (selected, current, from
-before the last update, recommended) and the space it takes; then a button back to the recommended
-Runtime, disabled while it is selected, a button for the system's Wine, disabled and saying why when
-there is none, and a field for the full path of a Wine with a button that selects it (`ya-line
-runtime use`), and a sentence that says ya-line cannot tell whether such a Wine has its fixes. A
-Runtime ya-line refuses shows the error code's message. A change made while the application runs
-says it takes effect when the application restarts. The status summary names the system's Wine or a
-Wine at a path as such, says the list does not know them, that the application runs on the Runtime
-it started with until it restarts, and the update the list recommends.
+made while it runs; that the Compatibility list cannot know it when it is the system's Wine or one
+at a path; and, in the warning colour, what the application misses on it when it lacks ya-line's
+fixes, calls that do not start, emoji in one colour and videos sent as files, or that ya-line cannot
+tell for a Wine it did not build (`runtime.capabilities`). While the list recommends another Managed
+runtime, it says so with a button that names the download's size (`runtime.update.size`), or says it
+downloads nothing when that Runtime is kept already; nothing is downloaded until it is pressed, and
+then `ya-line runtime update` runs, its progress shown as it comes. A button goes back to the
+Runtime kept from before the last update (`ya-line runtime rollback`) and says that going back needs
+no download; with none kept, it is disabled and says why. Below, the Runtimes kept on the computer,
+as `ya-line runtime list` reports them, each with its Wine version, what it is (selected, current,
+from before the last update, recommended) and the space it takes; then a button back to the
+recommended Runtime, disabled while it is selected, a button for the system's Wine, disabled and
+saying why when there is none, and a field for the full path of a Wine with a button that selects it
+(`ya-line runtime use`), and a sentence that says ya-line cannot tell whether such a Wine has its
+fixes. A Runtime ya-line refuses shows the error code's message. A change made while the application
+runs says it takes effect when the application restarts. The status summary names the system's Wine
+or a Wine at a path as such, says the list does not know them, that the application runs on the
+Runtime it started with until it restarts, and the update the list recommends.
 
 Maintenance holds the reset levels (`docs/reset.md`): Repair, Reinstall and Wipe, each with one
 sentence on what it keeps and removes and a button that runs `ya-line reset`. While the application

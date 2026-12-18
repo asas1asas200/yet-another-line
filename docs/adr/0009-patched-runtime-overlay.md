@@ -47,3 +47,20 @@ so an Environment on `ya-line1` moves to `ya-line2` by an update and back by a R
 manifest names what each does for the application (`capabilities`: `calls` for `ya-line1`, `calls`
 and `colour-emoji` for `ya-line2`), so that ya-line can say what a Runtime without them lacks
 (`docs/runtime.md`).
+
+## Amendment, 2026-12-18: a third patch, for video messages
+
+The overlay's third revision, `kron4ek-11.21-wow64-ya-line3`, adds Wine's `windows.storage.dll` for
+both Windows architectures, built with a third patch: the Windows Runtime classes LINE asks for when
+it sends a video, `Windows.Storage.StorageFile` and `Windows.Media.Editing`'s `MediaClip` and
+`MediaComposition`, whose `GetThumbnailAsync` gives the video's picture (ticket 59). Wine 11.21 has
+the first only as a declaration and the others not at all, so LINE sends every video as a file. It
+is carried on the terms of the first two: written with a language model, and not offered to Wine.
+Its capability is `video-messages`.
+
+It brings one rule the first two did not need. A patch that adds Windows Runtime classes adds them
+to the library's registration, which Wine applies when it makes a Prefix or brings one up to another
+Wine; ya-line's Runtimes share one archive and so one `wine.inf`, and moving between them updates no
+Prefix. So a Provisioning step registers the classes while the selected Runtime has them, and takes
+away only the registrations it wrote otherwise, which carry its mark (`winrt-classes`,
+`docs/provisioning.md`).

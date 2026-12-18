@@ -38,6 +38,20 @@ const inUse = computed(() => selectedRuntime(t, status.value))
 /** Whether the selected Runtime is one the Compatibility list cannot know. */
 const unlisted = computed(() => ['system', 'path'].includes(status.value['runtime.source'] ?? ''))
 
+/** Each of ya-line's fixes, as `runtime.capabilities` names it, with what is missed without it. */
+const FIXES: [capability: string, symptom: string][] = [
+  ['calls', 'settings.runtime.symptoms.calls'],
+  ['colour-emoji', 'settings.runtime.symptoms.colourEmoji'],
+  ['video-messages', 'settings.runtime.symptoms.videoMessages'],
+]
+
+/** The sentence for one, two or three fixes a Runtime lacks. */
+const LACKS = [
+  'settings.runtime.lacks.one',
+  'settings.runtime.lacks.two',
+  'settings.runtime.lacks.three',
+]
+
 /**
  * What the application misses on the selected Runtime, as the status names its capabilities
  * (`docs/runtime.md`): what it lacks of ya-line's fixes, that ya-line cannot tell, or nothing;
@@ -48,12 +62,10 @@ const lacks = computed(() => {
   if (!status.value['runtime.source'] || named === undefined || named === '') return ''
   if (named === 'unknown') return t('settings.runtime.lacks.unknown')
   const has = new Set(named === 'none' ? [] : named.split(','))
-  const calls = !has.has('calls')
-  const colour = !has.has('colour-emoji')
-  if (calls && colour) return t('settings.runtime.lacks.both')
-  if (calls) return t('settings.runtime.lacks.calls')
-  if (colour) return t('settings.runtime.lacks.colourEmoji')
-  return ''
+  const missed = FIXES.filter(([capability]) => !has.has(capability)).map(([, symptom]) =>
+    t(symptom),
+  )
+  return missed.length > 0 ? t(LACKS[missed.length - 1], missed) : ''
 })
 
 /**

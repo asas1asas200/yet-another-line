@@ -61,17 +61,26 @@ pub enum Capability {
     /// Emoji show in colour: Wine gives the first run of a colour glyph as Windows does (ticket
     /// 50).
     ColourEmoji,
+    /// A video sent goes as a video message, with its picture: Wine has the Windows Runtime classes
+    /// the application asks for a video's preview (`StorageFile`, `MediaClip`, `MediaComposition`,
+    /// ticket 59).
+    VideoMessages,
 }
 
 impl Capability {
     /// Every capability, in the order records list them.
-    pub const ALL: [Capability; 2] = [Capability::Calls, Capability::ColourEmoji];
+    pub const ALL: [Capability; 3] = [
+        Capability::Calls,
+        Capability::ColourEmoji,
+        Capability::VideoMessages,
+    ];
 
     /// Its name in the manifest and in records.
     pub fn name(self) -> &'static str {
         match self {
             Capability::Calls => "calls",
             Capability::ColourEmoji => "colour-emoji",
+            Capability::VideoMessages => "video-messages",
         }
     }
 
@@ -457,7 +466,9 @@ root = "a"
             [
                 "lib/wine/x86_64-unix/ntdll.so",
                 "lib/wine/x86_64-windows/dwrite.dll",
-                "lib/wine/i386-windows/dwrite.dll"
+                "lib/wine/i386-windows/dwrite.dll",
+                "lib/wine/x86_64-windows/windows.storage.dll",
+                "lib/wine/i386-windows/windows.storage.dll"
             ]
         );
         // What each of ya-line's Runtimes does that the plain build does not (`docs/runtime.md`).
@@ -468,15 +479,23 @@ root = "a"
             [Capability::Calls].into()
         );
         assert_eq!(
-            capabilities(&pin.id),
+            capabilities("kron4ek-11.21-wow64-ya-line2"),
             [Capability::Calls, Capability::ColourEmoji].into()
         );
-        // Its first revision keeps its overlay, so that an Environment on it can roll back to it.
+        assert_eq!(capabilities(&pin.id), Capability::ALL.into());
+        // Its earlier revisions keep their overlays, so that an Environment on one can roll back to
+        // it, and each later one carries the files of the one before.
         let first = manifest.get("kron4ek-11.21-wow64-ya-line1").unwrap();
         assert_eq!(
-            first.overlay.as_ref().unwrap().files[0],
-            overlay.files[0],
+            first.overlay.as_ref().unwrap().files[..],
+            overlay.files[..1],
             "the same ntdll.so"
+        );
+        let second = manifest.get("kron4ek-11.21-wow64-ya-line2").unwrap();
+        assert_eq!(
+            second.overlay.as_ref().unwrap().files[..],
+            overlay.files[..3],
+            "the same ntdll.so and dwrite.dll"
         );
     }
 

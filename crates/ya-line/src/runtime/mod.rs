@@ -523,6 +523,7 @@ fn symptom(capability: Capability) -> &'static str {
     match capability {
         Capability::Calls => "calls do not start",
         Capability::ColourEmoji => "emoji show in one colour",
+        Capability::VideoMessages => "videos are sent as files",
     }
 }
 
@@ -1645,25 +1646,35 @@ mod tests {
         assert_eq!(
             lacking(Some(&BTreeSet::new())).as_deref(),
             Some(
-                "This Runtime lacks ya-line's fixes for the application: calls do not start, and \
-                 emoji show in one colour."
+                "This Runtime lacks ya-line's fixes for the application: calls do not start, emoji \
+                 show in one colour, and videos are sent as files."
             )
         );
         assert_eq!(
             lacking(Some(&[Capability::Calls].into())).as_deref(),
             Some(
-                "This Runtime lacks ya-line's fixes for the application: emoji show in one colour."
+                "This Runtime lacks ya-line's fixes for the application: emoji show in one colour, \
+                 and videos are sent as files."
             )
         );
         assert_eq!(
-            lacking(Some(&[Capability::ColourEmoji].into())).as_deref(),
+            lacking(Some(&[Capability::Calls, Capability::ColourEmoji].into())).as_deref(),
+            Some(
+                "This Runtime lacks ya-line's fixes for the application: videos are sent as files."
+            )
+        );
+        assert_eq!(
+            lacking(Some(
+                &[Capability::ColourEmoji, Capability::VideoMessages].into()
+            ))
+            .as_deref(),
             Some("This Runtime lacks ya-line's fixes for the application: calls do not start.")
         );
         assert_eq!(
             lacking(None).as_deref(),
             Some(
                 "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without \
-                 them calls do not start, and emoji show in one colour."
+                 them calls do not start, emoji show in one colour, and videos are sent as files."
             )
         );
     }
