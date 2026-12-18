@@ -61,6 +61,31 @@ pub struct Profile {
     /// The libraries Wine is to load in their own way for some of the application's programs:
     /// what the `dll-overrides` Provisioning step writes.
     pub dll_overrides: Vec<DllOverride>,
+    /// What a stop does with the application's programs before it ends any process.
+    pub stop: Stop,
+}
+
+/// What a stop does with the application's programs before it ends any process (ticket 61): the
+/// programs whose windows it asks to close first, as their close buttons would, and gives a moment
+/// to end by themselves. A program that holds something another side waits on, as LINE's call
+/// plug-in holds a call, would otherwise be ended without telling the other side.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stop {
+    /// The programs' image names, of the application's (`[processes]`); none when the profile
+    /// names none.
+    pub close_first: Vec<String>,
+}
+
+impl Stop {
+    /// Whether a process with this image name is one whose windows a stop asks to close first: the
+    /// name as Windows reports it, or the last part of a Windows or Unix path, matched without
+    /// regard to case.
+    pub fn closes_first(&self, image: &str) -> bool {
+        let name = image.rsplit(['\\', '/']).next().unwrap_or(image);
+        self.close_first
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(name))
+    }
 }
 
 /// One library that Wine is to load in its own way for one of the application's programs (ticket
@@ -606,6 +631,7 @@ impl Profile {
                 "files",
                 "plugins",
                 "dll_overrides",
+                "stop",
             ],
         )?;
         let id = text_of(root, "id")?;
@@ -692,6 +718,7 @@ impl Profile {
             return Err("processes.images names no image".into());
         }
         let dll_overrides = dll_overrides(root, &processes)?;
+        let stop = stop(root, &processes)?;
         Ok(Self {
             name: text_of(root, "name")?,
             installer: Installer {
@@ -716,9 +743,29 @@ impl Profile {
             files,
             plugins,
             dll_overrides,
+            stop,
             id,
         })
     }
+}
+
+/// The profile's `[stop]`, nothing closed first when it has none. Each program it names is one of
+/// the application's, so that a stop asks only the application's own windows to close.
+fn stop(root: &dyn TableLike, processes: &[String]) -> Result<Stop, String> {
+    if root.get("stop").is_none() {
+        return Ok(Stop::default());
+    }
+    let stop = table(root, "stop")?;
+    only(stop, "[stop]", &["close_first"])?;
+    let close_first = texts(stop, "close_first")?;
+    for image in &close_first {
+        if !processes.iter().any(|p| p.eq_ignore_ascii_case(image)) {
+            return Err(format!(
+                "stop.close_first names {image:?}, which is no image of [processes]"
+            ));
+        }
+    }
+    Ok(Stop { close_first })
 }
 
 /// The profile's `[[dll_overrides]]`, none when it has none. Each names one of the application's
@@ -1007,9 +1054,11 @@ mod tests {
             [
                 "stand-in.exe",
                 "stand-in-launcher.exe",
-                "stand-in-viewer.exe"
+                "stand-in-viewer.exe",
+                "stand-in-call.exe"
             ]
         );
+        assert_eq!(p.stop.close_first, ["stand-in-call.exe"]);
         assert_eq!(p.show, Show::StartAgain);
         assert_eq!(p.version.registry_value, "DisplayVersion");
         assert!(p.space.installer > 0 && p.space.installed > 0);
@@ -1019,6 +1068,8 @@ mod tests {
             [
                 WindowClass::Other,
                 WindowClass::Other,
+                WindowClass::Other,
+                WindowClass::Other,
                 WindowClass::Shadow,
                 WindowClass::Popup,
                 WindowClass::Other,
@@ -1026,7 +1077,10 @@ mod tests {
             ]
         );
         let floats: Vec<bool> = p.windows.iter().map(|r| r.float).collect();
-        assert_eq!(floats, [true, false, false, false, true, false]);
+        assert_eq!(
+            floats,
+            [true, false, true, false, false, false, true, false]
+        );
         assert_eq!(
             p.dll_overrides,
             [DllOverride {
@@ -1559,6 +1613,58 @@ mod tests {
         assert_eq!(image.pixels, vec![(0, 0, 0), (0x00, 0x89, 0x7b)]);
     }
 
+    /// A stop asks the windows of LINE's call plug-in to close first (ticket 61), and those of the
+    /// Stand-in's call program, a program of its own as that plug-in is, whose window floats and is
+    /// never a main window; a profile without `[stop]` has none closed first.
+    #[test]
+    fn a_stop_closes_the_call_programs_windows_first() {
+        let line = Profile::built_in("line").unwrap();
+        assert_eq!(line.stop.close_first, ["LineCall.exe"]);
+        for image in [
+            "LineCall.exe",
+            "linecall.EXE",
+            r"C:\users\user\AppData\Local\LINE\bin\LineCall.exe",
+            "/opt/x/LineCall.exe",
+        ] {
+            assert!(line.stop.closes_first(image), "{image}");
+        }
+        for image in [
+            "LINE.exe",
+            "LineLauncher.exe",
+            "LineMediaPlayer.exe",
+            "LineCall.exe.bak",
+            r"C:\LineCall.exe\LINE.exe",
+            "",
+        ] {
+            assert!(!line.stop.closes_first(image), "{image}");
+        }
+        let p = stand_in();
+        assert!(p.stop.closes_first("Stand-In-Call.exe"));
+        assert!(!p.stop.closes_first("stand-in.exe"));
+        assert!(!p.stop.closes_first("stand-in-viewer.exe"));
+        // The call program's window: as large as LineCall's call window, managed and owned by
+        // nothing, as the main window is.
+        let window = |image: &str| WindowFacts {
+            override_redirect: false,
+            transient: false,
+            width: 318,
+            height: 575,
+            image: Some(image.to_owned()),
+        };
+        assert_eq!(p.classify(&window("stand-in-call.exe")), WindowClass::Other);
+        assert!(p.floats(&window("stand-in-call.exe")));
+        assert_eq!(p.classify(&window("stand-in.exe")), WindowClass::Main);
+        assert!(!p.floats(&window("stand-in.exe")));
+        let section = "[stop]\nclose_first = [\"stand-in-call.exe\"]\n";
+        assert!(BUILT_IN[0].1.contains(section));
+        let without = BUILT_IN[0].1.replace(section, "");
+        let none = Profile::parse(&without).expect("a profile").stop;
+        assert_eq!(none, Stop::default());
+        assert!(!none.closes_first("stand-in-call.exe"));
+        let empty = BUILT_IN[0].1.replace(section, "[stop]\nclose_first = []\n");
+        assert_eq!(Profile::parse(&empty).expect("a profile").stop, none);
+    }
+
     #[test]
     fn the_plugins_are_described_for_line_and_the_stand_in_and_may_be_left_out() {
         let line = Profile::built_in("line").expect("LINE's profile");
@@ -1786,6 +1892,28 @@ mod tests {
                 good.replace("section = \"global\"", "section = \"global\"\nsize = 1"),
                 "no field \"size\"",
             ),
+            // A stop closes the application's own windows first, and nothing else.
+            (
+                good.replace(
+                    "close_first = [\"stand-in-call.exe\"]",
+                    "close_first = [\"stand-in-call.exe\", \"explorer.exe\"]",
+                ),
+                "stop.close_first names \"explorer.exe\", which is no image of [processes]",
+            ),
+            (
+                good.replace(
+                    "close_first = [\"stand-in-call.exe\"]",
+                    "close_first = \"stand-in-call.exe\"",
+                ),
+                "close_first is missing or not a list",
+            ),
+            (
+                good.replace(
+                    "close_first = [\"stand-in-call.exe\"]",
+                    "close_first = [\"stand-in-call.exe\"]\nwait_seconds = 5",
+                ),
+                "[stop] has no field \"wait_seconds\"",
+            ),
         ];
         for (text, want) in cases {
             let err = Profile::parse(&text).unwrap_err();
@@ -1834,6 +1962,18 @@ mod tests {
             Profile::parse(&flat)
                 .unwrap_err()
                 .contains("show must be a table")
+        );
+        let flat_stop = good
+            .replace("[stop]\nclose_first = [\"stand-in-call.exe\"]\n", "")
+            .replacen(
+                "name = \"Stand-in\"\n",
+                "name = \"Stand-in\"\nstop = [\"stand-in-call.exe\"]\n",
+                1,
+            );
+        assert!(
+            Profile::parse(&flat_stop)
+                .unwrap_err()
+                .contains("stop must be a table")
         );
     }
 }

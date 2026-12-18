@@ -40,6 +40,7 @@ table may be written as `[name]` or inline.
 | `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
 | `entry.arguments` | Its arguments. |
 | `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). The first is the main program: the menu entry names its windows' class, its image name in lower case, as Wine's X11 driver names it (`docs/desktop.md`). |
+| `stop.close_first` | Optional, with its table `[stop]`: of `processes.images`, the programs whose windows a stop asks to close before it ends anything, as their close buttons would, and waits a moment for to end by themselves (the `close` level, `docs/session.md`): programs that hold something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, which would otherwise be ended without the other side being told (ticket 61). A name of no program of `processes.images` is refused. None when left out. |
 | `show.method` | How the running application is asked to show itself. `start-again`: run the entry point again, which the application answers by showing its existing window. `tray-double-click`: double-click its tray icon, as a person does, for an application that a second start does not show (LINE); the icon is found among the icons the Prefix's programs docked in a tray, the desktop's or a Tray bridge's, and `session/show-failed` says when it is in none. |
 | `version.registry_key` | The registry key, below `HKEY_CURRENT_USER`, that holds the installed version. |
 | `version.registry_value` | The value in it. |
@@ -119,4 +120,5 @@ Put the file in `crates/ya-line/src/profile/`, add it to `BUILT_IN` and `IDS` in
 each value the observation that supports it: a test that exercises it, or, for LINE, a note that
 marks it confirmed or unconfirmed. For the Stand-in, `crates/ya-line/tests/stand_in.rs` exercises
 the entry point, the process images, the activation method, the version probe and the window and
-tray rules, and `crates/ya-line/tests/provision.rs` the installer's fields.
+tray rules, `crates/ya-line/tests/provision.rs` the installer's fields, and
+`crates/ya-line/tests/stop.rs` what a stop closes first.

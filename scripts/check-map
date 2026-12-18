@@ -14,7 +14,7 @@ CONTRIBUTING.md                        NONE
 LICENSE                                NONE
 
 # ya-line's areas that a few files exercise.
-crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor
+crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor stop
 crates/ya-line/src/tray/               tray tray_bridge tray_double_click doctor session
 crates/ya-line/src/notify.rs           notifications doctor
 crates/ya-line/src/popups.rs           compositor shadows notifications

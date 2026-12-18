@@ -389,6 +389,30 @@ impl Display {
             .map_err(failed)
     }
 
+    /// Whether the window manager keeps the client window `window` in the iconic state (ICCCM's
+    /// `WM_STATE`): minimized, mapped or not, as a window manager that minimizes windows keeps one
+    /// it minimized; a window its application hid is withdrawn instead. False when the window is
+    /// gone or has no such state.
+    pub fn iconic(&self, window: u32) -> bool {
+        const ICONIC: u32 = 3;
+        let Some(atom) = self
+            .conn
+            .intern_atom(true, b"WM_STATE")
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| reply.atom)
+            .filter(|atom| *atom != x11rb::NONE)
+        else {
+            return false;
+        };
+        self.conn
+            .get_property(false, window, atom, atom, 0, 2)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
+            == Some(ICONIC)
+    }
+
     /// Asks the window manager to mark `window` as one that wants the user: EWMH's
     /// `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client other than the window's (a pager) may
     /// ask for, and which i3 takes for urgency.

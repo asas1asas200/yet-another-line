@@ -417,12 +417,19 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
             return Ok(());
         }
     }
-    let wine = Config::load(paths)
-        .ok()
-        .and_then(|config| runtime::selected(paths, &config).ok())
+    let config = Config::load(paths).ok();
+    let wine = config
+        .as_ref()
+        .and_then(|config| runtime::selected(paths, config).ok())
         .and_then(|r| r.wine);
-    let prefix = Environment::new(paths, name).prefix();
-    let level = session::stop(wine.as_deref(), &prefix, &mut |level, processes| {
+    let environment = Environment::new(paths, name);
+    // What the App profile has closed first; nothing without the configuration that names it.
+    let rules = config
+        .as_ref()
+        .map(|config| environment.profile(config).stop)
+        .unwrap_or_default();
+    let prefix = environment.prefix();
+    let level = session::stop(wine.as_deref(), &prefix, &rules, &mut |level, processes| {
         out.record(
             &supervisor::stop_record(name, level.name(), "trying")
                 .field("processes", processes.to_string()),

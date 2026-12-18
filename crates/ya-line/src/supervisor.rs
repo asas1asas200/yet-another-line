@@ -2143,10 +2143,12 @@ impl Supervisor {
         let (events, received) = mpsc::channel();
         let wine = self.wine.clone();
         let prefix = self.environment.prefix();
+        let rules = self.profile.stop.clone();
         std::thread::spawn(move || {
-            let result = session::stop(wine.as_deref(), &prefix, &mut |level, processes| {
-                let _ = events.send(StopEvent::Begun(level, processes));
-            });
+            let result =
+                session::stop(wine.as_deref(), &prefix, &rules, &mut |level, processes| {
+                    let _ = events.send(StopEvent::Begun(level, processes));
+                });
             let _ = events.send(StopEvent::Done(result));
         });
         self.stopping = Some(Stopping {
