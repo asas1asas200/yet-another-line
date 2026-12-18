@@ -615,7 +615,24 @@
       "path": "Folder to share",
       "pathHint": "A full path, such as /home/me/Projects. The application sees it as a drive.",
       "add": "Add",
-      "remove": "Stop sharing"
+      "remove": "Stop sharing",
+      "opening": "Opening folders",
+      "openWith": "Folders the application opens",
+      "openModes": {
+        "native": "In your file manager",
+        "wine": "In Wine's file browser",
+        "command": "With a command"
+      },
+      "openHints": {
+        "native": "A shared folder opens in your desktop's file manager, with the file the application named selected; any other folder opens in Wine's own file browser.",
+        "wine": "Every folder opens in Wine's own file browser.",
+        "command": "A shared folder goes to the command below; any other folder opens in Wine's own file browser."
+      },
+      "command": "Command",
+      "commandHint": "It runs without a shell. %f stands for the selected file, %d for its folder; with neither, the folder comes last. For example: dolphin --select %f",
+      "commandNone": "There is no command yet, so folders open in Wine's own file browser.",
+      "save": "Save",
+      "saveNeedsChange": "Change the command first."
     },
     "runtime": {
       "selected": "Selected",

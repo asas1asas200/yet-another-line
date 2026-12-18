@@ -25,8 +25,8 @@ Bench needs its desktop as a desktop installation brings it, so it runs in a des
 ## Fakes
 
 Each Bench carries fakes that record what they receive; each can be switched off. A GNOME Bench
-carries only `opener` and `http`: its desktop has the real notification service and tray, and it
-refuses the fakes of those (`Kind::desktop_services`).
+carries only `opener`, `http` and `file-manager`: its desktop has the real notification service and
+tray, and it refuses the fakes of those (`Kind::desktop_services`).
 
 | Fake | Stands in for | Recording |
 |---|---|---|
@@ -34,6 +34,7 @@ refuses the fakes of those (`Kind::desktop_services`).
 | `sni` | a StatusNotifierItem host (`org.kde.StatusNotifierWatcher`); it can be stopped and started again, or started as a watcher that no host has registered with; tests can activate an item as a click on it does, and choose an entry of its menu | registrations, each item's properties after every change, its pictures and its menu's labels among them, with the signal that told of the change and its string argument (`signal`, `signal_argument`), removals |
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again, or, once stopped, started taking the selection from the tray that holds it |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
+| `file-manager` | the Host's file manager on the session bus (`org.freedesktop.FileManager1`), as Nautilus, Dolphin, Nemo and Thunar serve it; it shows nothing | each `ShowFolders`, `ShowItems` and `ShowItemProperties` call: the method, its URIs and its startup id |
 | `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer, ignore ranges or send slowly enough that a download can be watched |
 
 Recordings live in the Bench's `rec` directory as JSON lines; `bench::fakes::sni::pictures` decodes

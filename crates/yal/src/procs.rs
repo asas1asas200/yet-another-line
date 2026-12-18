@@ -131,6 +131,62 @@ pub fn image(pid: u32) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// A process's command line as `/proc/<pid>/cmdline` gives it: its arguments, each ended by a NUL.
+pub fn cmdline(pid: u32) -> Option<Vec<u8>> {
+    fs::read(format!("/proc/{pid}/cmdline")).ok()
+}
+
+/// When a process started, in clock ticks since the system booted (`/proc/<pid>/stat`, field 22):
+/// with its id, what tells it from a later process that was given the same id.
+pub fn start_time(pid: u32) -> Option<u64> {
+    let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+    // The command name, field 2, is in parentheses and may hold spaces and parentheses itself.
+    let after_name = &stat[stat.iter().rposition(|b| *b == b')')? + 1..];
+    let fields = std::str::from_utf8(after_name).ok()?;
+    // Field 3, the state, is the first after the name; field 22 is the 20th.
+    fields.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// Ends the process `pid` with SIGKILL, as Wine's `TerminateProcess` ends one, when it is still the
+/// one that started at `start`; whether the signal was sent.
+pub fn end_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::KILL)
+}
+
+/// Whether the process `pid` has mapped a file named `name`, without regard to ASCII case, as
+/// `/proc/<pid>/maps` lists them.
+pub fn has_mapped(pid: u32, name: &str) -> bool {
+    let Ok(maps) = fs::read_to_string(format!("/proc/{pid}/maps")) else {
+        return false;
+    };
+    maps.lines().any(|line| {
+        line.rsplit('/')
+            .next()
+            .is_some_and(|file| line.contains('/') && file.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Stops the process `pid` (SIGSTOP) when it is still the one that started at `start`; whether the
+/// signal was sent.
+pub fn stop_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::STOP)
+}
+
+/// Lets the process `pid` go on (SIGCONT) when it is still the one that started at `start`.
+pub fn resume_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::CONT)
+}
+
+fn signal_if_same(pid: u32, start: u64, signal: rustix::process::Signal) -> bool {
+    if start_time(pid) != Some(start) {
+        return false;
+    }
+    let Some(pid) = rustix::process::Pid::from_raw(pid as i32) else {
+        return false;
+    };
+    rustix::process::kill_process(pid, signal).is_ok()
+}
+
 /// A path as bytes, for building environment entries.
 pub fn bytes(path: &OsStr) -> &[u8] {
     path.as_bytes()
@@ -236,6 +292,50 @@ mod tests {
             let _ = child.wait();
         }
         assert_eq!(pids, want);
+    }
+
+    #[test]
+    fn a_process_is_ended_only_while_it_is_the_one_that_started_then() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let start = start_time(pid).expect("a start time");
+        // It started after this test's own process did.
+        let own = start_time(std::process::id()).expect("this process's start time");
+        assert!(own > 0 && start >= own, "{start} is not after {own}");
+        // Until the child has started `sleep`, its command line is this test's.
+        let line = settled(&true, || {
+            cmdline(pid).is_some_and(|c| c.starts_with(b"sleep\0"))
+        });
+        assert!(line, "{:?}", cmdline(pid));
+        assert_eq!(
+            start_time(pid),
+            Some(start),
+            "starting a program does not change it"
+        );
+        // Another start time is another process that had the same id.
+        assert!(!end_if_same(pid, start + 1));
+        assert!(child.try_wait().unwrap().is_none(), "it still runs");
+        assert!(end_if_same(pid, start));
+        let status = child.wait().unwrap();
+        use std::os::unix::process::ExitStatusExt as _;
+        assert_eq!(status.signal(), Some(9));
+        assert_eq!(start_time(pid), None);
+        assert!(!end_if_same(pid, start), "it is gone");
+        assert_eq!(start_time(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_mapped_file_is_found_by_its_name() {
+        let own = std::process::id();
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(has_mapped(own, &name));
+        assert!(
+            has_mapped(own, &name.to_uppercase()),
+            "without regard to case"
+        );
+        assert!(!has_mapped(own, "kernel32.dll"));
+        assert!(!has_mapped(u32::MAX, &name));
     }
 
     #[test]

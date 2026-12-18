@@ -164,6 +164,7 @@ thread.
 | `save-download NAME` | writes a file named NAME into the Downloads folder, as an application saves a file it received | `path`, its Windows path |
 | `save-marked PATH` | writes a file at PATH, a Windows path, then its zone information, `[ZoneTransfer]` and `ZoneId=3`, to `PATH:Zone.Identifier` through CreateFileW, as LINE marks a file it saves; Wine makes that a file of its own beside it (ticket 46) | `path`, its Windows path |
 | `open PATH` | | `opens`: whether the file at the Windows path PATH opens for reading |
+| `explore select PATH`, `explore folder PATH` | starts Wine's file browser as LINE's "Open folder" does: `CreateProcessW` with the command line `explorer /select, PATH` (or `explorer PATH`), the program a bare name found on the search path, the path unquoted (ticket 47) | `process`, its Windows process id |
 | `dropped` | | `paths`: the files dropped onto the main window from the Host since the last time, as Windows handed them over; the main window takes drops |
 | `title TEXT` | sets the main window's title | |
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |

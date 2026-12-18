@@ -40,8 +40,80 @@ never reaches the Host. A yal from before ticket 26, started after this one, lea
 naming the handler, whose `yal` it may lack `open-url`: links fail until a newer yal provisions
 again.
 
+## Folders
+
+A folder the application opens shows in the Host's file manager, as the setting
+`folders.open_with` says (ticket 47):
+
+| Value | A folder shared with the Host | Any other folder |
+|---|---|---|
+| `native` (the default) | the Host's file manager, with the item selected | Wine's own file browser |
+| `wine` | Wine's own file browser | Wine's own file browser |
+| `command` | the command `folders.open_command` names | Wine's own file browser |
+
+LINE's "Open folder" under a saved file starts Wine's file browser itself: a process whose Windows
+command line is `explorer /select, C:\users\user\Downloads\photo.jpg`, the bare name `explorer`
+found on the search path, nothing quoted (traced with LINE 26.7.0.4043). Nothing on the way passes
+through the registry or the shell's folder verbs, and Wine has no setting that sends a folder to the
+Host, so the process itself is where yal learns of it, from outside LINE (ADR 0002):
+
+- Wine's explorer registers its window with Wine's desktop as browsing its folder, and a later
+  explorer for that folder only brings that window forward and ends; a browser ended after that
+  would leave its registration behind, and "Open folder" would do nothing for that folder for the
+  rest of the Session. So the Supervisor's watch wakes as soon as a program of the Prefix opens one
+  of Wine's explorer images (inotify), as Wine does before it creates the process and again as the
+  process maps it, finds the new explorer among the Session's processes and stops it (SIGSTOP),
+  long before it registers; it also looks four times a second. Each process whose program is
+  `explorer` or `explorer.exe`, without regard to case, it reads once:
+  its command line as Wine's explorer reads it (`programs/explorer/explorer.c`): `/select,` with an
+  item, whose folder is the one to show unless `/root,` or `/cd,` named one; a bare path; `/n` and
+  `/e,`. A path is a quoted string or what comes before the next comma, without a trailing
+  backslash. Wine's desktop, `explorer.exe /desktop`, which holds the tray icons, is left alone.
+- The Windows path leads to a Host path through the Prefix's drive links (`dosdevices`), each part
+  matched without regard to case, as Wine finds a file, every link followed. A network path, a
+  `\\?\` name or a path with `.` or `..` leads nowhere.
+- What is handed on must lie in a folder shared with the Host: a personal folder the settings share
+  and the Host has, or a folder shared as a drive (`docs/folders.md`); a link out of one leads
+  outside it. So a program in the Prefix cannot have the Host show anything else. The item is
+  selected in its folder; when the item is gone, its folder is shown; a shared folder itself is
+  shown as the folder, so that nothing above it shows; a path that names a file to open rather than
+  a folder stays with Wine, whose explorer opens the file with its program in the Prefix.
+- Before it ends Wine's browser, the Supervisor makes sure the Host can show the folder: a file
+  manager on the session bus (`org.freedesktop.FileManager1`, running or one the bus starts) or the
+  Host's opener for `native`, the command's program for `command`. Otherwise it lets the browser go
+  on (SIGCONT), and Wine's browser shows the folder.
+- It ends the stopped browser with SIGKILL, as Wine's `TerminateProcess` would, after checking the
+  process is still the one it read (its id and start time), then hands the folder on from a thread
+  of its own, since a file manager the bus starts may take seconds:
+  - `native`: `ShowItems` with the item's `file:` URI, or `ShowFolders` with the folder's, each byte
+    other than a letter, a digit, `-`, `.`, `_`, `~` and `/` percent-encoded; when no file manager
+    is on the bus or it fails, `xdg-open` with the folder, never with a file.
+  - `command`: the command split as a shell splits a simple command, quotes and backslashes and
+    nothing else, with `%f` standing for the item (the folder when there is none), `%d` for the
+    folder and `%%` for a percent sign; with neither `%d` nor `%f` the folder comes last. A command
+    that does not split, or has another `%`, is refused by `yal config set`.
+
+  Both run in the environment yal was launched with and nothing else, as links do, and are not
+  waited for.
+- The session log notes each folder as `event=open-folder mode=native|wine|command` with
+  `result=shown via=file-manager`, `result=opened via=opener|command`, `result=kept` with its
+  `reason` (`setting`, `not-shared`, `not-found`, `not-a-folder`, `no-folder`, `unreadable`,
+  `no-file-manager`, `no-command`, `bad-command`, `no-program`, `ended`), or `result=failed` with
+  what was tried (`opener`, `command`); never a path, a name or what a program said.
+
+The settings are read at each folder, so a change reaches a running application at its next folder.
+The arguments of Wine's browser are read back from the process table, where Wine split them at
+spaces and took the quotes away: an item whose name holds a run of spaces, or a comma inside quotes,
+is not found, and its folder is shown instead.
+
 ## What was verified
 
 PENDING the Bench run: `crates/yal/tests/handoff.rs` (a canonical web link through Wine, yal's own
 leg byte for byte, the environment, refusals, Doctor with and without an opener) and
 `launcher/src-tauri/tests/appimage.rs` (the opener's environment and link from the built AppImage).
+
+Folders: `crates/yal/tests/open_folder.rs`, in i3 and sway Benches with the Stand-in starting Wine's
+browser as LINE does: `native` selects the item in the Bench's file manager and ends Wine's browser
+while Wine's desktop and the tray icon go on, a folder that is not shared stays with Wine, `wine`
+leaves Wine's browser, `command` gets the item in the launch environment, and without a file manager
+the opener gets the folder; the session log holds no path.

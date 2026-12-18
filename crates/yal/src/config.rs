@@ -39,6 +39,10 @@ pub enum Kind {
     Folder,
     /// A Runtime: `recommended`, `system`, a Managed runtime's identifier or an absolute path.
     Runtime,
+    /// A command on one line, as `folders.open_command` takes it: words a shell would split it
+    /// into, without expanding anything, a program first, and `%d`, `%f` and `%%` alone after a
+    /// `%` ([`crate::handoff::check_command`]); empty for none.
+    Command,
 }
 
 /// One setting in the registry.
@@ -200,6 +204,26 @@ pub const SETTINGS: &[Setting] = &[
         summary: "Whether the application's Videos folder is the Host's own.",
     },
     Setting {
+        key: crate::handoff::FOLDERS_SETTING,
+        kind: Kind::Choice(crate::handoff::FolderMode::NAMES),
+        default: "native",
+        restart: false,
+        summary: "How a folder the application opens is shown: native (in the desktop's file \
+                  manager, when it is one of the shared folders), wine (in Wine's own file \
+                  browser) or command (by folders.open_command, when it is one of the shared \
+                  folders; docs/handoff.md).",
+    },
+    Setting {
+        key: crate::handoff::FOLDERS_COMMAND_SETTING,
+        kind: Kind::Command,
+        default: "",
+        restart: false,
+        summary: "The command that shows a folder when folders.open_with is command: a program and \
+                  its arguments, split as a shell splits them but run without one; %d stands for \
+                  the folder, %f for the item to select in it (the folder when there is none), %% \
+                  for a percent sign; with neither %d nor %f the folder comes last.",
+    },
+    Setting {
         key: crate::folders::DRIVE_SETTING,
         kind: Kind::Folder,
         default: "",
@@ -342,6 +366,14 @@ impl Setting {
                 }
                 crate::runtime::Choice::parse(raw).map(|_| raw.to_owned())
             }
+            Kind::Command => {
+                if raw.chars().any(char::is_control) {
+                    return Err(format!("{} takes one line of text", self.key));
+                }
+                crate::handoff::check_command(raw)
+                    .map(|()| raw.to_owned())
+                    .map_err(|reason| format!("{}: {reason}", self.key))
+            }
         }
     }
 
@@ -349,7 +381,9 @@ impl Setting {
         match self.kind {
             Kind::Bool => value(canonical == "true"),
             Kind::Integer { .. } => value(canonical.parse::<i64>().unwrap_or_default()),
-            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime => value(canonical),
+            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime | Kind::Command => {
+                value(canonical)
+            }
         }
     }
 
@@ -357,7 +391,7 @@ impl Setting {
         let text = match self.kind {
             Kind::Bool => item.as_bool()?.to_string(),
             Kind::Integer { .. } => item.as_integer()?.to_string(),
-            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime => {
+            Kind::Choice(_) | Kind::Text | Kind::Folder | Kind::Runtime | Kind::Command => {
                 item.as_str()?.to_owned()
             }
         };
@@ -927,7 +961,46 @@ mod tests {
         for bad in ["Wine 9", "relative/path", "/two\nlines", ""] {
             assert!(s(Kind::Runtime).validate(bad).is_err(), "{bad}");
         }
+        for good in [
+            "",
+            "thunar",
+            "dolphin --select %f",
+            "'/opt/My Files/fm' --open=%d 100%%",
+        ] {
+            assert_eq!(
+                s(Kind::Command).validate(good),
+                Ok(good.to_owned()),
+                "{good}"
+            );
+        }
+        for bad in [
+            "fm \"%d",
+            "fm 'x",
+            "fm %x",
+            "fm 100%",
+            "%d --show",
+            "fm\t%d\n",
+            "fm %d\r",
+        ] {
+            assert!(s(Kind::Command).validate(bad).is_err(), "{bad:?}");
+        }
     }
+
+    #[test]
+    fn the_folder_settings_say_how_folders_open() {
+        let c = config("schema = 1\n");
+        assert_eq!(c.value(crate::handoff::FOLDERS_SETTING), "native");
+        assert_eq!(c.value(crate::handoff::FOLDERS_COMMAND_SETTING), "");
+        let c =
+            config("schema = 1\n[folders]\nopen_with = \"command\"\nopen_command = \"fm %x\"\n");
+        assert_eq!(c.value(crate::handoff::FOLDERS_SETTING), "command");
+        assert_eq!(
+            c.value(crate::handoff::FOLDERS_COMMAND_SETTING),
+            "",
+            "a command that does not check out gives way to none"
+        );
+    }
+
     #[test]
     fn a_stored_value_that_does_not_fit_gives_way_to_the_default() {
         let c = config(

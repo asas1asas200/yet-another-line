@@ -163,6 +163,11 @@ enum Request {
     Popup,
     /// The user clicked one of the Supervisor's Native notifications.
     Notification,
+    /// A record for the session log from a thread of the Supervisor's own, such as what came of a
+    /// folder handed to the Host.
+    Note(Record),
+    /// A browser of Wine's that asks for a folder, stopped by the watch (`browsers.rs`).
+    Browser(crate::browsers::Found),
 }
 
 /// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
@@ -370,6 +375,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     })?;
     let _ = fs::set_permissions(&socket, fs::Permissions::from_mode(0o600));
     let (requests, incoming) = mpsc::channel();
+    let to_self = requests.clone();
     let from_tray = requests.clone();
     let from_notifications = requests.clone();
     let serving = Arc::new(AtomicUsize::new(0));
@@ -430,6 +436,12 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         &mut log,
     );
     drop(from_notifications);
+    // Wine's file browsers that programs of the Session start, each stopped as it starts and handed
+    // to the Supervisor (ticket 47).
+    let to_browsers = to_self.clone();
+    crate::browsers::watch(environment.prefix(), move |found| {
+        let _ = to_browsers.send(Request::Browser(found));
+    });
     // Whether the daily fetch of the Compatibility list runs, as the setting is now; the fetch
     // reads the setting again each time it looks.
     log.write(&event(name, "compatibility").field("fetch", compatibility::fetching(paths)));
@@ -495,6 +507,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         daily: compatibility::fetch::Daily::new(),
         wine_input: input::wine_variables(&input),
         zone: Some(zone),
+        requests: to_self,
     };
     supervisor.run(&incoming);
     // Whatever still waits for an answer gets none now, and requests that came too late go
@@ -883,6 +896,8 @@ struct Supervisor {
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
     /// The watch that deletes the Zone marks the application's saves leave, until the end.
     zone: Option<zone::Watch>,
+    /// The way to the Supervisor's own requests, for its threads.
+    requests: Sender<Request>,
 }
 
 /// A look for the main window a start or a show request asked for, to bring it into view, once,
@@ -1260,6 +1275,7 @@ impl Supervisor {
         }
         let (record, members, windows) = self.status();
         self.publish(&record);
+
         let unmapped = windows.is_some_and(|w| w.main == 0);
         let waiting = self.starting.is_some() || !self.showing.is_empty();
         // One look at the compositor's tree a tick, and only when something asks for it.
@@ -1384,6 +1400,11 @@ impl Supervisor {
                     stopping.requesters.push(waiter);
                 }
                 Request::OpenUrl(url, waiter) => self.open_url(&url, &waiter),
+                Request::Note(record) => self.log.write(&record),
+                // The Session is ending: a browser it started goes on, and is ended with it.
+                Request::Browser(found) => {
+                    procs::resume_if_same(found.pid, found.start);
+                }
                 // The Session is ending: what the tray asked of it is moot, and so is what
                 // arrives.
                 Request::Tray(_) | Request::Popup | Request::Notification => {}
@@ -1423,6 +1444,14 @@ impl Supervisor {
                 self.show_from_tray();
                 Flow::Continue
             }
+            Request::Note(record) => {
+                self.log.write(&record);
+                Flow::Continue
+            }
+            Request::Browser(found) => {
+                self.hand_on_folder(&found);
+                Flow::Continue
+            }
         }
     }
 
@@ -1451,6 +1480,97 @@ impl Supervisor {
                 let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
             }
         }
+    }
+
+    /// Hands the folder a file browser of Wine's was started for to the Host, as
+    /// `folders.open_with` says, when it is one of the shared folders and the Host has a way to
+    /// show it: ends the browser, which the watch stopped as it started, then shows the folder from
+    /// a thread, since a file manager may take a while to start. Otherwise the browser goes on, and
+    /// Wine shows the folder. The session log notes the mode, what came of it and why, never a path
+    /// (ADR 0006).
+    fn hand_on_folder(&mut self, found: &crate::browsers::Found) {
+        let (pid, start, asked) = (found.pid, found.start, &found.asked);
+        use crate::handoff::{self, FolderMode, Via};
+        let config = Config::load(&self.paths).ok();
+        let mode = config.as_ref().map_or(FolderMode::Native, |c| {
+            FolderMode::from_setting(&c.value(handoff::FOLDERS_SETTING))
+        });
+        let note = event(&self.name, "open-folder").field("mode", mode.name());
+        // Wine's browser goes on and shows the folder itself.
+        let kept = |reason: &str| {
+            procs::resume_if_same(pid, start);
+            note.clone().field("result", "kept").field("reason", reason)
+        };
+        if mode == FolderMode::Wine {
+            self.log.write(&kept("setting"));
+            return;
+        }
+        let prefix = self.environment.prefix();
+        let roots = config
+            .as_ref()
+            .map(|c| handoff::shared_roots(c, &prefix))
+            .unwrap_or_default();
+        let shown = match handoff::shown(&prefix, asked, &roots) {
+            Ok(shown) => shown,
+            Err(why) => {
+                self.log.write(&kept(why.name()));
+                return;
+            }
+        };
+        let launch = crate::childenv::launch_environment();
+        // How the folder will be shown, made sure of before Wine's browser is ended.
+        let command = if mode == FolderMode::Command {
+            let line = config
+                .as_ref()
+                .map(|c| c.value(handoff::FOLDERS_COMMAND_SETTING))
+                .unwrap_or_default();
+            let words = match handoff::command_for(&line, &shown) {
+                Ok(Some(words)) => words,
+                Ok(None) => {
+                    self.log.write(&kept("no-command"));
+                    return;
+                }
+                Err(_) => {
+                    self.log.write(&kept("bad-command"));
+                    return;
+                }
+            };
+            match handoff::program_of(&words[0], &launch) {
+                Some(program) => Some((program, words)),
+                None => {
+                    self.log.write(&kept("no-program"));
+                    return;
+                }
+            }
+        } else {
+            if handoff::opener(&launch).is_none() && !handoff::file_manager_present(None) {
+                self.log.write(&kept("no-file-manager"));
+                return;
+            }
+            None
+        };
+        if !procs::end_if_same(pid, start) {
+            // It ended meanwhile: nothing shows, and nothing is handed on.
+            self.log.write(&kept("ended"));
+            return;
+        }
+        let requests = self.requests.clone();
+        std::thread::spawn(move || {
+            // What failed is named by what yal tried, never by what it said, which may hold a
+            // path.
+            let outcome = match &command {
+                Some((program, words)) => handoff::run_command(program, words)
+                    .map(|()| Via::Command)
+                    .map_err(|_| "command"),
+                None => handoff::show_natively(None, &shown).map_err(|_| "opener"),
+            };
+            let record = match outcome {
+                Ok(Via::FileManager) => note.field("result", "shown").field("via", "file-manager"),
+                Ok(via) => note.field("result", "opened").field("via", via.name()),
+                Err(tried) => note.field("result", "failed").field("reason", tried),
+            };
+            let _ = requests.send(Request::Note(record));
+        });
     }
 
     /// Something arrived: a Popup mapped, or the Unread indicator turned from no to yes. In

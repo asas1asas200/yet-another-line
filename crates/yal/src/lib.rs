@@ -6,6 +6,7 @@
 
 pub mod about;
 pub mod appimage;
+pub mod browsers;
 pub mod bus;
 pub mod childenv;
 pub mod cli;
@@ -17,6 +18,7 @@ pub mod control;
 pub mod desktop;
 pub mod doctor;
 pub mod environment;
+pub mod explorer;
 pub mod folders;
 pub mod fonts;
 pub mod handoff;

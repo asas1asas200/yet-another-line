@@ -112,6 +112,11 @@ that is not shown, as one i3 hid with its workspace; i3 does not map a window it
 workspace, which a start and a show request count all the same (Compositor rules). Only Structural
 signals are read (ADR 0006).
 
+A watch of its own stops each Wine file browser that a program of the Session starts, as LINE's
+"Open folder" starts one, as soon as it starts, and the Supervisor hands the folder it was started
+for to the Host's file manager when `folders.open_with` says so, or lets it go on
+(`docs/handoff.md`).
+
 A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a `start`
 or `show` that comes during a stop waits for its end, and what the tray asks for during a stop is
 dropped. As it ends, the Supervisor removes its socket and releases its locks before it answers and

@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiDelete } from '@mdi/js'
 import type { Adapter } from '../../adapter/types'
 import { failureText } from '../../composables/failureText'
 import { createFolders, type SharedFolder } from '../../composables/folders'
 import PersonalFolders from '../sections/PersonalFolders.vue'
+import { createSetting } from '../../composables/setting'
 
 /**
  * Files: the Shared folders. Windows' personal folders, each the Host's own while shared and a
  * folder of the application's own otherwise, and further folders shared as drives, with add and
  * remove. One sentence says this is tidiness, not a security boundary. A change reaches a running
  * application when it restarts. The guide's Shared folders page shows the same personal folders.
+ * Then how a folder the application opens is shown (`folders.open_with`): in the desktop's file
+ * manager, in Wine's own file browser, or by a command (`folders.open_command`), which a running
+ * application uses from its next folder on.
  */
 // `status` is the dialog's for every tab; Files does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -58,8 +62,66 @@ async function add(): Promise<void> {
   if (await folders.addDrive(newPath.value)) newPath.value = ''
 }
 
+const openWith = createSetting(props.adapter, 'folders.open_with')
+const openCommand = createSetting(props.adapter, 'folders.open_command')
+
+const OPEN_MODES = ['native', 'wine', 'command'] as const
+const openModes = computed(() =>
+  OPEN_MODES.map((value) => ({ value, title: t(`settings.files.openModes.${value}`) })),
+)
+
+/** Why the choice cannot be changed now, or '' when it can. */
+const openBusy = computed(() => {
+  if (openWith.state.loading) return t('settings.loading')
+  return openWith.state.saving ? t('settings.saving') : ''
+})
+const openMessages = computed(() => {
+  const mode = openWith.state.value
+  if (openWith.state.loading || mode === undefined) return [t('settings.loading')]
+  return (OPEN_MODES as readonly string[]).includes(mode)
+    ? [t(`settings.files.openHints.${mode}`)]
+    : []
+})
+const openErrors = computed(() =>
+  openWith.state.failure ? [failureText(openWith.state.failure, t, te)] : [],
+)
+
+/** The command as typed, which yal takes once saved. */
+const command = ref('')
+watch(
+  () => openCommand.state.value,
+  (value) => {
+    if (value !== undefined) command.value = value
+  },
+  { immediate: true },
+)
+const commandBusy = computed(() => {
+  if (openCommand.state.loading) return t('settings.loading')
+  return openCommand.state.saving ? t('settings.saving') : ''
+})
+const commandMessages = computed(() =>
+  openCommand.state.value === ''
+    ? [t('settings.files.commandNone'), t('settings.files.commandHint')]
+    : [t('settings.files.commandHint')],
+)
+const commandErrors = computed(() =>
+  openCommand.state.failure ? [failureText(openCommand.state.failure, t, te)] : [],
+)
+/** Why Save cannot be pressed now, or '' when it can. */
+const saveReason = computed(
+  () =>
+    commandBusy.value ||
+    (command.value === openCommand.state.value ? t('settings.files.saveNeedsChange') : ''),
+)
+
+async function saveCommand(): Promise<void> {
+  if (!saveReason.value) await openCommand.change(command.value)
+}
+
 onMounted(() => {
   void folders.load()
+  void openWith.load()
+  void openCommand.load()
 })
 </script>
 
@@ -147,5 +209,67 @@ onMounted(() => {
         {{ t('settings.restart') }}
       </p>
     </template>
+
+    <h3 class="text-title-small mt-6 mb-4">{{ t('settings.files.opening') }}</h3>
+    <v-tooltip :text="openBusy" :disabled="!openBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" data-testid="setting-open-with-area">
+          <v-select
+            :label="t('settings.files.openWith')"
+            :items="openModes"
+            :model-value="openWith.state.value"
+            :loading="!!openBusy"
+            :disabled="!!openBusy"
+            :messages="openMessages"
+            :error-messages="openErrors"
+            variant="outlined"
+            data-testid="setting-open-with"
+            @update:model-value="(value) => openWith.change(value)"
+          >
+            <!-- As in Notifications: a wrapped hint takes the small body text's line height. -->
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-select>
+        </div>
+      </template>
+    </v-tooltip>
+    <div
+      v-if="openWith.state.value === 'command'"
+      class="d-flex align-start mt-4"
+      style="gap: 8px"
+      data-testid="open-command"
+    >
+      <v-text-field
+        v-model="command"
+        :label="t('settings.files.command')"
+        :messages="commandMessages"
+        :error-messages="commandErrors"
+        :disabled="!!commandBusy"
+        density="compact"
+        data-testid="setting-open-command"
+        @keyup.enter="saveCommand()"
+      >
+        <template #message="{ message }">
+          <span class="text-body-small">{{ message }}</span>
+        </template>
+      </v-text-field>
+      <v-tooltip :text="saveReason" :disabled="!saveReason" location="bottom">
+        <template #activator="{ props: activator }">
+          <span v-bind="activator" data-testid="open-command-save-area">
+            <v-btn
+              color="primary"
+              variant="tonal"
+              :disabled="!!saveReason"
+              :loading="openCommand.state.saving"
+              data-testid="open-command-save"
+              @click="saveCommand"
+            >
+              {{ t('settings.files.save') }}
+            </v-btn>
+          </span>
+        </template>
+      </v-tooltip>
+    </div>
   </div>
 </template>

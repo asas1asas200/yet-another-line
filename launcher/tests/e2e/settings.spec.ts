@@ -115,6 +115,12 @@ const compositorRules = (value: string, extra = 'restart=no'): string =>
 const shadowsHide = (value: string, extra = 'restart=no'): string =>
   `@@config key=shadows.hide value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
+const openWithLine = (value: string): string =>
+  `@@config key=folders.open_with value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=no`
+
+const openCommandLine = (value: string): string =>
+  `@@config key=folders.open_command value="${value}" default="" set=${value === '' ? 'no' : 'yes'} restart=no`
+
 const notificationsMode = (value: string, extra = 'restart=no'): string =>
   `@@config key=notifications.mode value=${value} default=popups set=${value === 'popups' ? 'no' : 'yes'} ${extra}`
 
@@ -170,6 +176,8 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       fonts: { lines: fonts() },
       'config get display.scale': { lines: [displayScale('auto')] },
       'config get runtime.selected': { lines: [runtimeSelected('recommended')] },
+      'config get folders.open_with': { lines: [openWithLine('native')] },
+      'config get folders.open_command': { lines: [openCommandLine('')] },
       scale: { lines: [scaleLine(150, 'xft-dpi')] },
       paths: PATHS,
       ...responses,
@@ -1370,6 +1378,108 @@ for (const lang of LANGUAGES) {
       await expect(folder('desktop')).toContainText(t('settings.files.notLocated'))
       await expect(page.getByTestId('drives-none')).toHaveText(t('settings.files.noDrives'))
       await expect(page.getByTestId('files-restart')).toHaveCount(0)
+    })
+
+    test('Files says how folders the application opens show, native by default, and changes it through yal config set', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: { lines: folderLines() },
+          'config set folders.open_with wine': { lines: [openWithLine('wine')] },
+          'config set folders.open_with command': { lines: [openWithLine('command')] },
+        }),
+      )
+      await openFiles(page)
+      const select = page.getByTestId('setting-open-with')
+      await expect(select).toContainText(t('settings.files.openModes.native'))
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.files.openHints.native'))
+      await expect(page.getByTestId('open-command')).toHaveCount(0)
+      await chooseIn(page, 'setting-open-with', t('settings.files.openModes.wine'))
+      expect(await count(page, 'config set folders.open_with wine')).toBe(1)
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.files.openHints.wine'))
+      await expect(page.getByTestId('open-command')).toHaveCount(0)
+      await chooseIn(page, 'setting-open-with', t('settings.files.openModes.command'))
+      expect(await count(page, 'config set folders.open_with command')).toBe(1)
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.files.openHints.command'))
+      // The command field comes with the choice, and says there is no command yet.
+      const field = page.getByTestId('setting-open-command')
+      await expect(field.locator('.v-messages')).toContainText(t('settings.files.commandNone'))
+      await expect(field.locator('.v-messages')).toContainText(t('settings.files.commandHint'))
+      // A running application uses the choice from its next folder on: nothing waits for a
+      // restart.
+      await expect(page.getByTestId('files-restart')).toHaveCount(0)
+    })
+
+    test('Files saves the command through yal config set, with the button or Enter, and only once it changed', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: { lines: folderLines() },
+          'config get folders.open_with': { lines: [openWithLine('command')] },
+          'config set folders.open_command dolphin --select %f': {
+            lines: [openCommandLine('dolphin --select %f')],
+          },
+          'config set folders.open_command nautilus %d': {
+            lines: [openCommandLine('nautilus %d')],
+          },
+        }),
+      )
+      await openFiles(page)
+      const input = page.getByTestId('setting-open-command').locator('input')
+      const save = page.getByTestId('open-command-save')
+      await expect(input).toHaveValue('')
+      await expect(save).toBeDisabled()
+      await page.mouse.move(0, 0)
+      const area = page.getByTestId('open-command-save-area')
+      await area.hover()
+      await expect(area).toHaveAttribute('aria-describedby', /.+/)
+      const id = await area.getAttribute('aria-describedby')
+      await expect(page.locator(`[id="${id}"]`)).toHaveText(t('settings.files.saveNeedsChange'))
+      await input.fill('dolphin --select %f')
+      await expect(save).toBeEnabled()
+      await save.click()
+      expect(await count(page, 'config set folders.open_command dolphin --select %f')).toBe(1)
+      await expect(save).toBeDisabled()
+      await expect(
+        page.getByTestId('setting-open-command').locator('.v-messages'),
+      ).not.toContainText(t('settings.files.commandNone'))
+      await input.fill('nautilus %d')
+      await input.press('Enter')
+      expect(await count(page, 'config set folders.open_command nautilus %d')).toBe(1)
+      await expect(input).toHaveValue('nautilus %d')
+      // Enter on a command that did not change runs nothing.
+      await input.press('Enter')
+      expect(await count(page, 'config set folders.open_command nautilus %d')).toBe(1)
+    })
+
+    test('a command yal refuses says why beside the field and keeps what was typed', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          folders: { lines: folderLines() },
+          'config get folders.open_with': { lines: [openWithLine('command')] },
+          "config set folders.open_command fm 'x": {
+            exitCode: 2,
+            lines: [
+              '@@error code=config/invalid-value message="That value is not allowed for this setting." reason="folders.open_command: a single quote is not closed"',
+            ],
+          },
+        }),
+      )
+      await openFiles(page)
+      const input = page.getByTestId('setting-open-command').locator('input')
+      await input.fill("fm 'x")
+      await page.getByTestId('open-command-save').click()
+      await expect(page.getByTestId('setting-open-command').locator('.v-messages')).toHaveText(
+        t('error.codes.config/invalid-value.message'),
+      )
+      await expect(input).toHaveValue("fm 'x")
     })
 
     test('Files stops sharing a folder through yal config set, and says a running application sees it at a restart', async ({
