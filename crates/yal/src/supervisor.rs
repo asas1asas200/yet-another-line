@@ -140,6 +140,8 @@ enum Request {
     /// A record for the session log from a thread of the Supervisor's own, such as what came of a
     /// folder handed to the Host.
     Note(Record),
+    /// A browser of Wine's that asks for a folder, stopped by the watch (`browsers.rs`).
+    Browser(crate::browsers::Found),
 }
 
 /// The session log of an Environment: `session.log`, and the earlier logs as `session.1.log` (the
@@ -401,6 +403,12 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         &mut log,
     );
     drop(from_notifications);
+    // Wine's file browsers that programs of the Session start, each stopped as it starts and handed
+    // to the Supervisor (ticket 47).
+    let to_browsers = to_self.clone();
+    crate::browsers::watch(environment.prefix(), move |found| {
+        let _ = to_browsers.send(Request::Browser(found));
+    });
     // Whether the daily fetch of the Compatibility list runs, as the setting is now; the fetch
     // reads the setting again each time it looks.
     log.write(&event(name, "compatibility").field("fetch", compatibility::fetching(paths)));
@@ -462,7 +470,6 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         version,
         daily: compatibility::fetch::Daily::new(),
         wine_input: input::wine_variables(&input),
-        browsers: HashSet::new(),
         requests: to_self,
     };
     supervisor.run(&incoming);
@@ -848,9 +855,6 @@ struct Supervisor {
     daily: compatibility::fetch::Daily,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
-    /// The processes of Wine's file browser seen in the Session, by id and start time, each looked
-    /// at once ([`Supervisor::follow_browsers`]).
-    browsers: HashSet<(u32, u64)>,
     /// The way to the Supervisor's own requests, for its threads.
     requests: Sender<Request>,
 }
@@ -1212,9 +1216,7 @@ impl Supervisor {
         }
         let (record, members, windows) = self.status();
         self.publish(&record);
-        if self.stopping.is_none() {
-            self.follow_browsers(&members);
-        }
+
         let unmapped = windows.is_some_and(|w| w.main == 0);
         let waiting = self.starting.is_some() || !self.showing.is_empty();
         // One look at the compositor's tree a tick, and only when something asks for it.
@@ -1340,6 +1342,10 @@ impl Supervisor {
                 }
                 Request::OpenUrl(url, waiter) => self.open_url(&url, &waiter),
                 Request::Note(record) => self.log.write(&record),
+                // The Session is ending: a browser it started goes on, and is ended with it.
+                Request::Browser(found) => {
+                    procs::resume_if_same(found.pid, found.start);
+                }
                 // The Session is ending: what the tray asked of it is moot, and so is what
                 // arrives.
                 Request::Tray(_) | Request::Popup | Request::Notification => {}
@@ -1383,6 +1389,10 @@ impl Supervisor {
                 self.log.write(&record);
                 Flow::Continue
             }
+            Request::Browser(found) => {
+                self.hand_on_folder(&found);
+                Flow::Continue
+            }
         }
     }
 
@@ -1413,44 +1423,25 @@ impl Supervisor {
         }
     }
 
-    /// Wine's file browsers that programs of the Session start (ticket 47): each one is looked at
-    /// once, as soon as a look at the Session finds it, and handed on when it shows a folder
-    /// ([`Supervisor::hand_on_folder`]). Wine's desktop, an explorer too, is left alone.
-    fn follow_browsers(&mut self, members: &[procs::Process]) {
-        for member in members {
-            let Some(start) = procs::start_time(member.pid) else {
-                continue;
-            };
-            if self.browsers.contains(&(member.pid, start)) {
-                continue;
-            }
-            // A program that is just starting may not run the explorer yet: it is looked at again.
-            let Some(asked) = procs::cmdline(member.pid).and_then(|c| crate::explorer::read(&c))
-            else {
-                continue;
-            };
-            self.browsers.insert((member.pid, start));
-            if asked != crate::explorer::Asked::Desktop {
-                self.hand_on_folder(member.pid, start, &asked);
-            }
-        }
-        self.browsers
-            .retain(|(pid, start)| procs::start_time(*pid) == Some(*start));
-    }
-
     /// Hands the folder a file browser of Wine's was started for to the Host, as
     /// `folders.open_with` says, when it is one of the shared folders and the Host has a way to
-    /// show it: ends the browser, then shows the folder from a thread, since a file manager may
-    /// take a while to start. Otherwise Wine's browser shows it. The session log notes the mode,
-    /// what came of it and why, never a path (ADR 0006).
-    fn hand_on_folder(&mut self, pid: u32, start: u64, asked: &crate::explorer::Asked) {
+    /// show it: ends the browser, which the watch stopped as it started, then shows the folder from
+    /// a thread, since a file manager may take a while to start. Otherwise the browser goes on, and
+    /// Wine shows the folder. The session log notes the mode, what came of it and why, never a path
+    /// (ADR 0006).
+    fn hand_on_folder(&mut self, found: &crate::browsers::Found) {
+        let (pid, start, asked) = (found.pid, found.start, &found.asked);
         use crate::handoff::{self, FolderMode, Via};
         let config = Config::load(&self.paths).ok();
         let mode = config.as_ref().map_or(FolderMode::Native, |c| {
             FolderMode::from_setting(&c.value(handoff::FOLDERS_SETTING))
         });
         let note = event(&self.name, "open-folder").field("mode", mode.name());
-        let kept = |reason: &str| note.clone().field("result", "kept").field("reason", reason);
+        // Wine's browser goes on and shows the folder itself.
+        let kept = |reason: &str| {
+            procs::resume_if_same(pid, start);
+            note.clone().field("result", "kept").field("reason", reason)
+        };
         if mode == FolderMode::Wine {
             self.log.write(&kept("setting"));
             return;
@@ -1500,7 +1491,7 @@ impl Supervisor {
             None
         };
         if !procs::end_if_same(pid, start) {
-            // It ended by itself meanwhile: nothing shows, and nothing is handed on.
+            // It ended meanwhile: nothing shows, and nothing is handed on.
             self.log.write(&kept("ended"));
             return;
         }

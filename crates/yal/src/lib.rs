@@ -6,6 +6,7 @@
 
 pub mod about;
 pub mod appimage;
+pub mod browsers;
 pub mod bus;
 pub mod childenv;
 pub mod cli;

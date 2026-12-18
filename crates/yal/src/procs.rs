@@ -150,13 +150,41 @@ pub fn start_time(pid: u32) -> Option<u64> {
 /// Ends the process `pid` with SIGKILL, as Wine's `TerminateProcess` ends one, when it is still the
 /// one that started at `start`; whether the signal was sent.
 pub fn end_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::KILL)
+}
+
+/// Whether the process `pid` has mapped a file named `name`, without regard to ASCII case, as
+/// `/proc/<pid>/maps` lists them.
+pub fn has_mapped(pid: u32, name: &str) -> bool {
+    let Ok(maps) = fs::read_to_string(format!("/proc/{pid}/maps")) else {
+        return false;
+    };
+    maps.lines().any(|line| {
+        line.rsplit('/')
+            .next()
+            .is_some_and(|file| line.contains('/') && file.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Stops the process `pid` (SIGSTOP) when it is still the one that started at `start`; whether the
+/// signal was sent.
+pub fn stop_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::STOP)
+}
+
+/// Lets the process `pid` go on (SIGCONT) when it is still the one that started at `start`.
+pub fn resume_if_same(pid: u32, start: u64) -> bool {
+    signal_if_same(pid, start, rustix::process::Signal::CONT)
+}
+
+fn signal_if_same(pid: u32, start: u64, signal: rustix::process::Signal) -> bool {
     if start_time(pid) != Some(start) {
         return false;
     }
     let Some(pid) = rustix::process::Pid::from_raw(pid as i32) else {
         return false;
     };
-    rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_ok()
+    rustix::process::kill_process(pid, signal).is_ok()
 }
 
 /// A path as bytes, for building environment entries.
@@ -294,6 +322,20 @@ mod tests {
         assert_eq!(start_time(pid), None);
         assert!(!end_if_same(pid, start), "it is gone");
         assert_eq!(start_time(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_mapped_file_is_found_by_its_name() {
+        let own = std::process::id();
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(has_mapped(own, &name));
+        assert!(
+            has_mapped(own, &name.to_uppercase()),
+            "without regard to case"
+        );
+        assert!(!has_mapped(own, "kernel32.dll"));
+        assert!(!has_mapped(u32::MAX, &name));
     }
 
     #[test]
