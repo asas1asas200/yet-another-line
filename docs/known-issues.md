@@ -34,13 +34,13 @@ are expected to show it the same way; they are not verified yet (ticket 34). (Ti
 ya-line tells the application's Popups from its other windows by their shape alone
 (`docs/session.md`), and LINE's menus have a Popup's shape: its "..." menu and a chat's call menu
 are taken for Popups. With desktop notifications alone (`notifications.mode` set to `native`),
-ya-line hides each Popup as it shows and sends a desktop notification in its place, so it would hide
-those menus too. With `both`, the menus show, but opening one counts as something new and can send
-a desktop notification. This follows from how ya-line tells Popups apart; it was not tried with
-LINE.
+ya-line hides each Popup as it shows and sends a desktop notification in its place, and so it hides
+those menus too: with LINE 26.7.0.4043, a click on "..." mapped the menu, ya-line hid it at once
+and sent "Something new has arrived", at every click. With `both`, the menus show, but opening one
+counts as something new and sends a desktop notification.
 
 What to do: keep the application's own popups, the default, in the Notifications settings
-(`notifications.mode` set to `popups`). (Tickets 19 and 40.)
+(`notifications.mode` set to `popups`). (Tickets 19, 40 and 62.)
 
 ## Typing after a login window (Wine bug 60447)
 
@@ -146,10 +146,12 @@ AppIndicator extension added to GNOME's own session was not tried. (Tickets 27, 
 
 ## Clicks that do not reach the application after a start
 
-Once, with LINE 26.7.0.4043 in an i3 Bench, the first clicks after a start did not reach LINE. It
-was not seen again in the four Sessions of that day, and its cause is not known.
+With LINE 26.7.0.4043, the first clicks after a start did not reach LINE: once in an i3 Bench
+(ticket 36), and once in a sway Bench on 2026-12-18, where the second click did. It was not seen in
+the other Sessions of those days, and its cause is not known.
 
-What to do: stop the application and start it again; after that the clicks reached it. (Ticket 36.)
+What to do: click again; should the clicks still not reach it, stop the application and start it
+again, after which they did. (Tickets 36 and 62.)
 
 ## A `:Zone.Identifier` file beside a file LINE saved where ya-line does not look
 
