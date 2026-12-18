@@ -168,7 +168,9 @@ min_thickness = 32
 # session log's note of an icon no rule knows, made once a Session, is left for a picture an update
 # brings, not taken by every start. Idle and unread confirmed 2026-12-16 through the Tray bridge,
 # which reads the icon itself (ticket 36): unread was yes about a second after a message and no half
-# a second after the chat was opened. unconfirmed: inactive, through the Tray bridge.
+# a second after the chat was opened. Inactive confirmed 2026-12-18 through the Tray bridge, at two
+# starts: the first picture the host got was the grey square, and the Unread indicator said unknown
+# until the green one came a second later, then yes with the red dot.
 [[tray]]
 state = "unread"
 unread = "yes"
