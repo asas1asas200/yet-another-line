@@ -2136,7 +2136,8 @@ fn state() -> Answer {
             "call_program",
             &std::fs::read_to_string(call_file())
                 .unwrap_or_default()
-                .split_whitespace()
+                .lines()
+                .filter_map(|line| line.split_whitespace().next())
                 .collect::<Vec<_>>()
                 .join(" "),
         )

@@ -66,14 +66,19 @@ pub struct Profile {
 }
 
 /// What a stop does with the application's programs before it ends any process (ticket 61): the
-/// programs whose windows it asks to close first, as their close buttons would, and gives a moment
-/// to end by themselves. A program that holds something another side waits on, as LINE's call
-/// plug-in holds a call, would otherwise be ended without telling the other side.
+/// programs whose windows it asks to close first, as their close buttons would, and whether they
+/// confirm that with a dialog, in which the stop presses Return; then it gives them a moment for
+/// what they do. A program that holds something another side waits on, as LINE's call plug-in holds
+/// a call, would otherwise be ended without telling the other side.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stop {
     /// The programs' image names, of the application's (`[processes]`); none when the profile
     /// names none.
     pub close_first: Vec<String>,
+    /// Whether those programs ask for a confirmation when their window is asked to close, in a
+    /// dialog that belongs to that window, whose default button does what was asked: LineCall's
+    /// "End this call?". The stop presses Return in it.
+    pub confirm: bool,
 }
 
 impl Stop {
@@ -756,8 +761,9 @@ fn stop(root: &dyn TableLike, processes: &[String]) -> Result<Stop, String> {
         return Ok(Stop::default());
     }
     let stop = table(root, "stop")?;
-    only(stop, "[stop]", &["close_first"])?;
+    only(stop, "[stop]", &["close_first", "confirm"])?;
     let close_first = texts(stop, "close_first")?;
+    let confirm = flag(stop, "confirm")?.unwrap_or(false);
     for image in &close_first {
         if !processes.iter().any(|p| p.eq_ignore_ascii_case(image)) {
             return Err(format!(
@@ -765,7 +771,10 @@ fn stop(root: &dyn TableLike, processes: &[String]) -> Result<Stop, String> {
             ));
         }
     }
-    Ok(Stop { close_first })
+    Ok(Stop {
+        close_first,
+        confirm,
+    })
 }
 
 /// The profile's `[[dll_overrides]]`, none when it has none. Each names one of the application's
@@ -1059,6 +1068,7 @@ mod tests {
             ]
         );
         assert_eq!(p.stop.close_first, ["stand-in-call.exe"]);
+        assert!(p.stop.confirm);
         assert_eq!(p.show, Show::StartAgain);
         assert_eq!(p.version.registry_value, "DisplayVersion");
         assert!(p.space.installer > 0 && p.space.installed > 0);
@@ -1620,6 +1630,8 @@ mod tests {
     fn a_stop_closes_the_call_programs_windows_first() {
         let line = Profile::built_in("line").unwrap();
         assert_eq!(line.stop.close_first, ["LineCall.exe"]);
+        // LineCall asks "End this call?" first, and ends the call on its default button.
+        assert!(line.stop.confirm);
         for image in [
             "LineCall.exe",
             "linecall.EXE",
@@ -1655,7 +1667,7 @@ mod tests {
         assert!(p.floats(&window("stand-in-call.exe")));
         assert_eq!(p.classify(&window("stand-in.exe")), WindowClass::Main);
         assert!(!p.floats(&window("stand-in.exe")));
-        let section = "[stop]\nclose_first = [\"stand-in-call.exe\"]\n";
+        let section = "[stop]\nclose_first = [\"stand-in-call.exe\"]\nconfirm = true\n";
         assert!(BUILT_IN[0].1.contains(section));
         let without = BUILT_IN[0].1.replace(section, "");
         let none = Profile::parse(&without).expect("a profile").stop;
@@ -1914,6 +1926,10 @@ mod tests {
                 ),
                 "[stop] has no field \"wait_seconds\"",
             ),
+            (
+                good.replace("confirm = true", "confirm = \"yes\""),
+                "confirm must be true or false",
+            ),
         ];
         for (text, want) in cases {
             let err = Profile::parse(&text).unwrap_err();
@@ -1964,7 +1980,10 @@ mod tests {
                 .contains("show must be a table")
         );
         let flat_stop = good
-            .replace("[stop]\nclose_first = [\"stand-in-call.exe\"]\n", "")
+            .replace(
+                "[stop]\nclose_first = [\"stand-in-call.exe\"]\nconfirm = true\n",
+                "",
+            )
             .replacen(
                 "name = \"Stand-in\"\n",
                 "name = \"Stand-in\"\nstop = [\"stand-in-call.exe\"]\n",

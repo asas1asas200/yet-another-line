@@ -351,8 +351,9 @@ pub fn ask_to_show(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     /// The windows of the programs the App profile has closed first (`[stop]`) are asked to close,
-    /// as their close buttons would, and those programs are given a moment to end by themselves:
-    /// a call plug-in hangs up, which tells the other side (ticket 61).
+    /// as their close buttons would, the confirmation they ask for is confirmed, and they are given
+    /// a moment for what they do then: a call plug-in hangs up, which tells the other side (ticket
+    /// 61).
     Close,
     /// A Windows-style end of session: every program is asked to end, as when Windows shuts
     /// down, and Wine's own programs follow once the last one has gone.
@@ -464,16 +465,186 @@ fn to_close_first(
         .collect()
 }
 
+/// What the close level does on the X display, and sees of it and of the Session's processes while
+/// it waits: a trait, so that the wait is tested without a display.
+trait Closing {
+    /// The display's windows now.
+    fn windows(&self) -> Vec<Window>;
+    /// Whether the window manager keeps `window` iconic: minimized.
+    fn iconic(&self, window: u32) -> bool;
+    /// Whether the keyboard's input focus is in `window`.
+    fn focused(&self, window: u32) -> bool;
+    /// Asks the window manager to activate `window`, which gives it the focus.
+    fn activate(&self, window: u32);
+    /// Presses Return in `window` while the focus is in it, and only then; whether it did.
+    fn press_return(&self, window: u32) -> bool;
+    /// Whether one of the processes `pids` still runs in the Session.
+    fn running(&self, pids: &HashSet<u32>) -> bool;
+}
+
+/// The close level on the X display `DISPLAY` names, for the Session of `prefix`.
+struct OnDisplay<'a> {
+    display: Display,
+    prefix: &'a Path,
+}
+
+impl Closing for OnDisplay<'_> {
+    fn windows(&self) -> Vec<Window> {
+        self.display.windows().unwrap_or_default()
+    }
+
+    fn iconic(&self, window: u32) -> bool {
+        self.display.iconic(window)
+    }
+
+    fn focused(&self, window: u32) -> bool {
+        self.display.focused(window)
+    }
+
+    fn activate(&self, window: u32) {
+        let _ = self.display.activate(window);
+    }
+
+    fn press_return(&self, window: u32) -> bool {
+        self.display.press_return(window).unwrap_or(false)
+    }
+
+    fn running(&self, pids: &HashSet<u32>) -> bool {
+        procs::members(self.prefix)
+            .iter()
+            .any(|m| pids.contains(&m.pid))
+    }
+}
+
+/// How long the close level's parts may take.
+#[derive(Debug, Clone, Copy)]
+struct Times {
+    /// The whole level, at most.
+    limit: Duration,
+    /// How long after the close request a confirmation is looked for.
+    confirm: Duration,
+    /// How long the level waits once the windows asked have gone, for what their program does then
+    /// to leave it, as a call plug-in's hang-up leaves for the other side.
+    grace: Duration,
+    /// How often it looks.
+    look: Duration,
+}
+
+const TIMES: Times = Times {
+    limit: CLOSE_TIME,
+    confirm: Duration::from_secs(2),
+    grace: Duration::from_secs(2),
+    look: Duration::from_millis(100),
+};
+
+/// What came of asking windows to close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Closed {
+    /// The confirmations it pressed Return in.
+    confirmed: usize,
+    /// The windows asked that still showed as the level ended.
+    left: usize,
+}
+
+/// The confirmations a program asks for, of `windows`: those it made since it was asked to close
+/// its windows (not in `before`), shown and managed, as a dialog is, and more than one of Wine's
+/// 1-by-1 helper windows, that belong to a window asked (`WM_TRANSIENT_FOR`, of `asked`), made by
+/// the process that made that window.
+fn confirmations(windows: &[Window], before: &HashSet<u32>, asked: &[Window]) -> Vec<u32> {
+    windows
+        .iter()
+        .filter(|w| {
+            w.mapped
+                && !w.override_redirect
+                && w.width.min(w.height) >= 2
+                && !before.contains(&w.id)
+        })
+        .filter(|w| {
+            asked
+                .iter()
+                .any(|a| w.owner == Some(a.id) && w.pid == a.pid)
+        })
+        .map(|w| w.id)
+        .collect()
+}
+
+/// Waits for the windows `asked` to go, once they were asked to close. A program that confirms
+/// first (`confirm`) gets Return pressed in each confirmation it shows within `times.confirm`, its
+/// default button, once the confirmation has the focus: it is activated when it has not. Once no
+/// window asked shows, the level waits `times.grace` more, for what the program does then to leave
+/// it, unless the program has ended; it waits `times.limit` in all at most. `before` are the
+/// windows that were there before the request.
+fn await_closing(
+    screen: &dyn Closing,
+    asked: &[Window],
+    before: &HashSet<u32>,
+    confirm: bool,
+    times: Times,
+) -> Closed {
+    let start = Instant::now();
+    let programs: HashSet<u32> = asked.iter().map(|w| w.pid).collect();
+    let mut found: HashSet<u32> = HashSet::new();
+    let mut activated: HashSet<u32> = HashSet::new();
+    let mut pressed: HashSet<u32> = HashSet::new();
+    let mut gone_since: Option<Instant> = None;
+    loop {
+        let windows = screen.windows();
+        if confirm {
+            for dialog in confirmations(&windows, before, asked) {
+                if start.elapsed() <= times.confirm {
+                    found.insert(dialog);
+                }
+                if !found.contains(&dialog) || pressed.contains(&dialog) {
+                    continue;
+                }
+                if screen.focused(dialog) {
+                    if screen.press_return(dialog) {
+                        pressed.insert(dialog);
+                    }
+                } else if activated.insert(dialog) {
+                    screen.activate(dialog);
+                }
+            }
+        }
+        let left = asked
+            .iter()
+            .filter(|a| {
+                windows
+                    .iter()
+                    .any(|w| w.id == a.id && (w.mapped || screen.iconic(w.id)))
+            })
+            .count();
+        let closed = Closed {
+            confirmed: pressed.len(),
+            left,
+        };
+        if left == 0 {
+            let since = *gone_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= times.grace || !screen.running(&programs) {
+                return closed;
+            }
+        } else {
+            gone_since = None;
+        }
+        if start.elapsed() >= times.limit {
+            return closed;
+        }
+        std::thread::sleep(times.look);
+    }
+}
+
 /// Asks the windows of the programs `rules` closes first to close, as their close buttons would,
-/// and waits for those programs to end by themselves, at most [`CLOSE_TIME`]: a call plug-in that
-/// hangs up tells the other side, which it cannot once it has been ended. Says whether it asked a
-/// window. Without an X display (`DISPLAY`), or without such a window, nothing is asked and nothing
-/// waited for. `starting` hears of the level once there is a window to ask.
+/// presses Return in the confirmations they ask for when `rules` says they do, and waits for the
+/// windows to go, then a moment more for what the programs do then to leave, at most
+/// [`CLOSE_TIME`] in all: a call plug-in that hangs up tells the other side, which it cannot once
+/// it has been ended. Says whether it asked a window. Without an X display (`DISPLAY`), or without
+/// such a window, nothing is asked and nothing waited for. `report` hears of the level once there
+/// is a window to ask, and of what came of it.
 fn close_first(
     prefix: &Path,
     members: &[Process],
     rules: &Stop,
-    starting: &mut dyn FnMut(Level, usize),
+    report: &mut dyn FnMut(Report),
 ) -> bool {
     if rules.close_first.is_empty() {
         return false;
@@ -488,44 +659,57 @@ fn close_first(
     if asked.is_empty() {
         return false;
     }
-    starting(Level::Close, members.len());
+    report(Report::Trying(Level::Close, members.len()));
     for window in &asked {
         let _ = display.close(window.id);
     }
-    let programs: HashSet<u32> = asked.iter().map(|w| w.pid).collect();
-    ended_by_themselves(prefix, &programs, CLOSE_TIME);
+    let before: HashSet<u32> = windows.iter().map(|w| w.id).collect();
+    let screen = OnDisplay { display, prefix };
+    let closed = await_closing(&screen, &asked, &before, rules.confirm, TIMES);
+    report(Report::Asked {
+        windows: asked.len(),
+        confirmed: closed.confirmed,
+        left: closed.left,
+    });
     true
 }
 
-/// Waits until none of the processes `pids` is the Session's any more, or the time is up; says
-/// whether they all ended. The Session's other processes are not waited for.
-fn ended_by_themselves(prefix: &Path, pids: &HashSet<u32>, time: Duration) -> bool {
-    wait_within(prefix, time, |members| {
-        !members.iter().any(|m| pids.contains(&m.pid))
-    })
+/// What `stop` tells as it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// A level begins, with how many processes the Session has then.
+    Trying(Level, usize),
+    /// The close level is over: how many windows it asked to close, how many confirmations it
+    /// pressed Return in, and how many of the windows asked still showed as it went on.
+    Asked {
+        windows: usize,
+        confirmed: usize,
+        left: usize,
+    },
 }
 
 /// Ends the Session by the gentlest level that works, each with its time limit: the windows of the
-/// programs `rules` closes first asked to close, with a moment for those programs to end by
-/// themselves, then an end of session through `wineboot`, then ending the wine server and the
-/// programs it served, then killing what is left. `wine` is the Runtime's loader; without one, or
-/// without a wine server running, the end of session is skipped, and without a wine server, which
-/// carries a program's requests, so are the windows' close requests. `starting` hears of each level
-/// as it begins, with how many processes the Session has then. Returns the level that ended the
+/// programs `rules` closes first asked to close, their confirmations confirmed when `rules` says
+/// they ask for one, with a moment for what they do then, then an end of session through
+/// `wineboot`, then ending the wine server and the programs it served, then killing what is left.
+/// `wine` is the Runtime's loader; without one, or without a wine server running, the end of
+/// session is skipped, and without a wine server, which carries a program's requests, so are the
+/// windows' close requests. `report` hears of each level as it begins, with how many processes the
+/// Session has then, and of what came of the close requests. Returns the level that ended the
 /// Session, or `None` when nothing ran. Processes that are not the Session's, such as
 /// Provisioning's, are not touched.
 pub fn stop(
     wine: Option<&Path>,
     prefix: &Path,
     rules: &Stop,
-    starting: &mut dyn FnMut(Level, usize),
+    report: &mut dyn FnMut(Report),
 ) -> Result<Option<Level>, Failure> {
     let members = procs::members(prefix);
     if members.is_empty() {
         return Ok(None);
     }
     if members.iter().any(is_wineserver)
-        && close_first(prefix, &members, rules, starting)
+        && close_first(prefix, &members, rules, report)
         && procs::members(prefix).is_empty()
     {
         return Ok(Some(Level::Close));
@@ -533,7 +717,7 @@ pub fn stop(
     let members = procs::members(prefix);
     let server_runs = members.iter().any(is_wineserver);
     if let (Some(wine), true) = (wine, server_runs) {
-        starting(Level::EndSession, members.len());
+        report(Report::Trying(Level::EndSession, members.len()));
         let mut command = childenv::wine_command(wine, prefix, "");
         command
             .args(["wineboot", "--end-session"])
@@ -563,7 +747,7 @@ pub fn stop(
         .cloned()
         .collect();
     if !servers.is_empty() {
-        starting(Level::Wineserver, members.len());
+        report(Report::Trying(Level::Wineserver, members.len()));
         // A wine server writes the registry out and ends on SIGTERM, whichever Runtime started
         // it. The programs it served do not always end with it: one that waits inside its own
         // process, as Wine 11's do, does not notice that its server has gone. With the registry
@@ -579,7 +763,7 @@ pub fn stop(
             }
         }
     }
-    starting(Level::Force, procs::members(prefix).len());
+    report(Report::Trying(Level::Force, procs::members(prefix).len()));
     // Again for whatever starts meanwhile, until nothing is left or the time is up.
     let deadline = Instant::now() + FORCE_TIME;
     loop {
@@ -615,6 +799,7 @@ mod tests {
             pid,
             override_redirect,
             transient: false,
+            owner: None,
             mapped,
             x: 0,
             y: 0,
@@ -701,56 +886,234 @@ mod tests {
         assert_eq!(looked.into_inner(), [3, 10]);
     }
 
-    /// The close waits for the programs it asked, and for no other, and no longer than its time.
-    #[test]
-    fn only_the_programs_asked_are_waited_for_and_no_longer_than_the_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let wine = crate::procs::wine_named_sleep(dir.path());
-        let prefix = dir.path().join("prefix");
-        let spawn = || {
-            let mut command = std::process::Command::new(&wine);
-            command.arg("30").env("WINEPREFIX", &prefix);
-            // The copy was just written, while other tests' threads start programs.
-            crate::control::spawn_written(&mut command).unwrap()
-        };
-        let mut asked = spawn();
-        let mut other = spawn();
-        let (asked_pid, other_pid) = (asked.id(), other.id());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while crate::procs::members(&prefix).len() < 2 {
-            assert!(Instant::now() < deadline, "the two did not show as members");
-            std::thread::sleep(Duration::from_millis(20));
+    /// A display and a Session as a test scripts them: the windows each look sees, by the time
+    /// since the close request, and what the close level does.
+    struct Scripted {
+        start: Instant,
+        /// From each time on, the windows a look sees, the latest first that has begun.
+        scenes: Vec<(Duration, Vec<Window>)>,
+        /// The window that has the focus, from each time on, and from activation.
+        focus: std::cell::RefCell<Option<u32>>,
+        /// Whether an activated window gets the focus.
+        activation_focuses: bool,
+        /// From when the programs have ended, if they do.
+        ends_at: Option<Duration>,
+        activated: std::cell::RefCell<Vec<u32>>,
+        pressed: std::cell::RefCell<Vec<(u32, Duration)>>,
+    }
+
+    impl Scripted {
+        fn new(scenes: Vec<(Duration, Vec<Window>)>) -> Self {
+            Self {
+                start: Instant::now(),
+                scenes,
+                focus: std::cell::RefCell::new(None),
+                activation_focuses: true,
+                ends_at: None,
+                activated: std::cell::RefCell::new(Vec::new()),
+                pressed: std::cell::RefCell::new(Vec::new()),
+            }
         }
-        // The program asked ends by itself a moment later: the wait ends with it.
-        let ends = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            let _ = asked.kill();
-            let _ = asked.wait();
-        });
-        let start = Instant::now();
-        let ended = super::ended_by_themselves(
-            &prefix,
-            &HashSet::from([asked_pid]),
-            Duration::from_secs(20),
+    }
+
+    impl super::Closing for Scripted {
+        fn windows(&self) -> Vec<Window> {
+            let now = self.start.elapsed();
+            self.scenes
+                .iter()
+                .rev()
+                .find(|(from, _)| *from <= now)
+                .map(|(_, windows)| windows.clone())
+                .unwrap_or_default()
+        }
+
+        fn iconic(&self, _window: u32) -> bool {
+            false
+        }
+
+        fn focused(&self, window: u32) -> bool {
+            *self.focus.borrow() == Some(window)
+        }
+
+        fn activate(&self, window: u32) {
+            self.activated.borrow_mut().push(window);
+            if self.activation_focuses {
+                *self.focus.borrow_mut() = Some(window);
+            }
+        }
+
+        fn press_return(&self, window: u32) -> bool {
+            if !self.focused(window) {
+                return false;
+            }
+            self.pressed
+                .borrow_mut()
+                .push((window, self.start.elapsed()));
+            true
+        }
+
+        fn running(&self, _pids: &HashSet<u32>) -> bool {
+            self.ends_at.is_none_or(|at| self.start.elapsed() < at)
+        }
+    }
+
+    /// Short times, so that each case takes well under a second.
+    const QUICK: super::Times = super::Times {
+        limit: Duration::from_millis(900),
+        confirm: Duration::from_millis(300),
+        grace: Duration::from_millis(200),
+        look: Duration::from_millis(10),
+    };
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// The call window, 1, of LineCall, 11, and a confirmation, 2, of the same process that
+    /// belongs to it.
+    fn call_and_confirmation() -> (Window, Window) {
+        let call = window(1, 11, true, false);
+        let mut dialog = window(2, 11, true, false);
+        dialog.transient = true;
+        dialog.owner = Some(1);
+        (dialog.width, dialog.height) = (280, 128);
+        (call, dialog)
+    }
+
+    /// LineCall's way: asked to close, its call window stays and a confirmation shows; Return in
+    /// it, which has the focus, ends the call, and both windows go. The level then waits its grace,
+    /// and no longer: the program runs on.
+    #[test]
+    fn a_confirmation_that_has_the_focus_is_confirmed_and_the_grace_follows_the_windows() {
+        let (call, dialog) = call_and_confirmation();
+        // The windows go once Return was pressed: the script does not follow the press, so it
+        // lets them go a moment after the confirmation came.
+        let screen = Scripted::new(vec![
+            (ms(0), vec![call]),
+            (ms(50), vec![call, dialog]),
+            (ms(150), vec![]),
+        ]);
+        *screen.focus.borrow_mut() = Some(dialog.id);
+        let before = HashSet::from([call.id]);
+        let started = Instant::now();
+        let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
+        let took = started.elapsed();
+        assert_eq!(
+            closed,
+            super::Closed {
+                confirmed: 1,
+                left: 0
+            }
         );
-        let took = start.elapsed();
-        ends.join().unwrap();
-        // One that goes on is waited for until the time is up, and is left running.
-        let start = Instant::now();
-        let gone = super::ended_by_themselves(
-            &prefix,
-            &HashSet::from([other_pid]),
-            Duration::from_millis(500),
+        let pressed = screen.pressed.borrow();
+        assert_eq!(pressed.len(), 1, "{pressed:?}");
+        assert_eq!(pressed[0].0, dialog.id);
+        assert!(screen.activated.borrow().is_empty(), "it had the focus");
+        // Gone at 150 ms, then the grace of 200: not the level's whole time.
+        assert!(took >= ms(350) && took < QUICK.limit, "{took:?}");
+    }
+
+    /// A confirmation without the focus is activated first, and Return pressed only once it has
+    /// the focus; one that never gets it is never pressed, and the level ends at its time with the
+    /// call window left.
+    #[test]
+    fn a_confirmation_gets_return_only_once_it_has_the_focus() {
+        let (call, dialog) = call_and_confirmation();
+        let scenes = vec![(ms(0), vec![call]), (ms(50), vec![call, dialog])];
+        let before = HashSet::from([call.id]);
+        let screen = Scripted::new(scenes.clone());
+        let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert_eq!(*screen.activated.borrow(), [dialog.id]);
+        assert_eq!(screen.pressed.borrow().len(), 1);
+        assert_eq!(closed.confirmed, 1);
+        let screen = Scripted {
+            activation_focuses: false,
+            ..Scripted::new(scenes)
+        };
+        let started = Instant::now();
+        let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert!(started.elapsed() >= QUICK.limit);
+        assert_eq!(*screen.activated.borrow(), [dialog.id], "asked once");
+        assert!(screen.pressed.borrow().is_empty());
+        assert_eq!(
+            closed,
+            super::Closed {
+                confirmed: 0,
+                left: 1
+            }
         );
-        let waited = start.elapsed();
-        let left = crate::procs::members(&prefix);
-        let _ = other.kill();
-        let _ = other.wait();
-        assert!(ended);
-        assert!(took < Duration::from_secs(10), "{took:?}");
-        assert!(!gone);
-        assert!(waited >= Duration::from_millis(500), "{waited:?}");
-        assert!(left.iter().any(|p| p.pid == other_pid), "{left:?}");
+    }
+
+    /// Only a window the program made since it was asked, that belongs to a window asked, of the
+    /// same process, is taken for its confirmation; none at all when the profile says the program
+    /// asks for none, and none that comes after the time to look for one.
+    #[test]
+    fn only_a_new_window_of_the_program_that_belongs_to_a_window_asked_is_confirmed() {
+        let (call, dialog) = call_and_confirmation();
+        let mut other_owner = dialog;
+        (other_owner.id, other_owner.owner) = (3, Some(4));
+        let mut other_process = dialog;
+        (other_process.id, other_process.pid) = (5, 12);
+        let mut unowned = dialog;
+        (unowned.id, unowned.owner, unowned.transient) = (6, None, false);
+        let mut bypassing = dialog;
+        (bypassing.id, bypassing.override_redirect) = (7, true);
+        let mut helper = dialog;
+        (helper.id, helper.width, helper.height) = (8, 1, 1);
+        let not_confirmations = [other_owner, other_process, unowned, bypassing, helper];
+        let mut scene = vec![call];
+        scene.extend(not_confirmations);
+        let before = HashSet::from([call.id]);
+        let screen = Scripted::new(vec![(ms(0), scene.clone())]);
+        *screen.focus.borrow_mut() = Some(other_owner.id);
+        super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert!(screen.pressed.borrow().is_empty());
+        assert!(screen.activated.borrow().is_empty());
+        // One that was there before the request is none either.
+        let screen = Scripted::new(vec![(ms(0), vec![call, dialog])]);
+        *screen.focus.borrow_mut() = Some(dialog.id);
+        let before_too = HashSet::from([call.id, dialog.id]);
+        super::await_closing(&screen, &[call], &before_too, true, QUICK);
+        assert!(screen.pressed.borrow().is_empty());
+        // A program the profile says confirms nothing.
+        let screen = Scripted::new(vec![(ms(0), vec![call, dialog])]);
+        *screen.focus.borrow_mut() = Some(dialog.id);
+        super::await_closing(&screen, &[call], &before, false, QUICK);
+        assert!(screen.pressed.borrow().is_empty());
+        // One that comes after the time to look for one.
+        let screen = Scripted::new(vec![(ms(0), vec![call]), (ms(500), vec![call, dialog])]);
+        *screen.focus.borrow_mut() = Some(dialog.id);
+        super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert!(screen.pressed.borrow().is_empty());
+    }
+
+    /// Windows that go without a confirmation end the wait after the grace; a program that has
+    /// ended ends it at once, as nothing of it is left to finish; windows hidden count as gone.
+    #[test]
+    fn the_wait_ends_a_grace_after_the_windows_go_or_at_once_when_the_program_ended() {
+        let call = window(1, 11, true, false);
+        let mut hidden = call;
+        hidden.mapped = false;
+        let before = HashSet::from([call.id]);
+        let screen = Scripted::new(vec![(ms(0), vec![call]), (ms(100), vec![hidden])]);
+        let started = Instant::now();
+        let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
+        let took = started.elapsed();
+        assert_eq!(closed.left, 0);
+        assert!(took >= ms(300) && took < QUICK.limit, "{took:?}");
+        let screen = Scripted {
+            ends_at: Some(ms(100)),
+            ..Scripted::new(vec![(ms(0), vec![call]), (ms(100), vec![])])
+        };
+        let started = Instant::now();
+        super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert!(started.elapsed() < ms(250), "{:?}", started.elapsed());
+        // Windows that do not go are waited for until the level's time is up.
+        let screen = Scripted::new(vec![(ms(0), vec![call])]);
+        let started = Instant::now();
+        let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
+        assert!(started.elapsed() >= QUICK.limit);
+        assert_eq!(closed.left, 1);
     }
 
     #[test]

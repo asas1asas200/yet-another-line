@@ -1,29 +1,35 @@
 //! `stand-in-call.exe`: the Stand-in's call program (ticket 61), the main program under another
 //! name, as the installer puts it. It is a program of its own, as LINE's call plug-in,
-//! `LineCall.exe`, is, and shows one window as large as LineCall's call window, managed and owned by
-//! no window, as that window is under Wine. It writes to the call file what becomes of its call, a
-//! word a line: `open` once it has shown its window; `close` when the window is asked to close
-//! (`WM_CLOSE`), as its close button or the window manager's asks, after which it hides the window
-//! and, two seconds later, as a call plug-in that has told the other side that the call has ended,
-//! writes `ended` and ends; and `end-session` when the end of a Windows session reaches it, after
-//! which it ends at once. Started with `--stay`, it hides its window when asked to close and goes
-//! on running, as a call plug-in that runs from its application's start would, until something
-//! else ends it.
+//! `LineCall.exe`, is, and shows one window as large as LineCall's call window, managed and owned
+//! by no window, as that window is under Wine. Asked to close it (`WM_CLOSE`), as its close button
+//! or the window manager's asks, it does what LineCall does: it asks first, in a confirmation that
+//! belongs to the call window, whose default button, OK, ends the call. Confirmed, it hides the
+//! call window, and the call has ended a second later, the time a hang-up takes to leave for the
+//! other side; the program runs on, as LineCall runs from LINE's start to its end. Started with
+//! `--stay`, it asks nothing and the call goes on, as a program that does not take a close request
+//! for an end of the call.
+//!
+//! It writes to the call file what becomes of its call, a word a line, each with the time it
+//! happened, in milliseconds since 1970: `open` once it has shown the window; `close` when the
+//! window is asked to close; `confirmed` or `cancelled` with the confirmation's answer; `ended` as
+//! the call has ended; and `end-session` when the end of a Windows session reaches it, after which
+//! it ends at once.
 
 use std::io::Write as _;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use stand_in_common::{call_file, data_dir, wide};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, IDC_ARROW,
-    KillTimer, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW,
-    SetProcessDPIAware, SetTimer, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
-    WM_ENDSESSION, WM_NCCALCSIZE, WM_QUERYENDSESSION, WM_TIMER, WNDCLASSEXW, WS_EX_APPWINDOW,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDC_ARROW, IDOK, KillTimer,
+    LoadCursorW, MB_DEFBUTTON1, MB_ICONQUESTION, MB_OKCANCEL, MSG, MessageBoxW, PostQuitMessage,
+    RegisterClassExW, SW_HIDE, SW_SHOW, SetProcessDPIAware, SetTimer, ShowWindow, TranslateMessage,
+    WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_NCCALCSIZE, WM_QUERYENDSESSION, WM_TIMER, WNDCLASSEXW,
+    WS_EX_APPWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 const CLASS: &str = "YaLineStandInCallProgram";
@@ -31,27 +37,30 @@ const CLASS: &str = "YaLineStandInCallProgram";
 const SIZE: (i32, i32) = (318, 575);
 /// Where it opens, inside the Bench's screen.
 const PLACE: (i32, i32) = (40, 40);
-/// The timer that ends the call a moment after its window was asked to close.
+/// The timer that ends the call a moment after it was confirmed.
 const TIMER_HANG_UP: usize = 1;
-/// How long telling the other side that the call has ended takes, in milliseconds: long enough that
-/// an end of session that came at once would reach it first.
-const HANG_UP_TIME: u32 = 2000;
+/// How long the call takes to end once confirmed, its window gone, in milliseconds: the time a
+/// hang-up takes to leave, within the moment a stop gives it.
+const HANG_UP_TIME: u32 = 1000;
 
-/// Whether it goes on running once its window was asked to close (`--stay`).
+/// Whether the call goes on when its window is asked to close (`--stay`).
 static STAY: AtomicBool = AtomicBool::new(false);
 
-/// Adds `word` to the call file, on a line of its own.
+/// Adds `word` to the call file, with the time now, on a line of its own.
 fn note(word: &str) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(call_file());
     if let Ok(mut file) = file {
-        let _ = writeln!(file, "{word}");
+        let _ = writeln!(file, "{word} {now}");
     }
 }
 
-/// Runs the call program until its call has ended, or until something else ends it with `stay`.
+/// Runs the call program until the end of the Windows session, or until something else ends it.
 pub fn run(stay: bool) -> ! {
     STAY.store(stay, Ordering::SeqCst);
     let _ = std::fs::create_dir_all(data_dir());
@@ -106,6 +115,32 @@ pub fn run(stay: bool) -> ! {
     std::process::exit(0)
 }
 
+/// Asks whether to end the call, as LineCall does: a message box that belongs to the call window,
+/// its default button OK. Confirmed, the call window goes, and the call ends a moment later.
+///
+/// # Safety
+///
+/// `window` is the call window, of this thread.
+unsafe fn confirm_end(window: HWND) {
+    // SAFETY: the strings are terminated UTF-16 that outlive the call; the window is this
+    // thread's, as the caller promises.
+    unsafe {
+        let answer = MessageBoxW(
+            window,
+            wide("End this call?").as_ptr(),
+            wide("Stand-in: call program").as_ptr(),
+            MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1,
+        );
+        if answer == IDOK {
+            note("confirmed");
+            ShowWindow(window, SW_HIDE);
+            SetTimer(window, TIMER_HANG_UP, HANG_UP_TIME, None);
+        } else {
+            note("cancelled");
+        }
+    }
+}
+
 unsafe extern "system" fn call_proc(
     window: HWND,
     message: u32,
@@ -117,20 +152,17 @@ unsafe extern "system" fn call_proc(
         match message {
             // The whole window is its client area: no frame shows.
             WM_NCCALCSIZE if wparam != 0 => 0,
-            // Asked to close, as its close button asks: the call ends, and the other side is told
-            // before the program ends.
+            // Asked to close, as its close button asks: the call ends once that is confirmed.
             WM_CLOSE => {
                 note("close");
-                ShowWindow(window, SW_HIDE);
                 if !STAY.load(Ordering::SeqCst) {
-                    SetTimer(window, TIMER_HANG_UP, HANG_UP_TIME, None);
+                    confirm_end(window);
                 }
                 0
             }
             WM_TIMER if wparam == TIMER_HANG_UP => {
                 KillTimer(window, TIMER_HANG_UP);
                 note("ended");
-                DestroyWindow(window);
                 0
             }
             WM_QUERYENDSESSION => 1,

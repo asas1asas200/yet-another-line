@@ -63,12 +63,18 @@ key_prefix = "executed_plugin_version_"
 images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe", "LineMediaPlayer.exe"]
 
 # What a stop does first (ticket 61): it asks LineCall.exe's windows to close, as their close
-# buttons would, and gives LineCall a moment to end by itself, before it ends anything. confirmed
-# 2026-12-18 (LINE 26.7.0.4043, a voice call with another account): a stop that ended every process
-# of the Prefix, LineCall's among them, left the other side's call connected until it was hung up
-# there. unconfirmed: that LineCall hangs up when its call window is asked to close.
+# buttons would, presses Return in the confirmation LineCall asks for, and gives the call a moment
+# to end, before it ends anything. confirmed 2026-12-18 (LINE 26.7.0.4043, a voice call with another
+# account): a stop that ended every process of the Prefix, LineCall's among them, left the other
+# side's call connected until it was hung up there. confirmed 2026-12-19 (the same, in a sway
+# Bench): asked to close, LineCall's call window (managed, 318 by 575) stays, and LineCall maps a
+# confirmation, "End this call?": managed, a dialog, 280 by 128, focused, transient for the call
+# window, of the same process, its default button End call. Return in it ended the call on both
+# sides within about a second, both call windows gone. LineCall itself runs on until LINE ends, so a
+# stop waits for the windows to go, not for LineCall to end.
 [stop]
 close_first = ["LineCall.exe"]
+confirm = true
 
 # confirmed 2026-12-18 (LINE 26.7.0.4043, ticket 52): the media plug-in's sound library, OpenAL
 # Soft, needs a function of msvcp140_2 that Wine 11.21 leaves out, and the plug-in ended at every

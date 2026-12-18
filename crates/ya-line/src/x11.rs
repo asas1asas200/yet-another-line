@@ -37,6 +37,8 @@ pub struct Window {
     pub override_redirect: bool,
     /// Whether it has `WM_TRANSIENT_FOR`: it belongs to another window.
     pub transient: bool,
+    /// The window it belongs to, as `WM_TRANSIENT_FOR` names it.
+    pub owner: Option<u32>,
     /// Whether it is mapped: the application shows it. A window manager may still keep it out of
     /// sight, as i3 does with the windows of a workspace that is not shown.
     pub mapped: bool,
@@ -413,6 +415,130 @@ impl Display {
             == Some(ICONIC)
     }
 
+    /// Whether the keyboard's input focus is in the client window `window`: on it, or on a window
+    /// inside it. Not when the focus is on no window or follows the pointer.
+    pub fn focused(&self, window: u32) -> bool {
+        let focus = self
+            .conn
+            .get_input_focus()
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| reply.focus);
+        focus.is_some_and(|focus| self.within(focus, window))
+    }
+
+    /// Whether `inner` is `outer` or lies inside it, following the parents up to the root.
+    fn within(&self, mut inner: u32, outer: u32) -> bool {
+        // The focus's None and PointerRoot name no window.
+        const NO_WINDOW: [u32; 2] = [0, 1];
+        for _ in 0..=DEPTH * 2 {
+            if inner == outer {
+                return true;
+            }
+            if NO_WINDOW.contains(&inner) || inner == self.root {
+                return false;
+            }
+            match self
+                .conn
+                .query_tree(inner)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+            {
+                Some(tree) => inner = tree.parent,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Asks the window manager to activate `window`, which gives it the focus, as a pager asks for
+    /// its user (EWMH's `_NET_ACTIVE_WINDOW`, the source a pager): the focus is the window
+    /// manager's to give.
+    pub fn activate(&self, window: u32) -> Result<(), String> {
+        const PAGER: u32 = 2;
+        let atom = self
+            .conn
+            .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?
+            .atom;
+        // A real time, which some window managers want of a request to activate a window.
+        let time = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
+        let event = ClientMessageEvent::new(32, window, atom, [PAGER, time, 0, 0, 0]);
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
+            .map_err(failed)?
+            .check()
+            .map_err(failed)
+    }
+
+    /// Presses and releases Return as the keyboard does (XTest), while the input focus is in
+    /// `window`, and only then; says whether it did. A program takes such a key as the user's, as
+    /// it may not take one sent to its window (`SendEvent`), and the key goes where the focus is:
+    /// so the X server is held (`GrabServer`) from the look at the focus to the key's release, and
+    /// no other client, the window manager or one the user types into, can move the focus in
+    /// between and receive a Return not meant for it. Fails without the XTest extension or a key
+    /// for Return.
+    pub fn press_return(&self, window: u32) -> Result<bool, String> {
+        /// The key symbol Return (`XK_Return`).
+        const RETURN: u32 = 0xff0d;
+        let key = self.keycode_of(RETURN)?;
+        self.conn.grab_server().map_err(failed)?;
+        let pressed = self.press_if_focused(window, key);
+        let ungrabbed = self.conn.ungrab_server().map_err(failed);
+        let _ = self.conn.flush();
+        ungrabbed?;
+        pressed
+    }
+
+    /// Presses and releases `key` (XTest) when the input focus is in `window`, while the server is
+    /// held ([`Self::press_return`]).
+    fn press_if_focused(&self, window: u32, key: u8) -> Result<bool, String> {
+        use x11rb::protocol::xproto::{KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
+        use x11rb::protocol::xtest::ConnectionExt as _;
+        if !self.focused(window) {
+            return Ok(false);
+        }
+        for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+            self.conn
+                .xtest_fake_input(kind, key, x11rb::CURRENT_TIME, self.root, 0, 0, 0)
+                .map_err(failed)?;
+        }
+        // A question answered after both: the server has made the key's events, which go where
+        // the focus is, before it is let go.
+        self.conn
+            .get_input_focus()
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        Ok(true)
+    }
+
+    /// The key that gives `keysym` unshifted, by the keyboard's mapping.
+    fn keycode_of(&self, keysym: u32) -> Result<u8, String> {
+        let setup = self.conn.setup();
+        let (first, last) = (setup.min_keycode, setup.max_keycode);
+        let mapping = self
+            .conn
+            .get_keyboard_mapping(first, last - first + 1)
+            .map_err(failed)?
+            .reply()
+            .map_err(failed)?;
+        let per_key = usize::from(mapping.keysyms_per_keycode).max(1);
+        mapping
+            .keysyms
+            .chunks(per_key)
+            .position(|symbols| symbols.first() == Some(&keysym))
+            .and_then(|index| u8::try_from(usize::from(first) + index).ok())
+            .ok_or_else(|| failed("no key gives Return"))
+    }
+
     /// Asks the window manager to mark `window` as one that wants the user: EWMH's
     /// `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client other than the window's (a pager) may
     /// ask for, and which i3 takes for urgency.
@@ -637,6 +763,7 @@ impl Display {
                 pid,
                 override_redirect: attributes.override_redirect,
                 transient: transient[i].is_some_and(|w| w != 0),
+                owner: transient[i].filter(|w| *w != 0),
                 mapped: attributes.map_state != MapState::UNMAPPED,
                 x: i32::from(place.dst_x),
                 y: i32::from(place.dst_y),

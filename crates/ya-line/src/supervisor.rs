@@ -148,6 +148,26 @@ pub fn stop_record(name: &str, level: &str, state: &str) -> Record {
         .field("state", state)
 }
 
+/// The `stop` record of what a stop told as it went: a level that begins (`state=trying`), with
+/// how many processes the Session had then; or what came of the close level's requests
+/// (`state=asked`): how many windows it asked to close, how many confirmations it pressed Return
+/// in, and how many of the windows asked still showed as it went on.
+pub fn report_record(name: &str, report: session::Report) -> Record {
+    match report {
+        session::Report::Trying(level, processes) => {
+            stop_record(name, level.name(), "trying").field("processes", processes.to_string())
+        }
+        session::Report::Asked {
+            windows,
+            confirmed,
+            left,
+        } => stop_record(name, Level::Close.name(), "asked")
+            .field("windows", windows.to_string())
+            .field("confirmed", confirmed.to_string())
+            .field("left", left.to_string()),
+    }
+}
+
 /// A request from a client, with the way back to it, or from the Tray bridge.
 enum Request {
     Subscribe(Sender<Record>),
@@ -810,8 +830,8 @@ struct Version {
 
 /// What the thread that runs a stop reports.
 enum StopEvent {
-    /// A level begins, with how many processes the Session has then.
-    Begun(Level, usize),
+    /// A level begins, or what came of the close level's requests.
+    Told(session::Report),
     /// The stop is over.
     Done(Result<Option<Level>, Failure>),
 }
@@ -821,7 +841,7 @@ struct Stopping {
     events: Receiver<StopEvent>,
     /// The clients that asked for it.
     requesters: Vec<Sender<Record>>,
-    /// The levels begun so far, for a client that asks while it runs.
+    /// The records of the levels begun so far, for a client that asks while it runs.
     begun: Vec<Record>,
     /// When a start that saw no main window in time began it: why, and the starts to answer.
     no_window: Option<(String, Vec<Sender<Record>>)>,
@@ -2151,10 +2171,9 @@ impl Supervisor {
         let prefix = self.environment.prefix();
         let rules = self.profile.stop.clone();
         std::thread::spawn(move || {
-            let result =
-                session::stop(wine.as_deref(), &prefix, &rules, &mut |level, processes| {
-                    let _ = events.send(StopEvent::Begun(level, processes));
-                });
+            let result = session::stop(wine.as_deref(), &prefix, &rules, &mut |report| {
+                let _ = events.send(StopEvent::Told(report));
+            });
             let _ = events.send(StopEvent::Done(result));
         });
         self.stopping = Some(Stopping {
@@ -2173,9 +2192,8 @@ impl Supervisor {
         let mut result = None;
         loop {
             match stopping.events.try_recv() {
-                Ok(StopEvent::Begun(level, processes)) => {
-                    let record = stop_record(&self.name, level.name(), "trying")
-                        .field("processes", processes.to_string());
+                Ok(StopEvent::Told(report)) => {
+                    let record = report_record(&self.name, report);
                     self.log.write(&record);
                     for requester in &stopping.requesters {
                         let _ = requester.send(record.clone());
