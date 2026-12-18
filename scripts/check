@@ -113,7 +113,7 @@ LANES=${YAL_CHECK_LANES:-$(( (HALF + THREADS - 1) / THREADS ))}
 declare -A WEIGHT=(
     [reset]=684 [provision]=451 [session]=218 [notifications]=212 [scale]=181 [runtime_update]=165
     [compositor]=137 [input]=133 [compatibility]=124 [tray]=115 [fonts]=104 [shadows]=103
-    [report]=89 [folders]=81 [doctor]=65 [handoff]=64 [tray_bridge]=64 [tray_double_click]=50
+    [report]=89 [open_folder]=90 [folders]=81 [doctor]=65 [handoff]=64 [tray_bridge]=64 [tray_double_click]=50
     [runtime_pinned]=38 [runtime]=32 [minimized]=30 [stand_in]=6 [cli]=3 [notice]=1 [appimage]=1
     [about]=1 [paths]=1 [records_vectors]=1 [launcher_words]=1 [line]=1 [static_binary]=1
     [doctor_containers]=1
