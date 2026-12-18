@@ -130,7 +130,9 @@ downloads at a start. On a Host with Chinese, Japanese and Korean fonts and an e
 colour, nothing is downloaded; on one with none, about 21.5 MB. The Launcher window's installation
 guide says what it will download, with sizes and licences, and offers the setting's switch
 (`docs/launcher.md`); `yal config set fonts.download false` keeps the command line from
-downloading.
+downloading. A download that fails stops the installation at that step with
+`fonts/download-failed`, as one of the Runtime does: Try again, or `yal provision` again, goes on
+from it, and with the setting off the installation goes on without the font.
 
 Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from
 6.8, may not read Wine's replacements and then looks for fonts by its own fallback, which yal's
