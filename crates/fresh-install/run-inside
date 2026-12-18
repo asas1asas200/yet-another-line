@@ -405,6 +405,10 @@ if [ "$route" = no ]; then
     mv "$YA_LINE_BENCH_DIR/kept.AppImage" "$app" || fail "the AppImage could not be put back"
 fi
 
+if [ "$keep" = yes ]; then
+    # The status as the run is handed over, for whoever attaches: the windows by class among it.
+    run kept status || fail "the status could not be read: $(why kept)"
+fi
 kept running
 
 # The Launcher window, opened as a person opens it, and closed through the compositor: it comes
