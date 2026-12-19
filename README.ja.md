@@ -299,4 +299,4 @@ ya-line のビルド、チェックの実行、開発への参加のしかたは
 
 ## ライセンス
 
-MIT です。[LICENSE](LICENSE) を参照してください。ya-line による Wine への変更（[packaging/runtime/patches/](packaging/runtime/patches/)）は Wine のライセンス、LGPL 2.1 以降に従います。AppImage に含まれるほかのコンポーネントにはそれぞれのライセンスがあり、ya-line の「情報」の設定に一覧があります。そのうち LGPL などソースコードの提供を求めるライセンスのものは、各リリースで AppImage と並べて `ya-line-sources.tar` としてソースコードを提供します。
+MIT です。[LICENSE](LICENSE) を参照してください。ya-line による Wine への変更（[packaging/runtime/patches/](packaging/runtime/patches/)）は Wine のライセンス、LGPL 2.1 以降に従います。AppImage に含まれるほかのコンポーネントにはそれぞれのライセンスがあり、ya-line の「情報」の設定に一覧があります。各リリースでは、それらすべてのソースコードを AppImage と並べて `ya-line-sources.tar` として提供します。

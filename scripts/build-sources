@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
-"""Gathers the source of every component under a copyleft licence that a release's AppImages
-carry, into one archive the release page offers beside them (docs/appimage.md, "The source of what
-it carries"; scripts/publish-release).
+"""Gathers the source of every component a release's AppImages carry, into one archive the
+release page offers beside them (docs/appimage.md, "The source of what it carries";
+scripts/publish-release).
 
     scripts/build-sources OUT.tar APPIMAGE...
 
 Each AppImage lists what it carries, each component with its version and licence
-(usr/share/ya-line/components.tsv). Of those, the ones under a licence that asks for its source to
-go with the binaries, the GPL, the LGPL, the MPL and their kind, are gathered:
+(usr/share/ya-line/components.tsv). The source of each is gathered, whatever its licence, so that
+nothing depends on how the list names a licence:
 
 - each Ubuntu package (group `library`): its source package at the exact version the image lists,
   from Launchpad, which keeps every version Ubuntu published, into `ubuntu/`;
 - Wine (group `runtime`): its release from WineHQ, ya-line's patches of it, as this checkout's last
   commit has them, and the release of the build the full variant carries, into `wine/`;
-- the AppImage runtime (group `image`), MIT itself, but with libfuse linked in, which is under the
-  LGPL: its source at its release, and the libfuse release its build builds in, into
-  `appimage-runtime/`;
-- crates and npm packages (groups `ya-line`, `window`, `frontend`): as their registries keep them,
-  into `crates/` and `npm/`.
+- the AppImage runtime and the GTK plugin's hook (group `image`): the runtime's source at its
+  release, with the releases of libfuse and squashfuse its build builds in, and the plugin's source
+  at the commit `container/Dockerfile` pins, into `image/`;
+- the crates (groups `ya-line` and `window`), as crates.io keeps them, into `crates/`, and Rust's
+  standard library, as Rust publishes its source for that version, into `rust/`;
+- the npm packages (group `frontend`), as the npm registry keeps them, into `npm/`.
 
-README.md at the archive's top lists each component as the images list it, its licence and the
-files of its source. ya-line's own source, the scripts that build its overlays of Wine included, is
-the release's source code archive, which GitHub makes of its tag. Needs the network; what it
-downloads, and what Launchpad answered, is kept in target/sources-cache for the next run.
+Two pieces have no source here, both under licences that ask for none: musl, which the static
+`ya-line` links as Rust's musl target ships it, built by Rust with patches of its own; and the
+musl, zstd and zlib the AppImage runtime takes from Alpine Linux as its build runs. README.md at
+the archive's top lists each component as the images list it, its licence and the files of its
+source, and names those two. ya-line's own source, the scripts that build its overlays of Wine
+included, is the release's source code archive, which GitHub makes of its tag. Needs the network;
+what it downloads, and what Launchpad answered, is kept in target/sources-cache for the next run.
 """
 
 import hashlib
@@ -42,12 +46,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CACHE = ROOT / "target" / "appimage-cache"
 KEPT = ROOT / "target" / "sources-cache"
 LAUNCHPAD = "https://api.launchpad.net/1.0/ubuntu/+archive/primary"
-# The licences whose terms ask for the source to go with the binaries.
-COPYLEFT = re.compile(r"(?<![A-Za-z])(A?GPL|LGPL|MPL|EUPL|CDDL|EPL)(?![A-Za-z])")
 AGENT = {"User-Agent": "ya-line-build-sources"}
-# Components under a licence of their own that is not copyleft, with a copyleft library linked in,
-# which their licence field names only by the library's name.
-LINKED_IN = {("image", "AppImage runtime"): ("libfuse", "LGPL-2.1")}
+# What the images carry with no source here, and why: under licences that ask for none.
+NOT_HERE = [
+    ("musl, which the static `ya-line` links", "MIT", "as Rust's x86_64-unknown-linux-musl target "
+     "ships it, which Rust builds from musl's release with patches of its own, in Rust's source at "
+     "the version the list names"),
+    ("musl, zstd and zlib, in the AppImage runtime", "MIT, BSD-3-Clause, Zlib",
+     "Alpine Linux's packages, as the runtime's build took them"),
+]
 
 
 def fail(message):
@@ -58,7 +65,8 @@ def fetch(url, tries=4):
     """The body at `url`, retried a few times as a busy server may need."""
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120) as r:
+            request = urllib.request.Request(url, headers=AGENT)
+            with urllib.request.urlopen(request, timeout=120) as r:
                 return r.read()
         except Exception as e:  # noqa: BLE001 - every failure is retried, then reported
             if attempt == tries - 1:
@@ -82,6 +90,24 @@ def download(url, into, sha256=None, name=None):
     into.mkdir(parents=True, exist_ok=True)
     shutil.copy(kept, into / name)
     return name
+
+
+def own_crates():
+    """The names of the workspace's own packages, whose source is ya-line's own, as this checkout's
+    last commit has them."""
+    def show(path):
+        return subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{path}"], check=True,
+                              capture_output=True, text=True).stdout
+    members = re.search(r"^members = \[(.*?)\]", show("Cargo.toml"), re.M | re.S)
+    if not members:
+        fail("Cargo.toml names no workspace members")
+    names = set()
+    for member in re.findall(r'"([^"]+)"', members.group(1)):
+        name = re.search(r'^name = "([^"]+)"', show(f"{member}/Cargo.toml"), re.M)
+        if not name:
+            fail(f"{member}/Cargo.toml names no package")
+        names.add(name.group(1))
+    return names
 
 
 def components(images):
@@ -146,7 +172,8 @@ def ubuntu_source(name, version, into, fetched):
 
 
 def wine_sources(source, into):
-    """Wine's release, ya-line's patches of it and the carried build's release, by the source field."""
+    """Wine's release, ya-line's patches of it and the carried build's release, as the list's
+    source field names them."""
     files = []
     for url in re.findall(r"https://dl\.winehq\.org/\S+?\.tar\.(?:xz|gz|bz2)", source):
         cached = next(CACHE.rglob(url.rsplit("/", 1)[-1]), None) if CACHE.exists() else None
@@ -168,29 +195,54 @@ def wine_sources(source, into):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             files.append(str(target.relative_to(into)))
-    for owner, repo, tag in re.findall(r"https://github\.com/([^/\s]+)/([^/\s]+)/releases/tag/(\S+)",
-                                       source):
+    build = r"https://github\.com/([^/\s]+)/([^/\s]+)/releases/tag/(\S+)"
+    for owner, repo, tag in re.findall(build, source):
         files.append(download(f"https://github.com/{owner}/{repo}/archive/refs/tags/{tag}.tar.gz",
                               into, name=f"{repo}-{tag}.tar.gz"))
     return files
 
 
 def appimage_runtime(version, into):
-    """The AppImage runtime's source at its release, and the libfuse release its build builds in."""
-    named = download(f"https://github.com/AppImage/type2-runtime/archive/refs/tags/{version}.tar.gz",
-                     into, name=f"type2-runtime-{version}.tar.gz")
+    """The AppImage runtime's source at its release, with the releases of libfuse and squashfuse its
+    build builds in, each checked against the checksum the build names."""
+    releases = "https://github.com/AppImage/type2-runtime/archive/refs/tags"
+    named = download(f"{releases}/{version}.tar.gz", into, name=f"type2-runtime-{version}.tar.gz")
     files = [named]
     with tarfile.open(into / named) as tar:
         member = next((m for m in tar.getmembers()
                        if m.name.endswith("scripts/common/install-dependencies.sh")), None)
         script = tar.extractfile(member).read().decode() if member else ""
-    for url in re.findall(r"https://github\.com/libfuse/libfuse/releases/download/\S+\.tar\.xz", script):
-        name = url.rsplit("/", 1)[-1]
-        sha = re.search(rf"([0-9a-f]{{64}})\s+{re.escape(name)}", script)
-        files.append(download(url, into, sha.group(1) if sha else None))
-    if len(files) < 2:
-        fail(f"the AppImage runtime {version} builds in no libfuse release this script can find")
+    builds_in = [
+        (url, url.rsplit("/", 1)[-1], None)
+        for url in re.findall(r"https://github\.com/libfuse/libfuse/releases/download/\S+\.tar\.xz",
+                              script)
+    ] + [
+        (url, url.rsplit("/", 1)[-1], f"squashfuse-{url.rsplit('/', 1)[-1]}")
+        for url in re.findall(r"https://github\.com/vasi/squashfuse/archive/[\w.]+\.tar\.gz",
+                              script)
+    ]
+    for url, fetched_as, name in builds_in:
+        sha = re.search(rf"([0-9a-f]{{64}})\s+{re.escape(fetched_as)}", script)
+        if not sha:
+            fail(f"the AppImage runtime {version} names no checksum of {fetched_as}")
+        files.append(download(url, into, sha.group(1), name=name))
+    if len(builds_in) != 2:
+        fail(f"the AppImage runtime {version} builds in {len(builds_in)} releases this script "
+             "knows, not libfuse's and squashfuse's")
     return files
+
+
+def gtk_plugin(version, into):
+    """The GTK plugin's source at the commit container/Dockerfile pins, which the list names by its
+    first digits."""
+    dockerfile = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:container/Dockerfile"],
+                                check=True, capture_output=True, text=True).stdout
+    pinned = re.search(r"^ARG GTK_PLUGIN_COMMIT=([0-9a-f]{40})$", dockerfile, re.M)
+    if not pinned or not pinned.group(1).startswith(version):
+        fail(f"container/Dockerfile pins no commit of linuxdeploy-plugin-gtk that is {version}")
+    commit = pinned.group(1)
+    return download(f"https://github.com/tauri-apps/linuxdeploy-plugin-gtk/archive/{commit}.tar.gz",
+                    into, name=f"linuxdeploy-plugin-gtk-{commit[:12]}.tar.gz")
 
 
 def main():
@@ -201,9 +253,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         top = pathlib.Path(work) / "ya-line-sources"
         fetched = {}
+        own = own_crates()
         for group, name, version, licence, source in sorted(components(images)):
-            if not COPYLEFT.search(licence) and (group, name) not in LINKED_IN:
-                continue
             if group == "library":
                 (src, src_version), files = ubuntu_source(name, version, top / "ubuntu", fetched)
                 where = [f"ubuntu/{f}" for f in files]
@@ -212,10 +263,20 @@ def main():
                 where = [f"wine/{f}" for f in wine_sources(source, top / "wine")]
                 note = source
             elif group == "image" and name == "AppImage runtime":
-                where = [f"appimage-runtime/{f}" for f in appimage_runtime(version, top / "appimage-runtime")]
-                library, terms = LINKED_IN[(group, name)]
-                note = (f"its release's source, and that of {library}, which it links in under the "
-                        f"{terms}, at the release its build builds in")
+                where = [f"image/{f}" for f in appimage_runtime(version, top / "image")]
+                note = ("its release's source, with the releases of libfuse and squashfuse its "
+                        "build builds in")
+            elif group == "image" and name == "linuxdeploy-plugin-gtk":
+                where = [f"image/{gtk_plugin(version, top / 'image')}"]
+                note = "its source at the commit container/Dockerfile pins"
+            elif group in ("ya-line", "window") and name == "Rust standard library":
+                rust = download(f"https://static.rust-lang.org/dist/rust-src-{version}.tar.xz",
+                                top / "rust")
+                where, note = [f"rust/{rust}"], "as Rust publishes its source for that version"
+            elif group in ("ya-line", "window") and name == "musl":
+                continue
+            elif group in ("ya-line", "window") and name in own:
+                where, note = [], "ya-line's own: the release's source code archive"
             elif group in ("ya-line", "window"):
                 crate = download(f"https://static.crates.io/crates/{name}/{name}-{version}.crate",
                                  top / "crates")
@@ -229,13 +290,12 @@ def main():
                 fail(f"no way to gather the source of {group} {name} {version} ({licence})")
             rows.append((group, name, version, licence, note, where))
         lines = [
-            "# The source of ya-line's copyleft components",
+            "# The source of what ya-line's AppImages carry",
             "",
-            "The source of each component under a licence that asks for its source to go with the",
-            "binaries (the GPL, the LGPL, the MPL and their kind) that this release's AppImages carry,",
-            "as each AppImage lists them in `usr/share/ya-line/components.tsv`, which `ya-line about`",
-            "and the About settings show. ya-line's own source, the scripts that build its overlays of",
-            "Wine included, is the release's source code archive.",
+            "The source of every component this release's AppImages carry, whatever its licence,",
+            "as each AppImage lists them in `usr/share/ya-line/components.tsv`, which",
+            "`ya-line about` and the About settings show. ya-line's own source, the scripts that",
+            "build its overlays of Wine included, is the release's source code archive.",
             "",
             "| Group | Component | Version | Licence | Source | Files |",
             "|---|---|---|---|---|---|",
@@ -243,6 +303,9 @@ def main():
         for group, name, version, licence, note, where in rows:
             cells = [group, name, version, licence, note, ", ".join(f"`{w}`" for w in where)]
             lines.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+        lines += ["", "## Not here", "",
+                  "Under licences that ask for no source, these have none here:", ""]
+        lines += [f"- {what} ({terms}): {how}." for what, terms, how in NOT_HERE]
         (top / "README.md").write_text("\n".join(lines) + "\n")
         out.parent.mkdir(parents=True, exist_ok=True)
         paths = sorted(p for p in top.rglob("*") if p.is_file())

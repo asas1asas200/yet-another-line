@@ -45,5 +45,5 @@ The first version, v1.
   out, which ya-line sends nowhere.
 - Repair, Reinstall and Wipe.
 - The `ya-line` command, for everything the Launcher window does.
-- Beside each release's AppImages, the source of the components they carry under a licence that
-  asks for it, the LGPL's among them: `ya-line-sources.tar`.
+- Beside each release's AppImages, the source of every component they carry, the LGPL's ones
+  among them: `ya-line-sources.tar`.

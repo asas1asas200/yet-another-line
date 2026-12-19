@@ -124,18 +124,22 @@ runs it.
 
 ### The source of what it carries
 
-The licences of some of those components, the GPL, the LGPL, the MPL and their kind, ask for their
-source to go with the binaries. Each release offers it from the same place as its AppImages, its
-release page, in one more file, `ya-line-sources.tar` (`scripts/publish-release`), which
-`scripts/build-sources OUT.tar APPIMAGE...` makes from the images' own lists: of every component
-whose licence is of that kind, each Ubuntu package's source package at the exact version the list
-names, from Launchpad, which keeps every version Ubuntu published; Wine's release from WineHQ,
-ya-line's patches of it and the release of the build the full variant carries; the AppImage
-runtime's source at its release, with the release of libfuse its build builds in, which it links in
-under the LGPL 2.1, though the runtime itself is under the MIT licence; and crates and npm packages
-as their registries keep them. `README.md` at its top lists each component, its licence and the
-files of its source. ya-line's own source, the scripts that build its overlays of Wine included, is
-the release's source code archive, which GitHub makes of its tag.
+Each release offers the source of every component the image carries from the same place as its
+AppImages, its release page, in one more file, `ya-line-sources.tar` (`scripts/publish-release`):
+the licences of some of them, the GPL, the LGPL, the MPL and their kind, ask for it, and offering
+all of it leaves nothing to how the list names a licence, which for some Ubuntu packages is only a
+pointer to their copyright file. `scripts/build-sources OUT.tar APPIMAGE...` makes it from the
+images' own lists: each Ubuntu package's source package at the exact version the list names, from
+Launchpad, which keeps every version Ubuntu published; Wine's release from WineHQ, ya-line's patches
+of it and the release of the build the full variant carries; the AppImage runtime's source at its
+release, with the releases of libfuse, which it links in under the LGPL 2.1, and squashfuse its
+build builds in, and the GTK plugin's at the commit `container/Dockerfile` pins; the crates and npm
+packages as their registries keep them, and Rust's standard library as Rust publishes its source.
+Two pieces have none there, both under licences that ask for none, and the archive names them: the
+musl the static `ya-line` links, as Rust's musl target ships it, and the musl, zstd and zlib the
+AppImage runtime took from Alpine Linux. `README.md` at its top lists each component, its licence
+and the files of its source. ya-line's own source, the scripts that build its overlays of Wine
+included, is the release's source code archive, which GitHub makes of its tag.
 
 ### The tools, pinned
 
