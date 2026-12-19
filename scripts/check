@@ -231,6 +231,14 @@ QUICK_LANES=${YA_LINE_CHECK_LANES:-$HALF}
 QUICK_THREADS=4
 # How long each test file took in a whole check (seconds, 2026-12-17, two tests at once), to start
 # the longest first; a file not listed counts as long, so that a new one is not left to the end.
+# How long a test file may take before it is ended and fails: four times its weight below, and ten
+# minutes at least, which the whole check's load stays well within, as a file that hangs does not.
+time_limit() {
+    local weight=${WEIGHT[$1]:-300}
+    local limit=$((weight * 4))
+    [ "$limit" -ge 600 ] || limit=600
+    echo "$limit"
+}
 declare -A WEIGHT=(
     [reset]=684 [provision]=451 [session]=218 [notifications]=212 [scale]=181 [runtime_update]=165
     [compositor]=137 [input]=133 [compatibility]=124 [tray]=115 [fonts]=104 [shadows]=103
@@ -407,9 +415,17 @@ ya_line_test_files() {
             fi
             status=0
             started=$SECONDS
+            # A file that outlasts its limit fails, with what it printed: a test that waits for
+            # what never comes, as one did for four hours on 2026-12-19, must not hold the check.
+            limit=$(time_limit "$name")
             cd crates/ya-line &&
-                "${program[$name]}" "${args[@]}" >"$logs/$name.log" 2>&1 ||
+                timeout --kill-after=60 "$limit" "${program[$name]}" "${args[@]}" \
+                    >"$logs/$name.log" 2>&1 ||
                 status=$?
+            if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+                printf '\ntests/%s.rs did not end within its limit of %ss, and was ended\n' \
+                    "$name" "$limit" >>"$logs/$name.log"
+            fi
             echo "$status $((SECONDS - started))" >"$logs/$name.status"
         ) &
         running=$((running + 1))

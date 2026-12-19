@@ -71,6 +71,12 @@ The quick files run half the cores' worth at a time (eight here) with four tests
 measured no shorter, as the longest single test, Doctor's display or bus that never answers (16
 seconds), sets the part's length.
 
+Every test file of ya-line's, in any mode, has a time limit: four times its weight in
+`scripts/check` (how long it took in a whole check), and ten minutes at least. A file that outlasts
+it is ended and fails, with what it printed and a last line that says so: on 2026-12-19 one sway
+Bench test waited four hours for an X server that spun with sway and answered nothing, and held the
+whole check and the release check with it (ticket 57).
+
 Measured on 2026-12-18 on a quiet machine: 120 seconds with a warm build (the browser tests 49, the
 unit tests and the other crates' tests 38, ya-line's quick test files 16, the Launcher's other parts
 13, the rest 4); after a source file of ya-line's was touched, 178 seconds by the clock, 154 of them
