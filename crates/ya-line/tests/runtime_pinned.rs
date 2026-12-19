@@ -10,12 +10,15 @@
 //! the picture with the decoder LINE asks for next: its pixels as they are, scaled and turned, and
 //! as a bitmap, from the picture's stream and from a stream of another library's; then saves it, as
 //! LINE asks after the decoder, as a JPEG and a PNG in a folder of its own through the folder, file
-//! and encoder classes, and reads both back.
+//! and encoder classes, and reads both back; and transcodes the clip, as LINE asks next, into an MP4
+//! of half its size, whose profile and duration it reads back (`tests/common/video.rs`, which
+//! `video_classes` runs on the prepared Environment, in seconds).
 //!
 //! Needs the archive in the test-asset directory (`scripts/fetch-test-assets` puts it there), and
 //! `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc` to build the program, Twemoji Mozilla among
-//! the test assets for the DirectWrite probe, and `ffmpeg` to make the video and GStreamer's libav
-//! plugin, through which Wine decodes it, for the video probe. No network is used.
+//! the test assets for the DirectWrite probe, and `ffmpeg` to make the video and GStreamer's libav,
+//! x264 and video parser plugins, through which Wine decodes and encodes it, for the video probe. No
+//! network is used.
 
 mod common;
 
@@ -142,78 +145,6 @@ fn directwrite(bench: &Bench, wine: &Path, exe: &Path, font: &Path, case: &str) 
         "the DirectWrite probe failed: {text}"
     );
     text
-}
-
-/// A video of three seconds, 360 by 640 pixels at 25 frames a second, H.264 with AAC sound in MP4,
-/// as a phone held upright records one, made with ffmpeg: red for the first half second, green until
-/// two seconds, then blue, its top quarter white throughout, with one key frame, at the start, so
-/// that a frame after it is decoded from there.
-fn make_video(dir: &Path) -> PathBuf {
-    let video = dir.join("clip.mp4");
-    let status = Command::new("ffmpeg")
-        .args(["-v", "error", "-y"])
-        .args(["-f", "lavfi", "-i", "color=c=red:s=360x640:r=25:d=0.5"])
-        .args(["-f", "lavfi", "-i", "color=c=0x00ff00:s=360x640:r=25:d=1.5"])
-        .args(["-f", "lavfi", "-i", "color=c=blue:s=360x640:r=25:d=1"])
-        .args([
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:sample_rate=48000:duration=3",
-        ])
-        .args([
-            "-filter_complex",
-            "[0:v][1:v][2:v]concat=n=3:v=1:a=0,drawbox=x=0:y=0:w=iw:h=ih/4:color=white:t=fill[v]",
-        ])
-        .args(["-map", "[v]", "-map", "3:a"])
-        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "75"])
-        .args(["-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart"])
-        .arg(&video)
-        .status()
-        .unwrap_or_else(|e| panic!("ffmpeg makes the test video (install ffmpeg): {e}"));
-    assert!(status.success(), "ffmpeg did not make the test video");
-    video
-}
-
-/// What the video probe (`tests/assets/videoprobe.c`) prints in `bench` on `wine` for the video at
-/// `video`, which it is given by its path on Wine's drive of the Host's root; it shows no window.
-fn video_messages(bench: &Bench, wine: &Path, exe: &Path, video: &Path) -> String {
-    let output = bench
-        .command(wine)
-        .arg(exe)
-        .arg(format!("Z:{}", video.to_string_lossy().replace('/', "\\")))
-        .env("WINEPREFIX", bench.dir().join("prefix"))
-        .env("WINEDEBUG", "-all")
-        .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .expect("wine runs the video probe");
-    let text = String::from_utf8_lossy(&output.stdout).replace('\r', "");
-    assert!(output.status.success(), "the video probe failed: {text}");
-    text
-}
-
-/// A number the probe printed after `name=` in `line`.
-fn number_of(line: &str, name: &str) -> i64 {
-    line.split_whitespace()
-        .find_map(|field| field.strip_prefix(&format!("{name}=")))
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(|| panic!("no number {name} in: {line}"))
-}
-
-/// A colour the probe printed after `name=`, as `(r,g,b)`.
-fn colour_of(line: &str, name: &str) -> [i64; 3] {
-    let field = line
-        .split_whitespace()
-        .find_map(|field| field.strip_prefix(&format!("{name}=(")))
-        .unwrap_or_else(|| panic!("no colour {name} in: {line}"));
-    let parts: Vec<i64> = field
-        .trim_end_matches(')')
-        .split(',')
-        .map(|part| part.parse().expect("a colour's part"))
-        .collect();
-    [parts[0], parts[1], parts[2]]
 }
 
 /// The line of the probe's output that `what` starts, without its padding.
@@ -352,192 +283,9 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
         "{measured}"
     );
 
-    // The classes LINE asks for when it sends a video, in its order, with what it asks: the file,
-    // a clip of it, a composition holding the clip, the clip's duration, and the picture one second
-    // from the start, 500 by 280 pixels (ticket 59). The picture at one second is green below its
-    // white top; the video's shape, upright, is narrower than the box's, so it is fitted in by its
-    // height, and black is left at each side.
-    let video = make_video(root.path());
-    for (compiler, name, bits) in [
-        ("x86_64-w64-mingw32-gcc", "videoprobe64.exe", "bits=64"),
-        ("i686-w64-mingw32-gcc", "videoprobe32.exe", "bits=32"),
-    ] {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets/videoprobe.c");
-        let exe = root.path().join(name);
-        let status = Command::new(compiler)
-            .args(["-O1", "-municode", "-o"])
-            .arg(&exe)
-            .arg(&source)
-            .arg("-lole32")
-            .status()
-            .unwrap_or_else(|e| panic!("{compiler} builds the video probe: {e}"));
-        assert!(
-            status.success(),
-            "the video probe did not build with {compiler}"
-        );
-        let output = video_messages(&x11, &wine, &exe, &video);
-        assert!(output.contains(bits), "{output}");
-        assert!(
-            line_of(&output, "storage-file-statics").contains("hr=0x00000000"),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "get-file").contains("hr=0x00000000 status=1 name=clip.mp4 type=.mp4"),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "create-clip").contains("hr=0x00000000 status=1"),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "media-composition").contains("hr=0x00000000"),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "clips-append").contains("hr=0x00000000 size=1"),
-            "{output}"
-        );
-        let duration = line_of(&output, "original-duration");
-        assert!(duration.contains("hr=0x00000000"), "{output}");
-        let original = number_of(duration, "value");
-        // Three seconds, in 100-nanosecond units, give or take a tenth.
-        assert!((original - 30_000_000).abs() <= 1_000_000, "{output}");
-        assert_eq!(number_of(duration, "trimmed"), original, "{output}");
-        assert_eq!(number_of(duration, "composition"), original, "{output}");
-        let thumbnail = line_of(&output, "thumbnail");
-        assert!(
-            thumbnail.contains("hr=0x00000000 status=1")
-                && thumbnail.contains("content-type=image/jpeg")
-                && thumbnail.contains("image=500x280"),
-            "{output}"
-        );
-        assert_eq!(
-            number_of(thumbnail, "read"),
-            number_of(thumbnail, "bytes"),
-            "{output}"
-        );
-        let [r, g, b] = colour_of(thumbnail, "centre");
-        assert!(r < 80 && g > 170 && b < 80, "not green: {output}");
-        // Its top quarter is white: the picture is the right way up.
-        let [r, g, b] = colour_of(thumbnail, "top");
-        assert!(r > 200 && g > 200 && b > 200, "not white: {output}");
-        let [r, g, b] = colour_of(thumbnail, "corner");
-        assert!(r < 60 && g < 60 && b < 60, "not black: {output}");
-
-        // The picture read with the decoder, as LINE asks next: one frame of 500 by 280, B G R A
-        // with no alpha; its pixels as they are, half their size turned a quarter clockwise as
-        // R G B A (the white top now at the right), and as a bitmap read through its buffer; and
-        // the same picture through a stream the decoder does not know.
-        let green = |[r, g, b]: [i64; 3]| r < 80 && g > 170 && b < 80;
-        let white = |[r, g, b]: [i64; 3]| r > 200 && g > 200 && b > 200;
-        let black = |[r, g, b]: [i64; 3]| r < 60 && g < 60 && b < 60;
-        assert!(
-            line_of(&output, "bitmap-decoder-statics").contains("hr=0x00000000"),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "create-decoder").contains(
-                "hr=0x00000000 status=1 frames=1 format=87 alpha=2 dpi=96x96 size=500x280"
-            ),
-            "{output}"
-        );
-        assert!(
-            line_of(&output, "get-frame")
-                .contains("hr=0x00000000 status=1 size-hr=0x00000000 size=500x280"),
-            "{output}"
-        );
-        let pixels = line_of(&output, "pixel-data");
-        assert!(
-            pixels.contains("hr=0x00000000 status=1 detach-hr=0x00000000"),
-            "{output}"
-        );
-        assert_eq!(number_of(pixels, "bytes"), 500 * 280 * 4, "{output}");
-        assert!(green(colour_of(pixels, "centre")), "{output}");
-        assert!(white(colour_of(pixels, "top")), "{output}");
-        assert!(black(colour_of(pixels, "corner")), "{output}");
-        assert!(
-            line_of(&output, "bitmap-transform").contains("hr=0x00000000"),
-            "{output}"
-        );
-        let turned = line_of(&output, "transformed");
-        assert!(
-            turned.contains("hr=0x00000000 status=1 detach-hr=0x00000000")
-                && turned.contains("size=140x250"),
-            "{output}"
-        );
-        assert_eq!(number_of(turned, "bytes"), 140 * 250 * 4, "{output}");
-        assert!(green(colour_of(turned, "centre")), "{output}");
-        assert!(white(colour_of(turned, "right")), "{output}");
-        assert!(black(colour_of(turned, "corner")), "{output}");
-        let bitmap = line_of(&output, "software-bitmap");
-        assert!(
-            bitmap.contains(
-                "hr=0x00000000 status=1 size=500x280 format=87 alpha=2 buffer-hr=0x00000000 \
-                 plane=500x280 stride=2000 capacity=560000"
-            ),
-            "{output}"
-        );
-        assert!(green(colour_of(bitmap, "centre")), "{output}");
-        assert!(
-            line_of(&output, "foreign-stream").contains("hr=0x00000000 status=1 size=500x280"),
-            "{output}"
-        );
-
-        // The picture saved, as LINE asks after the decoder: a folder made in the temporary one, the
-        // JPEG the decoder's picture transcodes to and a PNG of half its size from its pixels, each
-        // read back with its content type, its size and its green centre; a copy, renamed; and the
-        // folder deleted, after which it is not found.
-        for statics in ["storage-folder-statics", "bitmap-encoder-statics"] {
-            assert!(
-                line_of(&output, statics).contains("hr=0x00000000"),
-                "{output}"
-            );
-        }
-        for (step, rest) in [
-            ("get-folder", ""),
-            ("create-folder", " name=videoprobe"),
-            ("jpeg-file", " name=picture.jpg"),
-            ("jpeg-open", " can-read=1 can-write=1"),
-            ("transcode", ""),
-            ("png-file", " name=picture.png"),
-            ("png-open", " can-read=1 can-write=1"),
-            ("create-encoder", " set-pixel-data-hr=0x00000000"),
-            ("saved-jpeg", " name=picture.jpg"),
-            ("saved-png", " name=picture.png"),
-            ("copy", " name=copy.jpg"),
-            ("rename", " name=renamed.jpg"),
-            ("delete", ""),
-        ] {
-            assert!(
-                line_of(&output, step).contains(&format!("hr=0x00000000 status=1{rest}")),
-                "{step}: {output}"
-            );
-        }
-        for flush in ["jpeg-flush", "png-flush"] {
-            let line = line_of(&output, flush);
-            assert!(
-                line.contains("hr=0x00000000 status=1") && number_of(line, "bytes") > 0,
-                "{output}"
-            );
-        }
-        let jpeg = line_of(&output, "read-jpeg");
-        assert!(
-            jpeg.contains("content-type=image/jpeg decode-hr=0x00000000 size=500x280 alpha=2"),
-            "{output}"
-        );
-        assert!(green(colour_of(jpeg, "centre")), "{output}");
-        let png = line_of(&output, "read-png");
-        assert!(
-            png.contains("content-type=image/png decode-hr=0x00000000 size=250x140 alpha=1"),
-            "{output}"
-        );
-        assert!(green(colour_of(png, "centre")), "{output}");
-        assert!(
-            line_of(&output, "gone").contains("hr=0x80070002"),
-            "{output}"
-        );
-        assert!(output.contains("\ndone\n"), "{output}");
-    }
+    // The classes LINE asks for when it sends a video, in its order (ticket 59), on a Prefix made
+    // from nothing: `tests/common/video.rs` says what the probe does and what it must print.
+    common::video::probe_both(&x11, &wine, &x11.dir().join("prefix"), root.path());
     x11.stop().expect("the X11 Bench stops");
 
     let sway = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a sway Bench");

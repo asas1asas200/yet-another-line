@@ -25,7 +25,13 @@
  *    BitmapEncoder's CreateForTranscodingAsync and FlushAsync, and a PNG of half the size from the
  *    pixels through CreateAsync, its BitmapTransform and SetPixelData; each read back through the
  *    folder's GetFileAsync, the file's OpenReadAsync and the decoder; the JPEG copied and the copy
- *    renamed; and the folder deleted with what it holds, after which it cannot be found.
+ *    renamed; and the folder deleted with what it holds, after which it cannot be found;
+ * 7. the clip transcoded, as LINE asks next: ApiInformation's IsMethodPresent for MediaEncodingProfile's
+ *    CreateMp4; MediaEncodingProfile's CreateFromFileAsync on the clip; CreateMp4 of Vga set as LINE
+ *    sets its profile, here to half the clip's size, 24 frames a second and one channel;
+ *    MediaTranscoder's PrepareFileTranscodeAsync into a file of a folder of its own, and
+ *    TranscodeAsync with a progress handler; then the result read back, its profile and, through
+ *    MediaClip, its duration; and the folder deleted.
  *
  * Each step prints one line, `STEP hr=0x........ ...`; the probe stops at the first that fails and
  * ends with `done` when all passed. Its exit status is 0 either way, 2 for a wrong command line.
@@ -75,6 +81,11 @@ DEFINE_GUID(IID_IBitmapEncoderStatics, 0xa74356a7, 0xa4e4, 0x4eb9, 0x8e, 0x40, 0
 DEFINE_GUID(IID_IRandomAccessStreamReference, 0x33ee3134, 0x1dd6, 0x4e3a, 0x80, 0x67, 0xd1, 0xc1, 0x62, 0xe8, 0x64,
         0x2b);
 DEFINE_GUID(IID_IClosable, 0x30d5a829, 0x7fa4, 0x4026, 0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e);
+DEFINE_GUID(IID_IApiInformationStatics, 0x997439fe, 0xf681, 0x4a11, 0xb4, 0x16, 0xc1, 0x3a, 0x47, 0xe8, 0xba, 0x36);
+DEFINE_GUID(IID_IMediaEncodingProfileStatics, 0x197f352c, 0x2ede, 0x4a45, 0xa8, 0x96, 0x81, 0x7a, 0x48, 0x54, 0xf8,
+        0xfe);
+DEFINE_GUID(IID_IMediaEncodingProperties, 0xb4002af6, 0xacd4, 0x4e5a, 0xa2, 0x4b, 0x5d, 0x74, 0x98, 0xa8, 0xb8, 0xc4);
+DEFINE_GUID(IID_IMediaTranscoder, 0x190c99d2, 0xa0aa, 0x4d34, 0x86, 0xbc, 0xee, 0xd1, 0xb1, 0x2c, 0x2f, 0x5b);
 
 #define SLOT(object, index, type) ((type)((*(void ***)(object))[index]))
 
@@ -110,6 +121,8 @@ typedef HRESULT (WINAPI *GUID_OBJECT_OBJECT_FN)(void *, GUID, void *, void **);
 typedef HRESULT (WINAPI *OBJECT_OBJECT_OBJECT_FN)(void *, void *, void *, void **);
 typedef HRESULT (WINAPI *OBJECT_HSTRING_INT32_OBJECT_FN)(void *, void *, HSTRING, INT32, void **);
 typedef HRESULT (WINAPI *SET_PIXEL_DATA_FN)(void *, INT32, INT32, UINT32, UINT32, double, double, UINT32, const BYTE *);
+typedef HRESULT (WINAPI *HSTRING_HSTRING_BYTE_FN)(void *, HSTRING, HSTRING, BYTE *);
+typedef HRESULT (WINAPI *OBJECT_OBJECT_OBJECT_OBJECT_FN)(void *, void *, void *, void *, void **);
 
 /* BitmapPlaneDescription. */
 struct plane
@@ -944,6 +957,288 @@ done:
     return passed;
 }
 
+/* A progress handler of an IAsyncActionWithProgress<double>: IUnknown, then Invoke( action, progress ). It counts the
+ * reports and keeps the last. */
+struct progress_handler
+{
+    void *vtbl;
+    LONG ref;
+    LONG reports;
+    double last;
+};
+
+static HRESULT WINAPI progress_handler_QueryInterface(struct progress_handler *iface, REFIID iid, void **out)
+{
+    if (IsEqualGUID(iid, &IID_IAsyncInfo))
+    {
+        *out = NULL;
+        return E_NOINTERFACE;
+    }
+    InterlockedIncrement(&iface->ref);
+    *out = iface;
+    return S_OK;
+}
+
+static ULONG WINAPI progress_handler_AddRef(struct progress_handler *iface)
+{
+    return InterlockedIncrement(&iface->ref);
+}
+
+static ULONG WINAPI progress_handler_Release(struct progress_handler *iface)
+{
+    ULONG ref = InterlockedDecrement(&iface->ref);
+    if (!ref) free(iface);
+    return ref;
+}
+
+static HRESULT WINAPI progress_handler_Invoke(struct progress_handler *iface, void *action, double progress)
+{
+    InterlockedIncrement(&iface->reports);
+    iface->last = progress;
+    return S_OK;
+}
+
+static void *progress_handler_vtbl[] =
+{
+    progress_handler_QueryInterface, progress_handler_AddRef, progress_handler_Release, progress_handler_Invoke
+};
+
+/* A profile's video and audio, as ` container=... video=H264 WxH frame-rate=N/D bitrate=B audio=AAC R Hz C channels`
+ * printed. IMediaEncodingProfile: Video is slot 9, Audio 7, Container 11; IVideoEncodingProperties: Bitrate 7, Width
+ * 9, Height 11, FrameRate 12; IMediaEncodingProperties: Subtype 9; IMediaRatio: Numerator 7, Denominator 9;
+ * IAudioEncodingProperties: ChannelCount 9, SampleRate 11. */
+static void print_profile(void *profile)
+{
+    void *video = NULL, *audio = NULL, *container = NULL, *properties = NULL, *ratio = NULL;
+    UINT32 width = 0, height = 0, bitrate = 0, numerator = 0, denominator = 0, rate = 0, channels = 0;
+    HSTRING subtype = NULL;
+
+    if (SUCCEEDED(SLOT(profile, 11, GET_OBJECT_FN)(profile, &container)) && container
+            && SUCCEEDED(query(container, &IID_IMediaEncodingProperties, &properties)))
+        SLOT(properties, 9, GET_HSTRING_FN)(properties, &subtype);
+    printf(" container=%s", text(subtype));
+    pWindowsDeleteString(subtype);
+    subtype = NULL;
+    release(properties);
+    properties = NULL;
+    if (SUCCEEDED(SLOT(profile, 9, GET_OBJECT_FN)(profile, &video)) && video)
+    {
+        if (SUCCEEDED(query(video, &IID_IMediaEncodingProperties, &properties)))
+            SLOT(properties, 9, GET_HSTRING_FN)(properties, &subtype);
+        SLOT(video, 7, GET_UINT32_FN)(video, &bitrate);
+        SLOT(video, 9, GET_UINT32_FN)(video, &width);
+        SLOT(video, 11, GET_UINT32_FN)(video, &height);
+        if (SUCCEEDED(SLOT(video, 12, GET_OBJECT_FN)(video, &ratio)) && ratio)
+        {
+            SLOT(ratio, 7, GET_UINT32_FN)(ratio, &numerator);
+            SLOT(ratio, 9, GET_UINT32_FN)(ratio, &denominator);
+        }
+        printf(" video=%s size=%ux%u frame-rate=%u/%u bitrate=%u", text(subtype), width, height, numerator, denominator,
+               bitrate);
+    }
+    else printf(" video=none");
+    pWindowsDeleteString(subtype);
+    subtype = NULL;
+    release(properties);
+    properties = NULL;
+    if (SUCCEEDED(SLOT(profile, 7, GET_OBJECT_FN)(profile, &audio)) && audio)
+    {
+        if (SUCCEEDED(query(audio, &IID_IMediaEncodingProperties, &properties)))
+            SLOT(properties, 9, GET_HSTRING_FN)(properties, &subtype);
+        SLOT(audio, 9, GET_UINT32_FN)(audio, &channels);
+        SLOT(audio, 11, GET_UINT32_FN)(audio, &rate);
+        printf(" audio=%s rate=%u channels=%u", text(subtype), rate, channels);
+    }
+    else printf(" audio=none");
+    pWindowsDeleteString(subtype);
+    release(properties);
+    release(ratio);
+    release(audio);
+    release(video);
+    release(container);
+}
+
+/* The profile MediaEncodingProfile's CreateFromFileAsync reads of a file, as a `NAME` line.
+ * IMediaEncodingProfileStatics: CreateFromFileAsync is slot 11. */
+static BOOL profile_of_file(void *profile_statics, void *file, const char *name)
+{
+    void *operation = NULL, *profile;
+    HRESULT hr;
+
+    hr = SLOT(profile_statics, 11, OBJECT_OBJECT_FN)(profile_statics, file, &operation);
+    if (!(profile = result_of(name, hr, operation, 6, 8))) return FALSE;
+    print_profile(profile);
+    printf("\n");
+    release(profile);
+    return TRUE;
+}
+
+/* 7. The clip transcoded and read back; TRUE when every step passed. */
+static BOOL transcode_clip(void *source, void *clip_statics)
+{
+    void *api_statics = NULL, *profile_statics = NULL, *profile = NULL, *video = NULL, *folder_statics = NULL;
+    void *temp = NULL, *folder = NULL, *destination = NULL, *object = NULL, *transcoder = NULL, *operation = NULL;
+    void *result = NULL, *action = NULL, *item = NULL, *clip = NULL;
+    struct progress_handler *progress = NULL;
+    WCHAR temp_path[MAX_PATH];
+    HSTRING class_id, type, method;
+    BYTE present = 0, can_transcode = 0;
+    INT32 failure = -1;
+    INT64 duration = 0;
+    BOOL passed = FALSE;
+    HRESULT hr;
+
+    /* IApiInformationStatics: IsMethodPresent is slot 7. */
+    class_id = string(L"Windows.Foundation.Metadata.ApiInformation");
+    if (SUCCEEDED(hr = pRoGetActivationFactory(class_id, &IID_IApiInformationStatics, &api_statics)))
+    {
+        type = string(L"Windows.Media.MediaProperties.MediaEncodingProfile");
+        method = string(L"CreateMp4");
+        hr = SLOT(api_statics, 7, HSTRING_HSTRING_BYTE_FN)(api_statics, type, method, &present);
+        pWindowsDeleteString(method);
+        pWindowsDeleteString(type);
+    }
+    pWindowsDeleteString(class_id);
+    printf("api-information hr=0x%08lx create-mp4=%u\n", (unsigned long)hr, present);
+    if (FAILED(hr) || !present) goto done;
+
+    class_id = string(L"Windows.Media.MediaProperties.MediaEncodingProfile");
+    hr = pRoGetActivationFactory(class_id, &IID_IMediaEncodingProfileStatics, &profile_statics);
+    pWindowsDeleteString(class_id);
+    printf("encoding-profile-statics hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+    if (!profile_of_file(profile_statics, source, "profile-of-clip")) goto done;
+
+    /* Vga, set as LINE sets Wvga's: the video's size, here half the clip's 360 by 640, upright, its bitrate and 24
+     * frames a second; the sound's bitrate and one channel. IMediaEncodingProfileStatics: CreateMp4 is slot 9;
+     * IMediaEncodingProfile: Audio 7, Video 9; IVideoEncodingProperties: put_Bitrate 6, put_Width 8, put_Height 10,
+     * FrameRate 12; IMediaRatio: put_Numerator 6, put_Denominator 8; IAudioEncodingProperties: put_Bitrate 6,
+     * put_ChannelCount 8. */
+    hr = SLOT(profile_statics, 9, INT32_OBJECT_FN)(profile_statics, 6 /* Vga */, &profile);
+    if (SUCCEEDED(hr) && SUCCEEDED(hr = SLOT(profile, 9, GET_OBJECT_FN)(profile, &video)) && video)
+    {
+        void *ratio = NULL, *audio = NULL;
+
+        SLOT(video, 8, PUT_UINT32_FN)(video, 180);
+        SLOT(video, 10, PUT_UINT32_FN)(video, 320);
+        SLOT(video, 6, PUT_UINT32_FN)(video, 300000);
+        if (SUCCEEDED(SLOT(video, 12, GET_OBJECT_FN)(video, &ratio)) && ratio)
+        {
+            SLOT(ratio, 6, PUT_UINT32_FN)(ratio, 24);
+            SLOT(ratio, 8, PUT_UINT32_FN)(ratio, 1);
+            release(ratio);
+        }
+        if (SUCCEEDED(SLOT(profile, 7, GET_OBJECT_FN)(profile, &audio)) && audio)
+        {
+            SLOT(audio, 6, PUT_UINT32_FN)(audio, 96000);
+            SLOT(audio, 8, PUT_UINT32_FN)(audio, 1);
+            release(audio);
+        }
+    }
+    printf("create-mp4 hr=0x%08lx", (unsigned long)hr);
+    if (FAILED(hr) || !video)
+    {
+        printf("\n");
+        goto done;
+    }
+    print_profile(profile);
+    printf("\n");
+
+    /* The destination: a file of a folder of its own in the temporary folder. */
+    class_id = string(L"Windows.Storage.StorageFolder");
+    hr = pRoGetActivationFactory(class_id, &IID_IStorageFolderStatics, &folder_statics);
+    pWindowsDeleteString(class_id);
+    if (FAILED(hr)) goto done;
+    GetTempPathW(MAX_PATH, temp_path);
+    class_id = string(temp_path);
+    hr = SLOT(folder_statics, 6, HSTRING_OBJECT_FN)(folder_statics, class_id, &operation);
+    pWindowsDeleteString(class_id);
+    if (!(temp = result_of("mp4-temp", hr, operation, 6, 8))) goto done;
+    printf("\n");
+    class_id = string(L"videoprobe-transcode");
+    hr = SLOT(temp, 9, HSTRING_INT32_OBJECT_FN)(temp, class_id, 1 /* ReplaceExisting */, &operation);
+    pWindowsDeleteString(class_id);
+    if (!(folder = result_of("mp4-folder", hr, operation, 6, 8))) goto done;
+    printf("\n");
+    class_id = string(L"transcoded.mp4");
+    hr = SLOT(folder, 7, HSTRING_INT32_OBJECT_FN)(folder, class_id, 1 /* ReplaceExisting */, &operation);
+    pWindowsDeleteString(class_id);
+    if (!(destination = result_of("mp4-file", hr, operation, 6, 8))) goto done;
+    print_name(destination);
+    printf("\n");
+
+    /* IMediaTranscoder: PrepareFileTranscodeAsync is slot 19; IPrepareTranscodeResult: CanTranscode 6, FailureReason 7,
+     * TranscodeAsync 8; IAsyncActionWithProgress<double>: put_Progress 6, put_Completed 8, GetResults 10. */
+    class_id = string(L"Windows.Media.Transcoding.MediaTranscoder");
+    if (SUCCEEDED(hr = pRoActivateInstance(class_id, &object)))
+        hr = query(object, &IID_IMediaTranscoder, &transcoder);
+    pWindowsDeleteString(class_id);
+    printf("media-transcoder hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+    hr = SLOT(transcoder, 19, OBJECT_OBJECT_OBJECT_OBJECT_FN)(transcoder, source, destination, profile, &operation);
+    if (!(result = result_of("prepare-transcode", hr, operation, 6, 8))) goto done;
+    SLOT(result, 6, GET_BYTE_FN)(result, &can_transcode);
+    SLOT(result, 7, GET_INT32_FN)(result, &failure);
+    printf(" can-transcode=%u failure=%d\n", can_transcode, failure);
+    if (!can_transcode) goto done;
+
+    progress = malloc(sizeof(*progress));
+    progress->vtbl = progress_handler_vtbl;
+    progress->ref = 1;
+    progress->reports = 0;
+    progress->last = -1;
+    if (SUCCEEDED(hr = SLOT(result, 8, GET_OBJECT_FN)(result, &action)))
+    {
+        HRESULT error = S_OK;
+        int status;
+
+        SLOT(action, 6, PUT_OBJECT_FN)(action, progress);
+        status = wait_for(action, 8, &error);
+        if (status == 1) hr = SLOT(action, 10, VOID_FN)(action);
+        else hr = status < 0 ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : error;
+        printf("mp4-transcode hr=0x%08lx status=%d reports=%ld last=%.0f\n", (unsigned long)hr, status,
+               progress->reports, progress->last);
+    }
+    else printf("mp4-transcode hr=0x%08lx\n", (unsigned long)hr);
+    if (FAILED(hr)) goto done;
+
+    /* The result read back: its profile, and its duration through MediaClip. IMediaClipStatics: CreateFromFileAsync is
+     * slot 7; IMediaClip: OriginalDuration 10. */
+    if (!profile_of_file(profile_statics, destination, "profile-of-result")) goto done;
+    hr = SLOT(clip_statics, 7, OBJECT_OBJECT_FN)(clip_statics, destination, &operation);
+    if (!(clip = result_of("result-clip", hr, operation, 6, 8))) goto done;
+    SLOT(clip, 10, GET_INT64_FN)(clip, &duration);
+    printf(" duration=%lld\n", (long long)duration);
+
+    /* The folder deleted. */
+    if (SUCCEEDED(hr = query(folder, &IID_IStorageItem, &item)))
+    {
+        hr = SLOT(item, 9, INT32_OBJECT_FN)(item, 1 /* PermanentDelete */, &action);
+        hr = action_result("mp4-delete", hr, action);
+        action = NULL;
+        printf("\n");
+    }
+    passed = SUCCEEDED(hr);
+
+done:
+    if (progress) progress_handler_Release(progress);
+    release(clip);
+    release(item);
+    release(action);
+    release(result);
+    release(transcoder);
+    release(object);
+    release(destination);
+    release(folder);
+    release(temp);
+    release(folder_statics);
+    release(video);
+    release(profile);
+    release(profile_statics);
+    release(api_statics);
+    return passed;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     void *file_statics = NULL, *file = NULL, *item = NULL, *clip_statics = NULL, *clip = NULL, *object = NULL;
@@ -1036,8 +1331,8 @@ int wmain(int argc, wchar_t **argv)
     if (!(thumbnail = result_of("thumbnail", hr, operation, 6, 8))) goto done;
     read_thumbnail(thumbnail);
 
-    /* 5. The picture decoded. */
-    if (decode_thumbnail(thumbnail)) printf("done\n");
+    /* 5. The picture decoded, 6. saved, and 7. the clip transcoded. */
+    if (decode_thumbnail(thumbnail) && transcode_clip(file, clip_statics)) printf("done\n");
 
 done:
     pWindowsDeleteString(name);
