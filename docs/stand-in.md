@@ -149,6 +149,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
 | `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for; maximized, it covers its monitor's work area, as LINE's does, not the whole monitor | |
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
+| `maximize` / `restore` | maximizes the main window, as the application's own maximize button does (LINE's draws its own), or restores it | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
 | `call X Y` | opens the call window at `X`, `Y`: a 304 by 66 popup with a system menu and a sizing frame it draws no part of, a topmost tool window shown without activation, owned by no window, as a call plug-in's Popup for a call coming in is under Wine; the window manager manages it as resizable | |

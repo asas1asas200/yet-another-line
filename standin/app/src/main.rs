@@ -59,9 +59,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
     IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR,
     MF_STRING, MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
-    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
+    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
+    SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor,
+    SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
     WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
@@ -1716,6 +1716,17 @@ fn run(
             // SAFETY: the main window belongs to this thread. Shown minimized and not activated,
             // as X saw LINE's main window when a message arrived while LINE was in its tray.
             unsafe { ShowWindow(main, SW_SHOWMINNOACTIVE) };
+            done(Answer::new())
+        }
+        "maximize" => {
+            // SAFETY: the main window belongs to this thread. As the application's own maximize
+            // button does, LINE's among them.
+            unsafe { ShowWindow(main, SW_MAXIMIZE) };
+            done(Answer::new())
+        }
+        "restore" => {
+            // SAFETY: the main window belongs to this thread.
+            unsafe { ShowWindow(main, SW_RESTORE) };
             done(Answer::new())
         }
         "second-start-delay" => {
