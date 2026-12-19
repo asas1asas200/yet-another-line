@@ -36,7 +36,8 @@ The first version, v1.
   and emoji, downloaded when the computer has none; the display scale, guessed from the desktop.
 - LINE in the application menu, and, when the user asks, started hidden on login.
 - On sway and i3, rules that bring LINE's windows into view and keep its popups from taking the
-  keyboard; on every desktop, LINE's shadow frames hidden.
+  keyboard; on every desktop, LINE's shadow frames hidden, and in their place thin zones inside the
+  edges of LINE's windows to resize them from, where the window manager draws them no frame.
 - Doctor, which checks the computer and the installation, and names the command that installs what
   is missing.
 - The Diagnostic report, with the home folder's path, the user name and the computer's name taken

@@ -5,16 +5,19 @@ names the ticket that recorded it.
 
 ## Resizing a window by its edge
 
-With the shadow frames hidden, the default, a drag from just outside the application's window
-reaches whatever lies beneath it. If the application resizes its window from its shadow frames, as
-some that draw their own frame do on Windows, its window can no longer be resized from there.
+LINE resizes its windows from the shadow frames it lays around them, which ya-line hides (ticket
+21). In their place, ya-line lays thin resize zones along the inside of the edges of each window
+LINE draws its own frame for (ticket 65, ADR 0011): a drag from within 5 pixels of the edge, or 16
+pixels along it at a corner, resizes the window, as on Windows a drag from just outside it does. A
+click of the left button there resizes rather than reaching what LINE draws at its edge, such as the
+edge of a scroll bar; the other buttons and the wheel reach LINE. The zones hide while the window is
+maximized or full screen.
 
-What to do: resize the window through the window manager: by its border where the window manager
-draws one around a floating window (i3 and sway do), with its modifier and the mouse (sway: the
-modifier and the right button), or with its resize keys. Switching the shadow frames back on in the
-settings brings this back, and with it frames that stay above other windows and catch their
-clicks. (Ticket 21; with the Stand-in, whose shadow frames resize nothing. LINE's are not known yet,
-ticket 36.)
+On i3 and sway with ya-line's Compositor rules on, ya-line has the compositor frame LINE's main
+windows instead, and the frame resizes them: by its border, with the compositor's modifier and the
+mouse, or with its resize keys. LINE's call window and media viewer, which float there, have the
+zones. Switching the shadow frames back on in the settings brings LINE's own back,
+and with them frames that stay above other windows and catch their clicks; the zones then go.
 
 ## A black frame around LINE's menus on X11 without a compositor
 

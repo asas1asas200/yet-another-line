@@ -133,7 +133,14 @@ The yes-or-no signal that LINE has unread messages. It is never a count.
 _Avoid_: badge, unread count
 
 **Shadow window**:
-One of the small borderless windows LINE places around each of its windows to draw a shadow.
+One of the small borderless windows LINE places around each of its windows to draw a shadow. LINE
+resizes a window from its Shadow windows alone.
+
+**Resize zone**:
+One of the input-only windows ya-line lays along the inside of the edges of a window LINE draws its
+own frame for, while the Shadow windows are hidden: a press of the first button in one has the
+window manager resize the window from that side or corner (ADR 0011).
+_Avoid_: resize handle, grip
 
 **Compositor rule**:
 A placement instruction ya-line gives the Host's compositor or window manager for one of LINE's

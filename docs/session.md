@@ -466,13 +466,35 @@ Supervisor started again, and the Shadow windows the one before it hid show agai
 application shows their windows anew.
 
 A drag from just outside the window's edge reaches what lies beneath once the Shadow windows are
-hidden; an application that resizes its window from its Shadow windows can no longer be resized
-there, and is resized through the window manager (`docs/known-issues.md`). The Stand-in's Shadow
-windows do not resize their window, and LINE's are not known to until ticket 36. With the
-Stand-in, a drag from just inside the window's edge resized a window i3 floats, through i3's border
-or through Wine's request to i3, which the test does not tell apart; on sway the same drag, sent
-with X's input, which reaches no border sway draws, changed nothing. The Bench's sway has no input
-device of its own, so that no test moves sway's own pointer.
+hidden. LINE resizes its windows from their Shadow windows alone (ticket 65), so the Resize zones
+below take their place; the Stand-in's Shadow windows resize nothing.
+
+### Resize zones
+
+With the Shadow windows hidden, a window the application draws its own frame for has nothing left to
+resize it by: a drag from LINE's own edge, its outermost pixel included, moves the window, and a
+window manager draws no frame for a window that asks for no decorations. So, while `shadows.hide` is
+on, the Popup watch lays Resize zones inside the edges of each managed window of the application's
+that asks for no decorations and lets itself be resized, as Wine's motif hints say (ADR 0011):
+twelve input-only windows of the Supervisor's, children of the application's window, 5 pixels thick
+at 96 DPI and thicker with the Prefix's DPI, one along each side and two for each corner, reaching
+16 pixels along its sides, with the resize cursors of the desktop's cursor theme. A press of the
+first button in one asks the window manager to resize the window from that side or corner (EWMH
+`_NET_WM_MOVERESIZE`), and the window manager resizes it as it would by its own frame. The watch
+grabs the first button alone on each zone and asks no input of it, so the other buttons and the
+wheel reach the application's window beneath. Window gravity keeps the zones at their sides as the
+window is resized, and the watch places them anew for the window's new size; they hide while the
+window is full screen or maximized both ways, and show again after; they go back on top when the
+application makes, shows or stacks something anew inside the window. A window whose motif hints stop
+asking for that loses its zones, and one whose hints come to ask for it gets them; a window there as
+the watch begins gets them then. They go with the window, and with the watch's connection to the
+display as the Supervisor ends.
+
+On i3 and sway with the Compositor rules on, ya-line has the compositor frame the application's
+main windows (above), and the frame resizes them, so they get no zones: a tiled window, which
+nothing resizes from its edge, keeps its whole edge for the application. The windows the App
+profile floats there, a call's and the media viewer's, get theirs. The session log notes the duty as
+the Supervisor starts (`event=resize zones=on|off`).
 
 ### Zone marks
 

@@ -76,6 +76,8 @@ Decisions ([`adr/`](adr/)), the ones that look odd until you know why:
   implements what LINE's calls need.
 - [0010](adr/0010-self-update-from-the-release-page.md): ya-line updates itself from the release
   page, by a signed release file, when the user asks.
+- [0011](adr/0011-resize-zones-inside-the-edge.md): ya-line resizes LINE's windows from zones
+  inside their edges, not from their Shadow windows.
 
 Research ([`research/`](research/)):
 
