@@ -169,6 +169,12 @@ An isolated desktop session used for testing, with its own home, session bus and
 invisible to the developer's real desktop.
 _Avoid_: sandbox, test environment
 
+**Double of Wine**:
+ya-line's own test program named `wine` that does at once, without running Windows code, what
+ya-line asks of Wine while it provisions the Stand-in. Tests choose it as a user chooses a Runtime,
+and one test holds it to the pinned Runtime.
+_Avoid_: fake Wine, mock Wine, Wine stub
+
 **Fresh-install run**:
 A test that starts in a new container with an empty home and goes from "ya-line was just downloaded"
 to a running Session.
