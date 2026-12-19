@@ -16,9 +16,11 @@ The first version, v1.
   stops LINE, and settings in eight tabs.
 - The first-run notice, which says what ya-line is and that installing LINE means accepting LY
   Corporation's terms of use, acknowledged once before anything is installed.
-- A Runtime ya-line manages: its own build of Wine, with the fixes LINE's calls and emoji in colour
-  need, which moves to a newer one only when the user agrees and goes back without a download. The
-  system's Wine, or a Wine at a path, can be selected instead.
+- A Runtime ya-line manages: its own build of Wine, with the fixes LINE needs for calls, emoji in
+  colour and video messages, for clicks on a desktop whose screens do not begin at its top-left
+  corner, and for windows a tiling window manager tiles. It moves to a newer one only when the user
+  agrees, and goes back without a download. The system's Wine, or a Wine at a path, can be selected
+  instead.
 - The Compatibility list, fetched once a day with a request that identifies nobody, which warns
   when the installed LINE is known not to work and says what to do.
 - Updates of ya-line itself: it looks on the project's release page for a newer release once a day
