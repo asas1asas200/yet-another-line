@@ -127,6 +127,15 @@ screen Wine puts it in as it maps (`docs/session.md`, ticket 48). What remains:
 Checked with LINE 26.7.0.4043 and the rules on (2026-12-18): a chat popped out showed beside the
 main window, both tiled, on i3 and on sway; a call's window floated over it on both.
 
+## Maximizing after a panel or a dock changed
+
+The application maximizes its window over the work area as it was when it started: Wine 11.21
+reads the desktop's work area as a process starts and follows no later change of it. After a panel
+or a dock came, went or changed its size while the application ran, a window the application
+maximizes, as LINE's maximize button does, does not stay maximized: seen with the Stand-in on
+GNOME, Xfce and KDE Plasma, on `ya-line3` and `ya-line4`. What to do: restart the application after
+changing a panel or a dock. (Ticket 73.)
+
 ## No tray icon on GNOME without an AppIndicator extension
 
 GNOME's own session, as Fedora and Arch Linux run it, has no tray of either kind: the application's
