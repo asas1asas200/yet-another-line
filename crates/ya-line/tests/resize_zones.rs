@@ -282,6 +282,12 @@ impl<'a> Pointer<'a> {
         self.button(button, false);
     }
 
+    /// A tap of the first button: its press and release at once, as a touchpad's tap makes them.
+    fn tap(&self) {
+        self.button(1, true);
+        self.button(1, false);
+    }
+
     /// Turns the wheel a step down.
     fn wheel(&self) {
         match &self.driver {
@@ -293,14 +299,18 @@ impl<'a> Pointer<'a> {
         }
     }
 
-    /// Drags with the first button from `from` by `by`, as a hand would: a press, a moment, five
-    /// moves, and the release.
+    /// Drags with the first button from `from` by `by`, as a hand would: a press, a moment, a pixel
+    /// that begins the drag, five moves, and the release. A zone asks for the resize as the drag
+    /// begins, and sway resizes from where the pointer is then, the others from the press (ticket
+    /// 68): the pixel is the one the window managers may differ by.
     fn drag(&self, from: (i32, i32), by: (i32, i32)) {
         const STEPS: i32 = 5;
         self.put(from);
         std::thread::sleep(Duration::from_millis(300));
         self.button(1, true);
         std::thread::sleep(Duration::from_millis(300));
+        self.step(by.0.signum(), by.1.signum());
+        std::thread::sleep(Duration::from_millis(200));
         for _ in 0..STEPS {
             self.step(by.0 / STEPS, by.1 / STEPS);
             std::thread::sleep(Duration::from_millis(60));
@@ -622,11 +632,17 @@ fn drags(f: &Fixture, kind: Kind, pointer: &Pointer, main: u32, presses: &[Press
             width + grown(zone.dx),
             height + grown(zone.dy),
         );
+        // Within the pixel that begins the drag, which only some window managers count.
+        let near = |a: i64, b: i64| (a - b).abs() <= 1;
         let seen = eventually(
             &format!("the window resized from its {} side", at.name),
             || {
                 let now = geometry(f, main)?;
-                (now == expected).then_some(now)
+                (near(now.0.into(), expected.0.into())
+                    && near(now.1.into(), expected.1.into())
+                    && near(now.2.into(), expected.2.into())
+                    && near(now.3.into(), expected.3.into()))
+                .then_some(now)
             },
         );
         eventually(
@@ -739,6 +755,27 @@ fn resize_from_the_edges(kind: Kind) {
         Some(PLACE),
         "a press other than the first button's resized"
     );
+
+    // A tap in a zone, its press and release at once, resizes nothing, nor leaves the window to
+    // follow the pointer once the button is up, as sway does when a resize is asked of it after
+    // the release (ticket 68).
+    for name in ["right", "bottom right"] {
+        let at = side(name);
+        pointer.put(inside(at, PLACE));
+        std::thread::sleep(Duration::from_millis(300));
+        pointer.tap();
+        std::thread::sleep(Duration::from_millis(300));
+        for _ in 0..5 {
+            pointer.step(at.dx * DRAG / 5, at.dy * DRAG / 5);
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(
+            geometry(&f, main),
+            Some(PLACE),
+            "after a tap in the {name} zone, the window followed the pointer"
+        );
+    }
 
     // No zone shows while the window is maximized both ways, and every one again once it is not.
     maximize(&f, kind, &conn, root, main, true);

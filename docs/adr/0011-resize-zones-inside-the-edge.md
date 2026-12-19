@@ -33,15 +33,23 @@ and LINE's own top edge moves it, so a zone there would take the place most of t
 is then resized from its other sides and its bottom corners, and from the top once the user switches
 it on.
 
+**When it asks.** Since 2026-12-20 a zone asks the window manager for the resize as the pointer
+first moves with the button down, not as the button goes down (ticket 68). With a touchpad's tap,
+the press and the release come at once, and sway, which begins a resize a client asks for without
+looking at the buttons, began it after the release and left the window to follow the pointer until
+the next press. sway then resizes from where the pointer is as it begins, the other window managers
+from the press: they differ by the first motion, a pixel under a hand.
+
 **What it costs.** The zones lie inside the window, over the outermost 5 pixels of what LINE draws
-there: a press of the first button there resizes the window instead of reaching LINE, where it would
-have moved the window or pressed what lies at the edge, such as part of a scroll bar along the right
-edge: LINE's chat scroll bar lies from 11 to 5 pixels from the right edge, so the zone covers one
-column of it. The watch takes the first button alone, by a grab on the zone and no selection of its
-input, so the other buttons and the wheel reach LINE beneath. Where ya-line has the compositor frame
-LINE's main windows, on i3 and sway with the Compositor rules on, the frame resizes them, and they
-get no zones, which would take the edge from a window that tiles, where nothing resizes it from
-there; the windows the App profile floats there get them.
+there: a drag with the first button from there resizes the window instead of reaching LINE, and a
+press there never reaches it, where it would have moved the window or pressed what lies at the edge,
+such as part of a scroll bar along the right edge: LINE's chat scroll bar lies from 11 to 5 pixels
+from the right edge, so the zone covers one column of it. The watch takes the first button alone, by
+a grab on the zone and no selection of its input, so the other buttons and the wheel reach LINE
+beneath. Where ya-line has the compositor frame LINE's main windows, on i3 and sway with the
+Compositor rules on, the frame resizes them, and they get no zones, which would take the edge from a
+window that tiles, where nothing resizes it from there; the windows the App profile floats there get
+them.
 
 Rejected:
 

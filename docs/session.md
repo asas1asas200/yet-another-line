@@ -478,17 +478,20 @@ on, the Popup watch lays Resize zones inside the edges of each managed window of
 that asks for no decorations and lets itself be resized, as Wine's motif hints say (ADR 0011):
 twelve input-only windows of the Supervisor's, children of the application's window, 5 pixels thick
 at 96 DPI and thicker with the Prefix's DPI, one along each side and two for each corner, reaching
-16 pixels along its sides, with the resize cursors of the desktop's cursor theme. A press of the
-first button in one asks the window manager to resize the window from that side or corner (EWMH
-`_NET_WM_MOVERESIZE`), and the window manager resizes it as it would by its own frame. The watch
-grabs the first button alone on each zone and asks no input of it, so the other buttons and the
-wheel reach the application's window beneath. Window gravity keeps the zones at their sides as the
-window is resized, and the watch places them anew for the window's new size; they hide while the
-window is full screen or maximized both ways, and show again after; they go back on top when the
-application makes, shows or stacks something anew inside the window. A window whose motif hints stop
-asking for that loses its zones, and one whose hints come to ask for it gets them; a window there as
-the watch begins gets them then. They go with the window, and with the watch's connection to the
-display as the Supervisor ends.
+16 pixels along its sides, with the resize cursors of the desktop's cursor theme. A drag with the
+first button from one asks the window manager to resize the window from that side or corner (EWMH
+`_NET_WM_MOVERESIZE`) as soon as the pointer moves with the button down, and the window manager
+resizes it as it would by its own frame. A tap, whose press and release come at once, as a
+touchpad's do, asks nothing: sway begins a resize asked of it after the release all the same, and
+leaves the window to follow the pointer until the next press (ticket 68). The watch grabs the first
+button alone on each zone and asks no input of it, so the other buttons and the wheel reach the
+application's window beneath. Window gravity keeps the zones at their sides as the window is
+resized, and the watch places them anew for the window's new size; they hide while the window is
+full screen or maximized both ways, and show again after; they go back on top when the application
+makes, shows or stacks something anew inside the window. A window whose motif hints stop asking for
+that loses its zones, and one whose hints come to ask for it gets them; a window there as the watch
+begins gets them then. They go with the window, and with the watch's connection to the display as
+the Supervisor ends.
 
 Which sides have zones is the user's to say, a setting each: `resize.top`, `resize.bottom`,
 `resize.left` and `resize.right`, which reach a Supervisor started again; a corner has its zones

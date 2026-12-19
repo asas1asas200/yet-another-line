@@ -94,16 +94,19 @@
 //! tell it (no decorations, resizing among its functions), but a main window it has the compositor
 //! frame, whose frame resizes it, Resize zones ([`zones`], ticket 65): input-only windows of its
 //! own, children of the application's window, a few pixels thick along the inside of its edges,
-//! which the application resizes the window from no more once its Shadow windows are hidden. A
-//! press of the first button in one asks the window manager to resize the window from that side or
-//! corner (`_NET_WM_MOVERESIZE`); the watch takes that button alone, by a grab on the zone, and
-//! every other button and the wheel reach the application's window beneath. Which sides have zones
-//! is the user's to say, a setting each, the top off at first ([`zones::Sides`]); a corner has its
-//! zones when both its sides do. Window gravity keeps the zones at their sides as the window is
-//! resized, and the watch places them anew as it hears of the new size; they hide while the window
-//! is full screen or maximized both ways, and go back on top when something of the application's is
-//! made, shown or stacked anew inside the window. A window there as the watch begins gets its zones
-//! then; they go with the window, and with the watch's connection as it stops.
+//! which the application resizes the window from no more once its Shadow windows are hidden. A drag
+//! with the first button from one, once the pointer moves with the button down, asks the window
+//! manager to resize the window from that side or corner (`_NET_WM_MOVERESIZE`); a tap, whose press
+//! and release come at once, asks nothing, as sway would begin the resize after the release and
+//! leave the window to follow the pointer (ticket 68). The watch takes that button alone, by a grab
+//! on the zone, and every other button and the wheel reach the application's window beneath. Which
+//! sides have zones is the user's to say, a setting each, the top off at first ([`zones::Sides`]);
+//! a corner has its zones when both its sides do. Window gravity keeps the zones at their sides as
+//! the window is resized, and the watch places them anew as it hears of the new size; they hide
+//! while the window is full screen or maximized both ways, and go back on top when something of the
+//! application's is made, shown or stacked anew inside the window. A window there as the watch
+//! begins gets its zones then; they go with the window, and with the watch's connection as it
+//! stops.
 //!
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
 //! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
@@ -353,6 +356,7 @@ impl Watch {
                     zoned: HashMap::new(),
                     zone_of: HashMap::new(),
                     cursors: None,
+                    zone_press: None,
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -491,6 +495,9 @@ struct Watching {
     zone_of: HashMap<Window, (Window, zones::Edge)>,
     /// The cursors the zones show, by side, once the first zones are made.
     cursors: Option<HashMap<zones::Edge, Cursor>>,
+    /// A press of the first button in a zone whose pointer has not moved since, while the button
+    /// stays down: a drag from it resizes, its release alone does nothing.
+    zone_press: Option<ButtonPressEvent>,
 }
 
 /// The Resize zones of a window.
@@ -1228,8 +1235,8 @@ impl Watching {
     /// followed; one of the application's that draws its own frame and resizes gets Resize zones
     /// as it maps or as Wine sets its motif hints anew, and loses them when it no longer does; they
     /// show while its state lets it be resized, keep their places as it is resized, and go back on
-    /// top when something is made, shown or stacked anew inside it; a press in a zone asks the
-    /// window manager to resize the window.
+    /// top when something is made, shown or stacked anew inside it; a drag from a zone asks the
+    /// window manager to resize the window, once the pointer moves with the button down.
     fn zones_event(&mut self, event: &Event) {
         match event {
             Event::CreateNotify(ev) if ev.parent == self.root && !ev.override_redirect => {
@@ -1257,8 +1264,18 @@ impl Watching {
             {
                 self.place_zones(ev.window, (ev.width, ev.height));
             }
+            // Kept until the pointer moves with the button down: a tap, whose press and release come
+            // at once, asks for no resize, which sway would begin after the release (ticket 68).
             Event::ButtonPress(ev) if self.zone_of.contains_key(&ev.event) => {
-                self.resize_from(ev);
+                self.zone_press = Some(*ev);
+            }
+            Event::MotionNotify(ev) if self.zone_of.contains_key(&ev.event) => {
+                if let Some(press) = self.zone_press.take() {
+                    self.resize_from(&press, ev.time);
+                }
+            }
+            Event::ButtonRelease(ev) if self.zone_of.contains_key(&ev.event) => {
+                self.zone_press = None;
             }
             // Something of the application's made, shown or stacked anew inside a window with
             // zones, as Wine's window for drawing with OpenGL may be: the zones go back on top.
@@ -1396,7 +1413,7 @@ impl Watching {
             let _ = self.conn.grab_button(
                 false,
                 id,
-                EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE,
+                EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::BUTTON_MOTION,
                 GrabMode::ASYNC,
                 GrabMode::ASYNC,
                 x11rb::NONE,
@@ -1545,14 +1562,15 @@ impl Watching {
         let _ = self.conn.flush();
     }
 
-    /// A press of the first button in a zone: lets the pointer go and asks the window manager to
-    /// resize the zone's window from its side, from where the press was, by the button pressed
-    /// (EWMH `_NET_WM_MOVERESIZE`, from an application, as its last value says).
-    fn resize_from(&self, press: &ButtonPressEvent) {
+    /// A drag from a zone, the pointer moved at `time` with the button down since `press`: lets
+    /// the pointer go and asks the window manager to resize the zone's window from its side, from
+    /// where the press was, by the button pressed (EWMH `_NET_WM_MOVERESIZE`, from an application,
+    /// as its last value says).
+    fn resize_from(&self, press: &ButtonPressEvent, time: u32) {
         let Some(&(window, edge)) = self.zone_of.get(&press.event) else {
             return;
         };
-        let _ = self.conn.ungrab_pointer(press.time);
+        let _ = self.conn.ungrab_pointer(time);
         let root_x = u32::from_ne_bytes(i32::from(press.root_x).to_ne_bytes());
         let root_y = u32::from_ne_bytes(i32::from(press.root_y).to_ne_bytes());
         let message = ClientMessageEvent::new(
