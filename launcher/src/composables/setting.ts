@@ -5,7 +5,7 @@ import { runCommand } from './ya-line'
 import type { Failure } from './flow'
 
 /**
- * One setting as the settings dialog shows it: read with `ya-line config get`, changed with
+ * One setting as the settings show it: read with `ya-line config get`, changed with
  * `ya-line config set`, and nothing else. The value is what ya-line last reported; a change that
  * ya-line refused leaves it as it was and keeps the failure beside the control.
  */
@@ -20,7 +20,7 @@ export interface SettingState {
   failure: Omit<Failure, 'activity'> | null
   /**
    * A change was written while the application ran that reaches it only once it restarts. It
-   * stays true until the application has stopped, also after the dialog was closed and opened
+   * stays true until the application has stopped, also after the settings were closed and opened
    * again.
    */
   readonly restart: boolean
@@ -28,8 +28,8 @@ export interface SettingState {
 
 /**
  * The settings changed while the application ran that reach it only once it restarts, by key.
- * They are kept for as long as the window lives, not by one dialog, and forgotten once the
- * application is not running: its next start reads every setting anew.
+ * They are kept for as long as the window lives, not by one opening of the settings, and
+ * forgotten once the application is not running: its next start reads every setting anew.
  */
 const awaitingRestart = reactive(new Set<string>())
 let applicationRuns = false

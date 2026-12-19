@@ -17,7 +17,7 @@ import { createSetting } from '../../composables/setting'
  * manager, in Wine's own file browser, or by a command (`folders.open_command`), which a running
  * application uses from its next folder on.
  */
-// `status` is the dialog's for every tab; Files does not read it.
+// `status` is the settings' for every tab; Files does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te } = useI18n()
 

@@ -17,7 +17,7 @@ import {
   tr,
 } from './fake'
 
-/** The settings dialog against the fake adapter: its tabs, and General, in each language. */
+/** The settings against the fake adapter: the view, its tabs, and General, in each language. */
 
 const TABS = [
   'general',
@@ -259,6 +259,97 @@ async function chooseMode(page: Page, title: string): Promise<void> {
   await page.getByRole('option', { name: title, exact: true }).click()
 }
 
+/** A box's edges, rounded to the pixel. */
+async function edges(page: Page, testId: string) {
+  const box = (await page.getByTestId(testId).boundingBox())!
+  return {
+    left: Math.round(box.x),
+    top: Math.round(box.y),
+    right: Math.round(box.x + box.width),
+    bottom: Math.round(box.y + box.height),
+  }
+}
+
+/** The settings as a view of the window, in English. */
+test.describe('The settings view', () => {
+  const english = LANGUAGES.find((lang) => lang.locale.startsWith('en'))!
+  const t = (key: string, params?: Record<string, string>) => tr(english.messages, key, params)
+  test.use({ locale: english.locale })
+
+  test('the settings fill the window under the title bar and follow its size', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 700 })
+    await open(page, scenario())
+    await openSettings(page)
+    await expect(page.getByTestId('settings-title')).toHaveText(t('settings.title'))
+    await expect(page.getByTestId('open-settings')).toHaveCount(0)
+    const bar = (await page.locator('.v-app-bar').boundingBox())!
+    const under = Math.round(bar.y + bar.height)
+    const wide = await edges(page, 'settings')
+    expect({ ...wide, top: 0 }).toEqual({ left: 0, top: 0, right: 900, bottom: 700 })
+    // Its top meets the title bar's bottom, whose border it may run under.
+    expect(Math.abs(wide.top - under)).toBeLessThanOrEqual(1)
+    await page.setViewportSize({ width: 700, height: 520 })
+    await expect
+      .poll(() => edges(page, 'settings'))
+      .toEqual({ left: 0, top: wide.top, right: 700, bottom: 520 })
+    // The tab's content scrolls inside the view, not the window.
+    await page.getByTestId('tab-display').click()
+    await expect(page.getByTestId('panel-display')).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight),
+    ).toBe(true)
+    const body = page.getByTestId('settings-body')
+    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  })
+
+  test('in a narrow window the tabs show their icons alone, named by their labels and tooltips', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 520, height: 600 })
+    await open(page, scenario())
+    await openSettings(page)
+    await expect(page.getByTestId('settings')).toHaveAttribute('data-narrow', 'yes')
+    for (const id of TABS) {
+      const tab = page.getByTestId(`tab-${id}`)
+      await expect(tab).toHaveAttribute('aria-label', t(`settings.tabs.${id}`))
+      await expect(tab).toHaveText('')
+      await expect(page.getByRole('tab', { name: t(`settings.tabs.${id}`) })).toHaveCount(1)
+    }
+    await page.getByTestId('tab-display').hover()
+    await expect(page.getByRole('tooltip', { name: t('settings.tabs.display') })).toBeVisible()
+    await page.getByTestId('tab-display').click()
+    await expect(page.getByTestId('panel-display')).toBeVisible()
+    // Wider, the tabs name themselves again.
+    await page.setViewportSize({ width: 800, height: 600 })
+    await expect(page.getByTestId('settings')).toHaveAttribute('data-narrow', 'no')
+    await expect(page.getByTestId('tab-display')).toHaveText(t('settings.tabs.display'))
+    await expect(page.getByTestId('tab-display')).not.toHaveAttribute('aria-label')
+  })
+
+  test('the back button and Escape bring back the main view, which went on behind the settings', async ({
+    page,
+  }) => {
+    await open(page, { ...scenario(), status: [STATUS.running] })
+    await expect(page.getByTestId('action-primary')).toHaveText(t('action.show'))
+    await openSettings(page)
+    await expect(page.getByTestId('action-primary')).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('settings')).toHaveCount(0)
+    await expect(page.getByTestId('product')).toHaveText(t('app.name'))
+    await expect(page.getByTestId('action-primary')).toHaveText(t('action.show'))
+    // An open list takes Escape for itself.
+    await openSettings(page)
+    await page.getByTestId('setting-language').click()
+    await expect(page.getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('option')).toHaveCount(0)
+    await expect(page.getByTestId('settings')).toBeVisible()
+    await page.getByTestId('settings-close').click()
+    await expect(page.getByTestId('settings')).toHaveCount(0)
+    await expect(page.getByTestId('action-primary')).toBeVisible()
+  })
+})
+
 for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
   /** The window's own name for this language, as `general.language` and the i18n use it. */
@@ -274,12 +365,12 @@ for (const lang of LANGUAGES) {
   test.describe(`in ${lang.name}`, () => {
     test.use({ locale: lang.locale })
 
-    test('the dialog has the eight tabs at one height, and a tab without content says so', async ({
+    test('the settings have the eight tabs at one height, and a tab without content says so', async ({
       page,
     }) => {
       await open(page, scenario())
       await openSettings(page)
-      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      await expect(page.getByTestId('settings-title')).toHaveText(t('settings.title'))
       const ids = await page
         .locator('[data-testid="settings"] [role="tab"]')
         .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))
@@ -320,8 +411,10 @@ for (const lang of LANGUAGES) {
       await expect(select).toContainText(t('settings.general.language'))
       await choose(page, tr(lang.messages, `settings.general.languages.${otherCode}`))
       expect(await count(page, `config set general.language ${otherCode}`)).toBe(1)
-      // The window speaks the other language at once, the dialog included.
-      await expect(page.getByTestId('settings')).toContainText(tr(other.messages, 'settings.title'))
+      // The window speaks the other language at once, the settings included.
+      await expect(page.getByTestId('settings-title')).toHaveText(
+        tr(other.messages, 'settings.title'),
+      )
       await expect(page.getByTestId('tab-general')).toHaveText(
         tr(other.messages, 'settings.tabs.general'),
       )
@@ -332,7 +425,7 @@ for (const lang of LANGUAGES) {
       // Back to the system's language, which is this test's.
       await choose(page, tr(other.messages, 'settings.general.languages.system'))
       expect(await count(page, 'config set general.language system')).toBe(1)
-      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      await expect(page.getByTestId('settings-title')).toHaveText(t('settings.title'))
       await expect(page.locator('html')).toHaveAttribute('lang', code)
       // Neither change needs a restart, so neither says so.
       await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
@@ -354,7 +447,7 @@ for (const lang of LANGUAGES) {
       await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
       await choose(page, t(`settings.general.languages.${code}`))
       await expect(messagesOf(page)).toHaveText(t('settings.restart'))
-      // Closing the dialog changes nothing: the application has not restarted.
+      // Closing the settings changes nothing: the application has not restarted.
       await page.getByTestId('settings-close').click()
       await expect(page.getByTestId('settings')).toHaveCount(0)
       await openSettings(page)
@@ -443,7 +536,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('setting-language')).toContainText(
         t('settings.general.languages.system'),
       )
-      await expect(page.getByTestId('settings')).toContainText(t('settings.title'))
+      await expect(page.getByTestId('settings-title')).toHaveText(t('settings.title'))
       await expect(page.locator('html')).toHaveAttribute('lang', code)
     })
 

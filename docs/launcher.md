@@ -154,11 +154,18 @@ terms), Shared folders and Menu and login ask, and Next alone gives a working in
   login, the personal folders, the input method and style, the scale, the fonts and their offers. A
   section shows its value in one line where a page asks nothing, until Change asks for the control.
 
-## The settings dialog
+## The settings
 
-The gear in the title bar opens it; while ya-line cannot be run the gear is disabled and its tooltip
-says why. Its tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance and
-About, in that order, and its body keeps one height whichever tab is shown.
+The gear in the title bar opens them, in place of the main view; while ya-line cannot be run the
+gear is disabled and its tooltip says why. They are a view of the window, not a dialog, so that
+they follow its size (`launcher/src/settings/SettingsView.vue`): the title bar shows Settings, with
+a back button at its start that, as Escape does, brings back the main view, which went on behind
+them as it was. Their tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance
+and About, in that order, in a column at the window's left, each with its icon and name; in a
+window narrower than 600 pixels with its icon alone, the name its label and its tooltip. The
+selected tab's content takes the rest of the window, up to a width that reads well, and scrolls
+inside it. Escape over an open overlay, as the Wipe confirmation or an open list, goes to the
+overlay.
 
 A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
@@ -177,7 +184,7 @@ config unset`. The control shows the value ya-line reported; while it is read or
 is disabled, says so, and its tooltip says why. A change ya-line refuses keeps the old value and
 shows the error code's translated message beside the control. A change whose record says
 `restart=yes`, made while the application runs, shows beside the control that it takes effect when
-the application restarts. The window keeps that note, also when the dialog is closed and opened
+the application restarts. The window keeps that note, also when the settings are closed and opened
 again, until the status says the application is not running: its next start reads every setting
 anew. A change made while it does not run needs no restart and says nothing.
 

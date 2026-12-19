@@ -10,11 +10,11 @@ import {
   watchEffect,
 } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mdiCogOutline } from '@mdi/js'
+import { mdiArrowLeft, mdiCogOutline } from '@mdi/js'
 import { createAdapter, type Adapter } from './adapter'
 import StatusCard from './components/StatusCard.vue'
 import GuideCard from './guide/GuideCard.vue'
-import SettingsDialog from './settings/SettingsDialog.vue'
+import SettingsView from './settings/SettingsView.vue'
 import { createFlow } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
 import { noteApplicationState } from './composables/setting'
@@ -26,10 +26,14 @@ const yaLine = createYaLineState()
 const flow = createFlow(yaLine)
 /** The language is settled before any state is shown, so nothing flashes in another language. */
 const ui = reactive({ languageSettled: false })
-/** The adapter, once made; the settings dialog needs it. */
+/** The adapter, once made; the settings need it. */
 const adapter = shallowRef<Adapter | null>(null)
 /** The installation guide (`docs/launcher.md`), once there is an adapter. */
 const guide = shallowRef<Guide | null>(null)
+/**
+ * Whether the settings show in place of the main view. The main view stays as it is behind them,
+ * so that what it was doing goes on; the settings are made anew each time they open.
+ */
 const settingsOpen = ref(false)
 /**
  * Whether the window knows whether the guide shows in place of the main view; until it does, the
@@ -134,10 +138,23 @@ window.addEventListener('pagehide', () => unsubscribe?.())
 <template>
   <v-app>
     <v-app-bar flat border="b" density="comfortable">
+      <template v-if="settingsOpen" #prepend>
+        <v-btn
+          icon
+          :aria-label="t('settings.close')"
+          data-testid="settings-close"
+          @click="settingsOpen = false"
+        >
+          <v-icon :icon="mdiArrowLeft" />
+        </v-btn>
+      </template>
       <v-app-bar-title>
-        <span class="text-accent font-weight-bold" data-testid="product">{{ t('app.name') }}</span>
+        <span v-if="settingsOpen" data-testid="settings-title">{{ t('settings.title') }}</span>
+        <span v-else class="text-accent font-weight-bold" data-testid="product">
+          {{ t('app.name') }}
+        </span>
       </v-app-bar-title>
-      <template #append>
+      <template v-if="!settingsOpen" #append>
         <v-tooltip :text="settingsWhy" location="bottom">
           <template #activator="{ props: activator }">
             <span v-bind="activator" data-testid="open-settings-area">
@@ -155,14 +172,19 @@ window.addEventListener('pagehide', () => unsubscribe?.())
         </v-tooltip>
       </template>
     </v-app-bar>
-    <SettingsDialog
-      v-if="adapter"
-      v-model="settingsOpen"
-      :adapter="adapter"
-      :status="yaLine.status"
-    />
     <v-main>
-      <v-container class="pa-6" style="max-width: 560px">
+      <SettingsView
+        v-if="adapter && settingsOpen"
+        :adapter="adapter"
+        :status="yaLine.status"
+        @close="settingsOpen = false"
+      />
+      <v-container
+        v-show="!settingsOpen"
+        class="pa-6"
+        style="max-width: 560px"
+        data-testid="main-view"
+      >
         <GuideCard
           v-if="adapter && guide?.state.shown"
           :ya-line="yaLine"

@@ -10,7 +10,7 @@ import {
   mdiWrenchOutline,
 } from '@mdi/js'
 
-/** The settings dialog's tabs, in the order it shows them. */
+/** The settings' tabs, in the order they show them. */
 export const TABS = [
   { id: 'general', icon: mdiTune },
   { id: 'notifications', icon: mdiBellOutline },

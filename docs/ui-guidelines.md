@@ -30,7 +30,9 @@ The Launcher window looks like a stock Vuetify application and says little.
   side by side, have one width.
 - Buttons are large enough to hit without aiming: the default size or larger.
 - Cards and dialogs have a border rather than a shadow, which a dark background swallows.
-- A dialog with tabs keeps one fixed height across its tabs.
+- What has room to grow, as the settings with their tabs, is a view of the window, not a dialog: it
+  fills the window and follows its size, and its content scrolls inside it. A dialog is for a short
+  question, as the Wipe's confirmation.
 
 ## Words
 

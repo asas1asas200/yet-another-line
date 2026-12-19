@@ -27,7 +27,7 @@ import StartOnLogin from '../sections/StartOnLogin.vue'
  * windows, and which sides of them resize a window while they are hidden (`ResizeSetting.vue`); and
  * where ya-line keeps its files with the space each takes.
  */
-// `status` is the dialog's for every tab; General reads where the application's tray icon shows.
+// `status` is the settings' for every tab; General reads where the application's tray icon shows.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
 

@@ -15,7 +15,7 @@ import ScaleSetting from '../sections/ScaleSetting.vue'
  * Either reaches a running application when it restarts. The guide's pages show the same sections
  * (`../sections`).
  */
-// `status` is the dialog's for every tab; Display does not read it.
+// `status` is the settings' for every tab; Display does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t } = useI18n()
 const fonts = createFonts(props.adapter)

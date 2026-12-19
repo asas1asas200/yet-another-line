@@ -233,13 +233,13 @@ changes (`docs/checks.md`).
 
 ## Adding a settings tab
 
-The settings dialog's tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance
+The settings' tabs are General, Notifications, Input, Display, Files, Runtime, Maintenance
 and About (`docs/launcher.md`). A tab is one component that reads the status and runs `ya-line`
 commands through the adapter; it performs no operation itself (ADR 0001).
 
-1. Its entry in `TABS`, in `launcher/src/settings/tabs.ts`, in the order the dialog shows it: its
+1. Its entry in `TABS`, in `launcher/src/settings/tabs.ts`, in the order the settings show it: its
    id and an icon of `@mdi/js`.
-2. Its content, `launcher/src/settings/tabs/<Name>Tab.vue`, which the dialog finds by its file
+2. Its content, `launcher/src/settings/tabs/<Name>Tab.vue`, which the settings find by its file
    name, with the adapter as its `adapter` property and the status as its `status` property, which
    it only reads. A tab without the file says its settings are not available yet.
 3. Its label under `settings.tabs` and its words in the three translation files. Follow
@@ -250,10 +250,10 @@ commands through the adapter; it performs no operation itself (ADR 0001).
    what it does. The tab reads and writes it with `ya-line config get` and `ya-line config set`
    (`launcher/src/composables/setting.ts`); a change made while the application runs and marked
    for a restart shows that it waits for one.
-5. Its section in `docs/launcher.md`, "The settings dialog".
+5. Its section in `docs/launcher.md`, "The settings".
 
 Guarded by: `launcher/tests/unit/tabs.test.ts` (the tabs in order, and no content file whose name
-matches no tab); `launcher/tests/e2e/settings.spec.ts`, whose list of tabs is the dialog's and which
+matches no tab); `launcher/tests/e2e/settings.spec.ts`, whose list of tabs is the settings' and which
 tells the filled tabs by their files; `launcher/tests/unit/i18n.test.ts` (the three translation
 files have the same keys, none empty); and `config.rs`'s unit tests, by which `ya-line config set`
 refuses a value its kind does not take. Write the tab's browser tests in each of the three
