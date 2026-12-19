@@ -24,7 +24,9 @@ Wine: 60 to 350 seconds each, where a test that does not takes under 4. Such a t
 for what no cheaper test proves; a property a unit test proves is not proven again through Wine for
 every step, option, kind of Bench or distribution (journal D253). Before ticket 53 (c402368) the
 test files took 10,812 test-seconds over 194 tests; after it 8,254 over 182, derived from the run of
-the files it changed.
+the files it changed. The whole check runs them last, after the container tests, so that a failure
+among them leaves no part of the check unrun: the release check can then run a failed file again
+alone and needs nothing else (below).
 
 ## The quick check
 

@@ -566,6 +566,22 @@ if [ "$MODE" = whole ]; then
     part "static binary" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
         cargo test --locked -p ya-line --test static_binary --test compatibility -- --ignored
 fi
+# Doctor's checks on other distributions' files run in their containers, when Docker answers.
+# Without Docker they are skipped, and the last line says so. ya-line's test files come after
+# them, last of all: a failure among the test files then leaves no part unrun, so that the
+# release check can run a failed file again alone and need nothing else (docs/checks.md).
+skipped=""
+if [ "$MODE" = whole ]; then
+    if [ -n "$PLAN" ]; then
+        part "container tests, when Docker answers"
+    elif docker info >/dev/null 2>&1; then
+        part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+            cargo test --locked -p ya-line --test doctor_containers -- --ignored
+    else
+        printf '\n==> container tests\nskipped: Docker does not answer\n'
+        skipped=", except the container tests, skipped because Docker does not answer"
+    fi
+fi
 case $MODE in
 whole)
     mapfile -t SELECTED < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
@@ -580,20 +596,6 @@ changed)
     fi
     ;;
 esac
-# Doctor's checks on other distributions' files run in their containers, when Docker answers.
-# Without Docker they are skipped, and the last line says so.
-skipped=""
-if [ "$MODE" = whole ]; then
-    if [ -n "$PLAN" ]; then
-        part "container tests, when Docker answers"
-    elif docker info >/dev/null 2>&1; then
-        part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
-            cargo test --locked -p ya-line --test doctor_containers -- --ignored
-    else
-        printf '\n==> container tests\nskipped: Docker does not answer\n'
-        skipped=", except the container tests, skipped because Docker does not answer"
-    fi
-fi
 [ -z "$PLAN" ] || exit 0
 
 printf '\nHow long each part took:\n'
