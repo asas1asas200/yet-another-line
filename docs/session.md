@@ -113,6 +113,17 @@ process file descriptor, so a process id the system gave to another program mean
 signalled. The Supervisor ends with the Session, and answers only after it has let go of the
 Environment, so a command run after `ya-line stop` returns never meets it.
 
+```bash
+ya-line restart
+```
+
+Ends the Session as `ya-line stop` does, with its records, then starts the application as
+`ya-line start` does, with its records, and returns once a main window has been seen again: the
+application reads anew what a setting changed while it ran reaches only at a start (`restart=yes`
+in `ya-line config`'s records, `docs/records.md`). The Launcher's Restart beside the settings that
+wait for a restart runs it (`docs/launcher.md`). An application that does not run is started; a stop
+that fails starts nothing, and the command fails with the stop's error.
+
 `ya-line status` reports the Session (below). A Session that runs without a Supervisor, because its
 Supervisor was killed, is adopted by the next `ya-line start`, `ya-line show` or `ya-line status`: a
 new Supervisor takes it over, and the application is not started again.

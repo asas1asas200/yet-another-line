@@ -442,6 +442,14 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `ya-line restart`: ends the Session as `ya-line stop` does, then starts the application as
+/// `ya-line start` does, so that it reads anew what a setting changed while it ran reaches only at
+/// a start. An application that does not run is started. A stop that fails starts nothing.
+pub fn restart(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
+    stop(paths, name, out)?;
+    start(paths, name, false, out)
+}
+
 /// The status as the Supervisor that runs publishes it, else read here, starting nothing: no
 /// Supervisor for a Session that runs without one, which `ya-line status` would start. The
 /// Diagnostic report tells what it finds, and a Supervisor it started could fetch the Compatibility

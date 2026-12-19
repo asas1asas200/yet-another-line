@@ -72,6 +72,9 @@ pub enum Command {
     Show,
     /// End the application and every program of its Environment: gently first, by force last.
     Stop,
+    /// End the application as `stop` does, then start it as `start` does, so that it reads every
+    /// setting anew; returns once its window has been seen. When it does not run, start it.
+    Restart,
     /// Restart the Supervisor, which looks after the running application, without ending the
     /// application: the one that runs ends, whichever version of ya-line it is, and one of this
     /// ya-line takes the application over. For a Supervisor of another version, after ya-line was
@@ -520,6 +523,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
         }
         Command::Show => control::show(&Paths::from_env()?, DEFAULT, out),
         Command::Stop => control::stop(&Paths::from_env()?, DEFAULT, out),
+        Command::Restart => control::restart(&Paths::from_env()?, DEFAULT, out),
         Command::Supervise { environment } => {
             supervisor::supervise(&Paths::from_env()?, &environment, out)
         }

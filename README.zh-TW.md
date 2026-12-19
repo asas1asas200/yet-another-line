@@ -173,6 +173,7 @@ ya-line 的每個指令也都能透過 AppImage 執行；以下的 `ya-line COMM
 ```bash
 ya-line show                       # 顯示 LINE 的視窗
 ya-line stop                       # 結束 LINE
+ya-line restart                    # 結束 LINE 再重新啟動，讓變更的設定生效
 ya-line status                     # LINE 與 ya-line 安裝內容的狀態
 ya-line doctor                     # 檢查電腦、安裝內容與 LINE
 ya-line config get                 # 所有設定；config set KEY VALUE 可以變更其中一項

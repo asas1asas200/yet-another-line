@@ -227,6 +227,7 @@ Some of the others:
 ```bash
 ya-line show                       # shows LINE's window
 ya-line stop                       # ends LINE
+ya-line restart                    # ends LINE and starts it again, for a changed setting
 ya-line status                     # the state of LINE and of what ya-line installed
 ya-line doctor                     # checks the computer, the installation and LINE
 ya-line config get                 # every setting; config set KEY VALUE changes one

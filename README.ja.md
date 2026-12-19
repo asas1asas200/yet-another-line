@@ -173,6 +173,7 @@ ya-line のコマンドはすべて AppImage からも実行できます。以�
 ```bash
 ya-line show                       # LINE のウィンドウを表示
 ya-line stop                       # LINE を終了
+ya-line restart                    # LINE を終了して起動し直し、変更した設定を反映
 ya-line status                     # LINE と ya-line がインストールしたものの状態
 ya-line doctor                     # コンピューター、インストール、LINE を確認
 ya-line config get                 # すべての設定。config set KEY VALUE で 1 つを変更

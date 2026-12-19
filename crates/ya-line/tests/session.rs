@@ -3,8 +3,8 @@
 //! application; windows are counted by class in `ya-line status`; an application closed to its
 //! tray is a running Session that `ya-line show` brings back; the control socket; an unrelated
 //! Prefix beside the Session; a killed Supervisor and the adoption of its Session; two Supervisors
-//! at once; `ya-line stop` by each of its levels; a start that sees no window; the clean child
-//! environment; and a session log without the window's title.
+//! at once; `ya-line stop` by each of its levels; `ya-line restart`; a start that sees no window;
+//! the clean child environment; and a session log without the window's title.
 //!
 //! The X11 Bench runs all of it, from a Provisioning interrupted while its installer runs. The
 //! sway Bench runs the steps whose outcome sway or XWayland can change, the windows the Session
@@ -955,7 +955,8 @@ fn ya_line_of_another_version(dir: &Path) -> (PathBuf, String) {
 /// A Supervisor of another version, such as the one an AppImage that was since replaced started,
 /// is reported as such, is left running by this ya-line's start and by the AppImage's own start,
 /// and is replaced only on request, by one of this version that takes the Session over: the
-/// application's processes go on as they were (ADR 0003).
+/// application's processes go on as they were (ADR 0003). `ya-line restart` then ends the
+/// application and starts it again.
 #[test]
 fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending_the_session() {
     // From the prepared Environment, made ready by this ya-line: the other version's start then
@@ -1042,6 +1043,29 @@ fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending
     assert_eq!(get(&status, "state"), "running");
     assert_eq!(get(&status, "supervisor.version"), this);
     assert_eq!(get(&status, "supervisor.current"), "yes");
+
+    // A restart, as the Launcher's notice of settings that wait for one asks for, ends the Session
+    // as a stop does and starts the application again, under a Supervisor of its own.
+    let run = f.ya_line(&["restart"]);
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    let done = run
+        .of_kind("stop")
+        .into_iter()
+        .filter(|r| get(r, "state") == "done")
+        .count();
+    assert_eq!(done, 1, "one stop, done: {}", run.stdout);
+    assert!(has_event(&run, "started"), "{}", run.stdout);
+    let restarted = f.stand_in();
+    assert!(!restarted.is_empty(), "the application runs again");
+    assert!(
+        restarted.iter().all(|pid| !application.contains(pid)),
+        "{restarted:?} are not {application:?}"
+    );
+    let [again] = supervisors(&f.root)[..] else {
+        panic!("one Supervisor runs: {:?}", supervisors(&f.root));
+    };
+    assert_ne!(again, new);
+    assert_eq!(get(&f.status(), "state"), "running");
 
     // Without a Session no Supervisor is started again.
     f.stop_by("end-session");
