@@ -187,3 +187,5 @@ The other processes it starts are its own `docker` commands, each waited for. On
 exists, an interrupt typed at the terminal reaches the command alone, which then ends the run as
 above. Every container a run starts carries the label `ya-line.fresh-install`: one that a run killed
 outright (SIGKILL) left behind is found with `docker ps -a --filter label=ya-line.fresh-install`.
+With `YA_LINE_CONTAINER_LABEL` set to `KEY=VALUE`, it carries that label too: the release check
+gives each of its parts one, to remove the containers of a part it ended (`docs/checks.md`).

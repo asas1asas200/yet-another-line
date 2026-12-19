@@ -80,5 +80,11 @@ leaves out (they are ignored there). The test assets, which a worktree shares wi
 are mounted too. The run's containers share a folder of the Host's, which each takes for the tests'
 target directory: the Managed runtime the tests run on, which the first installs, and the prepared
 Environment (`docs/checks.md`), which the first test that starts from it makes in the desktop's own
-image and Bench. A run starts from an empty folder and removes it as it ends. Wine needs seccomp
-off, as in the check container. It is part of the release check (`docs/checks.md`).
+image and Bench. A run starts from an empty folder and removes it as it ends. With
+`YA_LINE_DESKTOP_RUNTIMES` naming a folder inside the checkout, its containers take that folder as
+the store of Managed runtimes instead, so that runs of several desktops install the Runtime once
+between them; the prepared Environment stays each desktop's own. ya-line installs into the store
+under its install lock, a file lock that holds across containers, and each test links to the pinned
+Runtime there from a root of its own, so that no run changes what another runs on. Wine needs
+seccomp off, as in the check container. It is part of the release check (`docs/checks.md`), which
+gives its three desktops' runs one store.

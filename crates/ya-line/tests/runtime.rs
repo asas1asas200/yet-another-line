@@ -852,6 +852,26 @@ fn lines_of(child: &mut Child) -> mpsc::Receiver<String> {
     receive
 }
 
+/// The lines a child printed after those taken from `lines` already, to the end of its output:
+/// the reader thread of [`lines_of`] sends each line as it reads it, and drops its sender at the
+/// end of the output, which comes once the child, and whatever inherited its output, ended. Taken
+/// as they are at one moment instead, the last lines could be missed while the thread still sent
+/// them, as under load they were. An output that does not end fails within 30 seconds.
+fn rest_of(lines: &mpsc::Receiver<String>) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut rest = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(left) {
+            Ok(line) => rest.push(line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return rest,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("the output did not end within 30 seconds; saw {rest:?}")
+            }
+        }
+    }
+}
+
 /// Waits for a line that satisfies `want`, returning the lines seen on the way.
 fn wait_for_line(
     lines: &mpsc::Receiver<String>,
@@ -908,7 +928,7 @@ fn a_second_update_reports_that_it_waits_for_the_first() {
     signal(&first, rustix::process::Signal::CONT);
     assert!(first.wait().unwrap().success());
     assert!(second.wait().unwrap().success());
-    let rest: Vec<String> = second_lines.try_iter().collect();
+    let rest = rest_of(&second_lines);
     assert!(
         !rest
             .iter()
@@ -977,14 +997,25 @@ fn a_version_check_is_bounded_whatever_wine_leaves_behind() {
         "took {:?}",
         started.elapsed()
     );
+    // ya-line ends the process before it answers, and a process told to end runs until it gets
+    // the processor to end: under load that takes a moment (ticket 57), so its state is looked at
+    // until it ends, five seconds at most. A process nothing ended sleeps on, and fails this.
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
-    let state = fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| stat.rsplit(')').next().map(|s| s.trim().to_owned()))
-        .and_then(|rest| rest.chars().next());
+    let state_of = || {
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| stat.rsplit(')').next().map(|s| s.trim().to_owned()))
+            .and_then(|rest| rest.chars().next())
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut state = state_of();
+    while !matches!(state, None | Some('Z' | 'X')) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        state = state_of();
+    }
     assert!(
         matches!(state, None | Some('Z' | 'X')),
-        "the process the hanging wine started is still alive: {state:?}"
+        "the process the hanging wine started is still alive after five seconds: {state:?}"
     );
     f.bench.stop().unwrap();
 }

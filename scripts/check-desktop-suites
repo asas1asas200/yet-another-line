@@ -12,6 +12,17 @@
 #
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing (docs/checks.md).
+#
+# With YA_LINE_CONTAINER_LABEL set (scripts/check-in-container), each container of the desktop's
+# image carries it as a label.
+#
+# With YA_LINE_DESKTOP_RUNTIMES naming a folder inside the checkout, the run's containers take it as
+# their store of Managed runtimes in place of one of the run's own, so that runs of several desktops
+# install the Runtime once between them: the release check gives its three desktops' runs one,
+# made empty first and removed after (docs/checks.md). The store is safe to share: ya-line installs
+# into it under its install lock, a file lock that holds across containers; each test links to the
+# pinned Runtime there from a root of its own; and the desktops' runs share a commit, so the same
+# pin. The prepared Environment stays each desktop's own, made in its own image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -62,9 +73,21 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
     rm -rf "$shared"
     mkdir -p "$shared"
     trap 'rm -rf "$shared"' EXIT
+    # A store of Managed runtimes shared with other desktops' runs, at the place of the run's own:
+    # the tests' target directory's test-runtime (crates/ya-line/tests/common/stand_in.rs).
+    runtimes=()
+    if [ -n "${YA_LINE_DESKTOP_RUNTIMES:-}" ]; then
+        mkdir -p "$shared/test-runtime"
+        runtimes=(--mount
+            "type=bind,source=$YA_LINE_DESKTOP_RUNTIMES,target=/tmp/ya-line-target/test-runtime")
+    fi
     fresh=()
     if [ -n "${YA_LINE_TEST_FRESH:-}" ]; then
         fresh=(--env "YA_LINE_TEST_FRESH=$YA_LINE_TEST_FRESH")
+    fi
+    label=()
+    if [ -n "${YA_LINE_CONTAINER_LABEL:-}" ]; then
+        label=(--label "$YA_LINE_CONTAINER_LABEL")
     fi
     status=0
     for file in "${files[@]}"; do
@@ -80,14 +103,30 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
         # The image's entry point runs the program as this user (container/desktop/). The container
         # has no network: the Bench's own HTTP server listens on the loopback interface.
         docker run --rm --init --network none --shm-size 1g --security-opt seccomp=unconfined \
-            --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
+            "${label[@]}" --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
             --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
             --mount "type=bind,source=$assets,target=$assets,readonly" --env "YA_LINE_TEST_ASSETS=$assets" \
-            --mount "type=bind,source=$shared,target=/tmp/ya-line-target" \
+            --mount "type=bind,source=$shared,target=/tmp/ya-line-target" "${runtimes[@]}" \
             --env CARGO_TARGET_DIR=/tmp/ya-line-target "${fresh[@]}" "${shots[@]}" \
             "$image" "$program" --include-ignored --test-threads 1 "$tests" ||
             status=1
     done
     exit $status
 fi
-exec scripts/check-in-container env YA_LINE_DESKTOP_HERE=1 scripts/check-desktop-suites "$desktop" "${files[@]}"
+# The shared store by its absolute path, which names the same folder in the check container, where
+# the checkout is at its own path, and for the Host's Docker, which mounts it in the desktop's.
+here=(YA_LINE_DESKTOP_HERE=1)
+if [ -n "${YA_LINE_DESKTOP_RUNTIMES:-}" ]; then
+    store=$(realpath -m "$YA_LINE_DESKTOP_RUNTIMES")
+    case $store in
+    "$PWD"/*) ;;
+    *)
+        echo "YA_LINE_DESKTOP_RUNTIMES is $store, not a folder inside the checkout" >&2
+        exit 2
+        ;;
+    esac
+    mkdir -p "$store"
+    here+=("YA_LINE_DESKTOP_RUNTIMES=$store")
+fi
+exec scripts/check-in-container env "${here[@]}" scripts/check-desktop-suites "$desktop" \
+    "${files[@]}"

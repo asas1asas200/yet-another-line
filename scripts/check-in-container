@@ -19,6 +19,11 @@
 # the prepared Environment install the Stand-in from nothing (docs/checks.md). So does
 # YA_LINE_CHECK_LANES, how many of ya-line's test files scripts/check runs at once.
 #
+# With YA_LINE_CONTAINER_LABEL set to KEY=VALUE, the container carries it as a label, and the
+# command gets it too, so that the containers it starts carry it as well (the desktops' scripts, a
+# Fresh-install run): the release check gives each of its parts one, to remove the containers of a
+# part it ended (docs/checks.md).
+#
 # The checkout is mounted at its own path, so a path that a test gives to a container it starts
 # through the Host's Docker names the same file there. Cargo builds into target/container, apart
 # from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
@@ -58,6 +63,9 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy YA_LI
 done
 if [ -S "$SOCKET" ]; then
     args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
+fi
+if [ -n "${YA_LINE_CONTAINER_LABEL:-}" ]; then
+    args+=(--label "$YA_LINE_CONTAINER_LABEL" -e YA_LINE_CONTAINER_LABEL)
 fi
 # With YA_LINE_CHECK_FUSE set, the container can mount FUSE file systems, as an AppImage's start
 # does (scripts/check-appimage).

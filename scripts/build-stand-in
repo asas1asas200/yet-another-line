@@ -39,5 +39,13 @@ built="$CARGO_TARGET_DIR/$TARGET/release"
 STANDIN_PAYLOAD="$built" cargo build --locked --release --manifest-path "$manifest" \
     --target "$TARGET" -p stand-in-setup
 mkdir -p "$OUT"
-cp "$built/stand-in.exe" "$built/stand-in-launcher.exe" "$built/stand-in-setup.exe" "$OUT/"
+# Each file takes the place of the one before in one step, never written over in place: what reads
+# it meanwhile, a test serving the installer or a run that mounted it, as the release check's parts
+# do side by side, gets the old file or the new one whole. The copy's name is random, as two builds
+# in two containers can have the same process ID.
+for file in stand-in.exe stand-in-launcher.exe stand-in-setup.exe; do
+    copy=$(mktemp "$OUT/.$file.XXXXXX")
+    cp --preserve=mode "$built/$file" "$copy"
+    mv -f "$copy" "$OUT/$file"
+done
 echo "The Stand-in is in $OUT"

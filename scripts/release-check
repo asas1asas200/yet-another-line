@@ -1,59 +1,158 @@
 #!/usr/bin/env bash
 # The release check (ticket 35, docs/checks.md): every check that answers "can this be released?",
-# in order, from the Host, which needs Docker only. It stops at the first part that fails, naming
-# the part and its log, and ends with a summary that says of each part whether it is proven,
-# failed or not run, lists what only real LINE or a person can prove as pending with the ticket
-# that owns it, never as proven, and records what the result applies to: the commit, ya-line's
-# version, the Runtime, and each distribution's desktop image.
+# from the Host, which needs Docker only. A part waits only for the parts it needs before it, and
+# the parts that wait for none of each other run side by side, at most --jobs of them at once:
+# the five Fresh-install runs, the AppImage's tests, and the three desktops, each desktop's Bench
+# before its suites. Once a part fails, no other starts, and those running end with their logs.
+# A part that outlasts its time limit is ended, with the containers it started, and fails.
+# Each part's result is kept with the commit it ran on, and a later run on the same commit, from a
+# tree with no changes, takes up a part that passed instead of running it again. When the whole
+# check fails in ya-line's test files alone, each file that failed runs once more alone, and the
+# check passes with a warning when each passes then, never silently (docs/checks.md, ticket 57).
+# The summary says of each part whether it passed, passed with a warning, passed earlier, failed,
+# was interrupted or was not run, with its time and its log; names the test files run again alone,
+# with both logs of each; gives the time of the whole; lists what only real LINE or a person can
+# prove as pending with the ticket that owns it, never as proven; and records what the result
+# applies to: the commit, ya-line's version, the Runtime, and each distribution's desktop image.
 #
-#   scripts/release-check            every part, in order
-#   scripts/release-check --list     the parts, in order, and what each runs
-#   scripts/release-check --from P   every part from part P on, the ones before it as not run
+#   scripts/release-check              every part that did not pass on this commit yet
+#   scripts/release-check --fresh      every part, whatever passed before
+#   scripts/release-check --strict     no test file run again alone, and no check taken up that
+#                                      passed so
+#   scripts/release-check --list       the parts, in order, what each waits for and what it runs
+#   scripts/release-check --from P     from part P on, the parts before it as not run
+#   scripts/release-check --jobs N     at most N parts at once; four by default
+#   scripts/release-check --limit S    every part's time limit S seconds, 0 for none, in place of
+#                                      the limits from the parts' times (docs/checks.md)
+#   scripts/release-check --self-test  this script's own logic, on parts that are short commands
 #
-# Logs go to target/release-check/<UTC time>/, one file a part, with summary.md beside them.
+# Logs go to target/release-check/<UTC time>/, one file a part, with summary.md beside them; each
+# part's result to target/release-check/results/<commit>/<part>, or <commit>-dirty when the tree
+# had changes not committed, which no run takes up.
+#
+# With YA_LINE_RELEASE_PARTS naming a file, the parts are that file's instead, a line each,
+# `part NAME WAITS COMMAND`, WAITS being the parts it waits for, comma-separated, or `-`; and
+# `inputs COMMAND`, which prints what a part's result depends on beyond the commit, the part's name
+# appended; `retry COMMAND`, which runs a test file alone, its name appended; and `containers
+# COMMAND`, which removes the containers of a part that was ended, their label appended: the
+# self-test's parts, which tell nothing about a release. YA_LINE_RELEASE_GRACE is how long a part
+# has to end after the TERM its limit sends before a KILL, 120 seconds unless set.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+self=$(realpath "$0")
+cd "$(dirname "$0")/.." || exit 2
 
-PLAIN=""
-FULL=""
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-PLAIN=target/appimage/ya-line-$version-x86_64.AppImage
-FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
+usage() {
+    echo "usage: scripts/release-check [--list | --self-test] [--fresh] [--strict]" \
+        "[--from PART] [--jobs N] [--limit SECONDS]" >&2
+    exit 2
+}
 
-# The parts, in order: name, then the command, run from the checkout's root. The AppImage's tests
-# run on the plain variant: the full one holds the same programs, and what it has of its own, the
-# Runtime's archive, is its Fresh-install run's to prove.
-parts=(
-    "check" "scripts/check-in-container scripts/check --whole"
-    "appimages" "scripts/build-appimage"
-    "appimage-tests-plain" "scripts/check-appimage $PLAIN"
-)
-# The Fresh-install runs (docs/fresh-install.md): the plain AppImage on every distribution; the
-# Wipe and the install after it, which depend neither on the distribution nor on the variant, on
-# WIPE_ON alone; and the full AppImage, which differs from the plain one only in the Runtime's
-# archive it carries, on FULL_ON alone, with no route to the Runtime.
-WIPE_ON=ubuntu-22.04
-FULL_ON=ubuntu-22.04
-distributions=$(scripts/build-desktop-image --list)
-for named in "$WIPE_ON" "$FULL_ON"; do
-    if ! grep -qxF "$named" <<<"$distributions"; then
-        echo "release-check: $named is no distribution of container/desktop/images" >&2
-        exit 2
-    fi
+list=""
+from=""
+jobs=""
+self_test=""
+fresh=""
+strict=""
+limit=""
+while [ $# -gt 0 ]; do
+    case $1 in
+    --list) list=yes ;;
+    --fresh) fresh=yes ;;
+    --strict) strict=yes ;;
+    --self-test) self_test=yes ;;
+    --from)
+        [ $# -ge 2 ] || usage
+        from=$2
+        shift
+        ;;
+    --jobs)
+        [ $# -ge 2 ] || usage
+        jobs=$2
+        shift
+        ;;
+    --limit)
+        [ $# -ge 2 ] || usage
+        limit=$2
+        shift
+        ;;
+    *) usage ;;
+    esac
+    shift
 done
-for distribution in $distributions; do
-    wipe=""
-    [ "$distribution" = "$WIPE_ON" ] || wipe=" --no-wipe"
-    parts+=("fresh-install-$distribution-plain" "scripts/fresh-install-run $distribution $PLAIN$wipe")
-    if [ "$distribution" = "$FULL_ON" ]; then
-        parts+=("fresh-install-$distribution-full"
-            "scripts/fresh-install-run $distribution $FULL --no-runtime-route --no-wipe")
-    fi
-done
-for desktop in gnome xfce kde; do
-    parts+=("desktop-bench-$desktop" "scripts/check-desktop-bench $desktop")
-    parts+=("desktop-suites-$desktop" "scripts/check-desktop-suites $desktop")
-done
+if [ -n "$jobs" ] && ! [[ $jobs =~ ^[1-9][0-9]*$ ]]; then
+    echo "release-check: --jobs takes a positive whole number, not \"$jobs\"" >&2
+    exit 2
+fi
+if [ -n "$limit" ] && ! [[ $limit =~ ^[0-9]+$ ]]; then
+    echo "release-check: --limit takes a whole number of seconds, not \"$limit\"" >&2
+    exit 2
+fi
+grace=${YA_LINE_RELEASE_GRACE:-120}
+if ! [[ $grace =~ ^[0-9]+$ ]]; then
+    echo "release-check: YA_LINE_RELEASE_GRACE is \"$grace\", not a whole number of seconds" >&2
+    exit 2
+fi
+
+# The parts, in order: each with the parts it waits for, which come before it, and its command,
+# which bash runs from the checkout's root.
+names=()
+declare -A after command
+add() {
+    names+=("$1")
+    after[$1]=$2
+    command[$1]=$3
+}
+
+real_parts() {
+    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+    PLAIN=target/appimage/ya-line-$version-x86_64.AppImage
+    FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
+    # The Fresh-install runs (docs/fresh-install.md): the plain AppImage on every distribution; the
+    # Wipe and the install after it, which depend neither on the distribution nor on the variant,
+    # on WIPE_ON alone; and the full AppImage, which differs from the plain one only in the
+    # Runtime's archive it carries, on FULL_ON alone, with no route to the Runtime.
+    WIPE_ON=ubuntu-22.04
+    FULL_ON=ubuntu-22.04
+    distributions=$(scripts/build-desktop-image --list)
+    local named distribution desktop wipe
+    for named in "$WIPE_ON" "$FULL_ON"; do
+        if ! grep -qxF "$named" <<<"$distributions"; then
+            echo "release-check: $named is no distribution of container/desktop/images" >&2
+            exit 2
+        fi
+    done
+    add check "" "scripts/check-in-container scripts/check --whole"
+    # The AppImages are built alone, beside the desktop images: a build takes every core, which the
+    # parts after it, Benches with waits of their own, would feel (ticket 57).
+    add appimages "check" "scripts/build-appimage"
+    # Every desktop image, built once before the parts that run in them start side by side, each
+    # of which would otherwise build its own distribution's at its start, some the same at once.
+    add desktop-images "check" \
+        "scripts/build-desktop-image --list | xargs -n 1 scripts/build-desktop-image"
+    # The AppImage's tests run on the plain variant: the full one holds the same programs, and what
+    # it has of its own, the Runtime's archive, is its Fresh-install run's to prove.
+    add appimage-tests-plain "appimages desktop-images" "scripts/check-appimage $PLAIN"
+    for distribution in $distributions; do
+        wipe=""
+        [ "$distribution" = "$WIPE_ON" ] || wipe=" --no-wipe"
+        add "fresh-install-$distribution-plain" "appimages desktop-images" \
+            "scripts/fresh-install-run $distribution $PLAIN$wipe"
+        if [ "$distribution" = "$FULL_ON" ]; then
+            add "fresh-install-$distribution-full" "appimages desktop-images" \
+                "scripts/fresh-install-run $distribution $FULL --no-runtime-route --no-wipe"
+        fi
+    done
+    # The three desktops' suites share one store of Managed runtimes, so that the Runtime is
+    # installed once for the three, not once each (docs/desktops.md); it is made empty before the
+    # parts start and removed after they end.
+    desktop_runtimes=target/release-check/desktop-runtimes
+    for desktop in gnome xfce kde; do
+        add "desktop-bench-$desktop" "appimages desktop-images" \
+            "scripts/check-desktop-bench $desktop"
+        add "desktop-suites-$desktop" "desktop-bench-$desktop" \
+            "YA_LINE_DESKTOP_RUNTIMES=$desktop_runtimes scripts/check-desktop-suites $desktop"
+    done
+}
 
 # What no part here can prove, each with the ticket that owns it.
 pending=(
@@ -64,28 +163,567 @@ pending=(
     "Hyprland, which has no Bench yet|34"
 )
 
-if [ "${1:-}" = --list ]; then
-    for ((i = 0; i < ${#parts[@]}; i += 2)); do
-        printf '%-34s %s\n' "${parts[i]}" "${parts[i + 1]}"
+# The self-test: this script, copied into a git repository of its own, runs parts that are short
+# commands, and what each run did is held to what it should have done. Each check reads
+# `CONDITIONS || fail`, fail running when any of the conditions does not hold, as meant.
+# shellcheck disable=SC2015
+self_test() {
+    local tmp repo fake
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064 # The folder is known now.
+    trap "rm -rf '$tmp'" EXIT
+    repo=$tmp/repo
+    fake=$tmp/fake
+    mkdir -p "$repo/scripts" "$repo/crates/ya-line/tests" "$tmp/running"
+    cp "$self" "$repo/scripts/release-check"
+    printf 'target/\n' >"$repo/.gitignore"
+    git -C "$repo" init -q
+    commit_all() {
+        git -C "$repo" add -A
+        git -C "$repo" -c user.name=self-test -c user.email=self-test@example.invalid \
+            -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "$1"
+    }
+    commit_all "a first commit"
+    # A commit of its own, which no result applies to yet.
+    new_commit() {
+        date +%s%N >>"$repo/changes"
+        commit_all "$1"
+    }
+    # A part: `fake NAME HOW [ARG]`. It notes its start and end in events, and how many parts ran
+    # at once in peak, and does as HOW says.
+    cat >"$fake" <<EOF
+#!/usr/bin/env bash
+t='$tmp'
+EOF
+    cat >>"$fake" <<'EOF'
+name=$1 how=$2 arg=${3:-}
+event() { echo "$1" >>"$t/events"; }
+running() { find "$t/running" -mindepth 1 -maxdepth 1 | wc -l; }
+event "start $name"
+event "label $name ${YA_LINE_CONTAINER_LABEL:-none}"
+echo "the part $name, which does as $how says"
+mkdir "$t/running/$name"
+running >>"$t/peak"
+status=0
+case $how in
+pass) ;;
+nap) sleep 0.3 ;;
+ok)
+    # Passes, with as many parts at once as the file want says, waiting up to five seconds for
+    # them; when ARG names a part, that part ended before this one started.
+    if [ -n "$arg" ] && ! grep -qx "end $arg" "$t/events"; then
+        event "wrong: $name started before $arg ended"
+    fi
+    for _ in $(seq 50); do
+        [ "$(running)" -ge "$(cat "$t/want")" ] && break
+        sleep 0.1
+    done
+    running >>"$t/peak"
+    sleep 0.1
+    ;;
+fail-once) [ -e "$t/failed-$name" ] || status=1 ;;
+until)
+    # Passes once the file ARG is there, up to ten seconds, and half a second after.
+    for _ in $(seq 100); do
+        [ -e "$t/$arg" ] && break
+        sleep 0.1
+    done
+    sleep 0.5
+    ;;
+hang)
+    trap 'event "end $name, by a signal"; rmdir "$t/running/$name"; exit 143' TERM
+    sleep 30 &
+    wait
+    ;;
+stubborn)
+    # Takes no notice of a TERM: only a KILL ends it.
+    echo $$ >"$t/stubborn.pid"
+    trap '' TERM
+    sleep 30
+    ;;
+containers)
+    # The removal of the containers of a part that was ended, by their label.
+    event "containers of $arg removed"
+    ;;
+check)
+    # The whole check, failing as the file check-mode says, in the words scripts/check prints, each
+    # test file's log where scripts/check leaves it.
+    mkdir -p target/container/check-logs
+    case $(cat "$t/check-mode") in
+    flaky)
+        echo "flaky under load" >target/container/check-logs/flaky.log
+        printf '\nTest files that failed: %s\n' flaky >&2
+        printf '\nFAILED: %s, after %ds\n' "ya-line's test files" 3 >&2
+        status=1
+        ;;
+    two)
+        echo "flaky under load" >target/container/check-logs/flaky.log
+        printf '\ntests/%s.rs did not end within its limit of %ss, and was ended\n' broken 600 \
+            >target/container/check-logs/broken.log
+        printf '\nTest files that failed: %s\n' "broken flaky" >&2
+        printf '\nFAILED: %s, after %ds\n' "ya-line's test files" 3 >&2
+        status=1
+        ;;
+    lints)
+        printf '\nFAILED: %s, after %ds\n' "rust lints" 3 >&2
+        status=1
+        ;;
+    unknown)
+        printf '\nTest files that failed: %s\n' nowhere >&2
+        printf '\nFAILED: %s, after %ds\n' "ya-line's test files" 3 >&2
+        status=1
+        ;;
+    late)
+        # A part after the test files failed last: one the run again of a file would leave unrun.
+        printf '\nTest files that failed: %s\n' flaky >&2
+        printf '\nFAILED: %s, after %ds\n' "container tests" 3 >&2
+        status=1
+        ;;
+    esac
+    ;;
+alone)
+    # A test file run alone, which empties the folder of the logs first, as scripts/check --test
+    # does: broken fails, every other passes.
+    event "alone $arg"
+    rm -rf target/container/check-logs
+    [ "$arg" != broken ] || status=1
+    ;;
+esac
+[ "$status" -eq 0 ] || touch "$t/failed-$name"
+event "end $name"
+rmdir "$t/running/$name"
+exit "$status"
+EOF
+    chmod +x "$fake"
+
+    local failures=0 out status summary peak
+    fail() {
+        echo "FAILED: $1" >&2
+        failures=$((failures + 1))
+    }
+    # Runs the copy with the parts of the file named and the arguments given; the output is in out,
+    # the exit status in status, the summary in summary.
+    run() {
+        local parts=$1
+        shift
+        : >"$tmp/peak"
+        out=$(YA_LINE_RELEASE_PARTS="$tmp/$parts" "$repo/scripts/release-check" "$@" 2>&1)
+        status=$?
+        summary=$(sed -n 's/^The summary: //p' <<<"$out")
+        [ -z "$summary" ] || summary=$(cat "$repo/$summary")
+    }
+    # Whether the summary's table gives part NAME the result RESULT; and whether it gives it as
+    # passed earlier, at a time.
+    row() {
+        grep -q "^| $1 | $2 |" <<<"$summary"
+    }
+    earlier() {
+        grep -q "^| $1 | passed earlier, at 20[0-9][0-9]-[0-9-]*T[0-9:]*Z |" <<<"$summary"
+    }
+    starts() {
+        grep -cx "start $1" "$tmp/events"
+    }
+
+    # Side by side, within the bound, a part after the part it waits for.
+    cat >"$tmp/wide" <<EOF
+part check - $fake check nap
+part a1 check $fake a1 ok check
+part a2 check $fake a2 ok check
+part a3 check $fake a3 ok check
+part b1 a1 $fake b1 ok a1
+EOF
+    echo 2 >"$tmp/want"
+    run wide --jobs 2
+    peak=$(sort -n "$tmp/peak" | tail -n 1)
+    [ "$status" -eq 0 ] || fail "five parts that pass did not pass (exit $status): $out"
+    [ "$peak" = 2 ] || fail "with --jobs 2, $peak parts ran at once at most, not 2"
+    grep -q '^wrong:' "$tmp/events" && fail "$(grep '^wrong:' "$tmp/events")"
+    local log how
+    for name in check a1 a2 a3 b1; do
+        row "$name" passed || fail "the summary does not give $name as passed: $summary"
+        how=ok
+        [ "$name" != check ] || how=nap
+        log=$(sed -n "s/^| $name | passed | [0-9]* | \(.*\) |$/\1/p" <<<"$summary")
+        [ "$(cat "$repo/$log" 2>/dev/null)" = "the part $name, which does as $how says" ] ||
+            fail "$name has no log of its own: ${log:-none}"
+    done
+    grep -q 'by the clock' <<<"$summary" || fail "the summary gives no time of the whole: $summary"
+    echo 1 >"$tmp/want"
+    run wide --jobs 1 --fresh
+    peak=$(sort -n "$tmp/peak" | tail -n 1)
+    [ "$status" -eq 0 ] && [ "$peak" = 1 ] ||
+        fail "with --jobs 1, $peak parts ran at once at most (exit $status)"
+    echo "side by side: with --jobs 2 two parts ran at once and never more, with --jobs 1 one;" \
+        "a part started after the part it waits for ended; each part has its own log and time"
+
+    # A failure: no part starts after it, and the part running ends, with its log.
+    cat >"$tmp/stop" <<EOF
+part check - $fake check pass
+part x1 check $fake x1 fail-once
+part x2 check $fake x2 until failed-x1
+part x3 check $fake x3 pass
+EOF
+    : >"$tmp/events"
+    run stop --jobs 2
+    [ "$status" -ne 0 ] || fail "a run with a part that failed exited 0"
+    [ "$(starts x3)" = 0 ] || fail "a part started after another failed"
+    row x1 failed && row x2 passed && row x3 "not run" ||
+        fail "the summary does not give x1 failed, x2 passed and x3 not run: $summary"
+    echo "a failure: no part started after it, the one running ended and passed, with its log"
+
+    # The results kept: what passed on a commit is taken up by the next run on it, and nothing
+    # else: not with --fresh, not on another commit, not from a tree with changes, not once what a
+    # result depends on changed.
+    cat >"$tmp/resume" <<EOF
+part check - $fake check pass
+part y1 check $fake y1 fail-once
+part y2 check $fake y2 pass
+part y3 y1 $fake y3 pass
+inputs cat $tmp/inputs
+EOF
+    new_commit "a commit for the results kept"
+    echo first >"$tmp/inputs"
+    : >"$tmp/events"
+    run resume --jobs 2
+    [ "$status" -ne 0 ] && row y1 failed && row y2 passed && row y3 "not run" ||
+        fail "the first run of y1, which fails once, is not as it should be: $summary"
+    run resume --jobs 2
+    [ "$status" -eq 0 ] || fail "the run after the failure did not pass (exit $status): $out"
+    earlier check && earlier y2 && row y1 passed && row y3 passed ||
+        fail "the run after the failure did not take up what passed: $summary"
+    [ "$(starts check)$(starts y1)$(starts y2)$(starts y3)" = 1211 ] ||
+        fail "the run after the failure ran what passed before, or not what failed"
+    local times=1
+    expect_all() {
+        times=$((times + 1))
+        [ "$status" -eq 0 ] && [ "$(starts check)$(starts y2)" = "$times$times" ] ||
+            fail "$1 took up a result (exit $status): $summary"
+    }
+    run resume --jobs 2 --fresh
+    expect_all "--fresh"
+    echo second >"$tmp/inputs"
+    run resume --jobs 2
+    expect_all "a run after what the results depend on changed"
+    new_commit "another commit"
+    run resume --jobs 2
+    expect_all "a run on another commit"
+    echo "a change" >>"$repo/.gitignore"
+    run resume --jobs 2
+    expect_all "a run from a tree with a change not committed"
+    local head
+    head=$(git -C "$repo" rev-parse HEAD)
+    [ -f "$repo/target/release-check/results/$head-dirty/y2" ] &&
+        grep -q "which no run takes up" <<<"$summary" ||
+        fail "the results of a tree with changes are not kept apart, or the summary does not say so"
+    git -C "$repo" checkout -q .gitignore
+    touch "$repo/new-file"
+    run resume --jobs 2
+    expect_all "a run from a tree with a new file"
+    rm "$repo/new-file"
+    run resume --jobs 2
+    [ "$status" -eq 0 ] && [ "$(starts check)" = "$times" ] && earlier y3 ||
+        fail "a run from the tree as committed again did not take up its results: $summary"
+    echo "the results kept: a run took up what passed on its commit and ran what failed or" \
+        "was not run; --fresh, a change of what a result depends on, another commit, a change" \
+        "not committed and a new file each had every part run again; a tree with changes kept" \
+        "its results apart, and the tree as committed again took up its own"
+
+    # The rule for test files that fail under load: a whole check that failed in test files alone
+    # runs each again alone, and passes with a warning, with both logs, when each passes then;
+    # never with --strict, never when anything else failed. First, the words it reads in the whole
+    # check's log are the words scripts/check prints, and the test files are its last part.
+    local check_script
+    check_script=$(dirname "$self")/check
+    # shellcheck disable=SC2016 # The words as they are in scripts/check.
+    for words in "printf '\\nTest files that failed: %s\\n'" \
+        "printf '\\nFAILED: %s, after %ds\\n'" \
+        "did not end within its limit of %ss, and was ended" \
+        'part "ya-line'"'"'s test files" ya_line_test_files whole "${SELECTED[@]}"'; do
+        grep -qF -- "$words" "$check_script" ||
+            fail "scripts/check no longer prints what the release check reads: $words"
+    done
+    [ "$(grep -n 'part "container tests" env' "$check_script" | cut -d: -f1)" -lt \
+        "$(grep -n 'part "ya-line'"'"'s test files" ya_line_test_files whole' "$check_script" |
+            head -n 1 | cut -d: -f1)" ] ||
+        fail "the whole check no longer runs ya-line's test files last"
+    cat >"$tmp/retry" <<EOF
+part check - $fake check check
+part later check $fake later pass
+retry $fake retry alone
+EOF
+    touch "$repo/crates/ya-line/tests/flaky.rs" "$repo/crates/ya-line/tests/broken.rs"
+    new_commit "a commit for the test files run again"
+    : >"$tmp/events"
+    echo flaky >"$tmp/check-mode"
+    run retry --jobs 2
+    local said loaded own
+    said=$(grep '^- check: tests/flaky.rs ' <<<"$summary")
+    loaded=$(sed -n 's/.*; its log under load \([^ ]*\), alone .*/\1/p' <<<"$said")
+    own=$(sed -n 's/.*, alone \([^ ]*\)$/\1/p' <<<"$said")
+    [ "$status" -eq 0 ] && row check "passed, with a warning" && row later passed &&
+        grep -q "failed under load, passed alone" <<<"$said" ||
+        fail "a whole check that failed in a file that passes alone is not as it should be: $out"
+    [ "$(cat "$repo/$loaded" 2>/dev/null)" = "flaky under load" ] &&
+        grep -qx "the part retry, which does as alone says" "$repo/$own" 2>/dev/null ||
+        fail "the summary does not give both logs of the file: ${loaded:-none}, ${own:-none}"
+    grep -q "^Warning: the whole check passed only as" <<<"$out" ||
+        fail "the run does not end with the warning"
+    run retry --jobs 2
+    [ "$status" -eq 0 ] &&
+        grep -q "^| check | passed earlier, at [^|]*, with a warning |" <<<"$summary" &&
+        grep -q "^- check: tests/flaky.rs failed under load, passed alone" <<<"$summary" &&
+        [ "$(starts check)$(grep -cx "alone flaky" "$tmp/events")" = 11 ] ||
+        fail "the next run does not take up the check with its warning: $summary"
+    run retry --jobs 2 --strict
+    [ "$status" -ne 0 ] && row check failed && earlier later &&
+        [ "$(starts check)$(grep -cx "alone flaky" "$tmp/events")" = 21 ] ||
+        fail "--strict took up the check that passed with a warning, or ran a file: $summary"
+    echo two >"$tmp/check-mode"
+    run retry --jobs 2
+    [ "$status" -ne 0 ] && row check failed && earlier later &&
+        grep -q "^- check: tests/broken.rs ended at its time limit under load, failed alone" \
+            <<<"$summary" &&
+        grep -q "^- check: tests/flaky.rs failed under load, passed alone" <<<"$summary" ||
+        fail "a whole check with a test file that fails alone too did not fail: $summary"
+    loaded=$(sed -n 's/^- check: tests\/flaky.rs .*; its log under load \([^ ]*\), alone .*/\1/p' \
+        <<<"$summary")
+    [ "$(cat "$repo/$loaded" 2>/dev/null)" = "flaky under load" ] ||
+        fail "the second file's log under load is not its own: ${loaded:-none}"
+    for mode in lints unknown late; do
+        echo "$mode" >"$tmp/check-mode"
+        run retry --jobs 2
+        [ "$status" -ne 0 ] && row check failed && [ "$(grep -c "^alone" "$tmp/events")" = 3 ] ||
+            fail "a check that failed otherwise than in test files ran one ($mode): $summary"
+    done
+    cat >"$tmp/other" <<EOF
+part check - $fake check pass
+part tests check $fake tests check
+retry $fake retry alone
+EOF
+    echo flaky >"$tmp/check-mode"
+    run other --jobs 2
+    [ "$status" -ne 0 ] && row tests failed && [ "$(grep -c "^alone" "$tmp/events")" = 3 ] ||
+        fail "a part other than the whole check had a test file run again: $summary"
+    echo "the test files run again: a whole check that failed in a test file alone passed with a" \
+        "warning when it passed alone, with both logs, and the next run took it up so; with" \
+        "--strict it failed and ran nothing again; one that fails alone too failed the check;" \
+        "a failure in another part of it, or of no test file, or in another part of the" \
+        "release check, ran nothing again"
+
+    # --from: the parts before it are not run, and the parts that wait for them start.
+    new_commit "a commit for --from"
+    : >"$tmp/events"
+    run stop --jobs 2 --from x2
+    [ "$status" -eq 0 ] || fail "--from x2 did not pass (exit $status): $out"
+    [ "$(starts check)" = 0 ] && [ "$(starts x1)" = 0 ] || fail "--from x2 ran a part before x2"
+    row check "not run" && row x1 "not run" && row x2 passed && row x3 passed ||
+        fail "--from x2: the summary is not as it should be: $summary"
+    echo "--from: the parts before it were not run, the parts from it on ran"
+
+    # An interrupt ends the parts that run, and starts no other.
+    cat >"$tmp/interrupt" <<EOF
+part check - $fake check pass
+part long check $fake long hang
+part never long $fake never pass
+containers $fake removal containers
+EOF
+    : >"$tmp/events"
+    YA_LINE_RELEASE_PARTS="$tmp/interrupt" "$repo/scripts/release-check" --jobs 2 --fresh \
+        >"$tmp/out" 2>&1 &
+    local pid=$!
+    for _ in $(seq 100); do
+        grep -qx "start long" "$tmp/events" && break
+        sleep 0.1
+    done
+    kill -TERM "$pid"
+    wait "$pid"
+    status=$?
+    summary=$(sed -n 's/^The summary: //p' "$tmp/out")
+    [ -z "$summary" ] || summary=$(cat "$repo/$summary")
+    [ "$status" -ne 0 ] || fail "an interrupted run exited 0"
+    grep -qx "end long, by a signal" "$tmp/events" ||
+        fail "the part running did not get the interrupt"
+    row long interrupted && row never "not run" ||
+        fail "the summary does not give long as interrupted and never as not run: $summary"
+    grep -q "^containers of ya-line.release-check=[^/]*/long removed$" "$tmp/events" &&
+        [ "$(grep -c "^containers of" "$tmp/events")" = 1 ] ||
+        fail "the containers of the part interrupted were not removed, or others were"
+    echo "an interrupt: the part running was ended, its containers removed, and no other started"
+
+    # The time limit: a part that outlasts it is ended, a TERM and, when that is not enough, a
+    # KILL after the grace, and fails, its log saying so; its containers are removed, and each
+    # part's containers carry a label of their own.
+    cat >"$tmp/limits" <<EOF
+part check - $fake check pass
+part sleepy check $fake sleepy hang
+part stubborn check $fake stubborn stubborn
+part later sleepy $fake later pass
+containers $fake removal containers
+EOF
+    new_commit "a commit for the time limits"
+    : >"$tmp/events"
+    out=$(YA_LINE_RELEASE_PARTS="$tmp/limits" YA_LINE_RELEASE_GRACE=1 \
+        "$repo/scripts/release-check" --jobs 3 --limit 1 2>&1)
+    status=$?
+    summary=$(sed -n 's/^The summary: //p' <<<"$out")
+    local folder=${summary%/summary.md}
+    [ -z "$summary" ] || summary=$(cat "$repo/$summary")
+    [ "$status" -ne 0 ] && row check passed && row sleepy "timed out" &&
+        row stubborn "timed out" && row later "not run" ||
+        fail "parts that outlast a limit of 1 s are not timed out: $out"
+    grep -qx "end sleepy, by a signal" "$tmp/events" ||
+        fail "the part that outlasted its limit did not get the TERM"
+    ! grep -qx "end stubborn" "$tmp/events" && ! kill -0 "$(cat "$tmp/stubborn.pid")" 2>/dev/null ||
+        fail "the part that takes no notice of the TERM was not killed"
+    [ "$(tail -n 1 "$repo/$folder/sleepy.log")" = \
+        "release-check: sleepy did not end within its limit of 1 s, and was ended" ] ||
+        fail "the log of the part ended does not say so as its last line"
+    local run=${folder##*/}
+    grep -qx "label sleepy ya-line.release-check=$run/sleepy" "$tmp/events" &&
+        grep -qx "label check ya-line.release-check=$run/check" "$tmp/events" ||
+        fail "the parts' commands do not get a label of their own for their containers"
+    grep -qx "containers of ya-line.release-check=$run/sleepy removed" "$tmp/events" &&
+        grep -qx "containers of ya-line.release-check=$run/stubborn removed" "$tmp/events" &&
+        [ "$(grep -c "^containers of" "$tmp/events")" = 2 ] ||
+        fail "the containers of the parts ended are not removed, or another part's are"
+    echo "the time limit: a part past it was ended by the TERM, one that ignores the TERM by the" \
+        "KILL after the grace, both failed as timed out with a last line in their logs, and" \
+        "only their containers were removed, by labels each part's commands got"
+
+    # The arguments.
+    "$repo/scripts/release-check" --jobs 0 >/dev/null 2>&1
+    [ $? -eq 2 ] || fail "--jobs 0 was not refused"
+    "$repo/scripts/release-check" --limit soon >/dev/null 2>&1
+    [ $? -eq 2 ] || fail "--limit soon was not refused"
+    YA_LINE_RELEASE_PARTS="$tmp/stop" "$repo/scripts/release-check" --from nowhere >/dev/null 2>&1
+    [ $? -eq 2 ] || fail "--from a part there is not was not refused"
+    out=$(YA_LINE_RELEASE_PARTS="$tmp/stop" "$repo/scripts/release-check" --list)
+    grep -q "^x2 .* $fake x2 until failed-x1$" <<<"$out" &&
+        grep -q "after check; limit 15 min" <<<"$out" ||
+        fail "--list does not name a part with what it waits for, its limit and what it runs: $out"
+    echo "the arguments: a bound or a limit that is no number and an unknown part refused; --list"
+
+    [ "$failures" -eq 0 ] || exit 1
+    echo "The release check's logic holds."
+}
+
+if [ -n "$self_test" ]; then
+    self_test
+    exit 0
+fi
+
+fake_inputs=""
+fake_retry=""
+fake_containers=""
+if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+    while read -r kind line; do
+        case $kind in
+        '' | '#'*) ;;
+        part)
+            read -r name waits rest <<<"$line"
+            [ "$waits" != - ] || waits=""
+            add "$name" "${waits//,/ }" "$rest"
+            ;;
+        inputs) fake_inputs=$line ;;
+        retry) fake_retry=$line ;;
+        containers) fake_containers=$line ;;
+        *)
+            echo "release-check: $YA_LINE_RELEASE_PARTS has a line of no kind it knows: $kind" >&2
+            exit 2
+            ;;
+        esac
+    done <"$YA_LINE_RELEASE_PARTS"
+else
+    real_parts
+fi
+# Each name once, and each part it waits for one before it.
+declare -A known
+for name in "${names[@]}"; do
+    for wanted in ${after[$name]}; do
+        if [ -z "${known[$wanted]:-}" ]; then
+            echo "release-check: $name waits for $wanted, which is no part before it" >&2
+            exit 2
+        fi
+    done
+    if [ -n "${known[$name]:-}" ]; then
+        echo "release-check: two parts are named $name" >&2
+        exit 2
+    fi
+    known[$name]=yes
+done
+
+# Each part's time limit, in seconds, 0 for none: three times what it took on 2026-12-18
+# (docs/checks.md), fifteen minutes at least, as a part that waits for what never comes must not
+# hold the release check, as a Bench test held one for four hours on 2026-12-19 (ticket 57). The
+# whole check may take as long as the limits it gives its own test files allow, and three times its
+# time besides; the desktop images, never timed, an hour: from nothing, they download four
+# desktops. The self-test's parts have fifteen minutes. --limit gives every part its own instead.
+declare -A limit_of
+for name in "${names[@]}"; do
+    took=0
+    if [ -n "$limit" ]; then
+        limit_of[$name]=$limit
+        continue
+    elif [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        took=0
+    else
+        case $name in
+        check)
+            limit_of[$name]=$(($(scripts/check --longest) + 3 * 1140))
+            continue
+            ;;
+        desktop-images)
+            limit_of[$name]=3600
+            continue
+            ;;
+        appimages) took=210 ;;
+        appimage-tests-plain) took=270 ;;
+        fresh-install-*) took=157 ;;
+        desktop-bench-*) took=60 ;;
+        desktop-suites-gnome) took=281 ;;
+        desktop-suites-xfce) took=186 ;;
+        desktop-suites-kde) took=206 ;;
+        esac
+    fi
+    limit_of[$name]=$((3 * took > 900 ? 3 * took : 900))
+done
+# A limit as said: `none`, `45 s` under a minute, and else whole minutes, rounded up.
+said_limit() {
+    if [ "$1" -eq 0 ]; then
+        echo none
+    elif [ "$1" -lt 60 ]; then
+        echo "$1 s"
+    else
+        echo "$((($1 + 59) / 60)) min"
+    fi
+}
+
+if [ -n "$list" ]; then
+    for name in "${names[@]}"; do
+        printf '%-34s %s\n' "$name" "${command[$name]}"
+        waits=""
+        [ -z "${after[$name]}" ] || waits="after ${after[$name]// /, }; "
+        printf '%-34s   %slimit %s\n' "" "$waits" "$(said_limit "${limit_of[$name]}")"
     done
     exit 0
 fi
-from=""
-if [ "${1:-}" = --from ]; then
-    from=${2:?usage: scripts/release-check --from PART}
-    found=no
-    for ((i = 0; i < ${#parts[@]}; i += 2)); do
-        [ "${parts[i]}" = "$from" ] && found=yes
-    done
-    if [ "$found" = no ]; then
-        echo "No part $from: scripts/release-check --list names them" >&2
-        exit 2
-    fi
-elif [ -n "${1:-}" ]; then
-    echo "usage: scripts/release-check [--list | --from PART]" >&2
+if [ -n "$from" ] && [ -z "${known[$from]:-}" ]; then
+    echo "No part $from: scripts/release-check --list names them" >&2
     exit 2
 fi
+# Four at once by default, and no more than the cores: each part is a desktop or a Bench with
+# Wine, and more at once risks the machine's memory.
+cores=$(nproc)
+jobs=${jobs:-$((cores < 4 ? cores : 4))}
 
+mkdir -p target/release-check
+# One release check at a time in a checkout: two would share its builds and stores, and the whole
+# check empties its store of prepared Environments as it starts.
+exec 9>target/release-check/lock
+if ! flock -n 9; then
+    echo "release-check: another release check runs in this checkout" >&2
+    exit 2
+fi
 logs=target/release-check/$(date -u +%Y-%m-%dT%H-%M-%SZ)
 # A second run within the same second gets a folder of its own.
 n=2
@@ -95,58 +733,461 @@ while [ -e "$logs" ]; do
     n=$((n + 1))
 done
 mkdir -p "$logs"
-declare -A result seconds
-started=no
-[ -z "$from" ] && started=yes
-failed=""
-for ((i = 0; i < ${#parts[@]}; i += 2)); do
-    name=${parts[i]}
-    command=${parts[i + 1]}
-    [ "$name" = "$from" ] && started=yes
-    if [ "$started" = no ] || [ -n "$failed" ]; then
-        result[$name]="not run"
-        continue
+begun=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# This run's name, which the label of each part's containers carries.
+run=${logs##*/}
+
+# What a result applies to: the commit, and whether the tree had changes not committed, anything
+# tracked that changed or a new file nobody ignores. A git that cannot say counts as changes.
+if ! commit=$(git rev-parse HEAD 2>/dev/null); then
+    echo "release-check: no commit to check" >&2
+    exit 2
+fi
+tree_state() {
+    local changes
+    changes=$(git status --porcelain --untracked-files=normal 2>/dev/null) || {
+        echo dirty
+        return
+    }
+    if [ -z "$changes" ]; then echo clean; else echo dirty; fi
+}
+tree=$(tree_state)
+results=target/release-check/results
+# What a part's result depends on beyond the commit, a line each: a result is taken up only while
+# they are as they were when the part passed. The AppImages are the build's, by their checksums, so
+# that a part run now never tests one built from another commit; every other part but the whole
+# check runs in the desktop images, which a later build can change on the same commit.
+images_now=""
+image_ids() {
+    local distribution id
+    for distribution in $distributions; do
+        id=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
+        echo "ya-line-desktop:$distribution ${id:-none}"
+    done
+}
+inputs_of() {
+    if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        [ -z "$fake_inputs" ] || bash -c "$fake_inputs $1"
+        return
     fi
-    echo "==> $name: $command"
-    begin=$(date +%s)
-    # The command's words are the checkout's own script and its arguments, none from outside.
-    # shellcheck disable=SC2086
-    $command > "$logs/$name.log" 2>&1
-    status=$?
-    seconds[$name]=$(($(date +%s) - begin))
-    if [ $status -eq 0 ]; then
-        result[$name]=proven
+    case $1 in
+    check) ;;
+    appimages) sha256sum "$PLAIN" "$FULL" 2>&1 ;;
+    *) printf '%s\n' "$images_now" ;;
+    esac
+}
+[ -n "${YA_LINE_RELEASE_PARTS:-}" ] || images_now=$(image_ids)
+# Whether part NAME passed on this commit before, from a tree with no changes, with what its result
+# depends on as it is now: never with --fresh, nor from a tree with changes; one that passed with a
+# warning, as test files passed alone, not with --strict.
+reusable() {
+    local kept
+    [ -z "$fresh" ] && [ "$tree" = clean ] || return 1
+    kept=$(cat "$results/$commit/$1" 2>/dev/null) || return 1
+    grep -qx "commit=$commit" <<<"$kept" && grep -qx "tree=clean" <<<"$kept" || return 1
+    grep -qx "result=passed" <<<"$kept" ||
+        { [ -z "$strict" ] && grep -qx "result=warned" <<<"$kept"; } || return 1
+    [ "$(sed -n 's/^input=//p' <<<"$kept")" = "$(inputs_of "$1")" ]
+}
+# The value of KEY in the kept result of part NAME; every one, a line each, with a third argument.
+field() {
+    if [ -n "${3:-}" ]; then
+        sed -n "s/^$1=//p" "$results/$commit/$2"
     else
-        result[$name]=failed
-        failed=$name
-        echo "FAILED: $name (exit $status), after ${seconds[$name]} s; its log: $logs/$name.log" >&2
+        sed -n "s/^$1=//p" "$results/$commit/$2" | head -n 1
+    fi
+}
+
+# Each part's state: pending, running, passed, warned (passed with a warning), failed or
+# interrupted; `earlier` for a part that passed on this commit before, `before` for a part before
+# --from's, and `not run` for one a failure or an interrupt kept from starting. The test files a
+# part ran again alone, a line each (run_part), are in retried.
+declare -A state seconds job at kept_seconds kept_log kept_warned retried
+started=yes
+[ -z "$from" ] || started=no
+for name in "${names[@]}"; do
+    [ "$name" != "$from" ] || started=yes
+    if reusable "$name"; then
+        state[$name]=earlier
+        at[$name]=$(field at "$name")
+        kept_seconds[$name]=$(field seconds "$name")
+        kept_log[$name]=$(field log "$name")
+        retried[$name]=$(field retry "$name" all)
+        kept_warned[$name]=""
+        [ "$(field result "$name")" != warned ] || kept_warned[$name]=", with a warning"
+        printf -- '--- %s: passed earlier, at %s%s\n' "$name" "${at[$name]}" "${kept_warned[$name]}"
+    elif [ "$started" = no ]; then
+        state[$name]=before
+    else
+        state[$name]=pending
     fi
 done
 
+# Runs COMMAND with its output to the file LOG, and sets status to how it ended. A signal its
+# process group gets, an interrupt passed on, ends the command too, which it waits for.
+run_logged() {
+    bash -o pipefail -c "$2" >"$1" 2>&1 </dev/null 9>&- &
+    local child=$!
+    wait "$child"
+    status=$?
+    while [ "$status" -gt 128 ] && [ -n "$signalled" ] && kill -0 "$child" 2>/dev/null; do
+        wait "$child"
+        status=$?
+    done
+}
+
+# The test files the whole check's log LOG names as its only failure, a name a line: its last word
+# is ya-line's test files failing, which scripts/check runs last, so that no part of it was left
+# unrun, and each name is a test file. Nothing, and a failure, when anything else failed: a build,
+# a lint or the Launcher's tests are never run again.
+failed_test_files() {
+    local last names name
+    last=$(grep '^FAILED: ' "$1" | tail -n 1)
+    [[ $last =~ ^FAILED:\ ya-line\'s\ test\ files,\ after\ [0-9]+s$ ]] || return 1
+    names=$(sed -n 's/^Test files that failed: //p' "$1" | tail -n 1)
+    [ -n "$names" ] || return 1
+    for name in $names; do
+        [[ $name =~ ^[a-z0-9_]+$ ]] && [ -f "crates/ya-line/tests/$name.rs" ] || return 1
+    done
+    tr -s ' ' '\n' <<<"$names"
+}
+
+# The rule for test files that fail under load (ticket 57, docs/checks.md): when the whole check
+# failed in ya-line's test files alone, each file that failed runs once more, alone, as
+# `scripts/check --test` runs it. When every one passes then, the check passed with a warning, which
+# the summary gives with both logs of each file; when one fails again, the check failed. Each file
+# is noted in tried as `NAME|UNDER LOAD|ALONE|SECONDS ALONE|LOG UNDER LOAD|LOG ALONE`.
+retry_test_files() {
+    local files file under alone seconds_alone loaded own began_alone every=passed
+    files=$(failed_test_files "$logs/$name.log") || return 0
+    # Each file's own log under load, kept before any run alone: scripts/check --test empties the
+    # folder of the logs as it starts.
+    for file in $files; do
+        cp "target/container/check-logs/$file.log" "$logs/$name.$file.under-load.log" 2>/dev/null
+    done
+    for file in $files; do
+        [ -z "$signalled" ] || return 0
+        loaded=$logs/$name.$file.under-load.log
+        under=failed
+        if [ -f "$loaded" ]; then
+            ! grep -q "did not end within its limit" "$loaded" || under="ended at its time limit"
+        else
+            loaded=$logs/$name.log
+        fi
+        own=$logs/$name.$file.alone.log
+        began_alone=$SECONDS
+        if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+            run_logged "$own" "$fake_retry $file"
+        else
+            run_logged "$own" "scripts/check-in-container scripts/check --test $file"
+        fi
+        alone=passed
+        [ "$status" -eq 0 ] || alone=failed
+        [ -z "$signalled" ] || alone=interrupted
+        [ "$alone" = passed ] || every=failed
+        seconds_alone=$((SECONDS - began_alone))
+        tried+=("$file|$under|$alone|$seconds_alone|$loaded|$own")
+    done
+    [ "$every" = failed ] || result=warned
+}
+
+# Runs part NAME, in the background: its output to its log, how it ended to NAME.result. Its
+# commands get a label for the containers they start, which names this run and this part alone
+# (YA_LINE_CONTAINER_LABEL: scripts/check-in-container, the desktops' scripts, a Fresh-install
+# run), so that those of a part that was ended can be removed.
+run_part() {
+    local name=$1 began=$SECONDS status code signalled="" result entry
+    local -a tried=()
+    trap 'signalled=yes' INT TERM HUP
+    export YA_LINE_CONTAINER_LABEL="ya-line.release-check=$run/$name"
+    run_logged "$logs/$name.log" "${command[$name]}"
+    code=$status
+    result=passed
+    if [ "$code" -ne 0 ]; then
+        result=failed
+        if [ "$name" = check ] && [ -z "$strict" ] && [ -z "$signalled" ]; then
+            retry_test_files
+        fi
+    fi
+    [ -z "$signalled" ] || result=interrupted
+    {
+        printf 'result=%s\nstatus=%s\nseconds=%s\n' "$result" "$code" "$((SECONDS - began))"
+        for entry in "${tried[@]}"; do
+            echo "retry=$entry"
+        done
+    } >"$logs/.$name.result"
+    mv "$logs/.$name.result" "$logs/$name.result"
+}
+
+desktop_runtimes=${desktop_runtimes:-}
+if [ -n "$desktop_runtimes" ]; then
+    rm -rf "$desktop_runtimes"
+    mkdir -p "$desktop_runtimes"
+fi
+
+running=0
+stop=""
+start() {
+    local name=$1
+    printf '==> %s: %s\n' "$name" "${command[$name]}"
+    state[$name]=running
+    began_at[$name]=${EPOCHREALTIME//[!0-9]/}
+    running=$((running + 1))
+    # In a process group of its own, as job control gives each job one: an interrupt is passed on
+    # to the part and every process it started, and to nothing else.
+    set -m
+    run_part "$name" &
+    job[$name]=$!
+    set +m
+}
+
+# Whether every part NAME waits for passed, now or earlier, or is before --from's part.
+ready() {
+    local wanted
+    for wanted in ${after[$1]}; do
+        case ${state[$wanted]} in
+        passed | warned | earlier | before) ;;
+        *) return 1 ;;
+        esac
+    done
+}
+
+finish() {
+    local name=$1 key value code=""
+    retried[$name]=""
+    while IFS='=' read -r key value; do
+        case $key in
+        result) state[$name]=$value ;;
+        status) code=$value ;;
+        seconds) seconds[$name]=$value ;;
+        retry) retried[$name]+="${retried[$name]:+$'\n'}$value" ;;
+        esac
+    done <"$logs/$name.result"
+    running=$((running - 1))
+    if [ -n "${overran[$name]:-}" ]; then
+        state[$name]="timed out"
+        printf '\nrelease-check: %s did not end within its limit of %s, and was ended\n' \
+            "$name" "$(said_limit "${limit_of[$name]}")" >>"$logs/$name.log"
+    fi
+    case ${state[$name]} in
+    "timed out" | interrupted) remove_containers "$name" ;;
+    esac
+    keep "$name"
+    if [ "${state[$name]}" = passed ]; then
+        printf '<== %s: passed, after %s s\n' "$name" "${seconds[$name]}"
+        return
+    fi
+    if [ "${state[$name]}" = warned ]; then
+        printf '<== %s: passed, with a warning, after %s s: a test file that failed under load' \
+            "$name" "${seconds[$name]}"
+        printf ' passed alone, as the summary says\n'
+        return
+    fi
+    printf '%s: %s (exit %s), after %s s; its log: %s\n' "${state[$name]^^}" "$name" "$code" \
+        "${seconds[$name]}" "$logs/$name.log" >&2
+    if [ -z "$stop" ]; then
+        stop=$name
+        [ "$running" -eq 0 ] ||
+            echo "No part starts now; the $running running end first, with their logs." >&2
+    fi
+}
+
+# Keeps the result of part NAME, as this run ended it, with the commit: as of a tree with changes
+# when there were any at the start or are now, or HEAD moved meanwhile; and what it depends on.
+dirtied=""
+keep() {
+    local name=$1 state_now=clean dir entry
+    [ "$tree" = clean ] && [ "$(tree_state)" = clean ] &&
+        [ "$(git rev-parse HEAD 2>/dev/null)" = "$commit" ] || state_now=dirty
+    dir=$results/$commit
+    if [ "$state_now" = dirty ]; then
+        dir=$results/$commit-dirty
+        dirtied=yes
+    fi
+    [ -n "${YA_LINE_RELEASE_PARTS:-}" ] || [ "$name" = check ] || [ "$name" = appimages ] ||
+        images_now=$(image_ids)
+    mkdir -p "$dir"
+    {
+        echo "part=$name"
+        echo "result=${state[$name]}"
+        echo "commit=$commit"
+        echo "tree=$state_now"
+        echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "seconds=${seconds[$name]}"
+        echo "log=$logs/$name.log"
+        if [ -n "${retried[$name]}" ]; then
+            while IFS= read -r entry; do
+                echo "retry=$entry"
+            done <<<"${retried[$name]}"
+        fi
+        inputs_of "$name" | sed 's/^/input=/'
+    } >"$dir/.$name"
+    mv "$dir/.$name" "$dir/$name"
+}
+
+# Removes the containers part NAME started, by the label it gave them, once the part was ended: a
+# container whose docker client was killed with the part runs on otherwise, and a hung test in it
+# for good. The label names this run and this part alone, so that no other part's container is
+# touched, nor another run's.
+remove_containers() {
+    local label="ya-line.release-check=$run/$1" ids
+    if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        [ -z "$fake_containers" ] || bash -c "$fake_containers '$label'"
+        return
+    fi
+    ids=$(docker ps -aq --filter "label=$label" 2>/dev/null)
+    [ -n "$ids" ] || return 0
+    # shellcheck disable=SC2086 # Container identifiers, a word each.
+    docker rm -f $ids >/dev/null 2>&1
+    echo "release-check: removed the containers $1 left: $(tr '\n' ' ' <<<"$ids")" >&2
+}
+
+# The parts that outran their limits: when each was sent the TERM, and whether the KILL after it.
+declare -A began_at overran killed
+end_overrunning() {
+    local name now
+    now=${EPOCHREALTIME//[!0-9]/}
+    for name in "${names[@]}"; do
+        [ "${state[$name]}" = running ] && [ "${limit_of[$name]}" -gt 0 ] || continue
+        if [ -z "${overran[$name]:-}" ]; then
+            [ $((now - began_at[$name])) -gt $((limit_of[$name] * 1000000)) ] || continue
+            overran[$name]=$now
+            echo "release-check: $name did not end within its limit of" \
+                "$(said_limit "${limit_of[$name]}"), and is ended" >&2
+            kill -TERM -- "-${job[$name]}" 2>/dev/null
+        elif [ -z "${killed[$name]:-}" ] &&
+            [ $((now - overran[$name])) -gt $((grace * 1000000)) ]; then
+            killed[$name]=yes
+            kill -KILL -- "-${job[$name]}" 2>/dev/null
+        fi
+    done
+}
+
+interrupted=""
+signal_parts() {
+    local name
+    for name in "${names[@]}"; do
+        [ "${state[$name]}" != running ] || kill "-$1" -- "-${job[$name]}" 2>/dev/null
+    done
+}
+on_signal() {
+    if [ -n "$interrupted" ]; then
+        signal_parts KILL
+        return
+    fi
+    interrupted=yes
+    stop=${stop:-an interrupt}
+    echo "release-check: interrupted; no part starts now, and the parts running are ended" >&2
+    signal_parts TERM
+}
+trap on_signal INT TERM HUP
+
+while :; do
+    end_overrunning
+    for name in "${names[@]}"; do
+        [ "${state[$name]}" = running ] || continue
+        if [ -f "$logs/$name.result" ]; then
+            finish "$name"
+        elif ! kill -0 "${job[$name]}" 2>/dev/null && [ ! -f "$logs/$name.result" ]; then
+            # Its job ended without a word, as only a KILL makes it.
+            printf 'result=interrupted\nstatus=killed\nseconds=0\n' >"$logs/$name.result"
+            finish "$name"
+        fi
+    done
+    if [ -z "$stop" ]; then
+        for name in "${names[@]}"; do
+            [ "$running" -lt "$jobs" ] || break
+            if [ "${state[$name]}" = pending ] && ready "$name"; then
+                start "$name"
+            fi
+        done
+    fi
+    [ "$running" -gt 0 ] || break
+    sleep 0.1
+done
+trap - INT TERM HUP
+[ -z "$desktop_runtimes" ] || rm -rf "$desktop_runtimes"
+for name in "${names[@]}"; do
+    case ${state[$name]} in
+    pending | before) state[$name]="not run" ;;
+    esac
+done
+total=$SECONDS
+ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+spent=0
+for name in "${names[@]}"; do
+    spent=$((spent + ${seconds[$name]:-0}))
+done
+
 # What the result applies to.
-commit=$(git rev-parse HEAD)
 dirty=""
-git diff --quiet HEAD -- 2>/dev/null || dirty=" (with changes not committed)"
-runtime=$(scripts/check-in-container cargo run --quiet --locked -p ya-line -- runtime manifest 2>/dev/null |
-    grep -m 1 'recommended=yes' | sed -n 's/.* id=\([^ ]*\).*/\1/p')
+[ "$tree" = clean ] && [ -z "$dirtied" ] || dirty=" (with changes not committed)"
 {
     echo "# Release check of ${commit:0:12}$dirty"
     echo
-    echo "- ya-line: $version"
-    echo "- Runtime: ${runtime:-unknown}"
-    for distribution in $(scripts/build-desktop-image --list); do
-        image=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
-        echo "- $distribution: ya-line-desktop:$distribution ${image:-not built}"
-    done
+    if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        echo "- Parts: those of $YA_LINE_RELEASE_PARTS, which tell nothing about a release"
+    else
+        runtime=$(scripts/check-in-container cargo run --quiet --locked -p ya-line -- runtime \
+            manifest 2>/dev/null | grep -m 1 'recommended=yes' | sed -n 's/.* id=\([^ ]*\).*/\1/p')
+        echo "- ya-line: $version"
+        echo "- Runtime: ${runtime:-unknown}"
+        for distribution in $distributions; do
+            image=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
+            echo "- $distribution: ya-line-desktop:$distribution ${image:-not built}"
+        done
+    fi
+    echo "- Time: $total s by the clock, from $begun to $ended, with at most $jobs parts at once;" \
+        "the parts run took $spent s added up"
+    if [ -z "$dirty" ]; then
+        echo "- Results: kept in $results/$commit/, where a later run on this commit takes up" \
+            "each part that passed (--fresh runs every part again)"
+    else
+        echo "- Results: kept in $results/$commit-dirty/, which no run takes up, as the tree had" \
+            "changes not committed"
+    fi
     echo
     echo "| Part | Result | Seconds | Log |"
     echo "|---|---|---|---|"
-    for ((i = 0; i < ${#parts[@]}; i += 2)); do
-        name=${parts[i]}
+    warned=""
+    for name in "${names[@]}"; do
+        if [ "${state[$name]}" = earlier ]; then
+            echo "| $name | passed earlier, at ${at[$name]}${kept_warned[$name]} |" \
+                "${kept_seconds[$name]} | ${kept_log[$name]} |"
+            [ -z "${kept_warned[$name]}" ] || warned=yes
+            continue
+        fi
+        result=${state[$name]}
+        if [ "$result" = warned ]; then
+            result="passed, with a warning"
+            warned=yes
+        fi
         log="-"
-        [ -n "${seconds[$name]:-}" ] && log="$logs/$name.log"
-        echo "| $name | ${result[$name]} | ${seconds[$name]:--} | $log |"
+        [ -z "${seconds[$name]:-}" ] || log="$logs/$name.log"
+        echo "| $name | $result | ${seconds[$name]:--} | $log |"
     done
+    any_retried=""
+    for name in "${names[@]}"; do
+        [ -z "${retried[$name]:-}" ] || any_retried=yes
+    done
+    if [ -n "$any_retried" ]; then
+        echo
+        echo "Test files run again alone, as the whole check failed in them alone (docs/checks.md);"
+        echo "a part passes with a warning when each passed so, and fails when one failed again:"
+        echo
+        for name in "${names[@]}"; do
+            [ -n "${retried[$name]:-}" ] || continue
+            while IFS='|' read -r file under alone seconds_alone loaded own; do
+                if [ "$under" = failed ] && [ "$alone" = passed ]; then
+                    said="failed under load, passed alone"
+                else
+                    said="$under under load, $alone alone"
+                fi
+                echo "- $name: tests/$file.rs $said, in $seconds_alone s; its log under load" \
+                    "$loaded, alone $own"
+            done <<<"${retried[$name]}"
+        done
+    fi
     echo
     echo "Pending: what only real LINE or a person can prove, never counted as proven here."
     echo
@@ -155,6 +1196,13 @@ runtime=$(scripts/check-in-container cargo run --quiet --locked -p ya-line -- ru
     for entry in "${pending[@]}"; do
         echo "| ${entry%%|*} | ${entry##*|} |"
     done
-} > "$logs/summary.md"
+} >"$logs/summary.md"
 cat "$logs/summary.md"
-[ -z "$failed" ]
+echo
+echo "In all: $total s by the clock."
+if [ -n "$warned" ]; then
+    echo "Warning: the whole check passed only as test files that failed under load passed when" \
+        "run again alone; the summary names them, with both logs of each."
+fi
+echo "The summary: $logs/summary.md"
+[ -z "$stop" ]

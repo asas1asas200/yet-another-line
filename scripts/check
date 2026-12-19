@@ -12,6 +12,8 @@
 #                                   branch's upstream unless named
 #   scripts/check --plan MODE...    the parts MODE would run, and the test files with what each
 #                                   leaves out, printed; nothing is run
+#   scripts/check --longest         how long the whole check's test files may take, in seconds,
+#                                   while each stays within its own time limit; nothing is run
 #
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing instead (docs/checks.md).
@@ -19,7 +21,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "usage: scripts/check [--plan] [--whole | --test FILE... | --changed [BASE]]" >&2
+    echo "usage: scripts/check [--plan] [--whole | --test FILE... | --changed [BASE]]" \
+        "| scripts/check --longest" >&2
     exit 2
 }
 
@@ -37,6 +40,10 @@ case "${1:-}" in
 --whole)
     [ $# -eq 1 ] || usage
     MODE=whole
+    ;;
+--longest)
+    [ $# -eq 1 ] && [ -z "$PLAN" ] || usage
+    MODE=longest
     ;;
 --test)
     shift
@@ -472,6 +479,27 @@ quick_development_tests() {
         cargo test --locked -p ya-line --doc
 }
 
+# --longest: how long the whole check's test files may take while each stays within its own limit,
+# as ya_line_test_files runs them: LANES at a time, longest first, the next in the lane that frees
+# first, each taking its whole limit and the minute timeout gives it to end. The release check
+# gives its whole check this long and more (docs/checks.md). It needs no build and no tool.
+if [ "$MODE" = longest ]; then
+    mapfile -t files < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
+    lane=()
+    for ((i = 0; i < LANES; i++)); do
+        lane[i]=0
+    done
+    while read -r name; do
+        first=0
+        for ((i = 1; i < LANES; i++)); do
+            [ "${lane[i]}" -ge "${lane[first]}" ] || first=$i
+        done
+        lane[first]=$((lane[first] + $(time_limit "$name") + 60))
+    done < <(by_weight "${files[@]}")
+    printf '%s\n' "${lane[@]}" | sort -n | tail -n 1
+    exit 0
+fi
+
 check_lists
 
 # The test files --test names, or the changes since BASE select, and whether one runs against the
@@ -544,6 +572,10 @@ if [ "$MODE" != test ]; then
     part "packaging checks tests" cargo test --manifest-path "$CHECKER" --locked
     part "packaging list tests" node --test packaging/appimage/components.test.mjs
     part "test selection map" scripts/check-select --self-test
+    # The release check's own logic, on parts that are short commands: what it runs side by side,
+    # what it starts after a failure or an interrupt, which results it takes up again, and which
+    # test files it runs again alone.
+    part "release check's logic" scripts/release-check --self-test
     # The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
     part "READMEs' tables of desktops" scripts/desktop-table --check
 fi
@@ -562,6 +594,22 @@ if [ "$MODE" = whole ]; then
     part "static binary" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
         cargo test --locked -p ya-line --test static_binary --test compatibility -- --ignored
 fi
+# Doctor's checks on other distributions' files run in their containers, when Docker answers.
+# Without Docker they are skipped, and the last line says so. ya-line's test files come after
+# them, last of all: a failure among the test files then leaves no part unrun, so that the
+# release check can run a failed file again alone and need nothing else (docs/checks.md).
+skipped=""
+if [ "$MODE" = whole ]; then
+    if [ -n "$PLAN" ]; then
+        part "container tests, when Docker answers"
+    elif docker info >/dev/null 2>&1; then
+        part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
+            cargo test --locked -p ya-line --test doctor_containers -- --ignored
+    else
+        printf '\n==> container tests\nskipped: Docker does not answer\n'
+        skipped=", except the container tests, skipped because Docker does not answer"
+    fi
+fi
 case $MODE in
 whole)
     mapfile -t SELECTED < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
@@ -576,20 +624,6 @@ changed)
     fi
     ;;
 esac
-# Doctor's checks on other distributions' files run in their containers, when Docker answers.
-# Without Docker they are skipped, and the last line says so.
-skipped=""
-if [ "$MODE" = whole ]; then
-    if [ -n "$PLAN" ]; then
-        part "container tests, when Docker answers"
-    elif docker info >/dev/null 2>&1; then
-        part "container tests" env YA_LINE_STATIC_BINARY="$STATIC_YA_LINE" \
-            cargo test --locked -p ya-line --test doctor_containers -- --ignored
-    else
-        printf '\n==> container tests\nskipped: Docker does not answer\n'
-        skipped=", except the container tests, skipped because Docker does not answer"
-    fi
-fi
 [ -z "$PLAN" ] || exit 0
 
 printf '\nHow long each part took:\n'
