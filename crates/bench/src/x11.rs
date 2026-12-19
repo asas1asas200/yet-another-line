@@ -294,6 +294,11 @@ pub struct Dropped {
 /// Drags the files of `uris` (`file://` addresses) from a source of the test's own onto the
 /// window `target` at `(x, y)` on the screen and drops them there, as a file manager does through
 /// the XDND protocol (version 5): the window asks for the files' addresses as `text/uri-list`.
+/// As a file manager's drag does while the pointer moves, it says where the files are again, a
+/// pixel further right each time, until the window takes them, five times at most: Wine asks a
+/// window's OLE drop target as the files enter (`DragEnter`), but takes its answer only from the
+/// next position on (`DragOver`), so one position alone is refused by every window but one that
+/// takes `WM_DROPFILES`.
 pub fn drop_files(
     display: &str,
     target: Window,
@@ -352,21 +357,26 @@ pub fn drop_files(
         conn.flush()?;
         Ok(())
     };
-    let position = ((x.max(0) as u32) << 16) | (y.max(0) as u32 & 0xFFFF);
+    let position = |step: i32| (((x + step).max(0) as u32) << 16) | (y.max(0) as u32 & 0xFFFF);
     send(
         "XdndEnter",
         [source, version << 24, atoms["text/uri-list"], 0, 0],
     )?;
-    send(
-        "XdndPosition",
-        [
-            source,
-            0,
-            position,
-            x11rb::CURRENT_TIME,
-            atoms["XdndActionCopy"],
-        ],
-    )?;
+    let at = |step: i32| -> Result<()> {
+        send(
+            "XdndPosition",
+            [
+                source,
+                0,
+                position(step),
+                x11rb::CURRENT_TIME,
+                atoms["XdndActionCopy"],
+            ],
+        )
+    };
+    const POSITIONS: i32 = 5;
+    let mut positions = 1;
+    at(0)?;
     let list: String = uris.iter().map(|u| format!("{u}\r\n")).collect();
     let mut dropped = Dropped {
         accepted: false,
@@ -384,9 +394,12 @@ pub fn drop_files(
                 let data = message.data.as_data32();
                 dropped.accepted = data[1] & 1 == 1;
                 if !asked_to_drop {
-                    asked_to_drop = true;
                     if dropped.accepted {
+                        asked_to_drop = true;
                         send("XdndDrop", [source, 0, x11rb::CURRENT_TIME, 0, 0])?;
+                    } else if positions < POSITIONS {
+                        at(positions)?;
+                        positions += 1;
                     } else {
                         break;
                     }

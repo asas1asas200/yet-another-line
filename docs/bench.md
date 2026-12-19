@@ -237,7 +237,11 @@ screen's size. `bench.pixels(window)` reads a window's pixels; a test reads pixe
 and of ya-line's own windows only, never of LINE's other windows.
 `bench::x11::drop_files(display, window, (x, y), uris)` drags `file://` addresses from a source of
 the test's own onto a window and drops them there, as a file manager does through the XDND
-protocol, version 5; it says whether the window took them.
+protocol, version 5; it says whether the window took them. As a file manager's drag does while the
+pointer moves, it says where the files are again, a pixel further each time, until the window takes
+them, five times at most: Wine asks a window's OLE drop target as the files enter, but takes its
+answer only from the next position on, so a single position was refused by every window but one
+that takes `WM_DROPFILES` (ticket 70).
 
 A display that refuses connections usually means that one of the Bench's own programs ended: the
 errors of `x11_windows`, `screen_size` and `pixels` then say which, and how (`sway ended by signal
@@ -251,6 +255,10 @@ display `DISPLAY` names with `ya-line-bench windows`, one a line, by those signa
 ```text
 id=0x400003 pid=412 class=ya-line-launcher viewable=yes width=520 height=600
 ```
+
+`ya-line-bench drop WINDOW X Y URI...` drops files the same way from a command in a Bench: onto the
+X window WINDOW (`0x` for hexadecimal) at X, Y on the screen, and prints `accepted=yes|no
+finished=yes|no`.
 
 `ya-line-bench` is built statically for that (`--target x86_64-unknown-linux-musl`), so it runs on
 any distribution (`scripts/check-appimage`).

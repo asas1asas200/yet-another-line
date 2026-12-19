@@ -3,6 +3,7 @@
 //! ```text
 //! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
 //! ya-line-bench windows
+//! ya-line-bench drop WINDOW X Y URI...
 //! ```
 //!
 //! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
@@ -12,6 +13,12 @@
 //! Structural signals only (ADR 0006): `id=0x… pid=… class=… viewable=yes|no width=… height=…`,
 //! with `pid` and `class` empty when the window does not say. A command run in a Bench, such as
 //! a test inside a container, looks with it.
+//!
+//! `drop` drags the `file://` addresses URI... onto the X window WINDOW (a number, `0x` for
+//! hexadecimal) at X, Y on the screen of the display `DISPLAY` names, from a drag source of its
+//! own, as a file manager does through the XDND protocol (`bench::x11::drop_files`), and prints
+//! `accepted=yes|no finished=yes|no`: whether the window said it would take them while they were
+//! over it, and whether it said it took them after the drop.
 //!
 //! With a command, it runs in the caller's working directory and the exit status is the
 //! command's. Without one, the Bench stays up until Enter is pressed at a terminal or the
@@ -33,6 +40,7 @@ const USAGE: &str =
     "usage: ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
 [--without FAKE,...] [-- COMMAND ARGS...]
        ya-line-bench windows
+       ya-line-bench drop WINDOW X Y URI...
 fakes: notifications, sni, xembed, opener, http";
 
 /// The exit status for a failure of `ya-line-bench` itself, as `env` and `timeout` use it.
@@ -68,7 +76,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     match it.next().map(String::as_str) {
         Some("run") => {}
         Some("windows") if ours.len() == 1 => return windows(),
-        _ => return Err("the commands are `run` and `windows`".into()),
+        Some("drop") => return drop_files(&ours[1..]),
+        _ => return Err("the commands are `run`, `windows` and `drop`".into()),
     }
     let mut kind = None;
     let mut vnc = false;
@@ -242,6 +251,32 @@ fn wait_for_stop(interrupted: &AtomicUsize) {
 }
 
 /// `ya-line-bench windows`.
+/// `drop WINDOW X Y URI...`: drags the addresses onto the window and says how it answered.
+fn drop_files(args: &[String]) -> Result<ExitCode, String> {
+    let [window, x, y, uris @ ..] = args else {
+        return Err("drop needs WINDOW X Y and at least one URI".into());
+    };
+    if uris.is_empty() {
+        return Err("drop needs at least one URI".into());
+    }
+    let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
+    let window = match window.strip_prefix("0x") {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => window.parse(),
+    }
+    .map_err(|_| format!("{window} is not a window"))?;
+    let place = |v: &String| v.parse::<i32>().map_err(|_| format!("{v} is not a place"));
+    let dropped = bench::x11::drop_files(&display, window, (place(x)?, place(y)?), uris)
+        .map_err(|e| e.to_string())?;
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    println!(
+        "accepted={} finished={}",
+        yes(dropped.accepted),
+        yes(dropped.finished)
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn windows() -> Result<ExitCode, String> {
     let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
     let windows = bench::x11::windows(&display).map_err(|e| e.to_string())?;
