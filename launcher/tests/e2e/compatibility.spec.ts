@@ -58,6 +58,18 @@ function settings(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get shadows.hide': {
         lines: ['@@config key=shadows.hide value=true default=true set=no restart=no'],
       },
+      'config get resize.top': {
+        lines: ['@@config key=resize.top value=false default=false set=no restart=no'],
+      },
+      'config get resize.bottom': {
+        lines: ['@@config key=resize.bottom value=true default=true set=no restart=no'],
+      },
+      'config get resize.left': {
+        lines: ['@@config key=resize.left value=true default=true set=no restart=no'],
+      },
+      'config get resize.right': {
+        lines: ['@@config key=resize.right value=true default=true set=no restart=no'],
+      },
       'config get compatibility.fetch': { lines: [fetchSetting('true')] },
       compatibility: { lines: [compatibilityLine()] },
       paths: { lines: [] },

@@ -119,6 +119,12 @@ const compositorRules = (value: string, extra = 'restart=no'): string =>
 const shadowsHide = (value: string, extra = 'restart=no'): string =>
   `@@config key=shadows.hide value=${value} default=true set=${value === 'true' ? 'no' : 'yes'} ${extra}`
 
+/** A side's resize zone setting: the top off by default, the others on. */
+const resizeSide = (side: string, value: string, extra = 'restart=no'): string => {
+  const fallback = side === 'top' ? 'false' : 'true'
+  return `@@config key=resize.${side} value=${value} default=${fallback} set=${value === fallback ? 'no' : 'yes'} ${extra}`
+}
+
 const openWithLine = (value: string): string =>
   `@@config key=folders.open_with value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=no`
 
@@ -181,6 +187,10 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get notifications.mode': { lines: [notificationsMode('popups')] },
       'config get compositor.rules': { lines: [compositorRules('true')] },
       'config get shadows.hide': { lines: [shadowsHide('true')] },
+      'config get resize.top': { lines: [resizeSide('top', 'false')] },
+      'config get resize.bottom': { lines: [resizeSide('bottom', 'true')] },
+      'config get resize.left': { lines: [resizeSide('left', 'true')] },
+      'config get resize.right': { lines: [resizeSide('right', 'true')] },
       fonts: { lines: fonts() },
       'config get display.scale': { lines: [displayScale('auto')] },
       'config get runtime.selected': { lines: [runtimeSelected('recommended')] },
@@ -792,6 +802,48 @@ for (const lang of LANGUAGES) {
       await release(page, 'shadows')
       await expect(shadowsSwitch(page)).toBeEnabled()
       await expect(shadowsSwitch(page)).not.toBeChecked()
+    })
+
+    test('General has the top edge resize off and the other sides on, each written through ya-line config set', async ({
+      page,
+    }) => {
+      await open(
+        page,
+        scenario({
+          'config set resize.top true': { lines: [resizeSide('top', 'true')] },
+          'config set resize.left false': { lines: [resizeSide('left', 'false')] },
+        }),
+      )
+      await openSettings(page)
+      const section = page.getByTestId('setting-resize')
+      await expect(section).toContainText(t('settings.general.resize'))
+      await expect(page.getByTestId('setting-resize-hint')).toHaveText(
+        t('settings.general.resizeHint'),
+      )
+      const box = (side: string) => page.getByTestId(`setting-resize-${side}`).getByRole('checkbox')
+      await expect(box('top')).not.toBeChecked()
+      for (const side of ['bottom', 'left', 'right']) await expect(box(side)).toBeChecked()
+      await box('top').click()
+      await expect(box('top')).toBeChecked()
+      expect(await count(page, 'config set resize.top true')).toBe(1)
+      await box('left').click()
+      await expect(box('left')).not.toBeChecked()
+      expect(await count(page, 'config set resize.left false')).toBe(1)
+      await expect(page.getByTestId('setting-resize-restart')).toHaveCount(0)
+    })
+
+    test('an edge resize side switched while the application runs says it takes effect at a restart', async ({
+      page,
+    }) => {
+      await open(page, {
+        ...scenario({
+          'config set resize.top true': { lines: [resizeSide('top', 'true', 'restart=yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openSettings(page)
+      await page.getByTestId('setting-resize-top').getByRole('checkbox').click()
+      await expect(page.getByTestId('setting-resize-restart')).toHaveText(t('settings.restart'))
     })
 
     test('Input shows the input method the desktop runs, and what Wine is set up for', async ({

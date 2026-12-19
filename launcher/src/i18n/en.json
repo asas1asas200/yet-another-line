@@ -617,6 +617,14 @@
       "compositorRulesHint": "On sway and i3, brings the application's window into view when it opens on a workspace that is not shown; on sway, it also keeps the application's popups from taking the keyboard.",
       "shadows": "Hide shadow frames",
       "shadowsHint": "Hides the frames the application draws around its windows, which would otherwise stay above other windows and catch their clicks.",
+      "resize": "Resize from the edges",
+      "resizeHint": "While the shadow frames are hidden, thin zones inside the edges of the application's windows resize them. The top is off at first, as dragging the top of a window moves it. A corner resizes when both its sides do.",
+      "resizeSides": {
+        "top": "Top",
+        "bottom": "Bottom",
+        "left": "Left",
+        "right": "Right"
+      },
       "startOnLogin": "Start on login",
       "startOnLoginHint": "When you log in, the application starts hidden, and this window stays closed.",
       "startOnLoginNoTray": "This desktop shows no tray: show the application from its entry in your application menu, or with Show in this window.",

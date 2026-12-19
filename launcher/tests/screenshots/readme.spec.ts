@@ -120,6 +120,10 @@ function scenario(step: string, status: string): FakeScenario {
       },
       'config get compositor.rules': { lines: [cfg('compositor.rules', 'true', 'true')] },
       'config get shadows.hide': { lines: [cfg('shadows.hide', 'true', 'true')] },
+      'config get resize.top': { lines: [cfg('resize.top', 'false', 'false')] },
+      'config get resize.bottom': { lines: [cfg('resize.bottom', 'true', 'true')] },
+      'config get resize.left': { lines: [cfg('resize.left', 'true', 'true')] },
+      'config get resize.right': { lines: [cfg('resize.right', 'true', 'true')] },
       paths: { lines: PATHS },
       'config get display.scale': { lines: [cfg('display.scale', 'auto', 'auto')] },
       scale: {
