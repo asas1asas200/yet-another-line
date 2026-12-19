@@ -35,7 +35,8 @@ The first version, v1.
 - Desktop notifications, in place of LINE's own popups or beside them, which say only that
   something arrived.
 - Links, files and folders LINE opens, opened with the desktop's applications; LINE's personal
-  folders shared with the user's own.
+  folders shared with the user's own; files dragged from the file manager into a chat, or copied
+  there and pasted, from any folder.
 - Chinese, Japanese and Korean input with fcitx5 or ibus; fonts for Chinese, Japanese, Korean, Thai
   and emoji, downloaded when the computer has none; the display scale, guessed from the desktop.
 - LINE in the application menu, and, when the user asks, started hidden on login.

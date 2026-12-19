@@ -18,9 +18,11 @@
 //! - The Host's root is refused as a shared folder, and a link to it shares nothing and stops no
 //!   start; Doctor says why.
 //! - A shared folder removed from the Host: Doctor warns, and a Session starts all the same.
-//! - A file dragged from a shared folder onto the Stand-in arrives with a path that opens, and so
-//!   does one dragged from outside the shared folders, through Wine's `\\?\unix\` names, which
-//!   `docs/known-issues.md` records; the test prints and checks the form each arrives in.
+//! - A file dragged onto the Stand-in from a shared folder, and one from outside the shared
+//!   folders, arrive with a path on drive C: that opens: the recommended Runtime names a file no
+//!   drive reaches through a link to its folder from `C:\windows\temp\dropped` (ticket 70), where
+//!   Wine 11.21 gave its `\\?\unix\` name, which LINE does not take; the test prints and checks
+//!   the form each arrives in.
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
@@ -68,6 +70,29 @@ fn has_key(f: &Fixture, key: &str) -> bool {
     ya_line::registry::Hive::read(&f.prefix().join("system.reg"))
         .expect("system.reg")
         .has_key(key)
+}
+
+/// Asserts that `paths` is one file named `name`, through a link of the recommended Runtime's from
+/// `C:\windows\temp\dropped`: `C:\windows\temp\dropped\PID-NUMBER\NAME`.
+fn assert_dropped_through_drive_c(paths: &[String], name: &str) {
+    let [path] = paths else {
+        panic!("one dropped file: {paths:?}");
+    };
+    let rest = path
+        .strip_prefix(r"C:\windows\temp\dropped\")
+        .unwrap_or_else(|| panic!("a path through the links of drive C:: {path}"));
+    let (link, file) = rest
+        .split_once('\\')
+        .unwrap_or_else(|| panic!("a link and a file: {path}"));
+    assert!(
+        link.split_once('-').is_some_and(|(pid, number)| {
+            [pid, number]
+                .iter()
+                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_hexdigit()))
+        }),
+        "a link named PID-NUMBER: {path}"
+    );
+    assert_eq!(file, name, "{path}");
 }
 
 /// A Host path as Wine's own names reach it, `\\?\unix\...`.
@@ -260,23 +285,24 @@ fn shared_folders_in_an_x11_bench() {
     assert_eq!(typed["ok"], false, "{typed}");
     f.ask("file-dialog-cancel");
 
-    // Dragged from a shared folder: the path the Stand-in gets opens. Wine turns a dropped file's
-    // path into a Windows one through drives only, and the shared folders are links inside drive
-    // C:, not drives: it arrives by Wine's own name for the Host path.
+    // Dragged from a shared folder: the path the Stand-in gets is on drive C: and opens. Wine turns
+    // a dropped file's path into a Windows one through drives only, and the shared folders are
+    // links inside drive C:, not drives: the recommended Runtime links the file's folder from
+    // C:\windows\temp\dropped and names the file through the link (ticket 70).
     let shared_file = home.join(DOWNLOADS).join("dragged.txt");
     fs::write(&shared_file, "dragged\n").expect("a file to drag");
     let paths = drop_onto_stand_in(&f, &shared_file);
     eprintln!("dropped from a shared folder: {paths:?}");
-    assert_eq!(paths, [unix_name(&shared_file)]);
+    assert_dropped_through_drive_c(&paths, "dragged.txt");
     assert_eq!(
         f.ask(&format!("open {}", paths[0]))["opens"],
         true,
         "{paths:?}"
     );
-    // Dragged from outside the shared folders: the same, recorded in docs/known-issues.md.
+    // Dragged from outside the shared folders: the same.
     let paths = drop_onto_stand_in(&f, &outside);
     eprintln!("dropped from outside the shared folders: {paths:?}");
-    assert_eq!(paths, [unix_name(&outside)]);
+    assert_dropped_through_drive_c(&paths, "outside.txt");
     assert_eq!(
         f.ask(&format!("open {}", paths[0]))["opens"],
         true,

@@ -133,9 +133,11 @@ a file's name (`docs/session.md`).
 
 A Windows program can reach any Host path through Wine's own names, `\\?\unix\` followed by the
 path: a test opens a file outside the Shared folders that way from the Stand-in, with Z: gone. A
-file dropped onto the application from the Host's file manager reaches it the same way, from inside
-the Shared folders as from outside them, as Wine turns a dropped file's path into a Windows one
-through drives only (`docs/known-issues.md`). The Files tab says so in one sentence.
+file dropped onto the application from the Host's file manager reaches it from inside the Shared
+folders as from outside them: Wine turns a dropped file's path into a Windows one through drives
+only, and the recommended Runtime names a file no drive reaches through a link to its folder from
+`C:\windows\temp\dropped`, as LINE takes no `\\?\unix\` name for a file; on another Runtime it
+arrives by that name (`docs/runtime.md`, ticket 70). The Files tab says so in one sentence.
 
 ## What was checked
 

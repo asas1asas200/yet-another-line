@@ -292,10 +292,10 @@ keeps the earlier copies; the Files settings and Doctor name it (`host/shared-fo
 
 The Shared folders keep the application's dialogs tidy; they do not keep it from the rest of the
 Host's files. A Windows program can open any Host path through Wine's own names, `\\?\unix\`
-followed by the path, and a file dragged onto the application arrives as such a path and opens,
-from outside the Shared folders as from inside them, as Wine names a dropped file through drives
-only and the personal folders are links inside drive C:: all of it was seen with the Stand-in
-(`docs/folders.md`). The Files settings say so in one sentence. (Ticket 25.)
+followed by the path, and a file dragged onto the application arrives and opens from outside the
+Shared folders as from inside them: on the recommended Runtime through a link on drive C: to its
+folder, on another by such a name, which LINE takes for no file, so that it offers to send none
+(`docs/folders.md`, ticket 70). The Files settings say so in one sentence. (Ticket 25.)
 
 ## A shortcut the application writes while it runs lands on the Host's desktop
 
