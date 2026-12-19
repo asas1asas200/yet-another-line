@@ -2,3 +2,4 @@
 # with, one in hexadecimal on each line (docs/update.md). Every copy of ya-line believes a release
 # file only when one of these signed it, so a key stays here for as long as copies that need it are
 # in use. `scripts/publish-release keygen` makes a key and adds its public half here.
+fe0fdfcea17ba2b7817e7597ba69ea9ac020fce85183563ef5db0d96be55d25b
