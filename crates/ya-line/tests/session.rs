@@ -322,6 +322,18 @@ impl Fixture {
         eventually(what, || Some(self.status()).filter(|s| check(s)))
     }
 
+    /// Waits until no Supervisor of the Environment is alive, as ya-line tells it: none holds the
+    /// Environment's lock. A killed one is out of the process table's count as soon as its command
+    /// line is gone, but holds its lock and its control socket until its last thread has ended: a
+    /// command meanwhile reaches the socket, and no status comes.
+    fn supervisor_ended(&self, what: &str) {
+        let paths = ya_line::paths::Paths::under(&self.root);
+        eventually(what, || {
+            (supervisors(&self.root).is_empty() && !ya_line::session::supervised(&paths, "default"))
+                .then_some(())
+        });
+    }
+
     fn prefix(&self) -> PathBuf {
         self.root.join("data/environments/default/prefix")
     }
@@ -739,9 +751,7 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
 
     // A killed Supervisor leaves the application running; `ya-line status` adopts the Session.
     kill(supervisor[0]);
-    eventually("the Supervisor to end", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end");
     assert_eq!(
         f.stand_in(),
         stand_in,
@@ -763,9 +773,7 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
 
     // So does `ya-line start`: it shows the window and starts nothing.
     kill(adopter[0]);
-    eventually("the Supervisor to end", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end");
     let restarted = f.start();
     assert!(has_event(&restarted, "shown"), "{}", restarted.stdout);
     eventually("the second Stand-in to hand over and end", || {
@@ -777,9 +785,7 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
 
     // Two Supervisors started at once: exactly one survives.
     kill(by_start[0]);
-    eventually("the Supervisor to end", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end");
     let spawn = || -> Child {
         f.command(&["supervise", "--environment", "default"])
             .stdout(Stdio::null())
@@ -851,9 +857,7 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
         f.members().is_empty(),
         "the failed start left programs running"
     );
-    eventually("the Supervisor to end", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end");
 
     // A stop while a start waits for the application's window ends that start too: the start
     // fails with `session/stopped`, and nothing starts the application again.
@@ -882,9 +886,7 @@ fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
         f.members().is_empty(),
         "the stopped start was started again"
     );
-    eventually("the Supervisor to end", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end");
 
     f.bench.stop().expect("the Bench stops");
 }
@@ -1043,9 +1045,7 @@ fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending
 
     // Without a Session no Supervisor is started again.
     f.stop_by("end-session");
-    eventually("the Supervisor to end with the Session", || {
-        supervisors(&f.root).is_empty().then_some(())
-    });
+    f.supervisor_ended("the Supervisor to end with the Session");
     let run = f.ya_line(&["restart-supervisor"]);
     assert_eq!(run.status, 0, "{}", run.stdout);
     let record = run.first("supervisor");
