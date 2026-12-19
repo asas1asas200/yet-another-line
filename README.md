@@ -123,7 +123,7 @@ ya-line ships no file of LINE's and changes none: LINE comes from LINE's servers
 </table>
 
 <p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="The settings, General: the Compatibility list, the Tray bridge, the Compositor rules and the shadow frames">
+  <img src="docs/images/settings-general.png" width="48%" alt="The settings, General: the Tray bridge, the Compositor rules, the shadow frames and the sides of a window that resize it from its edge">
   <img src="docs/images/settings-display.png" width="48%" alt="The settings, Display: the scale, and the font that shows each language, emoji in one colour and emoji in colour">
 </p>
 

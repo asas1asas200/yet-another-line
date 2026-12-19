@@ -116,7 +116,7 @@ ya-line 不隨附也不修改 LINE 的任何檔案：LINE 從 LINE 的伺服器�
 </table>
 
 <p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="設定的「一般」分頁（英文介面）：相容性清單、系統匣橋接、合成器規則與陰影框">
+  <img src="docs/images/settings-general.png" width="48%" alt="設定的「一般」分頁（英文介面）：系統匣橋接、合成器規則、陰影框，以及可以從邊緣改變視窗大小的各邊">
   <img src="docs/images/settings-display.png" width="48%" alt="設定的「顯示」分頁（英文介面）：縮放比例，以及顯示各語言、單色表情符號與彩色表情符號的字型">
   <br>
   <sub>設定視窗，以英文介面為例。</sub>

@@ -116,7 +116,7 @@ ya-line は LINE のファイルを同梱も変更もしません。LINE は LIN
 </table>
 
 <p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="設定の「一般」タブ（英語表示）：互換性リスト、トレイ ブリッジ、コンポジター ルール、影の枠">
+  <img src="docs/images/settings-general.png" width="48%" alt="設定の「一般」タブ（英語表示）：トレイ ブリッジ、コンポジター ルール、影の枠、端からウィンドウのサイズを変えられる辺">
   <img src="docs/images/settings-display.png" width="48%" alt="設定の「表示」タブ（英語表示）：表示倍率と、各言語、単色の絵文字、カラー絵文字を表示するフォント">
   <br>
   <sub>設定画面（英語表示の例）。</sub>

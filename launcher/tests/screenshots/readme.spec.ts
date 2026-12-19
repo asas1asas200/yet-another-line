@@ -101,6 +101,13 @@ const PATHS = [
   `@@place name=logs path=${HOME}/.local/state/ya-line/logs state=measured size=1048576`,
 ]
 
+/** `ya-line update` as a build that looks reports it, its last look finding no newer release. */
+const UPDATE = [
+  '@@update address=https://releases.example/ya-line/releases check=on',
+  'checked=2026-12-19T09:00:00Z outcome=received reason="" newest=0.1.0 newer=no page=""',
+  'runs-as=plain download="" size="" replaceable=yes',
+].join(' ')
+
 /** Every command the window's pages run, answered as on a computer that has what ya-line needs. */
 function scenario(step: string, status: string): FakeScenario {
   return {
@@ -124,6 +131,9 @@ function scenario(step: string, status: string): FakeScenario {
       'config get resize.bottom': { lines: [cfg('resize.bottom', 'true', 'true')] },
       'config get resize.left': { lines: [cfg('resize.left', 'true', 'true')] },
       'config get resize.right': { lines: [cfg('resize.right', 'true', 'true')] },
+      'config get update.check': { lines: [cfg('update.check', 'true', 'true')] },
+      'config get update.variant': { lines: [cfg('update.variant', 'same', 'same')] },
+      update: { lines: [UPDATE] },
       paths: { lines: PATHS },
       'config get display.scale': { lines: [cfg('display.scale', 'auto', 'auto')] },
       scale: {
@@ -192,10 +202,10 @@ test.describe('in English', () => {
       await open(page, scenario('done', RUNNING))
       await openSettings(page, 'general')
       await expect(page.getByTestId('panel-general')).toContainText(HOME)
-      // From the Compatibility list to the shadow frames: no setting cut at either edge.
+      // From the Tray bridge to the sides that resize a window: no setting cut at either edge.
       await page.evaluate(() => {
         const body = document.querySelector('[data-testid=settings-body] .v-window')!
-        const first = document.querySelector('[data-testid=compatibility]')!
+        const first = document.querySelector('[data-testid=setting-tray-bridge-area]')!
         const top = first.getBoundingClientRect().top - body.getBoundingClientRect().top
         body.scrollTop += top - 6
       })
