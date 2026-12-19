@@ -16,9 +16,10 @@
 //!   to, and with `--settings` the settings too; an install then starts over from nothing.
 //! - Each level refuses while the application runs, and with `--stop` stops it first.
 //! - A Wipe cut short names the place it could not remove, and an install continues from what it
-//!   left.
+//!   left: on ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket 55), as what it shows
+//!   is ya-line's alone.
 //!
-//! Needs the built Stand-in and the pinned Runtime's archive.
+//! Needs the built Stand-in, the pinned Runtime's archive, and `rustc`, which builds the double.
 
 mod common;
 
@@ -518,6 +519,10 @@ fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
     f.bench.stop().expect("the Bench stops");
 }
 
+/// On ya-line's double of Wine (ticket 55): what the Wipe removes, the place it could not and how
+/// it names it are ya-line's, and the install after it starts from no Environment on either
+/// Runtime. A Wipe and the install after it on real Wine are
+/// `wipe_removes_ya_lines_places_and_an_install_starts_over`'s.
 #[test]
 fn a_wipe_cut_short_names_the_place_and_an_install_continues() {
     // A folder's mode stops its owner, not the superuser, whom nothing would stop here.
@@ -525,7 +530,7 @@ fn a_wipe_cut_short_names_the_place_and_an_install_continues() {
         !rustix::process::geteuid().is_root(),
         "this test needs a user whom file modes bind"
     );
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::on_double(Kind::X11);
     f.succeed(&["provision"]);
     // ya-line's root cannot be written: the data folder cannot be renamed aside.
     let mode = |path: &Path, mode: u32| {

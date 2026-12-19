@@ -180,11 +180,11 @@ STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session
 # or Stand-in), and of a file that also has tests that do, the others (LEAVE_OUT). static_binary's
 # and doctor_containers' tests are all ignored here and run in parts of their own.
 QUICK_TESTS=(about appimage cli compatibility desktop doctor doctor_containers launcher_words line_signing notice
-    paths provision records_vectors runtime static_binary)
+    paths provision records_vectors reset runtime static_binary)
 # The test files that start real Wine, or real LINE: the quick check leaves them out. Every test
 # file is in one of the two lists, never in neither (guarded below).
 WINE_TESTS=(compositor focus folders fonts handoff input line locale minimized notifications open_folder
-    prepared report reset runtime_pinned runtime_update scale session shadows stand_in stop tray
+    prepared report runtime_pinned runtime_update scale session shadows stand_in stop tray
     tray_bridge tray_double_click viewer wine_double zone)
 # What the quick check leaves out of a quick file, by the test's exact name: the tests that start
 # real Wine, and one that waits 40 seconds for a Supervisor to end by itself. Each name must be a
@@ -193,24 +193,19 @@ declare -A LEAVE_OUT=(
     [compatibility]="the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench
         with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches_once_a_day"
     [desktop]="the_entry_runs_the_appimage_its_windows_match_and_it_shows_the_running_application
-        start_on_login_starts_the_application_hidden_and_opens_no_window
-        wipe_leaves_the_desktops_folders_as_they_were_before_the_installation"
-    [doctor]="the_environment_checks_follow_provisioning
-        the_blockers_look_once_the_provisioning_lock_is_held"
+        start_on_login_starts_the_application_hidden_and_opens_no_window"
+    [doctor]="the_environment_checks_follow_provisioning"
     [line_signing]="every_library_the_step_signs_passes_osslsigncode_and_the_authenticode_crate"
     [provision]="provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing
         an_override_the_profile_no_longer_names_goes_and_the_users_own_stays
         a_runtime_with_wines_menu_builder_writes_nothing_on_the_host
         a_run_killed_while_creating_the_prefix_is_finished_by_the_next
         a_run_killed_while_naming_the_fonts_is_finished_by_the_next
-        a_run_killed_while_downloading_the_installer_is_finished_by_the_next
-        a_run_killed_while_the_installer_runs_is_finished_by_the_next
-        a_run_killed_after_the_installer_finished_is_finished_by_the_next
-        an_installer_download_cut_short_starts_again_from_the_beginning
-        a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run
-        the_stamp_tells_how_the_environment_was_last_provisioned
-        a_directory_in_the_prefixs_place_is_left_alone
-        each_failure_names_its_step_and_carries_a_code"
+        a_run_killed_while_the_installer_runs_is_finished_by_the_next"
+    [reset]="one_repair_puts_back_every_steps_work_and_what_no_check_sees
+        reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte
+        wipe_removes_ya_lines_places_and_an_install_starts_over
+        each_level_refuses_while_the_application_runs_unless_told_to_stop_it"
 )
 # The Launcher crate's test programs that install the Stand-in: the quick check leaves them out.
 LAUNCHER_WINE_TESTS=(flow guide)

@@ -52,6 +52,13 @@ With `YA_LINE_STANDIN_SETUP_HOLD=SECONDS` in its environment (at most 60), the i
 long before it writes anything, so that a test can act while it runs: without it, an install takes
 well under a second, and a test that looks for the installer's process every so often can miss it.
 
+ya-line's double of Wine (`crates/ya-line/tests/assets/wine-double.rs`, `docs/checks.md`) does what
+the installer does when the tests of what ya-line does around Wine run it, without running it: it
+tells the installer by its bytes and writes the same registry values, programs of the same names
+(with bytes of its own) and the same shortcuts, with the same exit statuses and wait. A change to
+what the installer does is made in the double too: `tests/wine_double.rs`, which holds the double to
+the pinned Runtime, fails until it is.
+
 The Stand-in downloads no plug-ins. Its App profile still says where it would keep them and record
 their versions, as LINE does (`[plugins]`: `data\plugin` and `data\stand-in.ini`), so that tests
 plant what a plug-in download that did not finish leaves and see Repair clear it
