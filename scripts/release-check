@@ -21,7 +21,7 @@
 #                                      passed so
 #   scripts/release-check --list       the parts, in order, what each waits for and what it runs
 #   scripts/release-check --from P     from part P on, the parts before it as not run
-#   scripts/release-check --jobs N     at most N parts at once; half the cores by default
+#   scripts/release-check --jobs N     at most N parts at once; four by default
 #   scripts/release-check --limit S    every part's time limit S seconds, 0 for none, in place of
 #                                      the limits from the parts' times (docs/checks.md)
 #   scripts/release-check --self-test  this script's own logic, on parts that are short commands
@@ -711,10 +711,10 @@ if [ -n "$from" ] && [ -z "${known[$from]:-}" ]; then
     echo "No part $from: scripts/release-check --list names them" >&2
     exit 2
 fi
-# Half the cores' worth by default, as the whole check runs its test files: the parts are mostly
-# Benches that wait, and one machine runs them all.
+# Four at once by default, and no more than the cores: each part is a desktop or a Bench with
+# Wine, and more at once risks the machine's memory.
 cores=$(nproc)
-jobs=${jobs:-$((cores / 2 > 1 ? cores / 2 : 1))}
+jobs=${jobs:-$((cores < 4 ? cores : 4))}
 
 mkdir -p target/release-check
 # One release check at a time in a checkout: two would share its builds and stores, and the whole
