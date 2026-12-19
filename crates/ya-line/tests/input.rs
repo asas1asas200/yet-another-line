@@ -285,9 +285,13 @@ fn type_nihao(f: &Fixture, turn_on: impl Fn() -> bool) -> Typed {
             return None;
         }
         eprintln!("the text field {rect:?}, the input method's windows {shown:?}");
+        // Next to the field, or as much above it as sway's title bar: under load, the input
+        // method can place its window from where the application's window was before the title
+        // bar moved it down, 24 pixels higher than otherwise (ticket 57, 2026-12-19). A window at
+        // the application window's corner, as Wine bug 60447 puts it, stays out.
         Some(shown.iter().any(|w| {
             let (wx, wy) = (i64::from(w.x), i64::from(w.y));
-            wx >= rect[0] - 40 && wx <= rect[2] && wy >= rect[1] && wy <= rect[3] + 80
+            wx >= rect[0] - 40 && wx <= rect[2] && wy >= rect[1] - 30 && wy <= rect[3] + 80
         }))
     });
     xdotool(&f.bench, &["key", "space"]);
