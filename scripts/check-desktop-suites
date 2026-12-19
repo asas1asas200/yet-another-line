@@ -13,6 +13,9 @@
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing (docs/checks.md).
 #
+# With YA_LINE_CONTAINER_LABEL set (scripts/check-in-container), each container of the desktop's
+# image carries it as a label.
+#
 # With YA_LINE_DESKTOP_RUNTIMES naming a folder inside the checkout, the run's containers take it as
 # their store of Managed runtimes in place of one of the run's own, so that runs of several desktops
 # install the Runtime once between them: the release check gives its three desktops' runs one,
@@ -75,11 +78,16 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
     runtimes=()
     if [ -n "${YA_LINE_DESKTOP_RUNTIMES:-}" ]; then
         mkdir -p "$shared/test-runtime"
-        runtimes=(--mount "type=bind,source=$YA_LINE_DESKTOP_RUNTIMES,target=/tmp/ya-line-target/test-runtime")
+        runtimes=(--mount
+            "type=bind,source=$YA_LINE_DESKTOP_RUNTIMES,target=/tmp/ya-line-target/test-runtime")
     fi
     fresh=()
     if [ -n "${YA_LINE_TEST_FRESH:-}" ]; then
         fresh=(--env "YA_LINE_TEST_FRESH=$YA_LINE_TEST_FRESH")
+    fi
+    label=()
+    if [ -n "${YA_LINE_CONTAINER_LABEL:-}" ]; then
+        label=(--label "$YA_LINE_CONTAINER_LABEL")
     fi
     status=0
     for file in "${files[@]}"; do
@@ -95,7 +103,7 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
         # The image's entry point runs the program as this user (container/desktop/). The container
         # has no network: the Bench's own HTTP server listens on the loopback interface.
         docker run --rm --init --network none --shm-size 1g --security-opt seccomp=unconfined \
-            --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
+            "${label[@]}" --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
             --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
             --mount "type=bind,source=$assets,target=$assets,readonly" --env "YA_LINE_TEST_ASSETS=$assets" \
             --mount "type=bind,source=$shared,target=/tmp/ya-line-target" "${runtimes[@]}" \
@@ -120,4 +128,5 @@ if [ -n "${YA_LINE_DESKTOP_RUNTIMES:-}" ]; then
     mkdir -p "$store"
     here+=("YA_LINE_DESKTOP_RUNTIMES=$store")
 fi
-exec scripts/check-in-container env "${here[@]}" scripts/check-desktop-suites "$desktop" "${files[@]}"
+exec scripts/check-in-container env "${here[@]}" scripts/check-desktop-suites "$desktop" \
+    "${files[@]}"

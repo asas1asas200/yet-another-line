@@ -14,7 +14,7 @@ bug, for settling what is uncertain and for a release, not for every run.
 | Before a release, and after a change to packaging, startup or the Runtime | `scripts/build-appimage`, `scripts/check-appimage` on the plain image and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | the build about 3.5 minutes, the image's tests about 4.5; a Fresh-install run 157 seconds with the Wipe, 74 to 82 without |
 | Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's suites on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | 281, 186 and 206 seconds |
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | under a minute each, past the image |
-| Before a release | `scripts/release-check` | the whole check and every row after it, the parts that wait for none of each other side by side, no part started after a failure, what passed on the commit taken up by a later run on it, and a test file that failed the whole check run again alone; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove listed as pending, and the commit, version, Runtime and desktop images the result applies to | about 28 minutes expected with `--jobs 8`, from its parts' times above if each takes beside the others what it took alone: the whole check (19), the AppImages' build (3.5), then the rest side by side, as long as GNOME's Bench and suites, the longest (under 6); 47 added up, as the parts ran one after another until 2026-12-19; not run as a whole since it took 78 on 2026-12-18 with eight Fresh-install runs, the full image's tests and the Session's suite on each desktop |
+| Before a release | `scripts/release-check` | the whole check and every row after it, the parts that wait for none of each other side by side, no part started after a failure, a part past its time limit ended, what passed on the commit taken up by a later run on it, and a test file that failed the whole check run again alone; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove listed as pending, and the commit, version, Runtime and desktop images the result applies to | about 28 minutes expected with `--jobs 8`, from its parts' times above if each takes beside the others what it took alone: the whole check (19), the AppImages' build (3.5), then the rest side by side, as long as GNOME's Bench and suites, the longest (under 6); 47 added up, as the parts ran one after another until 2026-12-19; not run as a whole since it took 78 on 2026-12-18 with eight Fresh-install runs, the full image's tests and the Session's suite on each desktop |
 
 `scripts/check --plan` before any mode prints the parts it would run, the test files, and what each
 quick file leaves out, and runs nothing.
@@ -77,7 +77,9 @@ Every test file of ya-line's, in any mode, has a time limit: four times its weig
 `scripts/check` (how long it took in a whole check), and ten minutes at least. A file that outlasts
 it is ended and fails, with what it printed and a last line that says so: on 2026-12-19 one sway
 Bench test waited four hours for an X server that spun with sway and answered nothing, and held the
-whole check and the release check with it (ticket 57).
+whole check and the release check with it (ticket 57). `scripts/check --longest` says how long the
+whole check's test files may take while each stays within its limit, as the check runs them, which
+the release check gives its whole check (below).
 
 Measured on 2026-12-18 on a quiet machine: 120 seconds with a warm build (the browser tests 49, the
 unit tests and the other crates' tests 38, ya-line's quick test files 16, the Launcher's other parts
@@ -195,6 +197,29 @@ an interrupt (SIGINT, SIGTERM or SIGHUP) ends the parts running, which keep thei
 no other; a second ends them at once. One release check runs at a time in a checkout, as two would
 share its builds and stores.
 
+Each part has a time limit, as a part that waits for what never comes must not hold the release
+check, as a Bench test held one for four hours on 2026-12-19 (ticket 57): three times what it took
+on 2026-12-18, fifteen minutes at least, which gives every part fifteen minutes but two. The whole
+check may take as long as the limits of its own test files allow (`scripts/check --longest`, 9,276
+seconds here) and three times its own time besides, about three and a half hours; the desktop
+images, never timed, an hour, as built from nothing they download four desktops. `--list` gives
+each part's limit. A part that outlasts it is ended: a TERM to its process group, and a KILL after
+120 seconds if it has not ended (`YA_LINE_RELEASE_GRACE`), time enough for a Fresh-install run to
+end and remove its container, which it does within 60. The part fails as timed out, its log ending
+with a line that says so. `--limit SECONDS` gives every part that limit instead, and `--limit 0`
+none.
+
+Each part's commands get a label for the containers they start, `ya-line.release-check=<run>/<part>`
+(`YA_LINE_CONTAINER_LABEL`), which the check container (`scripts/check-in-container`), the desktop
+containers of `scripts/check-desktop-suites` and `scripts/check-desktop-bench`, and a Fresh-install
+run's container carry. Once a part was ended, by its limit or an interrupt, the containers with its
+label are removed: one whose docker client was killed with the part runs on otherwise, a hung test
+in it for good. The label names one run and one part, so that no other part's container is touched,
+nor another run's; the Fresh-install runs' own label, which every run carries, would not tell them
+apart. What a part starts besides ends by itself: the AppImage tests' window probes within their own
+time, Doctor's containers after one `ya-line doctor`, and the AppImages' build containers, whose
+docker clients, in the part's own process group, pass the TERM on.
+
 The three desktops' suites share one store of Managed runtimes (`YA_LINE_DESKTOP_RUNTIMES`,
 `docs/desktops.md`), made empty before the parts start and removed after they end, where each
 desktop installed the Runtime again before, about 100 seconds for its first test file (ticket 55).
@@ -252,7 +277,7 @@ Hyprland, which has no Bench yet (ticket 34).
 
 ### Its self-test
 
-The quick check holds the release check's own logic (`scripts/release-check --self-test`, nine
+The quick check holds the release check's own logic (`scripts/release-check --self-test`, twelve
 seconds): a copy of the script in a git repository of its own runs parts that are short commands,
 given in a file (`YA_LINE_RELEASE_PARTS`), and what each run did is held to what it should have
 done. It shows that with `--jobs 2` two parts run at once and never more, and with `--jobs 1` one;
@@ -265,6 +290,9 @@ apart; that a whole check that failed in a test file alone passes with a warning
 passes alone, both logs named, and the next run takes it up so; that with `--strict` it fails and
 nothing runs again; that a file that fails alone too fails the check; that nothing runs again when
 another part of the whole check failed, a file that is no test file, or another part of the release
-check; what `--from` runs; and that an interrupt ends the part running and starts no other. It also
+check; what `--from` runs; that an interrupt ends the part running and starts no other; and that a
+part past its limit is ended, by the TERM or by the KILL after the grace, fails as timed out with
+its log's last line saying so, and that only the containers of a part ended are removed, by the
+label of their own each part's commands get. It also
 holds the words the rule reads in the whole check's log to the words `scripts/check` prints, and
 the test files to its last part. A copy of the script with any one of those broken fails it.

@@ -12,6 +12,8 @@
 #                                   branch's upstream unless named
 #   scripts/check --plan MODE...    the parts MODE would run, and the test files with what each
 #                                   leaves out, printed; nothing is run
+#   scripts/check --longest         how long the whole check's test files may take, in seconds,
+#                                   while each stays within its own time limit; nothing is run
 #
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing instead (docs/checks.md).
@@ -19,7 +21,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "usage: scripts/check [--plan] [--whole | --test FILE... | --changed [BASE]]" >&2
+    echo "usage: scripts/check [--plan] [--whole | --test FILE... | --changed [BASE]]" \
+        "| scripts/check --longest" >&2
     exit 2
 }
 
@@ -37,6 +40,10 @@ case "${1:-}" in
 --whole)
     [ $# -eq 1 ] || usage
     MODE=whole
+    ;;
+--longest)
+    [ $# -eq 1 ] && [ -z "$PLAN" ] || usage
+    MODE=longest
     ;;
 --test)
     shift
@@ -475,6 +482,27 @@ quick_development_tests() {
         cargo test --locked -p ya-line --lib --bins &&
         cargo test --locked -p ya-line --doc
 }
+
+# --longest: how long the whole check's test files may take while each stays within its own limit,
+# as ya_line_test_files runs them: LANES at a time, longest first, the next in the lane that frees
+# first, each taking its whole limit and the minute timeout gives it to end. The release check
+# gives its whole check this long and more (docs/checks.md). It needs no build and no tool.
+if [ "$MODE" = longest ]; then
+    mapfile -t files < <(for file in crates/ya-line/tests/*.rs; do basename "$file" .rs; done)
+    lane=()
+    for ((i = 0; i < LANES; i++)); do
+        lane[i]=0
+    done
+    while read -r name; do
+        first=0
+        for ((i = 1; i < LANES; i++)); do
+            [ "${lane[i]}" -ge "${lane[first]}" ] || first=$i
+        done
+        lane[first]=$((lane[first] + $(time_limit "$name") + 60))
+    done < <(by_weight "${files[@]}")
+    printf '%s\n' "${lane[@]}" | sort -n | tail -n 1
+    exit 0
+fi
 
 check_lists
 

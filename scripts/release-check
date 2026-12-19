@@ -4,6 +4,7 @@
 # the parts that wait for none of each other run side by side, at most --jobs of them at once:
 # the five Fresh-install runs, the AppImage's tests, and the three desktops, each desktop's Bench
 # before its suites. Once a part fails, no other starts, and those running end with their logs.
+# A part that outlasts its time limit is ended, with the containers it started, and fails.
 # Each part's result is kept with the commit it ran on, and a later run on the same commit, from a
 # tree with no changes, takes up a part that passed instead of running it again. When the whole
 # check fails in ya-line's test files alone, each file that failed runs once more alone, and the
@@ -21,6 +22,8 @@
 #   scripts/release-check --list       the parts, in order, what each waits for and what it runs
 #   scripts/release-check --from P     from part P on, the parts before it as not run
 #   scripts/release-check --jobs N     at most N parts at once; half the cores by default
+#   scripts/release-check --limit S    every part's time limit S seconds, 0 for none, in place of
+#                                      the limits from the parts' times (docs/checks.md)
 #   scripts/release-check --self-test  this script's own logic, on parts that are short commands
 #
 # Logs go to target/release-check/<UTC time>/, one file a part, with summary.md beside them; each
@@ -30,15 +33,17 @@
 # With YA_LINE_RELEASE_PARTS naming a file, the parts are that file's instead, a line each,
 # `part NAME WAITS COMMAND`, WAITS being the parts it waits for, comma-separated, or `-`; and
 # `inputs COMMAND`, which prints what a part's result depends on beyond the commit, the part's name
-# appended; and `retry COMMAND`, which runs a test file alone, its name appended: the self-test's
-# parts, which tell nothing about a release.
+# appended; `retry COMMAND`, which runs a test file alone, its name appended; and `containers
+# COMMAND`, which removes the containers of a part that was ended, their label appended: the
+# self-test's parts, which tell nothing about a release. YA_LINE_RELEASE_GRACE is how long a part
+# has to end after the TERM its limit sends before a KILL, 120 seconds unless set.
 set -uo pipefail
 self=$(realpath "$0")
 cd "$(dirname "$0")/.." || exit 2
 
 usage() {
     echo "usage: scripts/release-check [--list | --self-test] [--fresh] [--strict]" \
-        "[--from PART] [--jobs N]" >&2
+        "[--from PART] [--jobs N] [--limit SECONDS]" >&2
     exit 2
 }
 
@@ -48,6 +53,7 @@ jobs=""
 self_test=""
 fresh=""
 strict=""
+limit=""
 while [ $# -gt 0 ]; do
     case $1 in
     --list) list=yes ;;
@@ -64,12 +70,26 @@ while [ $# -gt 0 ]; do
         jobs=$2
         shift
         ;;
+    --limit)
+        [ $# -ge 2 ] || usage
+        limit=$2
+        shift
+        ;;
     *) usage ;;
     esac
     shift
 done
 if [ -n "$jobs" ] && ! [[ $jobs =~ ^[1-9][0-9]*$ ]]; then
     echo "release-check: --jobs takes a positive whole number, not \"$jobs\"" >&2
+    exit 2
+fi
+if [ -n "$limit" ] && ! [[ $limit =~ ^[0-9]+$ ]]; then
+    echo "release-check: --limit takes a whole number of seconds, not \"$limit\"" >&2
+    exit 2
+fi
+grace=${YA_LINE_RELEASE_GRACE:-120}
+if ! [[ $grace =~ ^[0-9]+$ ]]; then
+    echo "release-check: YA_LINE_RELEASE_GRACE is \"$grace\", not a whole number of seconds" >&2
     exit 2
 fi
 
@@ -180,6 +200,7 @@ name=$1 how=$2 arg=${3:-}
 event() { echo "$1" >>"$t/events"; }
 running() { find "$t/running" -mindepth 1 -maxdepth 1 | wc -l; }
 event "start $name"
+event "label $name ${YA_LINE_CONTAINER_LABEL:-none}"
 echo "the part $name, which does as $how says"
 mkdir "$t/running/$name"
 running >>"$t/peak"
@@ -213,6 +234,16 @@ hang)
     trap 'event "end $name, by a signal"; rmdir "$t/running/$name"; exit 143' TERM
     sleep 30 &
     wait
+    ;;
+stubborn)
+    # Takes no notice of a TERM: only a KILL ends it.
+    echo $$ >"$t/stubborn.pid"
+    trap '' TERM
+    sleep 30
+    ;;
+containers)
+    # The removal of the containers of a part that was ended, by their label.
+    event "containers of $arg removed"
     ;;
 check)
     # The whole check, failing as the file check-mode says, in the words scripts/check prints, each
@@ -494,6 +525,7 @@ EOF
 part check - $fake check pass
 part long check $fake long hang
 part never long $fake never pass
+containers $fake removal containers
 EOF
     : >"$tmp/events"
     YA_LINE_RELEASE_PARTS="$tmp/interrupt" "$repo/scripts/release-check" --jobs 2 --fresh \
@@ -513,17 +545,63 @@ EOF
         fail "the part running did not get the interrupt"
     row long interrupted && row never "not run" ||
         fail "the summary does not give long as interrupted and never as not run: $summary"
-    echo "an interrupt: the part running was ended, and no other started"
+    grep -q "^containers of ya-line.release-check=[^/]*/long removed$" "$tmp/events" &&
+        [ "$(grep -c "^containers of" "$tmp/events")" = 1 ] ||
+        fail "the containers of the part interrupted were not removed, or others were"
+    echo "an interrupt: the part running was ended, its containers removed, and no other started"
+
+    # The time limit: a part that outlasts it is ended, a TERM and, when that is not enough, a
+    # KILL after the grace, and fails, its log saying so; its containers are removed, and each
+    # part's containers carry a label of their own.
+    cat >"$tmp/limits" <<EOF
+part check - $fake check pass
+part sleepy check $fake sleepy hang
+part stubborn check $fake stubborn stubborn
+part later sleepy $fake later pass
+containers $fake removal containers
+EOF
+    new_commit "a commit for the time limits"
+    : >"$tmp/events"
+    out=$(YA_LINE_RELEASE_PARTS="$tmp/limits" YA_LINE_RELEASE_GRACE=1 \
+        "$repo/scripts/release-check" --jobs 3 --limit 1 2>&1)
+    status=$?
+    summary=$(sed -n 's/^The summary: //p' <<<"$out")
+    local folder=${summary%/summary.md}
+    [ -z "$summary" ] || summary=$(cat "$repo/$summary")
+    [ "$status" -ne 0 ] && row check passed && row sleepy "timed out" &&
+        row stubborn "timed out" && row later "not run" ||
+        fail "parts that outlast a limit of 1 s are not timed out: $out"
+    grep -qx "end sleepy, by a signal" "$tmp/events" ||
+        fail "the part that outlasted its limit did not get the TERM"
+    ! grep -qx "end stubborn" "$tmp/events" && ! kill -0 "$(cat "$tmp/stubborn.pid")" 2>/dev/null ||
+        fail "the part that takes no notice of the TERM was not killed"
+    [ "$(tail -n 1 "$repo/$folder/sleepy.log")" = \
+        "release-check: sleepy did not end within its limit of 1 s, and was ended" ] ||
+        fail "the log of the part ended does not say so as its last line"
+    local run=${folder##*/}
+    grep -qx "label sleepy ya-line.release-check=$run/sleepy" "$tmp/events" &&
+        grep -qx "label check ya-line.release-check=$run/check" "$tmp/events" ||
+        fail "the parts' commands do not get a label of their own for their containers"
+    grep -qx "containers of ya-line.release-check=$run/sleepy removed" "$tmp/events" &&
+        grep -qx "containers of ya-line.release-check=$run/stubborn removed" "$tmp/events" &&
+        [ "$(grep -c "^containers of" "$tmp/events")" = 2 ] ||
+        fail "the containers of the parts ended are not removed, or another part's are"
+    echo "the time limit: a part past it was ended by the TERM, one that ignores the TERM by the" \
+        "KILL after the grace, both failed as timed out with a last line in their logs, and" \
+        "only their containers were removed, by labels each part's commands got"
 
     # The arguments.
     "$repo/scripts/release-check" --jobs 0 >/dev/null 2>&1
     [ $? -eq 2 ] || fail "--jobs 0 was not refused"
+    "$repo/scripts/release-check" --limit soon >/dev/null 2>&1
+    [ $? -eq 2 ] || fail "--limit soon was not refused"
     YA_LINE_RELEASE_PARTS="$tmp/stop" "$repo/scripts/release-check" --from nowhere >/dev/null 2>&1
     [ $? -eq 2 ] || fail "--from a part there is not was not refused"
     out=$(YA_LINE_RELEASE_PARTS="$tmp/stop" "$repo/scripts/release-check" --list)
-    grep -q "^x2 .* $fake x2 until failed-x1$" <<<"$out" && grep -q "after check" <<<"$out" ||
-        fail "--list does not name a part with what it waits for and runs: $out"
-    echo "the arguments: a bound that is no positive number and an unknown part refused; --list"
+    grep -q "^x2 .* $fake x2 until failed-x1$" <<<"$out" &&
+        grep -q "after check; limit 15 min" <<<"$out" ||
+        fail "--list does not name a part with what it waits for, its limit and what it runs: $out"
+    echo "the arguments: a bound or a limit that is no number and an unknown part refused; --list"
 
     [ "$failures" -eq 0 ] || exit 1
     echo "The release check's logic holds."
@@ -536,6 +614,7 @@ fi
 
 fake_inputs=""
 fake_retry=""
+fake_containers=""
 if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
     while read -r kind line; do
         case $kind in
@@ -547,6 +626,7 @@ if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
             ;;
         inputs) fake_inputs=$line ;;
         retry) fake_retry=$line ;;
+        containers) fake_containers=$line ;;
         *)
             echo "release-check: $YA_LINE_RELEASE_PARTS has a line of no kind it knows: $kind" >&2
             exit 2
@@ -572,10 +652,58 @@ for name in "${names[@]}"; do
     known[$name]=yes
 done
 
+# Each part's time limit, in seconds, 0 for none: three times what it took on 2026-12-18
+# (docs/checks.md), fifteen minutes at least, as a part that waits for what never comes must not
+# hold the release check, as a Bench test held one for four hours on 2026-12-19 (ticket 57). The
+# whole check may take as long as the limits it gives its own test files allow, and three times its
+# time besides; the desktop images, never timed, an hour: from nothing, they download four
+# desktops. The self-test's parts have fifteen minutes. --limit gives every part its own instead.
+declare -A limit_of
+for name in "${names[@]}"; do
+    took=0
+    if [ -n "$limit" ]; then
+        limit_of[$name]=$limit
+        continue
+    elif [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        took=0
+    else
+        case $name in
+        check)
+            limit_of[$name]=$(($(scripts/check --longest) + 3 * 1140))
+            continue
+            ;;
+        desktop-images)
+            limit_of[$name]=3600
+            continue
+            ;;
+        appimages) took=210 ;;
+        appimage-tests-plain) took=270 ;;
+        fresh-install-*) took=157 ;;
+        desktop-bench-*) took=60 ;;
+        desktop-suites-gnome) took=281 ;;
+        desktop-suites-xfce) took=186 ;;
+        desktop-suites-kde) took=206 ;;
+        esac
+    fi
+    limit_of[$name]=$((3 * took > 900 ? 3 * took : 900))
+done
+# A limit as said: `none`, `45 s` under a minute, and else whole minutes, rounded up.
+said_limit() {
+    if [ "$1" -eq 0 ]; then
+        echo none
+    elif [ "$1" -lt 60 ]; then
+        echo "$1 s"
+    else
+        echo "$((($1 + 59) / 60)) min"
+    fi
+}
+
 if [ -n "$list" ]; then
     for name in "${names[@]}"; do
         printf '%-34s %s\n' "$name" "${command[$name]}"
-        [ -z "${after[$name]}" ] || printf '%-34s   after %s\n' "" "${after[$name]// /, }"
+        waits=""
+        [ -z "${after[$name]}" ] || waits="after ${after[$name]// /, }; "
+        printf '%-34s   %slimit %s\n' "" "$waits" "$(said_limit "${limit_of[$name]}")"
     done
     exit 0
 fi
@@ -606,6 +734,8 @@ while [ -e "$logs" ]; do
 done
 mkdir -p "$logs"
 begun=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# This run's name, which the label of each part's containers carries.
+run=${logs##*/}
 
 # What a result applies to: the commit, and whether the tree had changes not committed, anything
 # tracked that changed or a new file nobody ignores. A git that cannot say counts as changes.
@@ -761,11 +891,15 @@ retry_test_files() {
     [ "$every" = failed ] || result=warned
 }
 
-# Runs part NAME, in the background: its output to its log, how it ended to NAME.result.
+# Runs part NAME, in the background: its output to its log, how it ended to NAME.result. Its
+# commands get a label for the containers they start, which names this run and this part alone
+# (YA_LINE_CONTAINER_LABEL: scripts/check-in-container, the desktops' scripts, a Fresh-install
+# run), so that those of a part that was ended can be removed.
 run_part() {
     local name=$1 began=$SECONDS status code signalled="" result entry
     local -a tried=()
     trap 'signalled=yes' INT TERM HUP
+    export YA_LINE_CONTAINER_LABEL="ya-line.release-check=$run/$name"
     run_logged "$logs/$name.log" "${command[$name]}"
     code=$status
     result=passed
@@ -797,6 +931,7 @@ start() {
     local name=$1
     printf '==> %s: %s\n' "$name" "${command[$name]}"
     state[$name]=running
+    began_at[$name]=${EPOCHREALTIME//[!0-9]/}
     running=$((running + 1))
     # In a process group of its own, as job control gives each job one: an interrupt is passed on
     # to the part and every process it started, and to nothing else.
@@ -829,6 +964,14 @@ finish() {
         esac
     done <"$logs/$name.result"
     running=$((running - 1))
+    if [ -n "${overran[$name]:-}" ]; then
+        state[$name]="timed out"
+        printf '\nrelease-check: %s did not end within its limit of %s, and was ended\n' \
+            "$name" "$(said_limit "${limit_of[$name]}")" >>"$logs/$name.log"
+    fi
+    case ${state[$name]} in
+    "timed out" | interrupted) remove_containers "$name" ;;
+    esac
     keep "$name"
     if [ "${state[$name]}" = passed ]; then
         printf '<== %s: passed, after %s s\n' "$name" "${seconds[$name]}"
@@ -882,6 +1025,44 @@ keep() {
     mv "$dir/.$name" "$dir/$name"
 }
 
+# Removes the containers part NAME started, by the label it gave them, once the part was ended: a
+# container whose docker client was killed with the part runs on otherwise, and a hung test in it
+# for good. The label names this run and this part alone, so that no other part's container is
+# touched, nor another run's.
+remove_containers() {
+    local label="ya-line.release-check=$run/$1" ids
+    if [ -n "${YA_LINE_RELEASE_PARTS:-}" ]; then
+        [ -z "$fake_containers" ] || bash -c "$fake_containers '$label'"
+        return
+    fi
+    ids=$(docker ps -aq --filter "label=$label" 2>/dev/null)
+    [ -n "$ids" ] || return 0
+    # shellcheck disable=SC2086 # Container identifiers, a word each.
+    docker rm -f $ids >/dev/null 2>&1
+    echo "release-check: removed the containers $1 left: $(tr '\n' ' ' <<<"$ids")" >&2
+}
+
+# The parts that outran their limits: when each was sent the TERM, and whether the KILL after it.
+declare -A began_at overran killed
+end_overrunning() {
+    local name now
+    now=${EPOCHREALTIME//[!0-9]/}
+    for name in "${names[@]}"; do
+        [ "${state[$name]}" = running ] && [ "${limit_of[$name]}" -gt 0 ] || continue
+        if [ -z "${overran[$name]:-}" ]; then
+            [ $((now - began_at[$name])) -gt $((limit_of[$name] * 1000000)) ] || continue
+            overran[$name]=$now
+            echo "release-check: $name did not end within its limit of" \
+                "$(said_limit "${limit_of[$name]}"), and is ended" >&2
+            kill -TERM -- "-${job[$name]}" 2>/dev/null
+        elif [ -z "${killed[$name]:-}" ] &&
+            [ $((now - overran[$name])) -gt $((grace * 1000000)) ]; then
+            killed[$name]=yes
+            kill -KILL -- "-${job[$name]}" 2>/dev/null
+        fi
+    done
+}
+
 interrupted=""
 signal_parts() {
     local name
@@ -902,6 +1083,7 @@ on_signal() {
 trap on_signal INT TERM HUP
 
 while :; do
+    end_overrunning
     for name in "${names[@]}"; do
         [ "${state[$name]}" = running ] || continue
         if [ -f "$logs/$name.result" ]; then

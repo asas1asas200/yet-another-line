@@ -505,6 +505,18 @@ fn run_args(asked: &Asked, parts: &Parts, evidence: &Path, apparmor: bool) -> Ve
     args
 }
 
+/// The `docker create` arguments `args` with `label`, `KEY=VALUE`, when one is given: the release
+/// check gives each of its parts one (`YA_LINE_CONTAINER_LABEL`, docs/checks.md), so that it can
+/// remove the container of a run whose part it ended before the run removed it.
+fn labelled(mut args: Vec<String>, label: Option<String>) -> Vec<String> {
+    if let Some(label) = label.filter(|label| !label.is_empty()) {
+        // After `create`, before the image and its command.
+        args.insert(1, label);
+        args.insert(1, "--label".to_owned());
+    }
+    args
+}
+
 /// A field of `--mount`'s comma-separated value, quoted when it holds a comma or a quote.
 fn csv_field(field: &str) -> String {
     if field.contains([',', '"']) {
@@ -612,11 +624,9 @@ fn run(asked: &Asked, parts: &Parts, evidence: &Path) -> Result<bool, String> {
     // Created first, so that its identifier is known even when it cannot start, such as when the
     // port to publish is taken: it is removed by that identifier either way.
     let created = docker()
-        .args(run_args(
-            asked,
-            parts,
-            evidence,
-            docker_confines_with_apparmor(),
+        .args(labelled(
+            run_args(asked, parts, evidence, docker_confines_with_apparmor()),
+            std::env::var("YA_LINE_CONTAINER_LABEL").ok(),
         ))
         .stderr(Stdio::inherit())
         .output()
@@ -999,6 +1009,20 @@ mod tests {
         assert_eq!(csv_field("source=/a/b"), "source=/a/b");
         assert_eq!(csv_field("source=/a,b"), "\"source=/a,b\"");
         assert_eq!(csv_field("source=/a\"b"), "\"source=/a\"\"b\"");
+    }
+
+    #[test]
+    fn the_release_checks_label_goes_before_the_image() {
+        let plain = args("create --init --label ya-line.fresh-install image /test/run");
+        assert_eq!(labelled(plain.clone(), None), plain);
+        assert_eq!(labelled(plain.clone(), Some(String::new())), plain);
+        assert_eq!(
+            labelled(plain, Some("ya-line.release-check=run/part".to_owned())),
+            args(
+                "create --label ya-line.release-check=run/part \
+                 --init --label ya-line.fresh-install image /test/run"
+            )
+        );
     }
 
     #[test]

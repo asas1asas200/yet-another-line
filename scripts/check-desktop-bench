@@ -6,6 +6,9 @@
 # `ya-line-bench`.
 #
 #   scripts/check-desktop-bench DESKTOP   DESKTOP: gnome, xfce or kde
+#
+# With YA_LINE_CONTAINER_LABEL set (scripts/check-in-container), the desktop's container carries it
+# as a label.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,9 +33,13 @@ if [ "${2:-}" = --here ]; then
         echo "The $desktop Bench's tests were not built" >&2
         exit 1
     fi
+    label=()
+    if [ -n "${YA_LINE_CONTAINER_LABEL:-}" ]; then
+        label=(--label "$YA_LINE_CONTAINER_LABEL")
+    fi
     # The image's entry point runs the program as this user (container/desktop/). The container has
     # no network: the Bench's own HTTP server listens on the loopback interface.
-    exec docker run --rm --init --network none --shm-size 1g \
+    exec docker run --rm --init --network none --shm-size 1g "${label[@]}" \
         --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
         --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
         "$image" "$program" --include-ignored --test-threads 1
