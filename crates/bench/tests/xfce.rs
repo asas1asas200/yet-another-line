@@ -97,7 +97,7 @@ fn probe_window(conn: &RustConnection, root: Window) -> Window {
 #[ignore = "needs Xfce: scripts/check-desktop-bench xfce runs it in a desktop image"]
 fn an_xfce_bench_manages_x_windows_and_has_the_desktops_own_tray_and_notification_service() {
     let options = Options::new(Kind::Xfce);
-    assert_eq!(options.fakes, [Fake::Opener, Fake::Http]);
+    assert_eq!(options.fakes, [Fake::Opener, Fake::Http, Fake::FileManager]);
     let bench = Bench::start(&options).unwrap_or_else(|e| panic!("the Bench did not start: {e}"));
     let var = |name: &str| bench.var(name).map(|v| v.to_string_lossy().into_owned());
     assert_eq!(var("XDG_SESSION_TYPE").as_deref(), Some("x11"));

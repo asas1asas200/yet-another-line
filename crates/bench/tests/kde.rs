@@ -102,7 +102,7 @@ fn owner_comm(bus: &zbus::blocking::fdo::DBusProxy<'_>, name: &str) -> String {
 #[ignore = "needs KDE Plasma: scripts/check-desktop-bench kde runs it in a desktop image"]
 fn a_kde_bench_manages_x_windows_and_has_the_desktops_own_tray_and_notification_service() {
     let options = Options::new(Kind::Kde);
-    assert_eq!(options.fakes, [Fake::Opener, Fake::Http]);
+    assert_eq!(options.fakes, [Fake::Opener, Fake::Http, Fake::FileManager]);
     let bench = Bench::start(&options).unwrap_or_else(|e| panic!("the Bench did not start: {e}"));
     let var = |name: &str| bench.var(name).map(|v| v.to_string_lossy().into_owned());
     assert_eq!(var("XDG_SESSION_TYPE").as_deref(), Some("x11"));

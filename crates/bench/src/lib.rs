@@ -1936,6 +1936,28 @@ fn user() -> String {
 }
 
 #[cfg(test)]
+mod options_tests {
+    use super::*;
+
+    /// The fakes each kind carries by default. The desktops' own Bench tests assert them too, but
+    /// only the release check runs those: held here, in the quick check, a fake added to the Bench
+    /// is decided for every kind at once, as the file manager's was not (2026-12-19).
+    #[test]
+    fn each_kind_carries_every_fake_but_its_desktops_own_services() {
+        for kind in [Kind::X11, Kind::Sway] {
+            assert_eq!(Options::new(kind).fakes, Fake::ALL, "{kind:?}");
+        }
+        for kind in [Kind::Gnome, Kind::Xfce, Kind::Kde] {
+            assert_eq!(
+                Options::new(kind).fakes,
+                [Fake::Opener, Fake::Http, Fake::FileManager],
+                "{kind:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod mount_tests {
     use super::*;
 

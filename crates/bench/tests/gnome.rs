@@ -108,7 +108,7 @@ fn probe_window(conn: &RustConnection, root: Window) -> Window {
 #[ignore = "needs GNOME Shell: scripts/check-gnome-bench runs it in a desktop image"]
 fn a_gnome_bench_shows_x_windows_and_has_the_desktops_own_tray_and_notification_service() {
     let options = Options::new(Kind::Gnome);
-    assert_eq!(options.fakes, [Fake::Opener, Fake::Http]);
+    assert_eq!(options.fakes, [Fake::Opener, Fake::Http, Fake::FileManager]);
     let mut bench =
         Bench::start(&options).unwrap_or_else(|e| panic!("the Bench did not start: {e}"));
     let shell = bench
