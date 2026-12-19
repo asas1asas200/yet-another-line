@@ -192,7 +192,7 @@ QUICK_TESTS=(about appimage cli compatibility desktop doctor doctor_containers l
 # file is in one of the two lists, never in neither (guarded below).
 WINE_TESTS=(compositor focus folders fonts handoff input line locale minimized notifications open_folder
     prepared report resize_zones runtime_pinned runtime_update scale session shadows stand_in stop
-    tray tray_bridge tray_double_click video_classes viewer wine_double zone)
+    tray tray_bridge tray_double_click video_classes viewer wine_double x11_driver zone)
 # What the quick check leaves out of a quick file, by the test's exact name: the tests that start
 # real Wine, and one that waits 40 seconds for a Supervisor to end by itself. Each name must be a
 # test of its file (guarded below).

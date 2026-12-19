@@ -162,9 +162,10 @@ Provisioning gives the Prefix the Bench's DPI, as it does any Environment's.
 
 These start from it: `tray`, `tray_double_click`, `notifications`, `shadows`, `compositor`,
 `input`, `open_folder`, `viewer`, `stop`, `minimized`, `handoff`, `zone`, `runtime_update`,
-`desktop`, `focus`, `locale` and `video_classes`; and since ticket 55 `scale`, in `session` the
-Supervisor of another version and the sway Bench's Session, in `compatibility` the version read as
-each Session starts and ends, and in `reset` Reinstall, the levels' refusals and the Wipe up to it.
+`desktop`, `focus`, `locale`, `video_classes` and `x11_driver`; and since ticket 55 `scale`, in
+`session` the Supervisor of another version and the sway Bench's Session, in `compatibility` the
+version read as each Session starts and ends, and in `reset` Reinstall, the levels' refusals and the
+Wipe up to it.
 The tests of Provisioning and of an installation cut short, of Session recovery and of the Runtime
 (`session`'s X11 Session begins with an interrupted Provisioning), those that read what a first
 install leaves (the installer's and the fonts' downloads, and the installer kept from them, which
