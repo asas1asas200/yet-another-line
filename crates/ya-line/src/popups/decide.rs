@@ -11,9 +11,12 @@
 //! the format of `docs/records.md`, and [`replay`] decides again from such records: a test replays
 //! them, in milliseconds, without Wine or a display, and holds what was decided.
 //!
-//! The decisions are the watch's as they were before they were set apart (`popups.rs`): a Popup
+//! The decisions are the watch's as they were before they were set apart (`popups.rs`), but for a
+//! Popup that maps again, announced again since 2026-12-19: a Popup
 //! hidden as it maps while the owner asks, with the windows it owns, and announced; one that maps
-//! again hidden again and not announced anew; a window of a Popup's shape that maps at the pointer
+//! again hidden again and announced again, as LINE shows its one Popup window anew for each
+//! arrival, the Supervisor's burst rule keeping the maps of one arrival to one notification (one
+//! that moves may map again); a window of a Popup's shape that maps at the pointer
 //! a menu, left alone, and the same menu while it maps again within [`MENU_KEPT`]; a Shadow window
 //! hidden as it maps, shown again when it grows out of the rule within [`OPENING`] of being hidden;
 //! a window of the application's that shows and turns into a Shadow window hidden; and all that was
@@ -300,10 +303,13 @@ impl Decider {
             }
         }
         if self.hidden.contains(&window) {
-            // Mapped again, as an application that moves its Popup may have Wine do.
+            // Mapped again: LINE shows its one Popup window anew for each arrival, so it is
+            // announced again. The maps of one arrival, as an application that moves its Popup may
+            // have Wine make, come within the Supervisor's burst, which sends one notification.
             if hide {
                 acts.push(Act::Hide(window));
             }
+            acts.push(Act::Announce);
             return acts;
         }
         let Some(seen) = seen else {
@@ -869,7 +875,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_popup_mapped_again_stays_hidden_and_is_no_new_popup() {
+    fn a_hidden_popup_mapped_again_is_hidden_again_and_announced_within_its_burst() {
         let decided = replayed(
             "@@watch at=0 profile=stand-in no-focus=no hide-shadows=yes menu-margin=32\n\
              @@mapped at=1000 window=0x4000010 override-redirect=yes hide=yes app=yes \
@@ -899,8 +905,9 @@ mod tests {
                 ],
                 vec![],
                 vec![],
-                // Mapped again, as an application that moves its Popup may have Wine do.
-                vec![Act::Hide(0x4000010)],
+                // Mapped again, as an application that moves its Popup may have Wine do: announced,
+                // within the burst of its first map.
+                vec![Act::Hide(0x4000010), Act::Announce],
                 // A window the hidden Popup owns, hidden with it.
                 vec![Act::Hide(0x4000011)],
             ]
@@ -913,6 +920,45 @@ mod tests {
         );
         assert_eq!(decided[6].acts, [Act::Announce]);
         assert_eq!(notifications(&decided), 1);
+    }
+
+    #[test]
+    fn a_popup_window_shown_again_for_a_later_arrival_brings_another_notification() {
+        // As LINE does (2026-12-19): one Popup window for every arrival, hidden as it maps, mapped
+        // again for the next message twenty seconds later, and once more within that burst.
+        let popup = |at: u32| {
+            format!(
+                "@@mapped at={at} window=0x4100010 override-redirect=yes hide=yes app=yes \
+                 image=stand-in.exe x=1000 y=700 width=300 height=80 notification-type=yes \
+                 pointer=640,400\n"
+            )
+        };
+        let mut records = String::from(
+            "@@watch at=0 profile=stand-in no-focus=no hide-shadows=yes menu-margin=32\n",
+        );
+        records.push_str(&popup(1000));
+        records.push_str("@@owned at=1001 popup=0x4100010 shown=\"\"\n");
+        records.push_str("@@unmapped at=1002 window=0x4100010\n");
+        records.push_str(&popup(21_000));
+        records.push_str("@@unmapped at=21001 window=0x4100010\n");
+        records.push_str(&popup(24_000));
+        let decided = replayed(&records);
+        assert_eq!(
+            acts(&decided),
+            [
+                vec![
+                    Act::Hide(0x4100010),
+                    Act::LookAtOwned(0x4100010),
+                    Act::Announce
+                ],
+                vec![],
+                vec![],
+                vec![Act::Hide(0x4100010), Act::Announce],
+                vec![],
+                vec![Act::Hide(0x4100010), Act::Announce],
+            ]
+        );
+        assert_eq!(notifications(&decided), 2);
     }
 
     #[test]
@@ -1012,9 +1058,17 @@ mod tests {
                 assert!(d.acts.is_empty(), "{d:?}");
             }
         }
-        // Each Popup announced once, as it first mapped, and two Native notifications by the
-        // burst rule: one for the four, one for the fifth, nineteen seconds later.
-        assert_eq!(announced, popups);
+        // Each Popup announced as it first mapped, and the four the Stand-in moved again as they
+        // mapped again; two Native notifications by the burst rule: one for the four and their
+        // maps again, one for the fifth, thirteen seconds after those.
+        let mut first = Vec::new();
+        for window in &announced {
+            if !first.contains(window) {
+                first.push(*window);
+            }
+        }
+        assert_eq!(first, popups);
+        assert_eq!(announced.len(), popups.len() + 4);
         assert_eq!(notifications(&decided), 2);
     }
 

@@ -7,7 +7,9 @@
 //! unmapping them. A Popup is override-redirect, so no window manager stands between its map and
 //! the screen, and nothing can keep it from being mapped: it is unmapped as soon as the watch
 //! hears of it, after two round trips to the display, for its facts and for the pointer. A Popup
-//! hidden that maps again, as one the application moves may, is hidden again and is no new Popup.
+//! hidden that maps again is hidden again and told of again: LINE shows its one Popup window anew
+//! for each arrival. The maps of one arrival, as an application that moves its Popup may make,
+//! fall within one burst of the Supervisor's, which sends one Native notification for a burst.
 //! When its owner stops it hiding, it shows again what it hid that is still there.
 //!
 //! A window of a Popup's shape that maps with the pointer on it, or within a few pixels of it, is
