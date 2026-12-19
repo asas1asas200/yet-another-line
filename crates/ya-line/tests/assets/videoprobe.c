@@ -31,7 +31,8 @@
  *    sets its profile, here to half the clip's size, 24 frames a second and one channel;
  *    MediaTranscoder's PrepareFileTranscodeAsync into a file of a folder of its own, and
  *    TranscodeAsync with a progress handler; then the result read back, its profile and, through
- *    MediaClip, its duration; and the folder deleted.
+ *    MediaClip, its duration; a copy of it where VIDEOPROBE_KEEP names, when it is set, for the test
+ *    to hear its sound; and the folder deleted.
  *
  * Each step prints one line, `STEP hr=0x........ ...`; the probe stops at the first that fails and
  * ends with `done` when all passed. Its exit status is 0 either way, 2 for a wrong command line.
@@ -1209,6 +1210,19 @@ static BOOL transcode_clip(void *source, void *clip_statics)
     if (!(clip = result_of("result-clip", hr, operation, 6, 8))) goto done;
     SLOT(clip, 10, GET_INT64_FN)(clip, &duration);
     printf(" duration=%lld\n", (long long)duration);
+
+    /* A copy of the result where the test asks for one (VIDEOPROBE_KEEP), for it to hear the sound: what a partner
+     * receives, as LINE sends the file it made. */
+    {
+        WCHAR keep[MAX_PATH], made[MAX_PATH + 40];
+
+        if (GetEnvironmentVariableW(L"VIDEOPROBE_KEEP", keep, MAX_PATH))
+        {
+            wcscpy(made, temp_path);
+            wcscat(made, L"videoprobe-transcode\\transcoded.mp4");
+            printf("mp4-kept copied=%d\n", CopyFileW(made, keep, FALSE) ? 1 : 0);
+        }
+    }
 
     /* The folder deleted. */
     if (SUCCEEDED(hr = query(folder, &IID_IStorageItem, &item)))
