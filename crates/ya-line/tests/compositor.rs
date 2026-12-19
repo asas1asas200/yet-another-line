@@ -39,13 +39,14 @@
 //! - With the rules on, the compositor holds the main window not full screen, with a frame: on i3
 //!   ya-line's of a pixel, on sway its own title bar (ya-line's once sway takes the window shown
 //!   again without one), and ya-line's once sway is configured without borders, as many are. The
-//!   window does not cover its output. A second window of the Session's then shows beside it:
-//!   viewable, and tiled by the compositor on the same workspace, apart from the main window. Alone
-//!   again, the main window stays out of full screen; so it does after a dialog that has Wine set
-//!   its motif hints anew, from which i3 takes the window's frame anew, and when hidden and shown
-//!   again. The compositor holds none of the Session's other windows, its Shadow windows among
-//!   them, and a call's window, which the profile does not call a main window, gets no frame of
-//!   ya-line's.
+//!   window does not cover its output, and holds no Resize zones, as the frame resizes it (ticket
+//!   65), while a call's window, which floats without a frame, holds its twelve. A second window of
+//!   the Session's then shows beside it: viewable, and tiled by the compositor on the same
+//!   workspace, apart from the main window. Alone again, the main window stays out of full screen;
+//!   so it does after a dialog that has Wine set its motif hints anew, from which i3 takes the
+//!   window's frame anew, and when hidden and shown again. The compositor holds none of the
+//!   Session's other windows, its Shadow windows among them, and a call's window, which the profile
+//!   does not call a main window, gets no frame of ya-line's.
 //! - With the rules off, Wine has the main window full screen, and the second window opens on the
 //!   same workspace, tiled under it: i3 does not map it, and sway tells it is not visible. Switched
 //!   on, and taken over by a Supervisor started again, the main window is framed and left in full
@@ -1058,6 +1059,26 @@ fn close_second(f: &Fixture, second: u32) {
     });
 }
 
+/// How many input-only windows `window` holds.
+fn input_only_children(bench: &Bench, window: u32) -> usize {
+    let (conn, _) = x11rb::connect(Some(bench.display())).expect("the display");
+    let children = conn
+        .query_tree(window)
+        .expect("the window's children")
+        .reply()
+        .expect("the window's children")
+        .children;
+    children
+        .into_iter()
+        .filter(|child| {
+            conn.get_window_attributes(*child)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|a| a.class == XClass::INPUT_ONLY)
+        })
+        .count()
+}
+
 fn frames(kind: Kind) {
     let f = Fixture::prepared_with_options(&Options::new(kind).without(Fake::XEmbed));
     let bench = &f.bench;
@@ -1083,6 +1104,10 @@ fn frames(kind: Kind) {
     let main = held_main_window(&f);
     assert!(f.log().contains("event=frame windows=on"), "{}", f.log());
     framed(&f, main, size, first, "as it started");
+    // The compositor's frame resizes the main window: no Resize zones, which it would hold as
+    // input-only windows of its own (ticket 65).
+    assert!(f.log().contains("event=resize zones=on"), "{}", f.log());
+    assert_eq!(input_only_children(bench, main), 0, "{}", about(&f, main));
     // The Session's other windows, its Shadow windows among them, are none of the frame's
     // business: the compositor holds none of them.
     let held: Vec<u32> = session_windows(&f)
@@ -1104,6 +1129,10 @@ fn frames(kind: Kind) {
         "{}",
         about(&f, call.id)
     );
+    // Floating without a frame of ya-line's, it is resized from its Resize zones.
+    eventually("the call window's Resize zones", || {
+        (input_only_children(bench, call.id) == 12).then_some(())
+    });
     f.ask("close-call");
 
     // Alone again, it does not cover the output, and stays out of full screen.
