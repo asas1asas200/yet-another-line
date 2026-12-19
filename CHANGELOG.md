@@ -13,7 +13,9 @@ The first version, v1.
   full one that carries it, for a slow or metered connection.
 - The Launcher window, in English, Traditional Chinese and Japanese: an installation guide that
   shows what ya-line found and installs LINE with Next alone, a main view that starts, shows and
-  stops LINE, and settings in eight tabs that fill the window and follow its size.
+  stops LINE, and settings in eight tabs that fill the window and follow its size. A setting
+  changed while LINE runs that it reads only at a start says so, and the window offers to restart
+  LINE (`ya-line restart`).
 - The first-run notice, which says what ya-line is and that installing LINE means accepting LY
   Corporation's terms of use, acknowledged once before anything is installed.
 - A Runtime ya-line manages: its own build of Wine, with the fixes LINE needs for calls, emoji in

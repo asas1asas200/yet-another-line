@@ -3,6 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../adapter/types'
+import RestartNotice from '../components/RestartNotice.vue'
+import type { Activity, FlowState } from '../composables/flow'
+import { resetFor } from '../composables/reset'
+import { anyAwaitsRestart } from '../composables/setting'
 import EmptyTab from './EmptyTab.vue'
 import { CONTENT, TABS, type TabId } from './tabs'
 
@@ -12,9 +16,15 @@ import { CONTENT, TABS, type TabId } from './tabs'
  * component (`tabs.ts`), given the adapter and the status ya-line reports now. The view fills the
  * window and follows its size; a tab's content scrolls inside it. In a window narrower than
  * `NARROW` the tabs show their icons alone, each with its name as its label and as a tooltip.
+ * While settings changed as the application ran wait for its restart, the restart notice shows
+ * above every tab's content.
  */
-defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{
+  adapter: Adapter
+  status?: Record<string, string>
+  flow: FlowState
+}>()
+const emit = defineEmits<{ run: [activity: Activity]; close: [] }>()
 const tab = ref<TabId>('general')
 const { t } = useI18n()
 
@@ -22,6 +32,10 @@ const { t } = useI18n()
 const NARROW = 600
 const { width } = useDisplay()
 const narrow = computed(() => width.value < NARROW)
+
+/** Why the restart waits: a reset of the Maintenance tab runs; '' when none does. */
+const held = computed(() => (resetFor(props.adapter).state.running ? t('action.why.reset') : ''))
+const restartShown = computed(() => props.status?.state === 'running' && anyAwaitsRestart())
 
 /**
  * Escape leaves the settings, unless an overlay over them takes it first, such as the Wipe
@@ -76,6 +90,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
     <v-divider vertical />
     <div class="flex-grow-1 overflow-y-auto" data-testid="settings-body">
       <div style="max-width: 720px">
+        <RestartNotice
+          v-if="restartShown"
+          class="mx-6 mt-6"
+          :flow="flow"
+          :held="held"
+          @run="(activity) => emit('run', activity)"
+        />
         <v-window v-model="tab">
           <v-window-item
             v-for="item in TABS"

@@ -15,9 +15,9 @@ import { createAdapter, type Adapter } from './adapter'
 import StatusCard from './components/StatusCard.vue'
 import GuideCard from './guide/GuideCard.vue'
 import SettingsView from './settings/SettingsView.vue'
-import { createFlow } from './composables/flow'
+import { createFlow, type Activity } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
-import { noteApplicationState } from './composables/setting'
+import { noteApplicationRestarted, noteApplicationState } from './composables/setting'
 import { createYaLineState, followStatus, readSetting, runCommand } from './composables/ya-line'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
@@ -35,6 +35,18 @@ const guide = shallowRef<Guide | null>(null)
  * so that what it was doing goes on; the settings are made anew each time they open.
  */
 const settingsOpen = ref(false)
+
+/**
+ * Runs an action of the main view or of the restart notice. A restart of the application that
+ * went through leaves no change waiting for one: it read them all as it started.
+ */
+async function run(activity: Activity): Promise<void> {
+  await flow.run(activity)
+  if (activity === 'restartApplication' && flow.state.failure?.activity !== activity) {
+    noteApplicationRestarted()
+  }
+}
+
 /**
  * Whether the window knows whether the guide shows in place of the main view; until it does, the
  * main view offers no action, so that its Install does not show before the guide.
@@ -177,6 +189,8 @@ window.addEventListener('pagehide', () => unsubscribe?.())
         v-if="adapter && settingsOpen"
         :adapter="adapter"
         :status="yaLine.status"
+        :flow="flow.state"
+        @run="run"
         @close="settingsOpen = false"
       />
       <v-container
@@ -198,7 +212,7 @@ window.addEventListener('pagehide', () => unsubscribe?.())
           :settled="ui.languageSettled"
           :waiting="!guideSettled"
           :adapter="adapter"
-          @run="(activity) => flow.run(activity)"
+          @run="run"
         />
       </v-container>
     </v-main>

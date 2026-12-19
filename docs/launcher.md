@@ -184,9 +184,17 @@ config unset`. The control shows the value ya-line reported; while it is read or
 is disabled, says so, and its tooltip says why. A change ya-line refuses keeps the old value and
 shows the error code's translated message beside the control. A change whose record says
 `restart=yes`, made while the application runs, shows beside the control that it takes effect when
-the application restarts. The window keeps that note, also when the settings are closed and opened
-again, until the status says the application is not running: its next start reads every setting
-anew. A change made while it does not run needs no restart and says nothing.
+the application restarts, and so does a font downloaded or a folder shared meanwhile. The window
+keeps that note, also when the settings are closed and opened again, until the status says the
+application is not running, or a restart from the window went through: its next start reads every
+setting anew. A change made while it does not run needs no restart and says nothing.
+
+While any such change waits, the restart notice says once, above every tab's content and in the
+main view under the status, that the settings changed take effect when the application restarts,
+with Restart now (`ya-line restart`, `docs/session.md`): it ends the application, a call included,
+and starts it again (`launcher/src/components/RestartNotice.vue`). Restart now waits, with a
+tooltip that says why, while another action is under way or a reset runs; Show, Start and Stop wait
+while it runs. The notice goes with the notes.
 
 General holds:
 

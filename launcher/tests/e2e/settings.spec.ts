@@ -270,11 +270,26 @@ async function edges(page: Page, testId: string) {
   }
 }
 
-/** The settings as a view of the window, in English. */
+/** The settings as a view of the window, and the restart notice, in English. */
 test.describe('The settings view', () => {
   const english = LANGUAGES.find((lang) => lang.locale.startsWith('en'))!
   const t = (key: string, params?: Record<string, string>) => tr(english.messages, key, params)
   test.use({ locale: english.locale })
+
+  /** A scenario whose language change waits for the application to restart. */
+  const waiting = (
+    responses: Record<string, FakeResponse | FakeResponse[]> = {},
+  ): FakeScenario => ({
+    ...scenario({
+      'config set general.language en': { lines: [language('en', 'restart=yes')] },
+      ...responses,
+    }),
+    status: [STATUS.running],
+  })
+  /** The restart notice above the settings' tabs, and the one in the main view behind them. */
+  const inSettings = (page: Page) => page.getByTestId('settings-body').getByTestId('restart-notice')
+  const inMain = (page: Page) => page.getByTestId('main-view').getByTestId('restart-notice')
+  const notices = (page: Page) => page.getByTestId('restart-notice')
 
   test('the settings fill the window under the title bar and follow its size', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 700 })
@@ -347,6 +362,115 @@ test.describe('The settings view', () => {
     await page.getByTestId('settings-close').click()
     await expect(page.getByTestId('settings')).toHaveCount(0)
     await expect(page.getByTestId('action-primary')).toBeVisible()
+  })
+
+  test('a change that waits for a restart shows the restart notice on every tab and in the main view, and Restart now runs ya-line restart', async ({
+    page,
+  }) => {
+    await open(page, waiting({ restart: { script: [{ hold: 'restart' }] } }))
+    await openSettings(page)
+    await expect(page.getByTestId('setting-language')).toContainText(
+      t('settings.general.languages.system'),
+    )
+    await expect(notices(page)).toHaveCount(0)
+    await choose(page, t('settings.general.languages.en'))
+    await expect(inSettings(page).getByTestId('restart-notice-text')).toHaveText(
+      t('settings.restartNotice'),
+    )
+    await expect(messagesOf(page)).toHaveText(t('settings.restart'))
+    await page.getByTestId('tab-about').click()
+    await expect(inSettings(page)).toBeVisible()
+    await page.getByTestId('settings-close').click()
+    await expect(notices(page)).toHaveCount(1)
+    await expect(inMain(page).getByTestId('restart-notice-text')).toHaveText(
+      t('settings.restartNotice'),
+    )
+    const restart = inMain(page).getByTestId('restart-application')
+    await expect(restart).toHaveText(t('action.restartApplication'))
+    // Restart now ends the application and starts it again; Show and Stop wait meanwhile.
+    await restart.click()
+    await reached(page, 'restart')
+    expect(await count(page, 'restart')).toBe(1)
+    await expect(restart).toBeDisabled()
+    await expect(page.getByTestId('action-primary')).toBeDisabled()
+    await expect(page.getByTestId('action-stop')).toBeDisabled()
+    await release(page, 'restart')
+    // Once it went through, nothing waits for a restart any more, here or in the settings.
+    await expect(notices(page)).toHaveCount(0)
+    await expect(page.getByTestId('action-primary')).toBeEnabled()
+    // The settings read the language again, which the fake answers as at first.
+    await openSettings(page)
+    await expect(page.getByTestId('setting-language')).toContainText(
+      t('settings.general.languages.system'),
+    )
+    await expect(notices(page)).toHaveCount(0)
+    await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+  })
+
+  test('Restart now in the settings runs ya-line restart, and says it is under way', async ({
+    page,
+  }) => {
+    await open(page, waiting({ restart: { script: [{ hold: 'restart' }] } }))
+    await openSettings(page)
+    await choose(page, t('settings.general.languages.en'))
+    const restart = inSettings(page).getByTestId('restart-application')
+    await restart.click()
+    await reached(page, 'restart')
+    await expect(restart).toBeDisabled()
+    await expect(restart).toContainText(t('action.restartingApplication'))
+    await release(page, 'restart')
+    await expect(notices(page)).toHaveCount(0)
+    expect(await count(page, 'restart')).toBe(1)
+  })
+
+  test('a restart that failed says why and keeps the notice', async ({ page }) => {
+    await open(
+      page,
+      waiting({
+        restart: {
+          lines: [
+            '@@error code=session/stop-failed message="Some programs did not end." reason="x"',
+          ],
+          exitCode: 1,
+        },
+      }),
+    )
+    await openSettings(page)
+    await choose(page, t('settings.general.languages.en'))
+    await inSettings(page).getByTestId('restart-application').click()
+    await page.getByTestId('settings-close').click()
+    await expect(page.getByTestId('action-error')).toHaveAttribute(
+      'data-activity',
+      'restartApplication',
+    )
+    await expect(inMain(page)).toBeVisible()
+    await expect(inMain(page).getByTestId('restart-application')).toBeEnabled()
+  })
+
+  test('the restart notice goes once the application has stopped', async ({ page }) => {
+    await open(page, waiting())
+    await openSettings(page)
+    await choose(page, t('settings.general.languages.en'))
+    await expect(inSettings(page)).toBeVisible()
+    await pushStatus(page, STATUS.stopped)
+    await expect(notices(page)).toHaveCount(0)
+    await page.getByTestId('settings-close').click()
+    await expect(notices(page)).toHaveCount(0)
+    await expect(page.getByTestId('action-primary')).toHaveText(t('action.start'))
+  })
+
+  test('a change made while the application does not run shows no restart notice', async ({
+    page,
+  }) => {
+    await open(page, { ...waiting(), status: [STATUS.stopped] })
+    await openSettings(page)
+    await choose(page, t('settings.general.languages.en'))
+    await expect(page.getByTestId('setting-language')).toContainText(
+      t('settings.general.languages.en'),
+    )
+    await expect(notices(page)).toHaveCount(0)
+    await page.getByTestId('settings-close').click()
+    await expect(notices(page)).toHaveCount(0)
   })
 })
 

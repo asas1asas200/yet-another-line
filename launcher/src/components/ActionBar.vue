@@ -84,10 +84,11 @@ function primaryButton(): Button {
     const button = busy('install', t('action.installing'))
     return { ...button, why: t('action.why.provisioning') }
   }
-  if (state === 'stopped') return installing('start', t('action.start'), flow.stop)
+  if (state === 'stopped')
+    return installing('start', t('action.start'), flow.stop || flow.restartApplication)
   if (state === 'running') {
     if (flow.show) return busy('show', t('action.showing'))
-    return enabled('show', t('action.show'), flow.stop || flow.restart)
+    return enabled('show', t('action.show'), flow.stop || flow.restart || flow.restartApplication)
   }
   return none(t('status.state.unknown'), false, t('action.why.unknown'))
 }
@@ -96,7 +97,9 @@ const stop = computed<Button | null>(() => {
   const flow = props.flow.busy
   if (flow.stop) return busy('stop', t('action.stopping'))
   if (checking.value || props.yaLine.status.state !== 'running') return null
-  return hold(enabled('stop', t('action.stop'), flow.install || flow.restart))
+  return hold(
+    enabled('stop', t('action.stop'), flow.install || flow.restart || flow.restartApplication),
+  )
 })
 
 function press(button: Button): void {

@@ -20,8 +20,8 @@ export interface SettingState {
   failure: Omit<Failure, 'activity'> | null
   /**
    * A change was written while the application ran that reaches it only once it restarts. It
-   * stays true until the application has stopped, also after the settings were closed and opened
-   * again.
+   * stays true until the application has stopped or restarted, also after the settings were
+   * closed and opened again.
    */
   readonly restart: boolean
 }
@@ -29,7 +29,8 @@ export interface SettingState {
 /**
  * The settings changed while the application ran that reach it only once it restarts, by key.
  * They are kept for as long as the window lives, not by one opening of the settings, and
- * forgotten once the application is not running: its next start reads every setting anew.
+ * forgotten once the application is not running or has restarted: its next start reads every
+ * setting anew.
  */
 const awaitingRestart = reactive(new Set<string>())
 let applicationRuns = false
@@ -59,6 +60,22 @@ export function noteChangeAwaitingRestart(key: string): void {
 /** Whether a change under `key` waits for the application to restart. */
 export function awaitsRestart(key: string): boolean {
   return awaitingRestart.has(key)
+}
+
+/**
+ * Whether any change waits for the application to restart, which the restart notice says, in the
+ * settings and in the main view.
+ */
+export function anyAwaitsRestart(): boolean {
+  return awaitingRestart.size > 0
+}
+
+/**
+ * Forgets every change that waited for a restart once the application has restarted: it read them
+ * all as it started, also when the status never said it had stopped in between.
+ */
+export function noteApplicationRestarted(): void {
+  awaitingRestart.clear()
 }
 
 export interface Setting {

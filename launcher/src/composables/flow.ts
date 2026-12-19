@@ -3,8 +3,12 @@ import type { Adapter } from '../adapter/types'
 import { errorOf, get, parseLine, type YaLineError, type YaLineRecord } from '../adapter/records'
 import type { YaLineState } from './ya-line'
 
-/** What the main view's buttons do; each has exactly one command behind it. */
-export type Activity = 'install' | 'start' | 'show' | 'stop' | 'restart'
+/**
+ * What the window's buttons do; each has exactly one command behind it. `restart` restarts the
+ * Supervisor alone (the notice of a Supervisor of another version); `restartApplication` ends the
+ * application and starts it again (the notice of settings that wait for a restart).
+ */
+export type Activity = 'install' | 'start' | 'show' | 'stop' | 'restart' | 'restartApplication'
 
 export const COMMANDS: Record<Activity, string[]> = {
   install: ['provision'],
@@ -12,6 +16,7 @@ export const COMMANDS: Record<Activity, string[]> = {
   show: ['show'],
   stop: ['stop'],
   restart: ['restart-supervisor'],
+  restartApplication: ['restart'],
 }
 
 /**
@@ -30,6 +35,7 @@ const OUTCOME: Record<Activity, Outcome> = {
   show: () => true,
   stop: ({ state }) => state !== undefined && state !== 'running' && state !== 'unknown',
   restart: (status) => status['supervisor.current'] !== 'no',
+  restartApplication: ({ state }) => state === 'running',
 }
 
 /**
@@ -42,6 +48,7 @@ const AFTER_FAILURE: Record<Activity, Outcome> = {
   show: () => true,
   stop: () => true,
   restart: () => true,
+  restartApplication: () => true,
 }
 
 /** One Provisioning step as the last install or start reported it. */
@@ -95,7 +102,14 @@ function count(value: string | undefined): number | undefined {
 /** The window's actions and what their commands report, beside the status `ya-line` follows. */
 export function createFlow(yaLine: YaLineState): Flow {
   const state = reactive<FlowState>({
-    busy: { install: false, start: false, show: false, stop: false, restart: false },
+    busy: {
+      install: false,
+      start: false,
+      show: false,
+      stop: false,
+      restart: false,
+      restartApplication: false,
+    },
     steps: [],
     progress: null,
     stopLevel: null,

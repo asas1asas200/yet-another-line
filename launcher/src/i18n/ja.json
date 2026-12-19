@@ -77,6 +77,8 @@
     "stopping": "停止しています…",
     "restart": "再起動",
     "restarting": "再起動しています…",
+    "restartApplication": "今すぐ再起動",
+    "restartingApplication": "再起動しています…",
     "retry": "再試行",
     "why": {
       "checking": "ya-line が状態を確認しています。",
@@ -560,6 +562,7 @@
       "text": "この設定は今後のバージョンの ya-line で追加されます。"
     },
     "restart": "アプリケーションの再起動後に反映されます。",
+    "restartNotice": "変更した設定は、アプリケーションを再起動すると反映されます。",
     "loading": "読み込んでいます…",
     "saving": "保存しています…",
     "unknown": "不明",
