@@ -214,6 +214,16 @@ Provisioning left, ya-line's own limit (`IDLE_TIMEOUT`), and is the longest of t
 tests now. `scripts/check --test provision reset`, run alike before and after: the two files took
 267 and 262 seconds before and 136 and 141 after, the run 344 seconds in all before and 189 after.
 
+## What the Popup watch saw
+
+The Popup watch's decisions about Popups, menus and Shadow windows are tested without a display
+(ticket 58): the unit tests of `crates/ya-line/src/popups/decide.rs` replay records of what the
+watch saw and hold what it decides, in milliseconds, in the quick check. A Bench run writes such
+records while `YA_LINE_TEST_WATCH_RECORDS` names a folder: each Fixture's Supervisors write there
+what their watch saw, a file for each Bench (`YA_LINE_POPUP_WATCH_RECORDS`, `docs/session.md`), as
+in `YA_LINE_TEST_WATCH_RECORDS=DIR scripts/check --test notifications`. Whether Wine and a desktop
+still show what the records hold, only the Bench tests show; they stay.
+
 ## The release check
 
 `scripts/release-check` runs, from the Host, the whole check (`scripts/check --whole`) in the check

@@ -6,10 +6,10 @@
 //! A look holds Structural signals only (ADR 0006): a window's identifier, whether it bypasses the
 //! window manager, whether it is the application's and by which program, the window it belongs to,
 //! its place and size, whether its types hold the notification type, where the pointer is, and
-//! whether the watch's owner asks it to hide the Popups; never a title or a pixel. A look can be
-//! written down as a record ([`Look::record`]), one a line in the format of `docs/records.md`, and
-//! [`replay`] decides again from such records: a test replays them, in milliseconds, without Wine or
-//! a display, and holds what was decided.
+//! whether the watch's owner asks it to hide the Popups; never a title or a pixel. The watch can
+//! write each look down as a record ([`Look::record`], `YA_LINE_POPUP_WATCH_RECORDS`), one a line in
+//! the format of `docs/records.md`, and [`replay`] decides again from such records: a test replays
+//! them, in milliseconds, without Wine or a display, and holds what was decided.
 //!
 //! The decisions are the watch's as they were before they were set apart (`popups.rs`): a Popup
 //! hidden as it maps while the owner asks, with the windows it owns, and announced; one that maps
@@ -977,6 +977,45 @@ mod tests {
                 vec![Act::Hide(0x7000012)]
             ]
         );
+    }
+
+    #[test]
+    fn a_bench_runs_records_replay_to_its_popups_hidden_and_its_menus_left_alone() {
+        // What the watch saw in `tests/notifications.rs`'s X11 Bench in native mode, as it wrote it
+        // (2026-12-19, `YA_LINE_TEST_WATCH_RECORDS`), from its start to the Session's end: the
+        // Stand-in's More menu opened by a click 14 pixels above it, moved with the pointer away,
+        // and opened again; five Popups, four in a burst, each with the four Shadow windows it
+        // owns, all moved once; and other programs' windows.
+        let decided = replayed(include_str!("records/notifications-native-x11.records"));
+        let menus = [0x1400010, 0x1400011];
+        let popups = [0x1400012, 0x140001f, 0x140002c, 0x1400039, 0x1400046];
+        let mut announced = Vec::new();
+        for d in &decided {
+            let Look::Mapped {
+                window,
+                seen: Some(seen),
+                ..
+            } = &d.look
+            else {
+                continue;
+            };
+            if d.acts.contains(&Act::Announce) {
+                announced.push(*window);
+            }
+            if menus.contains(window) || !seen.app {
+                assert!(d.acts.is_empty(), "{d:?}");
+            } else if popups.contains(window) {
+                assert!(d.acts.contains(&Act::Hide(*window)), "{d:?}");
+            } else if seen.owner.is_some_and(|owner| popups.contains(&owner)) {
+                assert_eq!(d.acts, [Act::Hide(*window)], "{d:?}");
+            } else {
+                assert!(d.acts.is_empty(), "{d:?}");
+            }
+        }
+        // Each Popup announced once, as it first mapped, and two Native notifications by the
+        // burst rule: one for the four, one for the fifth, nineteen seconds later.
+        assert_eq!(announced, popups);
+        assert_eq!(notifications(&decided), 2);
     }
 
     #[test]

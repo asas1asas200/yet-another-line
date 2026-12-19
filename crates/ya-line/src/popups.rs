@@ -90,11 +90,14 @@
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
 //! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
 //! watch looks at a window, as a value of Structural signals, hands the look to the decisions, and
-//! does what they say.
+//! does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file, it writes each look there,
+//! a record a line, so that a run's decisions can be replayed without a display.
 
 pub mod decide;
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -112,11 +115,17 @@ use x11rb::wrapper::ConnectionExt as _;
 use crate::compositor::Compositor;
 use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
+use crate::records::Record;
 use crate::scale::BASE_DPI;
 use decide::{Act, Decider, Look, Place, Rules, Seen};
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
 pub const SHADOWS_SETTING: &str = "shadows.hide";
+
+/// The variable that names a file the watch writes each of its looks to, a record a line
+/// ([`decide::Look::record`]), for a run's decisions to be replayed ([`decide::replay`]): Structural
+/// signals only (ADR 0006).
+pub const RECORDS_VAR: &str = "YA_LINE_POPUP_WATCH_RECORDS";
 
 /// How far from a window of a Popup's shape the pointer may be as the window maps, in pixels at
 /// 96 DPI, for the window to be a menu the user opened. A menu opened from a button opens beneath
@@ -185,6 +194,8 @@ pub struct Options {
     /// tells them, that it shows without a frame, and take back the full screen Wine puts such a
     /// window in as it maps, as sway and i3 let it cover its monitor; `None` for none.
     pub frame: Option<Compositor>,
+    /// The file to write each look of the watch's to ([`RECORDS_VAR`]); `None` for none.
+    pub records: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Options {
@@ -199,6 +210,7 @@ impl std::fmt::Debug for Options {
             .field("hide_minimized", &self.hide_minimized)
             .field("float", &self.float)
             .field("frame", &self.frame)
+            .field("records", &self.records)
             .finish_non_exhaustive()
     }
 }
@@ -264,6 +276,14 @@ impl Watch {
             hide_shadows: options.hide_shadows,
             menu_margin: options.menu_margin,
         });
+        // A file that cannot be written leaves the watch without records, and nothing else.
+        let records = options.records.as_ref().and_then(|path| {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+        });
         let thread = {
             let (stopping, ended) = (Arc::clone(&stopping), Arc::clone(&ended));
             std::thread::spawn(move || {
@@ -283,6 +303,8 @@ impl Watch {
                     full_screen,
                     options,
                     decider,
+                    records,
+                    began: Instant::now(),
                     hide_told: false,
                     followed: HashSet::new(),
                     managed: HashSet::new(),
@@ -385,6 +407,10 @@ struct Watching {
     options: Options,
     /// What it decides about the Popups and the Shadow windows, with what it remembers of them.
     decider: Decider,
+    /// Where it writes each look, when it does.
+    records: Option<fs::File>,
+    /// When it began, which its records count their times from.
+    began: Instant,
     /// Whether the owner asked for the Popups to be hidden, as the decisions were last told.
     hide_told: bool,
     /// The override-redirect windows whose properties it follows, to keep them from sway's
@@ -507,6 +533,8 @@ fn state_normal(state: &[u32]) -> bool {
 
 impl Watching {
     fn run(&mut self, stopping: &AtomicBool) {
+        let began = decide::watch_record(self.decider.rules());
+        self.write_record(&began);
         self.follow_those_there();
         self.hide_shadows_there();
         self.follow_managed_there();
@@ -1332,9 +1360,13 @@ impl Watching {
         }
     }
 
-    /// Hands `look` to the decisions, and does what they say.
+    /// Hands `look` to the decisions, writes it down when the watch writes its looks, and does what
+    /// the decisions say.
     fn look(&mut self, look: Look) {
-        for act in self.decider.decide(&look, Instant::now()) {
+        let now = Instant::now();
+        let record = look.record(now.saturating_duration_since(self.began));
+        self.write_record(&record);
+        for act in self.decider.decide(&look, now) {
             self.act(act);
         }
     }
@@ -1352,6 +1384,16 @@ impl Watching {
                 let shown = self.owned_shown(popup);
                 self.look(Look::Owned { popup, shown });
             }
+        }
+    }
+
+    /// Writes `record` where the watch writes its looks; a write that fails ends the records.
+    fn write_record(&mut self, record: &Record) {
+        use std::io::Write as _;
+        if let Some(file) = &mut self.records
+            && writeln!(file, "{}", record.to_line()).is_err()
+        {
+            self.records = None;
         }
     }
 

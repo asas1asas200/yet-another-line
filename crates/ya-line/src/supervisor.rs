@@ -702,6 +702,7 @@ fn start_notifications(
             hide_minimized: duties.hide_minimized,
             float: duties.float,
             frame: duties.frame.clone(),
+            records: std::env::var_os(popups::RECORDS_VAR).map(std::path::PathBuf::from),
         })
     };
     match start_watch() {
