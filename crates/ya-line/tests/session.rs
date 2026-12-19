@@ -1,16 +1,27 @@
-//! A Session under its Supervisor (ticket 07), with the Stand-in on the Managed runtime in both
-//! Bench kinds: `ya-line start` provisions and returns once a main window is seen; a second start
-//! shows the running application; windows are counted by class in `ya-line status`; an application
-//! closed to its tray is a running Session that `ya-line show` brings back; the control socket; an
-//! unrelated Prefix beside the Session; a killed Supervisor and the adoption of its Session; two
-//! Supervisors at once; `ya-line stop` by each of its levels; a start that sees no window; the
-//! clean child environment; and a session log without the window's title.
+//! A Session under its Supervisor (ticket 07), with the Stand-in on the Managed runtime: `ya-line
+//! start` provisions and returns once a main window is seen; a second start shows the running
+//! application; windows are counted by class in `ya-line status`; an application closed to its
+//! tray is a running Session that `ya-line show` brings back; the control socket; an unrelated
+//! Prefix beside the Session; a killed Supervisor and the adoption of its Session; two Supervisors
+//! at once; `ya-line stop` by each of its levels; a start that sees no window; the clean child
+//! environment; and a session log without the window's title.
+//!
+//! The X11 Bench runs all of it, from a Provisioning interrupted while its installer runs. The
+//! sway Bench runs the steps whose outcome sway or XWayland can change, the windows the Session
+//! maps, hides, shows and counts through the display and what ya-line reads of sway's tree: the
+//! start that answers once a main window is seen, a Popup counted, the main window hidden and
+//! shown by a second start, closed to the tray and shown by `ya-line show`, Notepad's window not
+//! counted as the application's, and the window's title kept out of the session log. What no
+//! compositor changes, the X11 Bench alone proves: the interrupted Provisioning that `start`
+//! finishes, the launch environment and the descriptors ya-line inherited, the opener, the
+//! control socket's protocol, the programs beside the Session, the killed Supervisor and
+//! Adoption, two Supervisors at once, the stop levels, the start that sees no window and the stop
+//! during a start. With no interrupted Provisioning to begin with, the sway Bench's scenario
+//! starts from the prepared Environment (`docs/checks.md`), as does the test of a Supervisor of
+//! another version.
 //!
 //! None of it depends on the desktop: the desktops' own Benches (`docs/desktops.md`) run the
 //! suites that do, each of which starts and stops a Session there.
-//!
-//! The test of a Supervisor of another version starts from the prepared Environment
-//! (`docs/checks.md`).
 //!
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
@@ -452,8 +463,100 @@ impl Fixture {
     }
 }
 
-fn exercise(kind: Kind) {
-    let f = Fixture::new(kind);
+/// What a start that answers once a main window is seen leaves: a running Session under one
+/// Supervisor, its main window counted, one Stand-in. Gives the Stand-in's processes and the
+/// Supervisor's.
+fn assert_started(f: &Fixture, started: &Run) -> (Vec<u32>, Vec<u32>) {
+    assert_eq!(started.status, 0, "{}", started.stdout);
+    assert!(has_event(started, "started"), "{}", started.stdout);
+    let status = f.status();
+    assert_eq!(get(&status, "state"), "running", "{status:?}");
+    assert_eq!(get(&status, "supervisor"), "running", "{status:?}");
+    assert_eq!(get(&status, "windows.main"), "1", "{status:?}");
+    let stand_in = f.stand_in();
+    assert_eq!(stand_in.len(), 1, "{stand_in:?}");
+    let supervisor = supervisors(&f.root);
+    assert_eq!(supervisor.len(), 1, "{supervisor:?}");
+    (stand_in, supervisor)
+}
+
+/// Windows are counted by class: a Popup, and its going.
+fn popup_counted(f: &Fixture) {
+    f.ask("popup");
+    f.status_until("a Popup to be counted", |s| get(s, "windows.popup") == "1");
+    f.ask("close-popups");
+    f.status_until("the Popup to go", |s| get(s, "windows.popup") == "0");
+}
+
+/// A second start starts nothing and shows the hidden window: started again, the Stand-in hands
+/// over to the running one, `stand_in`, and ends, and no Supervisor runs but `supervisor`.
+fn shown_by_a_second_start(f: &Fixture, stand_in: &[u32], supervisor: &[u32]) {
+    f.ask("hide");
+    f.status_until("the main window to hide", |s| get(s, "windows.main") == "0");
+    let again = f.start();
+    assert!(has_event(&again, "shown"), "{}", again.stdout);
+    assert_eq!(f.main_window(), "shown");
+    eventually("the second Stand-in to hand over and end", || {
+        (f.stand_in() == stand_in).then_some(())
+    });
+    assert_eq!(supervisors(&f.root), supervisor, "a second Supervisor runs");
+}
+
+/// Closed to its tray, the application is a running Session, and `ya-line show` brings it back.
+fn shown_from_the_tray(f: &Fixture) {
+    f.ask("close");
+    let hidden = f.status_until("the main window to close", |s| {
+        get(s, "windows.main") == "0"
+    });
+    assert_eq!(get(&hidden, "state"), "running", "{hidden:?}");
+    let shown = f.ya_line(&["show"]);
+    assert_eq!(shown.status, 0, "{}", shown.stdout);
+    assert!(has_event(&shown, "shown"), "{}", shown.stdout);
+    assert_eq!(f.main_window(), "shown");
+}
+
+/// A program of the Session's Prefix that is not the application's: its process is the Session's,
+/// its window is not the application's.
+fn notepad_is_no_window_of_the_applications(f: &Fixture) {
+    let mut helper = f
+        .wine_in(&f.prefix())
+        .arg("notepad")
+        .spawn()
+        .expect("Notepad starts");
+    eventually("Notepad's window in the Session's Prefix", || {
+        f.window_of(&f.prefix(), "notepad.exe")
+    });
+    let with_helper = f.status_until("Notepad to be counted among the processes", |s| {
+        get(s, "processes") == f.members().len().to_string()
+    });
+    assert_eq!(get(&with_helper, "windows.main"), "1", "{with_helper:?}");
+    for process in ya_line::procs::members(&f.prefix()) {
+        if ya_line::procs::image(process.pid).is_some_and(|i| i.eq_ignore_ascii_case("notepad.exe"))
+        {
+            kill(process.pid);
+        }
+    }
+    let _ = helper.wait();
+}
+
+/// The session log of a Session that ended: records only, Structural signals only, and the title
+/// the Stand-in's window was given nowhere.
+fn log_without_the_title(f: &Fixture) {
+    let log =
+        fs::read_to_string(f.root.join("state/logs/default/session.log")).expect("the session log");
+    assert!(
+        !log.contains(TITLE),
+        "the window's title is in the session log"
+    );
+    assert!(log.contains("event=started"), "{log}");
+    assert!(log.contains("@@stop "), "{log}");
+    assert!(log.lines().all(|l| l.starts_with("@@")), "{log}");
+}
+
+/// The whole scenario, in an X11 Bench, from a Provisioning interrupted while its installer runs.
+#[test]
+fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
+    let f = Fixture::new(Kind::X11);
 
     // A Provisioning interrupted while its installer runs leaves programs in the Prefix for a
     // while. They are Provisioning's, not a Session: `ya-line status` neither counts nor adopts
@@ -514,20 +617,11 @@ fn exercise(kind: Kind) {
     .expect("opened without close-on-exec");
     let started = finish(command, LONG);
     drop(inherited);
-    assert_eq!(started.status, 0, "{}", started.stdout);
-    assert!(has_event(&started, "started"), "{}", started.stdout);
+    let (stand_in, supervisor) = assert_started(&f, &started);
     assert!(
         !started.of_kind("step").is_empty(),
         "start did not provision"
     );
-    let status = f.status();
-    assert_eq!(get(&status, "state"), "running", "{status:?}");
-    assert_eq!(get(&status, "supervisor"), "running", "{status:?}");
-    assert_eq!(get(&status, "windows.main"), "1", "{status:?}");
-    let stand_in = f.stand_in();
-    assert_eq!(stand_in.len(), 1, "{stand_in:?}");
-    let supervisor = supervisors(&f.root);
-    assert_eq!(supervisor.len(), 1, "{supervisor:?}");
     for pid in f.members().into_iter().chain(supervisor.iter().copied()) {
         assert!(
             !environ_has(pid, PLANTED),
@@ -549,34 +643,9 @@ fn exercise(kind: Kind) {
     );
     f.ask(&format!("title {TITLE}"));
 
-    // Windows are counted by class.
-    f.ask("popup");
-    f.status_until("a Popup to be counted", |s| get(s, "windows.popup") == "1");
-    f.ask("close-popups");
-    f.status_until("the Popup to go", |s| get(s, "windows.popup") == "0");
-
-    // A second start starts nothing and shows the window.
-    f.ask("hide");
-    f.status_until("the main window to hide", |s| get(s, "windows.main") == "0");
-    let again = f.start();
-    assert!(has_event(&again, "shown"), "{}", again.stdout);
-    assert_eq!(f.main_window(), "shown");
-    // Started again, the Stand-in hands over to the running one and ends.
-    eventually("the second Stand-in to hand over and end", || {
-        (f.stand_in() == stand_in).then_some(())
-    });
-    assert_eq!(supervisors(&f.root), supervisor, "a second Supervisor runs");
-
-    // Closed to its tray, the application is a running Session, and `ya-line show` brings it back.
-    f.ask("close");
-    let hidden = f.status_until("the main window to close", |s| {
-        get(s, "windows.main") == "0"
-    });
-    assert_eq!(get(&hidden, "state"), "running", "{hidden:?}");
-    let shown = f.ya_line(&["show"]);
-    assert_eq!(shown.status, 0, "{}", shown.stdout);
-    assert!(has_event(&shown, "shown"), "{}", shown.stdout);
-    assert_eq!(f.main_window(), "shown");
+    popup_counted(&f);
+    shown_by_a_second_start(&f, &stand_in, &supervisor);
+    shown_from_the_tray(&f);
 
     // The control socket speaks the record protocol: a subscription gets the status and each
     // change; a request it does not know is refused with a code.
@@ -608,27 +677,7 @@ fn exercise(kind: Kind) {
     let refusal = Record::parse(line.trim_end()).expect("a record");
     assert_eq!(get(&refusal, "code"), "session/bad-request", "{line}");
 
-    // A program of the Session's Prefix that is not the application's: its process is the
-    // Session's, its window is not the application's.
-    let mut helper = f
-        .wine_in(&f.prefix())
-        .arg("notepad")
-        .spawn()
-        .expect("Notepad starts");
-    eventually("Notepad's window in the Session's Prefix", || {
-        f.window_of(&f.prefix(), "notepad.exe")
-    });
-    let with_helper = f.status_until("Notepad to be counted among the processes", |s| {
-        get(s, "processes") == f.members().len().to_string()
-    });
-    assert_eq!(get(&with_helper, "windows.main"), "1", "{with_helper:?}");
-    for process in ya_line::procs::members(&f.prefix()) {
-        if ya_line::procs::image(process.pid).is_some_and(|i| i.eq_ignore_ascii_case("notepad.exe"))
-        {
-            kill(process.pid);
-        }
-    }
-    let _ = helper.wait();
+    notepad_is_no_window_of_the_applications(&f);
 
     // Beside the Session: the Stand-in itself in a Prefix whose path begins with the Session's
     // Prefix's, so that only an exact match tells them apart; and a program that is no Wine
@@ -759,19 +808,11 @@ fn exercise(kind: Kind) {
     }
     untouched("after an end of session");
 
-    // The session log: records only, Structural signals only.
-    let log_dir = f.root.join("state/logs/default");
-    let log = fs::read_to_string(log_dir.join("session.log")).expect("the session log");
-    assert!(
-        !log.contains(TITLE),
-        "the window's title is in the session log"
-    );
-    assert!(log.contains("event=started"), "{log}");
-    assert!(log.contains("@@stop "), "{log}");
-    assert!(log.lines().all(|l| l.starts_with("@@")), "{log}");
+    log_without_the_title(&f);
 
     // An application that refuses the end of the session is ended with the wine server; a new
     // Session moved the earlier log along.
+    let log_dir = f.root.join("state/logs/default");
     f.start();
     assert!(log_dir.join("session.1.log").is_file());
     f.ask("end-session refuse");
@@ -848,14 +889,24 @@ fn exercise(kind: Kind) {
     f.bench.stop().expect("the Bench stops");
 }
 
-#[test]
-fn a_session_runs_under_its_supervisor_in_an_x11_bench() {
-    exercise(Kind::X11);
-}
-
+/// In a sway Bench, the steps whose outcome sway or XWayland can change; the X11 Bench's test
+/// proves the rest (the module's comment names both). From the prepared Environment, as the
+/// scenario begins with no interrupted Provisioning and reads nothing a first install leaves.
 #[test]
 fn a_session_runs_under_its_supervisor_in_a_sway_bench() {
-    exercise(Kind::Sway);
+    let f = Fixture::prepared(Kind::Sway);
+    let (stand_in, supervisor) = assert_started(&f, &f.start());
+    f.ask(&format!("title {TITLE}"));
+    popup_counted(&f);
+    shown_by_a_second_start(&f, &stand_in, &supervisor);
+    shown_from_the_tray(&f);
+    notepad_is_no_window_of_the_applications(&f);
+    // Which level ends the Session, the X11 Bench's test proves.
+    let stop = f.ya_line(&["stop"]);
+    assert_eq!(stop.status, 0, "{}", stop.stdout);
+    assert!(f.members().is_empty(), "the Prefix still has programs");
+    log_without_the_title(&f);
+    f.bench.stop().expect("the Bench stops");
 }
 
 /// What `ya-line --version` prints after `ya-line `, such as `0.1.0+1a2b3c4d5e6f`.
