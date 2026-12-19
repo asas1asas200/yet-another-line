@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- ya-line's icon: lines of a conversation, older ones darker, and the newest, longest line a
+       message bubble. The PNGs beside it are this file drawn at their sizes:
+       rsvg-convert -w SIZE -h SIZE icon.svg -o FILE -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#030712"/>
+    </linearGradient>
+    <linearGradient id="newest" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#ground)"/>
+  <rect x="52" y="60" width="152" height="16" rx="8" fill="#1f2937"/>
+  <rect x="52" y="96" width="118" height="16" rx="8" fill="#334155"/>
+  <rect x="52" y="132" width="138" height="16" rx="8" fill="#475569"/>
+  <path d="M64 168H192A12 12 0 0 1 192 192H88L66 212L71 192H64A12 12 0 0 1 64 168Z" fill="url(#newest)"/>
+</svg>
