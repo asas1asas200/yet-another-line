@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Updates an AppImage of ya-line to a newer one through ya-line's own update, as a copy a user keeps
+# updates itself (docs/update.md): the older one runs in a new container of a desktop image, as in a
+# Fresh-install run, with FUSE, which the AppImage mounts with, and no network. A server on the
+# container's loopback interface stands in for the release page the older one looks on, as a mirror
+# serves it (YA_LINE_DOWNLOAD_MIRROR): the newer AppImage, and a release file of it signed with the
+# test key, which ya-line believes only from a mirror on its own machine. The older one looks, finds
+# the newer one, and installs it: the newer one is then in its place, answering --version with its
+# version, and the older one is kept beside it (.NAME.prev).
+#
+#   scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]
+#
+# Both are the plain variant. DISTRIBUTION names a desktop image (container/desktop/images),
+# ubuntu-22.04 by default. Exits 0 when the update happened as it should, 1 when it did not.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+
+old=$(readlink -f "${1:?usage: scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]}")
+new=$(readlink -f "${2:?usage: scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]}")
+distribution=${3:-ubuntu-22.04}
+name=ya-line-x86_64.AppImage
+port=8765
+
+fail() {
+    echo "check-appimage-update: $*" >&2
+    exit 1
+}
+
+image=$(scripts/build-desktop-image "$distribution")
+mkdir -p target
+work=$(mktemp -d "$PWD/target/update-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+version_of() { APPIMAGE_EXTRACT_AND_RUN=1 "$1" --version | sed -n 's/^ya-line \([^+]*\).*/\1/p'; }
+old_version=$(version_of "$old")
+new_version=$(version_of "$new")
+[ -n "$old_version" ] && [ -n "$new_version" ] || fail "an image does not answer --version as ya-line"
+
+# Where the older one looks for releases: its ya-line, asked outside the image in a home of its own.
+(cd "$work" && "$old" --appimage-extract usr/bin/ya-line >/dev/null)
+address=$(env -i PATH=/usr/bin:/bin HOME="$work" YA_LINE_ROOT="$work/root" \
+    "$work/squashfs-root/usr/bin/ya-line" update | grep -o ' address=[^ ]*' | head -n 1 |
+    sed 's/^ address=//')
+rm -rf "$work/squashfs-root" "$work/root"
+case "$address" in
+https://*) ;;
+*) fail "$old looks on no release page (\"$address\")" ;;
+esac
+
+# The release page as the mirror serves it: the newer image, and its release file.
+mirror="$work/mirror/${address#https://}"
+mkdir -p "$mirror/latest/download" "$mirror/download/v$new_version"
+cp "$new" "$mirror/download/v$new_version/$name"
+size=$(stat -c %s "$new")
+sum=$(sha256sum "$new" | cut -d ' ' -f 1)
+printf 'ya-line release 1\nversion %s\nasset %s %s %s\n' "$new_version" "$name" "$size" "$sum" \
+    >"$work/body"
+# The test key: its seed is the SHA-256 of a sentence (TEST_KEY, crates/ya-line/src/update/mod.rs),
+# as PKCS#8, which OpenSSL signs with.
+seed=$(printf '%s' 'ya-line test release key: trusted only through a mirror on this machine' |
+    sha256sum | cut -d ' ' -f 1)
+{
+    echo '-----BEGIN PRIVATE KEY-----'
+    printf '302e020100300506032b657004220420%s' "$seed" | xxd -r -p | base64
+    echo '-----END PRIVATE KEY-----'
+} >"$work/test-key.pem"
+signature=$(openssl pkeyutl -sign -inkey "$work/test-key.pem" -rawin -in "$work/body" |
+    od -An -v -tx1 | tr -d ' \n')
+{
+    cat "$work/body"
+    echo "signature $signature"
+} >"$mirror/latest/download/ya-line-release.txt"
+cp "$old" "$work/$name"
+
+security=()
+if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q apparmor; then
+    security=(--security-opt apparmor=unconfined)
+fi
+echo "Updating ya-line $old_version to $new_version in $image"
+docker run --rm --init --network none --device /dev/fuse --cap-add SYS_ADMIN "${security[@]}" \
+    --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
+    --mount "type=bind,source=$work,target=/check" "$image" bash -c '
+        set -u
+        cd /check/mirror && python3 -m http.server '"$port"' --bind 127.0.0.1 >/check/server.log 2>&1 &
+        export HOME=/check/home
+        mkdir -p "$HOME" /check/apps
+        mv /check/'"$name"' /check/apps/
+        cd /check/apps
+        for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/'"$port"') 2>/dev/null && break; sleep 0.1; done
+        ./'"$name"' --version >/check/before.txt 2>&1
+        export YA_LINE_DOWNLOAD_MIRROR=http://127.0.0.1:'"$port"'
+        ./'"$name"' update check >/check/check.txt 2>&1
+        ./'"$name"' update install >/check/install.txt 2>&1
+        echo "exit $?" >>/check/install.txt
+        ./'"$name"' --version >/check/after.txt 2>&1
+        sha256sum .'"$name"'.prev >/check/prev.txt 2>&1
+    ' || fail "the container ended in failure"
+
+# Each record but the progress ones, which a download writes by the hundred.
+show() { grep -v '^@@progress' "$work/$1" | sed 's/^/    /'; }
+echo "Before:"; show before.txt
+echo "Check:"; show check.txt
+echo "Install:"; show install.txt
+echo "After:"; show after.txt
+ok=yes
+grep -q "^ya-line $old_version+" "$work/before.txt" || ok=no
+grep -q 'newer=yes' "$work/check.txt" || ok=no
+grep -q 'replaceable=yes' "$work/check.txt" || ok=no
+grep -q "installed=$new_version" "$work/install.txt" || ok=no
+grep -q "^ya-line $new_version+" "$work/after.txt" || ok=no
+grep -q "^$(sha256sum "$old" | cut -d ' ' -f 1) " "$work/prev.txt" || ok=no
+[ "$ok" = yes ] || fail "ya-line $old_version did not update itself to $new_version as it should"
+echo "ya-line $old_version updated itself to $new_version: the newer image in its place, the older kept beside it."

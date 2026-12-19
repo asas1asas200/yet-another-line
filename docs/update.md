@@ -51,10 +51,11 @@ that trust either are in use. A key whose private half is lost signs nothing mor
 only that key can no longer be updated by themselves, and their users download the next release by
 hand. The private key is kept off the repository, with a copy kept offline.
 
-For its tests, a development build also trusts the test key, whose private half the tests hold
-(`crates/ya-line/tests/common/update.rs`), and only for a release file that a mirror on this machine
-serves (`YA_LINE_DOWNLOAD_MIRROR`), as the Bench's local server does: one who can name such a mirror
-to ya-line runs programs as the user already.
+For its tests, every build, a release's too, also trusts the test key, whose private half the tests
+hold (`crates/ya-line/tests/common/update.rs`), and only for a release file that a mirror on this
+machine serves (`YA_LINE_DOWNLOAD_MIRROR`), as the Bench's local server and
+`scripts/check-appimage-update` do: one who can name such a mirror to ya-line runs programs as the
+user already.
 
 ## Looking for a newer release
 
@@ -118,6 +119,20 @@ version before, which the new window offers to restart without ending the applic
 To go back, rename `.NAME.prev` to the AppImage's name, or download an earlier release from its
 page. A later version reads what an earlier one left: the settings, the data folder and the Prefix,
 whose Windows user name never changes.
+
+## Tests
+
+`crates/ya-line/tests/update.rs` makes the looks and the updates at the command seam, against the
+Bench's local server, with a program that stands in for an AppImage, and
+`launcher/tests/e2e/update.spec.ts` the window's notice and settings, in each language.
+
+`scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]` updates a real AppImage to
+a newer one, both of the plain variant, as a user's copy updates itself. The older one runs in a
+container of a desktop image (`ubuntu-22.04` by default), as in a Fresh-install run, with FUSE and
+no network; a server on the container's loopback interface serves the newer image and a release file
+of it signed with the test key, where the older one looks for releases, as a mirror would. It passes
+when the older one finds the newer, installs it, and the newer one is then in its place and answers
+`--version` with its version, the older kept beside it as `.NAME.prev`.
 
 ## Publishing a release
 
