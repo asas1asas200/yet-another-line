@@ -42,6 +42,8 @@ crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update pro
 crates/ya-line/src/doctor/             doctor doctor_containers provision prepared
 crates/ya-line/src/line_signing.rs     line_signing line
 crates/ya-line/tests/vectors/          records_vectors compatibility runtime
+crates/ya-line/tests/assets/wine-double.rs  wine_double
+crates/ya-line/tests/common/wine_double.rs  wine_double
 
 # The rest of ya-line, the Bench, the Stand-in and the build: every file.
 crates/ya-line/                        ALL

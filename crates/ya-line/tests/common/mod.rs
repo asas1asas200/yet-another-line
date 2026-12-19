@@ -8,6 +8,7 @@ pub mod maps;
 pub mod prepared;
 pub mod stand_in;
 pub mod tray;
+pub mod wine_double;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
