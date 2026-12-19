@@ -490,11 +490,21 @@ asking for that loses its zones, and one whose hints come to ask for it gets the
 the watch begins gets them then. They go with the window, and with the watch's connection to the
 display as the Supervisor ends.
 
+Which sides have zones is the user's to say, a setting each: `resize.top`, `resize.bottom`,
+`resize.left` and `resize.right`, which reach a Supervisor started again; a corner has its zones
+when both its sides do; where one of them is off, the other side's zone, which runs the whole side,
+reaches the corner and resizes the window from that side alone. The top is off unless the user
+switches it on: a drag from the top of a window, as from a title bar, is how users move a window,
+and LINE's own top edge moves it. As the settings are at first, a window has seven zones: the
+bottom, the left and the right, and the bottom corners. With every side off, the watch lays none.
+The zones show the name of their side's cursor to XFixes, as libXcursor names a cursor it loads.
+
 On i3 and sway with the Compositor rules on, ya-line has the compositor frame the application's
 main windows (above), and the frame resizes them, so they get no zones: a tiled window, which
 nothing resizes from its edge, keeps its whole edge for the application. The windows the App
 profile floats there, a call's and the media viewer's, get theirs. The session log notes the duty as
-the Supervisor starts (`event=resize zones=on|off`).
+the Supervisor starts, with the sides that have zones (`event=resize zones=on|off
+sides=bottom,left,right`).
 
 ### Zone marks
 

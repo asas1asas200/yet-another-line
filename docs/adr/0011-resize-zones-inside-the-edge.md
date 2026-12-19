@@ -25,6 +25,14 @@ Being children of the window, the zones move, stack and hide with it, cover no o
 need no stacking of ya-line's; window gravity keeps them at their sides as the window is resized.
 They hide while the window is full screen or maximized both ways.
 
+**Which sides.** The user's to say, a setting each side (`resize.top`, `resize.bottom`,
+`resize.left`, `resize.right`); a corner has its zones when both its sides do, and where one is off,
+the other side's zone, which runs the whole side, resizes the window from that side alone. The top
+is off at first: a drag from the top of a window, as from a title bar, is how users move a window,
+and LINE's own top edge moves it, so a zone there would take the place most of them grab. The window
+is then resized from its other sides and its bottom corners, and from the top once the user switches
+it on.
+
 **What it costs.** The zones lie inside the window, over the outermost 5 pixels of what LINE draws
 there: a press of the first button there resizes the window instead of reaching LINE, where it would
 have moved the window or pressed what lies at the edge, such as part of a scroll bar along the right

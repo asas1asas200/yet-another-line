@@ -229,6 +229,11 @@ General holds:
   the frames the application draws around its windows are hidden, as they would otherwise stay
   above other windows and catch their clicks (`docs/session.md`). It reaches a running application
   when it restarts.
+- Resizing from the edges (`resize.top`, `resize.bottom`, `resize.left`, `resize.right`), a check
+  box for each side, with a sentence that says what they do: while the shadow frames are hidden,
+  thin zones inside the edges of the application's windows resize them; the top is off at first, as
+  a drag from the top of a window moves it; a corner resizes both ways when both its sides do
+  (ADR 0011). They reach a running application when it restarts.
 - Where ya-line keeps its configuration, data, cache and logs, from `ya-line paths`, with the disk
   space each takes. Each place says it is being measured until its size is known, and says unknown
   when it could not be measured; when ya-line could not be run, its path and size both say unknown.

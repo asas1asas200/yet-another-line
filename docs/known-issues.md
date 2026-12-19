@@ -11,7 +11,9 @@ LINE draws its own frame for (ticket 65, ADR 0011): a drag from within 5 pixels 
 pixels along it at a corner, resizes the window, as on Windows a drag from just outside it does. A
 click of the left button there resizes rather than reaching what LINE draws at its edge, such as the
 edge of a scroll bar; the other buttons and the wheel reach LINE. The zones hide while the window is
-maximized or full screen.
+maximized or full screen. The top edge has none unless it is switched on in the settings (Resizing
+from the edges), as a drag from the top of a window moves it; at its corners, the side zones resize
+the window sideways.
 
 On i3 and sway with ya-line's Compositor rules on, ya-line has the compositor frame LINE's main
 windows instead, and the frame resizes them: by its border, with the compositor's modifier and the

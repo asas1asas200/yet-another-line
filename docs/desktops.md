@@ -9,7 +9,7 @@ notification service (`docs/bench.md`); GNOME's runs in a desktop image with the
 | Desktop | Session | Tray | Native notifications | Shadow windows hidden | Resize zones | Popups take no focus | Compositor rules |
 |---|---|---|---|---|---|---|---|
 | i3 4.23 (X11) | proven | docks natively or bridged by ya-line: natively in an XEmbed tray, bridged to a StatusNotifierItem host | proven | proven | proven, with the Compositor rules off and the window floating; with them on, ya-line's frame resizes the main window, which has none, and a call's window has its own | proven | proven |
-| sway 1.9 | proven | docks natively or bridged by ya-line: natively in an XEmbed tray, bridged to a StatusNotifierItem host | proven | proven | not verified: no test drives sway's own pointer; with the Compositor rules on, the main window has none, as ya-line's frame resizes it, and a call's window has its own | proven | proven |
+| sway 1.9 | proven | docks natively or bridged by ya-line: natively in an XEmbed tray, bridged to a StatusNotifierItem host | proven | proven | proven, with the Compositor rules off and the window floating, through sway's own pointer, which the test moves with a virtual pointer device; with them on, the main window has none, as ya-line's frame resizes it, and a call's window has its own | proven | proven |
 | GNOME Shell 42.9, Ubuntu 22.04.5, Ubuntu's session | proven | docks natively, in the AppIndicator extension's XEmbed tray (`tray=xembed`) | proven, to GNOME Shell's own service | proven, as X shows them | proven, on Wayland, through mutter's own pointer | proven, keys typed while Popups come all reach the focused window | none: ya-line gives GNOME no rules |
 | GNOME Shell 42.9, Ubuntu 22.04.5, GNOME's own session | not verified | none (`tray=none`); the application is shown again from `ya-line show`, the Launcher window's Show or its menu entry, by the icon the Tray bridge keeps | not verified | not verified | not verified | not verified | none: ya-line gives GNOME no rules |
 | KDE Plasma 5.24.7 (KWin 5.24.7, Frameworks 5.92), Kubuntu 22.04.5 | proven | docks natively, with xembedsniproxy, which holds the XEmbed tray selection and shows the icon in Plasma's system tray as a StatusNotifierItem (`tray=xembed`) | proven, to Plasma's shell | proven, as X shows them | proven | proven, keys typed while Popups come all reach the focused window | none: ya-line gives KDE Plasma no rules |
@@ -48,12 +48,15 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 - Shadow windows (`crates/ya-line/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.
-- Resize zones (`crates/ya-line/tests/resize_zones.rs`, ticket 65, passed on 2026-12-19, as on Xfce
-  and KDE Plasma): the main window without a frame holds its twelve zones; a drag from 2 pixels
-  inside each side and corner resizes it by the drag's length, as X shows it and as Windows sees it,
-  with mutter's own pointer, which the test moves through mutter's remote desktop interface, since
-  X's input moves no pointer of mutter's; the right button and the wheel reach the window there;
-  maximized, it shows no zone, and every one again once restored.
+- Resize zones (`crates/ya-line/tests/resize_zones.rs`, ticket 65, passed on 2026-12-19, as on Xfce,
+  KDE Plasma, i3 and sway): as the settings are at first, the main window without a frame holds the
+  seven zones of its bottom, left and right sides and bottom corners; two pixels inside each, the
+  pointer shows that side's resize cursor and a drag resizes the window by the drag's length, as X
+  shows it and as Windows sees it, while the top shows none and resizes nothing; with mutter's own
+  pointer, which the test moves through mutter's remote desktop interface, since X's input moves no
+  pointer of mutter's; the right button and the wheel reach the window there; maximized, it shows no
+  zone, and every one again once restored; with the top switched on, twelve, and the top resizes
+  it too.
 
 Popups take no focus (`crates/ya-line/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
 managers ya-line gives no rules: a window of the test's own, made active as a pager asks
