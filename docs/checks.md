@@ -14,7 +14,7 @@ bug, for settling what is uncertain and for a release, not for every run.
 | Before a release, and after a change to packaging, startup or the Runtime | `scripts/build-appimage`, `scripts/check-appimage` on the plain image and the Fresh-install runs (`docs/appimage.md`, `docs/fresh-install.md`) | the shipped artifact | the build about 3.5 minutes, the image's tests about 4.5; a Fresh-install run 157 seconds with the Wipe, 74 to 82 without |
 | Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's suites on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | 281, 186 and 206 seconds |
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | under a minute each, past the image |
-| Before a release | `scripts/release-check` | the whole check and every row after it, the parts that wait for none of each other side by side, no part started after a failure, what passed on the commit taken up by a later run on it, and a test file that failed the whole check run again alone; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove listed as pending, and the commit, version, Runtime and desktop images the result applies to | about 47 minutes, added up from its parts' times above; not run as a whole since it took 78 on 2026-12-18 with eight Fresh-install runs, the full image's tests and the Session's suite on each desktop |
+| Before a release | `scripts/release-check` | the whole check and every row after it, the parts that wait for none of each other side by side, no part started after a failure, what passed on the commit taken up by a later run on it, and a test file that failed the whole check run again alone; the Fresh-install runs of the plain AppImage on every listed distribution, the Wipe in Ubuntu 22.04's alone, and of the full AppImage on Ubuntu 22.04; a summary of each part, what only real LINE or a person can prove listed as pending, and the commit, version, Runtime and desktop images the result applies to | about 28 minutes expected with `--jobs 8`, from its parts' times above if each takes beside the others what it took alone: the whole check (19), the AppImages' build (3.5), then the rest side by side, as long as GNOME's Bench and suites, the longest (under 6); 47 added up, as the parts ran one after another until 2026-12-19; not run as a whole since it took 78 on 2026-12-18 with eight Fresh-install runs, the full image's tests and the Session's suite on each desktop |
 
 `scripts/check --plan` before any mode prints the parts it would run, the test files, and what each
 quick file leaves out, and runs nothing.
@@ -187,8 +187,10 @@ A part waits only for the parts it needs, which `--list` names with each part's 
 
 At most `--jobs N` parts run at once, half the cores by default (eight here), as the whole check
 runs its test files: the parts are mostly Benches that wait. In the order of `--list`, a part
-starts as soon as the parts it waits for passed and the bound allows. Once a part fails, no other
-starts, and the parts running end, each with its log. Each part runs in a process group of its own:
+starts as soon as the parts it waits for passed and the bound allows. `--from PART` starts at one,
+the parts before it counted as not run, or as passed earlier when one did (below), and a part that
+waits for one of them starts as if it had passed. Once a part fails, no other starts, and the parts
+running end, each with its log. Each part runs in a process group of its own:
 an interrupt (SIGINT, SIGTERM or SIGHUP) ends the parts running, which keep their logs, and starts
 no other; a second ends them at once. One release check runs at a time in a checkout, as two would
 share its builds and stores.
@@ -246,9 +248,9 @@ the commit, ya-line's version, the recommended Runtime and each desktop image th
 to; where the results are kept; and, as pending with the ticket that owns each, what no part
 proves: real LINE from a new Environment (`scripts/check-line`, ticket 13) and in a Fresh-install
 run (ticket 15), real LINE after a person logs in (ticket 36), calls (tickets 40 and 41), and
-Hyprland, which has no Bench yet (ticket 34). `--from PART` starts at one, the parts before it
-counted as not run, or as passed earlier when one did, and a part that waits for one of them
-starts as if it had passed.
+Hyprland, which has no Bench yet (ticket 34).
+
+### Its self-test
 
 The quick check holds the release check's own logic (`scripts/release-check --self-test`, nine
 seconds): a copy of the script in a git repository of its own runs parts that are short commands,
