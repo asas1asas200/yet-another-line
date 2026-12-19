@@ -54,12 +54,13 @@ if [ "${1:-}" = --here ]; then
         patch -p1 --quiet --forward <"$patch"
     done
     # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
-    # library gets no link time in its header, so that two builds give the same file.
+    # library gets no link time in its header, so that two builds give the same file. GStreamer, for
+    # winegstreamer, is the container's.
     if ! ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
         CROSSLDFLAGS=-Wl,--no-insert-timestamp \
         --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
         --without-x --without-freetype --without-wayland --without-alsa --without-pulse \
-        --without-gstreamer --without-vulkan --without-opengl --without-cups --without-dbus \
+        --with-gstreamer --without-vulkan --without-opengl --without-cups --without-dbus \
         --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
         --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
         --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1; then
