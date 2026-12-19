@@ -57,8 +57,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EndMenu, EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
     GetCursorPos, GetDlgItem, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
-    IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING,
-    MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR,
+    MF_STRING, MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
     SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
     SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
@@ -475,6 +475,11 @@ fn is_visible(window: HWND) -> bool {
 fn is_minimized(window: HWND) -> bool {
     // SAFETY: any handle may be asked; a stale one answers false.
     !window.is_null() && unsafe { IsIconic(window) } != 0
+}
+
+fn is_maximized(window: HWND) -> bool {
+    // SAFETY: any handle may be asked; a stale one answers false.
+    !window.is_null() && unsafe { IsZoomed(window) } != 0
 }
 
 // The main window.
@@ -2169,6 +2174,7 @@ fn state() -> Answer {
         .text("version", &version)
         .text("main", if is_visible(main) { "shown" } else { "hidden" })
         .flag("minimized", is_minimized(main))
+        .flag("maximized", is_maximized(main))
         .text("second", second_state)
         .number("popups", popups)
         .number(

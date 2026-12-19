@@ -194,24 +194,25 @@ thread carries no pointers, so another program that posts its message only wakes
 | `exit` | ends the Stand-in after answering, within three seconds | |
 
 `state` answers with `version`, `main` (`shown` or `hidden`), `minimized` (whether Windows considers
-the main window minimized, shown or not), `second` (`none`, `shown` or `hidden`), `popups`,
-`shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`, `unread` or `other`),
-`tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that reached the icon
-through the tray), `tray_double_clicks` (double clicks that did), `right_clicks` and `wheel_turns`
-(presses of the right button and turns of the wheel that reached the main window), `menu` (whether
-the tray menu is open), `menu_last` (the last item chosen), `more_menu` (whether the More menu
-shows), `file_dialog` (whether it is open), `chosen` (the last file chosen), `text`, `title`,
-`links` and `helper` (`waiting` until the helper's exchange ends, then `authenticated` when the
-answer is yes for the launcher's file and no for the other, `refused:STATUS` with the first answer's
-status in hexadecimal, `lenient` when the other file is taken for the client's image too, or
-`failed:STEP` when the exchange itself did not happen, as `failed:connect` for a helper that does
-not connect within 15 seconds), `viewer` (what the last viewer started wrote, `msvcp140_2=loaded` or
-`msvcp140_2=missing`, empty until it wrote it), `call_program` (what the last call program started
-wrote, its words apart by spaces without their times, as `open close confirmed ended`; empty until
-it wrote one), and the locale it runs with, as Windows reports it (ticket 38): `locale`, the user's
-locale (`GetUserDefaultLocaleName`, such as `ja-JP`), `ui_language`, the user interface's language
-(`GetUserDefaultUILanguage`, a language identifier as a number: 1041, 0x0411, for Japanese), and
-`code_page`, the ANSI code page of programs that are not Unicode (`GetACP`: 932 for Japanese).
+the main window minimized, shown or not), `maximized` (whether it considers it maximized), `second`
+(`none`, `shown` or `hidden`), `popups`, `shadows` (how many Shadow windows Windows considers
+visible), `tray` (`idle`, `unread` or `other`), `tray_icon` (whether the icon is in the shell's
+tray), `tray_clicks` (clicks that reached the icon through the tray), `tray_double_clicks` (double
+clicks that did), `right_clicks` and `wheel_turns` (presses of the right button and turns of the
+wheel that reached the main window), `menu` (whether the tray menu is open), `menu_last` (the last
+item chosen), `more_menu` (whether the More menu shows), `file_dialog` (whether it is open),
+`chosen` (the last file chosen), `text`, `title`, `links` and `helper` (`waiting` until the helper's
+exchange ends, then `authenticated` when the answer is yes for the launcher's file and no for the
+other, `refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file
+is taken for the client's image too, or `failed:STEP` when the exchange itself did not happen, as
+`failed:connect` for a helper that does not connect within 15 seconds), `viewer` (what the last
+viewer started wrote, `msvcp140_2=loaded` or `msvcp140_2=missing`, empty until it wrote it),
+`call_program` (what the last call program started wrote, its words apart by spaces without their
+times, as `open close confirmed ended`; empty until it wrote one), and the locale it runs with, as
+Windows reports it (ticket 38): `locale`, the user's locale (`GetUserDefaultLocaleName`, such as
+`ja-JP`), `ui_language`, the user interface's language (`GetUserDefaultUILanguage`, a language
+identifier as a number: 1041, 0x0411, for Japanese), and `code_page`, the ANSI code page of programs
+that are not Unicode (`GetACP`: 932 for Japanese).
 
 The menu and the file dialog are modal, and the other commands keep working while they are open.
 The file dialog refuses a path that does not exist with a message box of its own; the Stand-in
