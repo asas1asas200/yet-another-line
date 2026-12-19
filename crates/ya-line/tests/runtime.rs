@@ -852,6 +852,26 @@ fn lines_of(child: &mut Child) -> mpsc::Receiver<String> {
     receive
 }
 
+/// The lines a child printed after those taken from `lines` already, to the end of its output:
+/// the reader thread of [`lines_of`] sends each line as it reads it, and drops its sender at the
+/// end of the output, which comes once the child, and whatever inherited its output, ended. Taken
+/// as they are at one moment instead, the last lines could be missed while the thread still sent
+/// them, as under load they were. An output that does not end fails within 30 seconds.
+fn rest_of(lines: &mpsc::Receiver<String>) -> Vec<String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut rest = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(left) {
+            Ok(line) => rest.push(line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return rest,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("the output did not end within 30 seconds; saw {rest:?}")
+            }
+        }
+    }
+}
+
 /// Waits for a line that satisfies `want`, returning the lines seen on the way.
 fn wait_for_line(
     lines: &mpsc::Receiver<String>,
@@ -908,7 +928,7 @@ fn a_second_update_reports_that_it_waits_for_the_first() {
     signal(&first, rustix::process::Signal::CONT);
     assert!(first.wait().unwrap().success());
     assert!(second.wait().unwrap().success());
-    let rest: Vec<String> = second_lines.try_iter().collect();
+    let rest = rest_of(&second_lines);
     assert!(
         !rest
             .iter()
