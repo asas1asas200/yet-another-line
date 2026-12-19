@@ -2171,20 +2171,35 @@ for (const lang of LANGUAGES) {
       const calls = t('settings.runtime.symptoms.calls')
       const colour = t('settings.runtime.symptoms.colourEmoji')
       const videos = t('settings.runtime.symptoms.videoMessages')
+      const monitors = t('settings.runtime.symptoms.monitorLayouts')
+      const tiles = t('settings.runtime.symptoms.tiledWindows')
       await expect(lacks).toHaveText(
-        t('settings.runtime.lacks.three', { 0: calls, 1: colour, 2: videos }),
+        t('settings.runtime.lacks.five', { 0: calls, 1: colour, 2: videos, 3: monitors, 4: tiles }),
       )
       await expect(page.getByTestId('runtime-other-lacks')).toHaveText(
         t('settings.runtime.otherLacks'),
       )
       await pushStatus(page, on('managed', 'calls'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.two', { 0: colour, 1: videos }))
+      await expect(lacks).toHaveText(
+        t('settings.runtime.lacks.four', { 0: colour, 1: videos, 2: monitors, 3: tiles }),
+      )
       await pushStatus(page, on('managed', 'calls,colour-emoji'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: videos }))
-      await pushStatus(page, on('managed', 'colour-emoji,video-messages'))
+      await expect(lacks).toHaveText(
+        t('settings.runtime.lacks.three', { 0: videos, 1: monitors, 2: tiles }),
+      )
+      // The third revision of ya-line's Runtime, before the X11 driver's fixes.
+      await pushStatus(page, on('managed', 'calls,colour-emoji,video-messages'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.two', { 0: monitors, 1: tiles }))
+      await pushStatus(
+        page,
+        on('managed', 'colour-emoji,video-messages,monitor-layouts,tiled-windows'),
+      )
       await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: calls }))
       // ya-line's recommended Runtime has every fix: nothing is said.
-      await pushStatus(page, on('managed', 'calls,colour-emoji,video-messages'))
+      await pushStatus(
+        page,
+        on('managed', 'calls,colour-emoji,video-messages,monitor-layouts,tiled-windows'),
+      )
       await expect(lacks).toHaveCount(0)
       // The system's Wine, or one at a path: ya-line cannot tell.
       await pushStatus(page, on('system', 'unknown'))

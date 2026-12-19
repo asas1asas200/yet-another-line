@@ -96,3 +96,25 @@ for it directly, so that no Prefix keeps a registration a Rollback would leave p
 without it. The transcoder drives the encoders and the MPEG-4 sink itself, as Wine 11.21's sink
 writer does not run its encoders or finish a file, rather than carrying a fifth library whose sink
 writer would.
+
+## Amendment, 2026-12-20: the X11 driver, for clicks and tiled windows
+
+The overlay's fourth revision, `kron4ek-11.21-wow64-ya-line4`, adds Wine's X11 driver, `winex11.so`,
+built from the same source with a fifth and a sixth patch, for what the maintainer met on a laptop
+with sway: clicks in LINE's windows reached other places than the pointer's, and LINE's login
+window, once floated, grew over the screen and kept that size against every resize. The fifth patch
+converts between the X screen's coordinates and the virtual screen's by where the screens are: under
+Xwayland the X screen begins at the origin of sway's layout whether or not a screen is there, and
+Wine 11.21 took the virtual screen to begin there too (ticket 68). The sixth has Wine maximize a
+window that draws its own frame, as LINE's do, for a window manager's maximized state only where a
+maximized window goes, the monitor's work area: sway tells every window it tiles that it is
+maximized, and LINE sized what it drew to the whole monitor in a window of the tile's size, which
+it kept as its frame once floated (ticket 69). They are carried on the terms of the first four:
+written with a language model, not offered to Wine. Their capabilities are `monitor-layouts` and
+`tiled-windows`.
+
+The overlay container now builds a library that loads others of the Host's: X's, its extensions,
+OpenGL, EGL, Vulkan and xkbregistry. It installs their headers and asks Wine's configure for each by
+name, so that a header it lacks fails the build rather than leave the driver without what the
+pinned build's driver has; the driver built there loads the same libraries as the pinned build's
+(compared on 2026-12-20), and the earlier revisions' files are the same bytes built with it.

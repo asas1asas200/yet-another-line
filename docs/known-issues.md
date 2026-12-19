@@ -99,18 +99,21 @@ window hides every other window of its workspace, floating ones included: seen w
 in an i3 Bench, its main window hid a call's Popup, a chat popped out into a window of its own and
 Wine's file browser. LINE's main window has no caption. i3 gives it no frame and tiles it alone on
 an output without a bar or gaps over the whole output; sway gives such a window a title bar, but
-tells every window it tiles that it is maximized, and Wine maximizes a window without a caption over
-the whole monitor (seen with the Stand-in). With the Compositor rules on, ya-line gives such a
-window a frame of a pixel and takes back the full screen Wine puts it in as it maps
-(`docs/session.md`, ticket 48). What remains:
+tells every window it tiles that it is maximized, and Wine 11.21 maximizes a window without a
+caption over the whole monitor (seen with the Stand-in). ya-line's recommended Runtime, since its
+fourth revision, maximizes it only when the tile is the monitor's work area (`tiled-windows`, ticket
+69): on sway too, a title bar, a frame, a bar or gaps then keep the window out of full screen. With
+the Compositor rules on, ya-line gives such a window a frame of a pixel and takes back the full
+screen Wine puts it in as it maps (`docs/session.md`, ticket 48). What remains:
 
-- With the rules off, the main window goes full screen as it maps: on i3 where its output has no bar
-  and no gaps, on sway every time. What to do: switch the rules on. On i3, a bar or gaps on that
-  output keep it out of full screen too (i3: `gaps outer 12`, tried with LINE and the Stand-in); a
-  frame from i3's configuration (`for_window [class="^line\.exe$"] border pixel 1`) keeps it out
-  only until the application opens a dialog, after which i3 takes the window's frame away (tried
-  with the Stand-in). On sway neither gaps nor a frame from its configuration help: sway still tells
-  the window that it is maximized (tried with the Stand-in).
+- With the rules off, the main window goes full screen as it maps where its tile covers its whole
+  output, with no bar, no gaps and no frame, on i3 and on sway; on sway, on a Runtime without
+  `tiled-windows`, every time. What to do: switch the rules on. On i3, a bar or gaps on that output
+  keep it out of full screen too (i3: `gaps outer 12`, tried with LINE and the Stand-in); a frame
+  from i3's configuration (`for_window [class="^line\.exe$"] border pixel 1`) keeps it out only
+  until the application opens a dialog, after which i3 takes the window's frame away (tried with the
+  Stand-in). On sway, on a Runtime without `tiled-windows`, neither gaps nor a frame from its
+  configuration help: sway still tells the window that it is maximized (tried with the Stand-in).
 - A compositor that hides the frame of a window alone on its workspace (i3's `hide_edge_borders
   smart`, sway's `smart_borders on`) has the main window cover its output again as soon as it is
   alone, and Wine puts it in full screen (tried with the Stand-in). What to do: switch that setting

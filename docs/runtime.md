@@ -102,7 +102,7 @@ from the project names its own, with the same fields, and ya-line goes by it:
 | `runtime.overlay_source` | For a Runtime ya-line patches (below): the Wine release's source its overlay is built from. HTTPS only. |
 | `runtime.overlay_source_sha256` | That source's SHA-256. |
 | `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
-| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls`, `colour-emoji` and `video-messages`, each once; none when absent. |
+| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls`, `colour-emoji`, `video-messages`, `monitor-layouts` and `tiled-windows`, each once; none when absent. |
 
 The overlay's fields are the built-in manifest's alone (or those of the file
 `YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
@@ -112,7 +112,7 @@ its capabilities; one the built-in manifest does not name has capabilities ya-li
 
 ## What ya-line's Runtime fixes
 
-Wine 11.21 lacks three things the application needs, and the overlay of ya-line's recommended
+Wine 11.21 lacks five things the application needs, and the overlay of ya-line's recommended
 Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 
 | Capability | Without it | The fix |
@@ -120,9 +120,12 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 | `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
 | `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
 | `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture, and `Windows.Storage.StorageFolder` and `Windows.Graphics.Imaging.BitmapEncoder`, with which it saves it; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
+| `monitor-layouts` | Clicks miss when the screens do not begin at the top-left corner of the desktop, as sway's screens need not: a click reaches another window than the one under the pointer, or another part of it, and windows can open where no screen shows them (ticket 68). | Wine's `winex11.so` converts between the X screen's coordinates and the virtual screen's by where the screens are, which every process of the application learns again when they change, where Wine 11.21 takes the virtual screen to begin at the X screen's origin. Doctor's `host/origin-output` passes on a Runtime with it. |
+| `tiled-windows` | Windows grow over the screen once a tiling window manager has tiled them: sway tells every window it tiles that it is maximized, Wine maximizes a window that draws its own frame for that, and the application sizes what it draws to the whole monitor; LINE's login window, floated, grew to 2120 by 1428 and kept that size against every resize (ticket 69). A window without a caption, maximized, covers its monitor, which Wine puts in full screen (ticket 48). | Wine's `winex11.so` maximizes such a window for the window manager only where a maximized window goes, the monitor's work area; anywhere else the window takes the window manager's place and size without being maximized, and one its application maximized is restored. |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
-`colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has all three, and the plain build none. The classes
+`colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has those and `video-messages`,
+`kron4ek-11.21-wow64-ya-line4` has all five, and the plain build none. The classes
 answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3` it read the file,
 the clip, its duration and the picture, then asked for `BitmapDecoder`, and, given the decoder, for
 `StorageFolder`, most likely to save the picture; `ya-line3` serves both since it was amended
@@ -137,7 +140,8 @@ class 44 would have the fix without ya-line knowing.
 What ya-line says of it:
 
 - `ya-line runtime` and `ya-line runtime use` give each Runtime's `capabilities`
-  (`calls,colour-emoji,video-messages`, `none`, or `unknown`), and `ya-line status` the selected
+  (`calls,colour-emoji,video-messages,monitor-layouts,tiled-windows`, `none`, or `unknown`), and
+  `ya-line status` the selected
   one's (`runtime.capabilities`).
 - `ya-line runtime use` says in one sentence what the application misses on a Runtime that lacks a
   fix, or that ya-line cannot tell.
@@ -165,18 +169,19 @@ releases on GitHub. It was chosen because:
 It starts a Windows program in both Bench kinds (`crates/ya-line/tests/runtime_pinned.rs`). The
 other options considered are in section 1.5 of the research document.
 
-### The patched pins: `kron4ek-11.21-wow64-ya-line1`, `-ya-line2` and `-ya-line3`
+### The patched pins: `kron4ek-11.21-wow64-ya-line1` to `-ya-line4`
 
 The same archive, with files of ya-line's in place of the archive's, built from Wine 11.21's source
 with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): the first revision,
 `ya-line1`, carries Wine's `ntdll.so`; the second, `ya-line2`, carries the same `ntdll.so` and
 Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x86_64-windows/` and
-`lib/wine/i386-windows/`); the third, `ya-line3`, which ya-line recommends, carries the same files
-and Wine's `windows.storage.dll`, `windows.media.dll`, `wintypes.dll` and `winegstreamer.dll` for
-both architectures, with `winegstreamer.so`. An Environment on an earlier revision moves to a later
-one by an update, and back by a Rollback. `ya-line3` was amended in place three times on 2026-12-19,
-before it was published, to add the decoder, then what saves the picture, then the video's
-re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
+`lib/wine/i386-windows/`); the third, `ya-line3`, carries the same files and Wine's
+`windows.storage.dll`, `windows.media.dll`, `wintypes.dll` and `winegstreamer.dll` for both
+architectures, with `winegstreamer.so`; the fourth, `ya-line4`, which ya-line recommends, carries
+the third's files and Wine's X11 driver, `winex11.so`. An Environment on an earlier revision moves
+to a later one by an update, and back by a Rollback. `ya-line3` was amended in place three times on
+2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
+video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
 its record names them.
 
@@ -230,6 +235,25 @@ into the form MP4 takes, and the MP4 muxer (of its good plugins). Preparing trie
 without one that gives output `CanTranscode` is false, with `CodecNotFound`, and nothing is written;
 Doctor warns (`host/media-encoders`). The overlay's `winegstreamer.so` is built against the overlay
 container's GStreamer, Ubuntu 22.04's 1.20, so it asks the Host for no newer one.
+
+The fifth and sixth patches (`0005`, `0006`), in Wine's X11 driver, `winex11.so`, fix how Wine meets
+the desktop's layout. The fifth converts between the X screen's coordinates and the virtual screen's
+by where the screens are, where Wine 11.21 takes the virtual screen to begin at the X screen's
+origin: under Xwayland the X screen begins at the origin of the compositor's layout whether or not a
+screen is there, and sway places its screens where its configuration says, so with none at the
+origin Wine placed windows and read the pointer off by the distance: a menu or a popup opened where
+no screen showed it, and a click past the virtual screen's width landed at its edge, on another
+window or another part of the same one (ticket 68). Every process of the
+application, not only the desktop window's, now learns where the screens are when they change, as a
+screen plugged in or arranged moves them. The sixth stops Wine maximizing a window that draws its
+own frame for the maximized state a tiling window manager gives every window it tiles: such an
+application sizes what it draws by its monitor's work area once maximized, whatever its window's
+size, and LINE's login window, tiled and then floated, grew to 2120 by 1428 and kept that size
+(ticket 69). The window manager's maximized state now maximizes such a window only where a
+maximized window goes, the monitor's work area, as a stacking window manager maximizes; anywhere
+else the window takes the window manager's place and size without being maximized. The overlay
+container builds the driver against X and the libraries the pinned build's driver loads, each
+asked for by name, so that it loads the same ones.
 
 The `ntdll.so` patch:
 Wine 11.21 does

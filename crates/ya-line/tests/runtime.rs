@@ -1252,7 +1252,9 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
     assert!(
         text.contains("calls do not start")
             && text.contains("emoji show in one colour")
-            && text.contains("videos are sent as files"),
+            && text.contains("videos are sent as files")
+            && text.contains("clicks miss")
+            && text.contains("windows grow over the screen"),
         "{text}"
     );
     let status = f.ya_line(&["status"]);
@@ -1260,12 +1262,18 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
 
     // The manifest declares what ya-line's Runtimes do: with every one, nothing is lacking.
     let mut manifest = fs::read_to_string(&f.manifest).unwrap();
-    manifest.push_str("capabilities = [\"calls\", \"colour-emoji\", \"video-messages\"]\n");
+    manifest.push_str(
+        "capabilities = [\"calls\", \"colour-emoji\", \"video-messages\", \"monitor-layouts\", \
+         \"tiled-windows\"]\n",
+    );
     fs::write(&f.manifest, manifest).unwrap();
     let (result, _, capabilities) = runtime_fixes(&f);
     assert_eq!(
         (result.as_str(), capabilities.as_str()),
-        ("passed", "calls,colour-emoji,video-messages")
+        (
+            "passed",
+            "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows"
+        )
     );
     let listed = f.ya_line(&["runtime", "list"]);
     let managed = listed
@@ -1275,7 +1283,7 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
         .expect("the Managed runtime");
     assert_eq!(
         get(managed, "capabilities"),
-        "calls,colour-emoji,video-messages"
+        "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows"
     );
 
     // A Wine at a path: ya-line cannot tell, and says so when it is selected, naming no path.

@@ -16,12 +16,15 @@
 # draws emoji in colour (ticket 50); and since its third Wine's windows.storage.dll, with the
 # Windows Runtime classes LINE asks for to send a video as a video message, windows.media.dll,
 # which re-encodes the video as LINE asks before it sends it, wintypes.dll, which tells LINE the
-# re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses (ticket 59).
+# re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses (ticket 59); and since
+# its fourth Wine's X11 driver, winex11.so, which maps windows and the pointer by where the
+# monitors are, also when none begins at the root window's origin (ticket 68), and does not
+# maximize a window that draws its own frame because a tiling window manager tiled it (ticket 69).
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.
 schema = 1
-recommended = "kron4ek-11.21-wow64-ya-line3"
+recommended = "kron4ek-11.21-wow64-ya-line4"
 
 [[runtime]]
 id = "kron4ek-11.21-wow64"
@@ -147,3 +150,80 @@ size = 462533
 path = "lib/wine/x86_64-unix/winegstreamer.so"
 sha256 = "d59e4e218380e10d33f247510ad1e55334dc3bb68d4451bdfdc2648861ecf071"
 size = 155840
+
+[[runtime]]
+id = "kron4ek-11.21-wow64-ya-line4"
+wine = "11.21"
+url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"
+sha256 = "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83"
+size = 97860312
+unpacked = 845216171
+root = "wine-11.21-amd64-wow64"
+overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"
+overlay_source_sha256 = "5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"
+capabilities = ["calls", "colour-emoji", "video-messages", "monitor-layouts", "tiled-windows"]
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/ntdll.so"
+sha256 = "68aceba7e4566c1febe82ddaac24cdb215e714843bac33d84924d797bb3a44e6"
+size = 589792
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/dwrite.dll"
+sha256 = "495434f90c6923c15bcc33dffe5f20b739700a30cf1b3dae1cec386ab94108df"
+size = 503949
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/dwrite.dll"
+sha256 = "22cfd9d16efd6768373df8295b8cf353de9570333a70d9d3602cf2a0d8691ea6"
+size = 524701
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/windows.storage.dll"
+sha256 = "872f62f880d766d10ac02bcc9ebbdb232de252ca2caed6ae5ab6d705d46514dc"
+size = 360757
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/windows.storage.dll"
+sha256 = "ad2a7665acda0b47d5f23268ad194307b4512d8249a3dbddbb9d4526c3dbb4cd"
+size = 398218
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/windows.media.dll"
+sha256 = "c501123c48b63bae000714730e89522887604975c21212377dbc2df980e408f6"
+size = 171451
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/windows.media.dll"
+sha256 = "189ab01dedf6e886b0067f1135742c6122d014ea54290bb6a043652148916a36"
+size = 183947
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/wintypes.dll"
+sha256 = "3d720017d8459650b0739a9913c2702a03b8dcb8071d4eb61ffe79eb8a792c01"
+size = 162235
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/wintypes.dll"
+sha256 = "574fd673420ebf479872f3199f297c24930ab8bbf7a02aac2ab0e1cc32033963"
+size = 170553
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/winegstreamer.dll"
+sha256 = "bfa7288f75803a5eaeebdf4c5335c8d5552efe2abaa44512e8103d595b0170c5"
+size = 421347
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/winegstreamer.dll"
+sha256 = "8376ea2eedc142ed2a38b92e36fea74144eb27f7ec8635b3e15686cd335f66d7"
+size = 462533
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/winegstreamer.so"
+sha256 = "d59e4e218380e10d33f247510ad1e55334dc3bb68d4451bdfdc2648861ecf071"
+size = 155840
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/winex11.so"
+sha256 = "0731234e81b006ce326e7ce34b3f28b7d41b90cf31fb80fe7ec34b79d8211f26"
+size = 479056

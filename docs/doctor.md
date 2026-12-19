@@ -211,7 +211,7 @@ The selected Runtime: present and answering with its version.
 Whether the selected Runtime has ya-line's fixes for the application, as the manifest declares them for ya-line's Runtimes (`docs/runtime.md`): calls, which need information class 44, emoji in colour, and video messages, which need Windows Runtime classes Wine lacks. ya-line cannot tell for the System runtime or a Wine at a path.
 
 - **Severity:** warning
-- **When it fails:** The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, emoji show in one colour, and videos are sent as files.
+- **When it fails:** The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop, and windows grow over the screen once a tiling window manager has tiled them.
 - **What to do:** Select the Runtime ya-line recommends in the Runtime settings, or with `ya-line runtime use recommended`, and update to it when ya-line offers one.
 
 ## `environment/runtime-known`

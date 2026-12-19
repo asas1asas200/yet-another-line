@@ -43,13 +43,17 @@ const FIXES: [capability: string, symptom: string][] = [
   ['calls', 'settings.runtime.symptoms.calls'],
   ['colour-emoji', 'settings.runtime.symptoms.colourEmoji'],
   ['video-messages', 'settings.runtime.symptoms.videoMessages'],
+  ['monitor-layouts', 'settings.runtime.symptoms.monitorLayouts'],
+  ['tiled-windows', 'settings.runtime.symptoms.tiledWindows'],
 ]
 
-/** The sentence for one, two or three fixes a Runtime lacks. */
+/** The sentence for each number of fixes a Runtime lacks, from one to all of them. */
 const LACKS = [
   'settings.runtime.lacks.one',
   'settings.runtime.lacks.two',
   'settings.runtime.lacks.three',
+  'settings.runtime.lacks.four',
+  'settings.runtime.lacks.five',
 ]
 
 /**

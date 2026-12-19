@@ -492,7 +492,7 @@
         "remedy": "Install it with the Install button or ya-line provision, or select another Runtime."
       },
       "environment/runtime-fixes": {
-        "message": "The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, emoji show in one colour, and videos are sent as files.",
+        "message": "The selected Runtime lacks ya-line's fixes for the application, or ya-line cannot tell whether it has them: without them calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop, and windows grow over the screen once a tiling window manager has tiled them.",
         "remedy": "Select the Runtime ya-line recommends in the Runtime settings, and update to it when it offers one."
       },
       "environment/runtime-known": {
@@ -764,14 +764,18 @@
         "one": "This Runtime lacks one of ya-line's fixes for the application: {0}.",
         "two": "This Runtime lacks ya-line's fixes for the application: {0}, and {1}.",
         "three": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, and {2}.",
-        "unknown": "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them, calls do not start, emoji show in one colour and videos are sent as files."
+        "four": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, {2}, and {3}.",
+        "five": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, {2}, {3}, and {4}.",
+        "unknown": "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them, calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop and windows grow over the screen once a tiling window manager has tiled them."
       },
       "symptoms": {
         "calls": "calls do not start",
         "colourEmoji": "emoji show in one colour",
-        "videoMessages": "videos are sent as files"
+        "videoMessages": "videos are sent as files",
+        "monitorLayouts": "clicks miss when the screens do not begin at the top-left corner of the desktop",
+        "tiledWindows": "windows grow over the screen once a tiling window manager has tiled them"
       },
-      "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, calls do not start, emoji show in one colour and videos are sent as files. The recommended Runtime has them.",
+      "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop and windows grow over the screen once a tiling window manager has tiled them. The recommended Runtime has them.",
       "offer": "The Compatibility list recommends Wine {version}. Nothing is downloaded until you update.",
       "update": "Update ({size})",
       "updating": "Updating…",

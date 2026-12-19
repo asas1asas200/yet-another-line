@@ -524,6 +524,12 @@ fn symptom(capability: Capability) -> &'static str {
         Capability::Calls => "calls do not start",
         Capability::ColourEmoji => "emoji show in one colour",
         Capability::VideoMessages => "videos are sent as files",
+        Capability::MonitorLayouts => {
+            "clicks miss when the screens do not begin at the top-left corner of the desktop"
+        }
+        Capability::TiledWindows => {
+            "windows grow over the screen once a tiling window manager has tiled them"
+        }
     }
 }
 
@@ -1647,34 +1653,52 @@ mod tests {
             lacking(Some(&BTreeSet::new())).as_deref(),
             Some(
                 "This Runtime lacks ya-line's fixes for the application: calls do not start, emoji \
-                 show in one colour, and videos are sent as files."
+                 show in one colour, videos are sent as files, clicks miss when the screens do not \
+                 begin at the top-left corner of the desktop, and windows grow over the screen once a \
+                 tiling window manager has tiled them."
             )
         );
         assert_eq!(
             lacking(Some(&[Capability::Calls].into())).as_deref(),
             Some(
                 "This Runtime lacks ya-line's fixes for the application: emoji show in one colour, \
-                 and videos are sent as files."
+                 videos are sent as files, clicks miss when the screens do not begin at the \
+                 top-left corner of the desktop, and windows grow over the screen once a tiling window \
+                 manager has tiled them."
             )
         );
-        assert_eq!(
-            lacking(Some(&[Capability::Calls, Capability::ColourEmoji].into())).as_deref(),
-            Some(
-                "This Runtime lacks ya-line's fixes for the application: videos are sent as files."
-            )
-        );
+        // The third revision of ya-line's Runtime, before the X11 driver's fixes.
         assert_eq!(
             lacking(Some(
-                &[Capability::ColourEmoji, Capability::VideoMessages].into()
+                &[
+                    Capability::Calls,
+                    Capability::ColourEmoji,
+                    Capability::VideoMessages
+                ]
+                .into()
             ))
             .as_deref(),
+            Some(
+                "This Runtime lacks ya-line's fixes for the application: clicks miss when the \
+                 screens do not begin at the top-left corner of the desktop, and windows grow over the \
+                 screen once a tiling window manager has tiled them."
+            )
+        );
+        let all_but_calls: BTreeSet<Capability> = Capability::ALL
+            .into_iter()
+            .filter(|c| *c != Capability::Calls)
+            .collect();
+        assert_eq!(
+            lacking(Some(&all_but_calls)).as_deref(),
             Some("This Runtime lacks ya-line's fixes for the application: calls do not start.")
         );
         assert_eq!(
             lacking(None).as_deref(),
             Some(
                 "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without \
-                 them calls do not start, emoji show in one colour, and videos are sent as files."
+                 them calls do not start, emoji show in one colour, videos are sent as files, clicks \
+                 miss when the screens do not begin at the top-left corner of the desktop, and windows \
+                 grow over the screen once a tiling window manager has tiled them."
             )
         );
     }
