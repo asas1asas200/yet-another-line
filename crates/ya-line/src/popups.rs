@@ -97,12 +97,13 @@
 //! which the application resizes the window from no more once its Shadow windows are hidden. A
 //! press of the first button in one asks the window manager to resize the window from that side or
 //! corner (`_NET_WM_MOVERESIZE`); the watch takes that button alone, by a grab on the zone, and
-//! every other button and the wheel reach the application's window beneath. Window gravity keeps
-//! the zones at their sides as the window is resized, and the watch places them anew as it hears of
-//! the new size; they hide while the window is full screen or maximized both ways, and go back on
-//! top when something of the application's is made, shown or stacked anew inside the window. A
-//! window there as the watch begins gets its zones then; they go with the window, and with the
-//! watch's connection as it stops.
+//! every other button and the wheel reach the application's window beneath. Which sides have zones
+//! is the user's to say, a setting each, the top off at first ([`zones::Sides`]); a corner has its
+//! zones when both its sides do. Window gravity keeps the zones at their sides as the window is
+//! resized, and the watch places them anew as it hears of the new size; they hide while the window
+//! is full screen or maximized both ways, and go back on top when something of the application's is
+//! made, shown or stacked anew inside the window. A window there as the watch begins gets its zones
+//! then; they go with the window, and with the watch's connection as it stops.
 //!
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
 //! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
@@ -124,6 +125,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
+use x11rb::protocol::xfixes::ConnectionExt as _;
 use x11rb::protocol::xproto::{
     AtomEnum, ButtonIndex, ButtonPressEvent, ChangeWindowAttributesAux, ClientMessageEvent,
     ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, Cursor, EventMask, GrabMode, MapState,
@@ -214,11 +216,11 @@ pub struct Options {
     /// tells them, that it shows without a frame, and take back the full screen Wine puts such a
     /// window in as it maps, as sway and i3 let it cover its monitor; `None` for none.
     pub frame: Option<Compositor>,
-    /// The size of the Resize zones to give each managed window of the application's that draws its
-    /// own frame and resizes ([`zones::sizes`] of the DPI the application draws at), wherever its
-    /// Shadow windows are hidden, but a main window the watch has the compositor frame; `None` for
-    /// none.
-    pub zones: Option<zones::Sizes>,
+    /// The Resize zones to give each managed window of the application's that draws its own frame
+    /// and resizes, wherever its Shadow windows are hidden, but a main window the watch has the
+    /// compositor frame: their size ([`zones::sizes`] of the DPI the application draws at) and the
+    /// sides the settings switch on; `None` for none.
+    pub zones: Option<zones::Zoning>,
     /// The file to write each look of the watch's to ([`RECORDS_VAR`]); `None` for none.
     pub records: Option<PathBuf>,
 }
@@ -1352,7 +1354,7 @@ impl Watching {
     /// Lays the zones inside `window`'s edges, each with the cursor of its side and a grab of the
     /// first button, then shows them as the window's state lets it be resized.
     fn make_zones(&mut self, window: Window) {
-        let Some(sizes) = self.options.zones else {
+        let Some(zoning) = self.options.zones else {
             return;
         };
         let Some(geometry) = self
@@ -1365,7 +1367,7 @@ impl Watching {
         };
         let cursors = self.cursors();
         let mut made = Vec::new();
-        for zone in zones::layout(geometry.width, geometry.height, sizes) {
+        for zone in zones::layout(geometry.width, geometry.height, zoning) {
             let Ok(id) = self.conn.generate_id() else {
                 break;
             };
@@ -1420,12 +1422,21 @@ impl Watching {
     }
 
     /// The cursor of each side, from the display's cursor theme, or the X cursor font when it has
-    /// none; loaded once. A cursor that cannot be loaded leaves the zone with the window's own.
+    /// none; loaded once, and named as the theme names it, as libXcursor names a cursor it loads,
+    /// so that a client that asks XFixes for the cursor under the pointer can tell which it is. A
+    /// cursor that cannot be loaded leaves the zone with the window's own.
     fn cursors(&mut self) -> HashMap<zones::Edge, Cursor> {
         if let Some(cursors) = &self.cursors {
             return cursors.clone();
         }
         let mut cursors = HashMap::new();
+        // XFixes takes no request of a client that has not said which version it speaks.
+        let named = self
+            .conn
+            .xfixes_query_version(5, 0)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some();
         let handle = x11rb::resource_manager::new_from_default(&self.conn)
             .ok()
             .and_then(|database| {
@@ -1436,9 +1447,18 @@ impl Watching {
             });
         if let Some(handle) = handle {
             for edge in zones::Edge::ALL {
-                if let Ok(cursor) = handle.load_cursor(&self.conn, edge.cursor()) {
-                    cursors.insert(edge, cursor);
+                let Ok(cursor) = handle.load_cursor(&self.conn, edge.cursor()) else {
+                    continue;
+                };
+                if cursor == x11rb::NONE {
+                    continue;
                 }
+                if named {
+                    let _ = self
+                        .conn
+                        .xfixes_set_cursor_name(cursor, edge.cursor().as_bytes());
+                }
+                cursors.insert(edge, cursor);
             }
         }
         self.cursors = Some(cursors.clone());
@@ -1484,7 +1504,7 @@ impl Watching {
     /// Places `window`'s zones for its new size, where window gravity has already kept them at
     /// their sides but for a window that was smaller than its zones.
     fn place_zones(&mut self, window: Window, size: (u16, u16)) {
-        let Some(sizes) = self.options.zones else {
+        let Some(zoning) = self.options.zones else {
             return;
         };
         let Some(zoned) = self.zoned.get_mut(&window) else {
@@ -1494,7 +1514,11 @@ impl Watching {
             return;
         }
         zoned.size = size;
-        for ((zone, _), place) in zoned.zones.iter().zip(zones::layout(size.0, size.1, sizes)) {
+        for ((zone, _), place) in zoned
+            .zones
+            .iter()
+            .zip(zones::layout(size.0, size.1, zoning))
+        {
             let _ = self.conn.configure_window(
                 *zone,
                 &ConfigureWindowAux::new()

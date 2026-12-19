@@ -12,6 +12,11 @@
 //! without a frame; every other button, and the wheel, reach the application's window beneath, as
 //! the watch takes the first button alone, by a grab of its own on the zone.
 //!
+//! Which sides have zones is the user's to say, a setting each (`resize.top`, `resize.bottom`,
+//! `resize.left`, `resize.right`); a corner has its zones when both its sides do. The top is off by
+//! default: a drag from the top of a window, as from a title bar, is the usual way to move it, and
+//! LINE's own top edge moves its window.
+//!
 //! Here is what the zones are, apart from the display: their places, their sides, and which
 //! windows have them when.
 
@@ -30,6 +35,70 @@ pub const CORNER: u32 = 16;
 /// side's zone always reaches across the window, and window gravity alone keeps every zone at its
 /// side as the window is resized, with nothing for the watch to do.
 const SIDE: u16 = 32_767;
+
+/// The setting that says whether a window has a zone inside its top edge, and its corners there.
+pub const TOP_SETTING: &str = "resize.top";
+/// The setting that says whether a window has a zone inside its bottom edge.
+pub const BOTTOM_SETTING: &str = "resize.bottom";
+/// The setting that says whether a window has a zone inside its left edge.
+pub const LEFT_SETTING: &str = "resize.left";
+/// The setting that says whether a window has a zone inside its right edge.
+pub const RIGHT_SETTING: &str = "resize.right";
+
+/// The sides of a window that have zones, as the settings say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sides {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+impl Sides {
+    /// Whether any side has a zone.
+    pub fn any(self) -> bool {
+        self.top || self.bottom || self.left || self.right
+    }
+
+    /// Whether `edge` has zones: a side when it is on, a corner when both its sides are.
+    pub fn has(self, edge: Edge) -> bool {
+        match edge {
+            Edge::Top => self.top,
+            Edge::Bottom => self.bottom,
+            Edge::Left => self.left,
+            Edge::Right => self.right,
+            Edge::TopLeft => self.top && self.left,
+            Edge::TopRight => self.top && self.right,
+            Edge::BottomLeft => self.bottom && self.left,
+            Edge::BottomRight => self.bottom && self.right,
+        }
+    }
+
+    /// The sides that are on, by name, for the session log: `left,right,bottom`, or `none`.
+    pub fn names(self) -> String {
+        let names: Vec<&str> = [
+            (self.top, "top"),
+            (self.bottom, "bottom"),
+            (self.left, "left"),
+            (self.right, "right"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+        if names.is_empty() {
+            "none".to_owned()
+        } else {
+            names.join(",")
+        }
+    }
+}
+
+/// The zones the watch gives a window: their size, and which sides have them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Zoning {
+    pub sizes: Sizes,
+    pub sides: Sides,
+}
 
 /// The size of the zones, in the display's pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,10 +203,10 @@ pub struct Zone {
     pub gravity: Gravity,
 }
 
-/// The zones of a window `width` by `height`, in the order they are to stack from the bottom: the
-/// four sides, then each corner's two arms above them, one along each side it meets.
-pub fn layout(width: u16, height: u16, sizes: Sizes) -> Vec<Zone> {
-    let (t, c) = (sizes.edge, sizes.corner);
+/// The zones of a window `width` by `height` on the sides `sides`, in the order they are to stack
+/// from the bottom: the sides, then each corner's two arms above them, one along each side it meets.
+pub fn layout(width: u16, height: u16, zoning: Zoning) -> Vec<Zone> {
+    let (t, c) = (zoning.sizes.edge, zoning.sizes.corner);
     let right = clamp(i32::from(width) - i32::from(t));
     let bottom = clamp(i32::from(height) - i32::from(t));
     let right_arm = clamp(i32::from(width) - i32::from(c));
@@ -150,7 +219,7 @@ pub fn layout(width: u16, height: u16, sizes: Sizes) -> Vec<Zone> {
         height,
         gravity: edge.gravity(),
     };
-    vec![
+    [
         zone(Edge::Top, 0, 0, SIDE, t),
         zone(Edge::Left, 0, 0, t, SIDE),
         zone(Edge::Bottom, 0, bottom, SIDE, t),
@@ -164,6 +233,9 @@ pub fn layout(width: u16, height: u16, sizes: Sizes) -> Vec<Zone> {
         zone(Edge::BottomRight, right_arm, bottom, c, t),
         zone(Edge::BottomRight, right, bottom_arm, t, c),
     ]
+    .into_iter()
+    .filter(|z| zoning.sides.has(z.edge))
+    .collect()
 }
 
 /// A place in a window, at least its left or top edge.
@@ -224,6 +296,16 @@ mod tests {
         edge: 5,
         corner: 16,
     };
+    const ALL: Sides = Sides {
+        top: true,
+        bottom: true,
+        left: true,
+        right: true,
+    };
+    const EVERY: Zoning = Zoning {
+        sizes: AT_96,
+        sides: ALL,
+    };
 
     #[test]
     fn the_zones_grow_with_the_dpi_the_application_draws_at() {
@@ -255,7 +337,7 @@ mod tests {
 
     #[test]
     fn zones_lie_along_the_inside_of_the_edges_sides_first() {
-        let zones = layout(800, 520, AT_96);
+        let zones = layout(800, 520, EVERY);
         assert_eq!(zones.len(), 12);
         let sides: Vec<Edge> = zones[..4].iter().map(|z| z.edge).collect();
         assert_eq!(sides, [Edge::Top, Edge::Left, Edge::Bottom, Edge::Right]);
@@ -279,7 +361,7 @@ mod tests {
 
     #[test]
     fn gravity_keeps_each_zone_at_its_side() {
-        for zone in layout(800, 520, AT_96) {
+        for zone in layout(800, 520, EVERY) {
             let expected = match zone.edge {
                 Edge::TopLeft | Edge::Top | Edge::Left => Gravity::NORTH_WEST,
                 Edge::TopRight | Edge::Right => Gravity::NORTH_EAST,
@@ -292,9 +374,61 @@ mod tests {
 
     #[test]
     fn a_window_smaller_than_its_zones_keeps_them_inside() {
-        for zone in layout(3, 3, AT_96) {
+        for zone in layout(3, 3, EVERY) {
             assert!(zone.x >= 0 && zone.y >= 0, "{zone:?}");
         }
+    }
+
+    #[test]
+    fn a_side_that_is_off_has_no_zone_nor_its_corners() {
+        // The default: the top off, which a drag from moves the window.
+        let sides = Sides { top: false, ..ALL };
+        let zones = layout(
+            800,
+            520,
+            Zoning {
+                sizes: AT_96,
+                sides,
+            },
+        );
+        let edges: Vec<Edge> = zones.iter().map(|z| z.edge).collect();
+        assert_eq!(
+            edges,
+            [
+                Edge::Left,
+                Edge::Bottom,
+                Edge::Right,
+                Edge::BottomLeft,
+                Edge::BottomLeft,
+                Edge::BottomRight,
+                Edge::BottomRight
+            ]
+        );
+        assert!(
+            zones.iter().all(|z| z.y > 0 || z.height > AT_96.edge),
+            "nothing lies along the top alone"
+        );
+        let none = Sides {
+            top: false,
+            bottom: false,
+            left: false,
+            right: false,
+        };
+        assert!(
+            layout(
+                800,
+                520,
+                Zoning {
+                    sizes: AT_96,
+                    sides: none
+                }
+            )
+            .is_empty()
+        );
+        assert!(!none.any());
+        assert_eq!(none.names(), "none");
+        assert_eq!(sides.names(), "bottom,left,right");
+        assert!(sides.has(Edge::BottomRight) && !sides.has(Edge::TopRight));
     }
 
     #[test]

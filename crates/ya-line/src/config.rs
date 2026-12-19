@@ -140,6 +140,39 @@ pub const SETTINGS: &[Setting] = &[
                   windows, which would otherwise hang above other windows and take their clicks.",
     },
     Setting {
+        key: crate::popups::zones::TOP_SETTING,
+        kind: Kind::Bool,
+        default: "false",
+        restart: true,
+        summary: "Whether a window the application draws its own frame for is resized from a zone \
+                  inside its top edge while the shadow frames are hidden; off, a drag there moves \
+                  the window, as a title bar's does.",
+    },
+    Setting {
+        key: crate::popups::zones::BOTTOM_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether a window the application draws its own frame for is resized from a zone \
+                  inside its bottom edge while the shadow frames are hidden.",
+    },
+    Setting {
+        key: crate::popups::zones::LEFT_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether a window the application draws its own frame for is resized from a zone \
+                  inside its left edge while the shadow frames are hidden.",
+    },
+    Setting {
+        key: crate::popups::zones::RIGHT_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: true,
+        summary: "Whether a window the application draws its own frame for is resized from a zone \
+                  inside its right edge while the shadow frames are hidden.",
+    },
+    Setting {
         key: crate::notify::SETTING,
         kind: Kind::Choice(crate::notify::Mode::NAMES),
         default: "popups",
