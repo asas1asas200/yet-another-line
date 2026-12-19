@@ -118,6 +118,28 @@ To go back, rename `.NAME.prev` to the AppImage's name, or download an earlier r
 page. A later version reads what an earlier one left: the settings, the data folder and the Prefix,
 whose Windows user name never changes.
 
+## Publishing a release
+
+`scripts/publish-release` publishes a release by hand, before releases are built by Actions, which
+will take the same steps with the key from a secret:
+
+1. Once: `scripts/publish-release keygen` makes the release key, its private half at
+   `~/.config/ya-line-release/release-key.pem` (`YA_LINE_RELEASE_KEY`), readable by its owner
+   alone, and adds its public half to `release-keys.txt`, to commit. Keep a copy of the private key
+   offline.
+2. Set the workspace version in `Cargo.toml` in a commit of its own, and name the release's
+   changes under `## VERSION` in `CHANGELOG.md`.
+3. `scripts/publish-release VERSION --check` runs the release check (`docs/checks.md`) with the
+   release's addresses: the release page of the repository `gh` names, and the Compatibility list
+   on its default branch. Its first part builds the release's AppImages into `target/appimage`.
+4. `scripts/publish-release VERSION` takes those AppImages, which must be of the checkout's last
+   commit and report those addresses, names them as a release does, signs the release file
+   (`ya-line release-file`), and makes the draft release `vVERSION` with them and `SHA256SUMS`,
+   its notes the changelog's section; `--dry-run` stops before the upload. A version with a `-`,
+   such as `1.1.0-rc.1`, is marked a pre-release.
+5. `scripts/publish-release VERSION --publish` publishes the draft once the newest release check of
+   its commit passed in every part. The files published are the files checked.
+
 ## In the Launcher window
 
 While the status says a newer release is out (`ya-line.newer=yes`), a notice names its version,

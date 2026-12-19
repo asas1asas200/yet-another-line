@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Publishes a release of ya-line on the project's GitHub release page (docs/update.md).
+#
+#   scripts/publish-release keygen               makes the release key, once
+#   scripts/publish-release VERSION --check [..]  builds the release's AppImages and runs the release
+#                                                check on them, with the release check's options
+#   scripts/publish-release VERSION              signs those AppImages and uploads them as a draft
+#   scripts/publish-release VERSION --dry-run    signs them and uploads nothing
+#   scripts/publish-release VERSION --publish    publishes the draft, once the release check passed
+#
+# keygen makes an Ed25519 private key with OpenSSL at YA_LINE_RELEASE_KEY (by default
+# ~/.config/ya-line-release/release-key.pem, readable by its owner alone) and adds its public half
+# to crates/ya-line/src/update/release-keys.txt, which every later build carries: commit that file.
+# The private key never enters the repository. Keep a copy of it offline: without it no later
+# release can be signed for the copies that trust it alone, and their users download the next
+# release by hand. A GitHub secret cannot be read back, so the copy kept offline is the one to
+# restore from.
+#
+# VERSION is Cargo.toml's workspace version (`1.0.0`, or `1.1.0-rc.1` for a release candidate), set
+# in a commit of its own, with the release's changes under `## VERSION` in CHANGELOG.md. A release
+# is of the checkout's last commit, and its AppImages look for releases on the release page of the
+# repository `gh` names (YA_LINE_RELEASES_URL) and fetch the Compatibility list from its default
+# branch (YA_LINE_COMPATIBILITY_URL):
+#
+# 1. --check runs scripts/release-check with those addresses, so that its first part builds the
+#    release's AppImages into target/appimage, and its other parts check them.
+# 2. Without an option, the AppImages in target/appimage must be of this commit and these addresses:
+#    the files published are the files the release check checked. They are named as a release names
+#    them (without the version), their release file is signed with the release key
+#    (`ya-line release-file`, built from this checkout, which refuses a key it does not trust), and
+#    with SHA256SUMS they go to target/release/vVERSION and into the draft release vVERSION of this
+#    commit, its notes CHANGELOG.md's section. A release candidate is marked a pre-release, which
+#    ya-line never offers.
+# 3. --publish publishes the draft once the newest release check of its commit passed in every
+#    part. A release becomes the latest, which every copy of ya-line in use offers within a day.
+#
+# The key comes from YA_LINE_RELEASE_KEY, a file, or from YA_LINE_RELEASE_KEY_PEM, its text, as a
+# workflow gets it from a secret.
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "$0")")/.."
+KEY="${YA_LINE_RELEASE_KEY:-$HOME/.config/ya-line-release/release-key.pem}"
+KEYS=crates/ya-line/src/update/release-keys.txt
+
+die() {
+    echo "publish-release: $*" >&2
+    exit 1
+}
+
+# What the script made for itself, removed as it ends.
+made=()
+trap 'rm -rf "${made[@]}"' EXIT
+
+hex() { od -An -v -tx1 | tr -d ' \n'; }
+
+if [ "${1:-}" = keygen ]; then
+    [ ! -e "$KEY" ] ||
+        die "$KEY is there already: a second key would leave the copies that trust the first behind"
+    (umask 077 && mkdir -p "$(dirname "$KEY")" && openssl genpkey -algorithm ed25519 -out "$KEY")
+    public=$(openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 | hex)
+    echo "$public" >>"$KEYS"
+    echo "The private key: $KEY. Keep a copy of it offline."
+    echo "Its public half, added to $KEYS: $public. Commit it; builds from then on trust it."
+    exit 0
+fi
+
+VERSION="${1:?usage: scripts/publish-release keygen | VERSION [--check | --dry-run | --publish]}"
+MODE="${2:-upload}"
+case "$MODE" in upload | --check | --dry-run | --publish) ;; *) die "unknown option $MODE" ;; esac
+TAG="v$VERSION"
+case "$VERSION" in *-*) prerelease=yes ;; *) prerelease=no ;; esac
+
+if [ "$MODE" = --publish ]; then
+    commit=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)
+    summary=$(grep -l "^# Release check of ${commit:0:12}\$" target/release-check/*/summary.md \
+        2>/dev/null | sort | tail -n 1) ||
+        die "no release check of ${commit:0:12} is in target/release-check"
+    [ -n "$summary" ] || die "no release check of ${commit:0:12} is in target/release-check"
+    # Every row of the parts' table says it passed: now, earlier, or with a warning.
+    if awk -F'|' '/^\| Part \| Result/ { on = 1; next }
+        on && /^\|---/ { next }
+        on && /^\|/ { if ($3 !~ /^ passed/) bad = 1; next }
+        on { on = 0 }
+        END { exit !bad }' "$summary"; then
+        die "the release check of ${commit:0:12} in $summary did not pass in every part"
+    fi
+    if [ "$prerelease" = yes ]; then
+        gh release edit "$TAG" --draft=false --prerelease
+    else
+        gh release edit "$TAG" --draft=false --latest
+    fi
+    echo "Published $TAG: $(gh release view "$TAG" --json url --jq .url)"
+    exit 0
+fi
+
+ours=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+[ "$ours" = "$VERSION" ] ||
+    die "Cargo.toml's version is $ours: set it to $VERSION, in its own commit, before the release"
+grep -v '^#' "$KEYS" | grep -q . || die "$KEYS names no key: run scripts/publish-release keygen first"
+git diff-index --quiet HEAD -- || die "the checkout has changes: a release is of a commit"
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
+export YA_LINE_RELEASES_URL="https://github.com/$repo/releases"
+export YA_LINE_COMPATIBILITY_URL="https://raw.githubusercontent.com/$repo/$branch/compatibility/list.json"
+
+if [ "$MODE" = --check ]; then
+    shift 2
+    exec scripts/release-check "$@"
+fi
+
+notes=$(awk -v v="$VERSION" '/^## / { if (on) exit; on = ($2 == v); next } on' CHANGELOG.md)
+[ -n "$notes" ] || die "CHANGELOG.md has no section \"## $VERSION\": name the release's changes there"
+if [ -n "${YA_LINE_RELEASE_KEY_PEM:-}" ]; then
+    signing=$(mktemp)
+    made+=("$signing")
+    printf '%s\n' "$YA_LINE_RELEASE_KEY_PEM" >"$signing"
+else
+    [ -r "$KEY" ] || die "no release key at $KEY (YA_LINE_RELEASE_KEY or YA_LINE_RELEASE_KEY_PEM)"
+    signing=$KEY
+fi
+
+# The AppImages the release check built: of this commit, for these addresses. Each one's ya-line is
+# taken out and asked, outside any AppImage and in a home of its own, so that nothing of this
+# computer's ya-line is touched.
+commit=$(git rev-parse --short=12 HEAD)
+plain="target/appimage/ya-line-$VERSION-x86_64.AppImage"
+full="target/appimage/ya-line-$VERSION-full-x86_64.AppImage"
+probe=$(mktemp -d)
+made+=("$probe")
+address_of() {
+    grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//'
+}
+for image in "$plain" "$full"; do
+    [ -f "$image" ] || die "$image is missing: run scripts/publish-release $VERSION --check first"
+    reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version)
+    [ "$reported" = "ya-line $VERSION+$commit" ] ||
+        die "$image reports \"$reported\", not of $commit: run scripts/publish-release $VERSION --check"
+    rm -rf "$probe/squashfs-root"
+    (cd "$probe" && "$OLDPWD/$image" --appimage-extract usr/bin/ya-line >/dev/null)
+    asked=(env -i PATH=/usr/bin:/bin HOME="$probe" YA_LINE_ROOT="$probe/root"
+        "$probe/squashfs-root/usr/bin/ya-line")
+    looks=$("${asked[@]}" update | address_of)
+    fetches=$("${asked[@]}" compatibility | address_of)
+    [ "$looks" = "$YA_LINE_RELEASES_URL" ] && [ "$fetches" = "$YA_LINE_COMPATIBILITY_URL" ] ||
+        die "$image looks on \"$looks\" and fetches from \"$fetches\": run scripts/publish-release $VERSION --check"
+done
+
+out="target/release/$TAG"
+rm -rf "$out"
+mkdir -p "$out"
+cp "$plain" "$out/ya-line-x86_64.AppImage"
+cp "$full" "$out/ya-line-full-x86_64.AppImage"
+cargo run -q --locked -p ya-line -- release-file --key "$signing" \
+    "$out/ya-line-x86_64.AppImage" "$out/ya-line-full-x86_64.AppImage" >"$out/ya-line-release.txt"
+(cd "$out" && sha256sum ya-line-x86_64.AppImage ya-line-full-x86_64.AppImage \
+    ya-line-release.txt >SHA256SUMS)
+printf '%s\n' "$notes" >"$out/notes.md"
+echo "Release $TAG of $commit in $out:"
+ls -l "$out"
+
+if [ "$MODE" = --dry-run ]; then
+    echo "Nothing uploaded (--dry-run)."
+    exit 0
+fi
+flags=(--draft --target "$(git rev-parse HEAD)" --title "ya-line $VERSION" --notes-file "$out/notes.md")
+[ "$prerelease" = no ] || flags+=(--prerelease)
+gh release create "$TAG" "${flags[@]}" "$out/ya-line-x86_64.AppImage" \
+    "$out/ya-line-full-x86_64.AppImage" "$out/ya-line-release.txt" "$out/SHA256SUMS"
+echo "Draft $TAG made. Once the release check of $commit passed in every part:"
+echo "  scripts/publish-release $VERSION --publish"

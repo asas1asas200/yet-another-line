@@ -11,7 +11,10 @@
 #   scripts/build-appimage COMMIT    builds COMMIT instead
 #
 # YA_LINE_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
-# from (docs/compatibility.md); without it the image fetches none.
+# from (docs/compatibility.md); without it the image fetches none. YA_LINE_RELEASES_URL, an
+# https:// address, is the release page the image looks on for a newer release of ya-line
+# (docs/update.md); without it the image never looks. An image that looks must trust a release key
+# (crates/ya-line/src/update/release-keys.txt). scripts/publish-release gives both.
 #
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
@@ -86,8 +89,10 @@ case "${1:-}" in
     fi
     export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
     : "${YA_LINE_BUILD_ID:?the commit the source was exported from}"
-    # The address the image fetches the Compatibility list from, or none (docs/compatibility.md).
+    # The address the image fetches the Compatibility list from, or none (docs/compatibility.md),
+    # and the release page it looks on for a newer release, or none (docs/update.md).
     export YA_LINE_COMPATIBILITY_URL="${YA_LINE_COMPATIBILITY_URL:-}"
+    export YA_LINE_RELEASES_URL="${YA_LINE_RELEASES_URL:-}"
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
     name="ya-line-$version-x86_64.AppImage"
 
@@ -215,6 +220,13 @@ case "${1:-}" in
             exit 1
         fi
         echo "It fetches the Compatibility list from ${fetches:-no address: it never fetches it}"
+        looks=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" update |
+            grep -o ' address=[^ ]*' | head -n 1 | sed 's/^ address=//; s/^""$//')
+        if [ "$looks" != "$YA_LINE_RELEASES_URL" ]; then
+            echo "${image##*/} looks for releases on \"$looks\", not \"$YA_LINE_RELEASES_URL\"" >&2
+            exit 1
+        fi
+        echo "It looks for releases on ${looks:-no release page: it never looks}"
         about=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" about)
         for group in "$@"; do
             if ! grep -q "^@@component group=$group " <<<"$about"; then
@@ -252,6 +264,13 @@ fi
 rm -rf "$WORK"
 mkdir -p "$WORK/src" "$WORK/home" "$CACHE/cargo" "$CACHE/npm" "$CACHE/runtime" "$OUT"
 git archive --format=tar "$commit" | tar -x -C "$WORK/src"
+# An image that looks for releases must trust a release key, or it could never take one.
+if [ -n "${YA_LINE_RELEASES_URL:-}" ] &&
+    ! grep -v '^#' "$WORK/src/crates/ya-line/src/update/release-keys.txt" | grep -q .; then
+    echo "An image that looks for releases on $YA_LINE_RELEASES_URL must trust a release key:" \
+        "crates/ya-line/src/update/release-keys.txt of $commit names none" >&2
+    exit 1
+fi
 # The commit's own script makes the build container from the commit's own Dockerfile, so that the
 # tools the commit names are the ones that build it, and the check below reads what was fetched.
 "$WORK/src/scripts/build-container" --if-stale
@@ -272,6 +291,7 @@ YA_LINE_TEST_ASSETS="$PWD/$CACHE/runtime" "$WORK/src/scripts/build-runtime-overl
     "$PWD/$WORK/overlay"
 docker run "${args[@]}" --network none -e YA_LINE_BUILD_ID="$commit" \
     -e YA_LINE_COMPATIBILITY_URL="${YA_LINE_COMPATIBILITY_URL:-}" \
+    -e YA_LINE_RELEASES_URL="${YA_LINE_RELEASES_URL:-}" \
     -e YA_LINE_HOST_HOME="$HOME" -e YA_LINE_HOST_CHECKOUT="$PWD" "$IMAGE" scripts/build-appimage \
         --build
 
