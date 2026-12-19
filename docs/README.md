@@ -74,6 +74,8 @@ Decisions ([`adr/`](adr/)), the ones that look odd until you know why:
   self-signed authenticode certificate.
 - [0009](adr/0009-patched-runtime-overlay.md): ya-line patches the pinned Runtime until Wine
   implements what LINE's calls need.
+- [0010](adr/0010-self-update-from-the-release-page.md): ya-line updates itself from the release
+  page, by a signed release file, when the user asks.
 
 Research ([`research/`](research/)):
 
