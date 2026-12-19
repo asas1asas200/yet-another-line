@@ -8,11 +8,11 @@
 # tree with no changes, takes up a part that passed instead of running it again. When the whole
 # check fails in ya-line's test files alone, each file that failed runs once more alone, and the
 # check passes with a warning when each passes then, never silently (docs/checks.md, ticket 57).
-# The summary says of each part whether it passed, passed earlier, failed or was not run, with its
-# time and its log, the test files run again alone with both their logs,
-# and the time of the whole; lists what only real LINE or a person can prove as pending with the
-# ticket that owns it, never as proven; and records what the result applies to: the commit,
-# ya-line's version, the Runtime, and each distribution's desktop image.
+# The summary says of each part whether it passed, passed with a warning, passed earlier, failed,
+# was interrupted or was not run, with its time and its log; names the test files run again alone,
+# with both logs of each; gives the time of the whole; lists what only real LINE or a person can
+# prove as pending with the ticket that owns it, never as proven; and records what the result
+# applies to: the commit, ya-line's version, the Runtime, and each distribution's desktop image.
 #
 #   scripts/release-check              every part that did not pass on this commit yet
 #   scripts/release-check --fresh      every part, whatever passed before
