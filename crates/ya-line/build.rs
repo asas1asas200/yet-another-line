@@ -52,6 +52,21 @@ fn main() {
         "YA_LINE_RELEASES_URL must be empty or an https:// address, not {releases:?}"
     );
     println!("cargo:rustc-env=YA_LINE_RELEASES_URL={releases}");
+
+    // The App profile an Environment uses unless the configuration names another
+    // (`docs/app-profile.md`): LINE's in the AppImage, which `scripts/build-appimage` builds with
+    // `YA_LINE_DEFAULT_PROFILE=line`, and the Stand-in's in every other build, so that development
+    // and the tests run against the Stand-in unless they name LINE.
+    println!("cargo:rerun-if-env-changed=YA_LINE_DEFAULT_PROFILE");
+    let profile = std::env::var("YA_LINE_DEFAULT_PROFILE")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "stand-in".to_owned());
+    assert!(
+        ["stand-in", "line"].contains(&profile.as_str()),
+        "YA_LINE_DEFAULT_PROFILE must name a built-in App profile, stand-in or line, not {profile:?}"
+    );
+    println!("cargo:rustc-env=YA_LINE_DEFAULT_PROFILE={profile}");
 }
 
 /// Whether an address can be embedded: none, or HTTPS without spaces or control characters.

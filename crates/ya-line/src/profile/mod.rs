@@ -22,8 +22,11 @@ pub const BUILT_IN: &[(&str, &str)] = &[
 /// `environment.*.profile` setting takes.
 pub const IDS: &[&str] = &["stand-in", "line"];
 
-/// The profile an Environment uses unless the configuration names another.
-pub const DEFAULT: &str = "stand-in";
+/// The profile an Environment uses unless the configuration names another: LINE's in the AppImage,
+/// which `scripts/build-appimage` builds with `YA_LINE_DEFAULT_PROFILE=line`, and the Stand-in's in
+/// every other build, so that development and the tests run against the Stand-in unless they name
+/// LINE (`build.rs`, `docs/app-profile.md`).
+pub const DEFAULT: &str = env!("YA_LINE_DEFAULT_PROFILE");
 
 /// One App profile.
 #[derive(Debug, Clone, PartialEq, Eq)]

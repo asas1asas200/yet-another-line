@@ -225,8 +225,9 @@ it `fresh`, whatever it had left to do. `ya-line status` reports the stamp's sta
 ## Configuration
 
 `environment.<name>.profile` names the App profile of an Environment. It takes a built-in profile's
-identifier: `stand-in` (the default, `docs/stand-in.md`) or `line`. LINE does not start until its
-maintainer-supplied step is in place (ticket 14, ADR 0008). `ya-line status` reports the profile in
+identifier: `line` or `stand-in` (`docs/stand-in.md`). Unless it names one, the AppImage installs
+LINE's and every other build the Stand-in's (`docs/app-profile.md`). LINE starts once its
+maintainer-supplied step has run (ticket 14, ADR 0008). `ya-line status` reports the profile in
 `application.profile` and the installed application's version in `application.version`.
 
 ## Errors

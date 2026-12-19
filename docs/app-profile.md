@@ -7,7 +7,11 @@ uses. Profiles are built into ya-line from `crates/ya-line/src/profile/<id>.toml
 reads them is `crates/ya-line/src/profile/mod.rs`.
 
 Which profile an Environment uses is configuration: `environment.<name>.profile`, for v1's one
-Environment `environment.default.profile`.
+Environment `environment.default.profile`. Unless the configuration names one, the AppImage uses
+LINE's, as `scripts/build-appimage` builds it with `YA_LINE_DEFAULT_PROFILE=line`, which the build
+checks (`docs/appimage.md`); every other build, a development build and the tests', uses the
+Stand-in's, so that development and the tests run against the Stand-in unless they name LINE
+(`crates/ya-line/build.rs`).
 
 Window rules and tray rules use Structural signals only (ADR 0006): a profile never describes an
 application's windows by their titles or their pixels. The tray icon's pixels are the one

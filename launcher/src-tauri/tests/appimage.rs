@@ -228,6 +228,19 @@ impl Fixture {
     fn new() -> Self {
         let bench = Bench::start(&Options::new(Kind::X11)).expect("a Bench");
         let root = serve_stand_in(&bench, &ya_line_binary());
+        // The AppImage installs LINE unless the configuration names another App profile
+        // (`docs/app-profile.md`): these tests choose the Stand-in, which the Bench serves.
+        let chosen = bench
+            .command(ya_line_binary())
+            .args(["config", "set", "environment.default.profile", "stand-in"])
+            .env("YA_LINE_ROOT", &root)
+            .stdin(Stdio::null())
+            .output()
+            .expect("ya-line config set runs");
+        assert!(
+            chosen.status.success(),
+            "the Stand-in's App profile is chosen"
+        );
         let image = bench.dir().join("ya-line-x86_64.AppImage");
         fs::copy(appimage(), &image).expect("the AppImage is copied");
         fs::set_permissions(&image, fs::Permissions::from_mode(0o755)).expect("executable");

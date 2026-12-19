@@ -91,14 +91,11 @@ impl Asked {
         self.profile.as_deref().unwrap_or(STAND_IN)
     }
 
-    /// The App profile the run chooses in the configuration, as a user would; empty for none. When
-    /// none is named, the Stand-in's is chosen if ya-line's default is another.
+    /// The App profile the run chooses in the configuration, as a user would: the one named, else
+    /// the Stand-in's, which the AppImage does not install by itself, as its default is LINE's
+    /// (`docs/app-profile.md`).
     fn profile_to_choose(&self) -> String {
-        match &self.profile {
-            Some(named) => named.clone(),
-            None if profile::DEFAULT == STAND_IN => String::new(),
-            None => STAND_IN.to_owned(),
-        }
+        self.profile().to_owned()
     }
 }
 
@@ -827,7 +824,7 @@ mod tests {
         assert_eq!(asked.appimage, PathBuf::from("ya-line.AppImage"));
         assert_eq!(asked.kind, "x11");
         assert_eq!(asked.profile, None);
-        assert_eq!(asked.profile(), profile::DEFAULT);
+        assert_eq!(asked.profile(), STAND_IN);
         assert!(!asked.network);
         assert!(asked.runtime_route);
         assert!(
@@ -917,8 +914,12 @@ mod tests {
         assert!(!open.iter().any(|a| a.contains("/test/installer")));
         assert!(!open.iter().any(|a| a.contains("/test/runtime-archive")));
         assert!(!open.iter().any(|a| a.contains(FONTS_WWW)));
-        // The last arguments are run-inside's: paths, profile, network, keep, runtime route, wipe.
-        assert_eq!(open[open.len() - 5..], ["", "yes", "no", "yes", "yes"]);
+        // The last arguments are run-inside's: paths, profile, network, keep, runtime route, wipe;
+        // the profile is the Stand-in's when none is named, as the AppImage's default is LINE's.
+        assert_eq!(
+            open[open.len() - 5..],
+            ["stand-in", "yes", "no", "yes", "yes"]
+        );
         let named = parse(&args("arch a --profile stand-in")).unwrap();
         let named = run_args(&named, &parts(true), evidence, false);
         assert_eq!(
@@ -949,13 +950,8 @@ mod tests {
     fn a_run_uses_the_stand_in_unless_another_profile_is_named() {
         let plain = parse(&args("arch a")).unwrap();
         assert_eq!(plain.profile(), STAND_IN);
-        // Chosen in the configuration only when ya-line's default is another.
-        let chosen = plain.profile_to_choose();
-        if profile::DEFAULT == STAND_IN {
-            assert_eq!(chosen, "");
-        } else {
-            assert_eq!(chosen, STAND_IN);
-        }
+        // Chosen in the configuration whatever ya-line's default is: the AppImage's is LINE's.
+        assert_eq!(plain.profile_to_choose(), STAND_IN);
         let named = parse(&args("arch a --profile other")).unwrap();
         assert_eq!(named.profile_to_choose(), "other");
     }

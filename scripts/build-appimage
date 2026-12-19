@@ -18,21 +18,23 @@
 #
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
-# allowed ones, none of LINE's), the build container's own downloads included, before it fetches
-# the crates and npm packages the lock files name, the recommended Runtime's archive and the Wine
-# source of each overlay ya-line puts on a Runtime it patches (ADR 0009). Between the two, the
-# commit's own scripts/build-runtime-overlay builds each overlay again from that source in its own
-# container, and fails unless it is the one the manifest pins. The second has no network at all: it
-# builds the frontend, ya-line (static, with musl) and the Launcher window, gathers the window's
-# libraries with linuxdeploy, puts the overlays in, checked against the manifest, makes the full
-# variant's AppDir the same with the recommended Runtime's archive (checked against the manifest's
-# checksum in both containers), lists every component each image carries with its version and
-# licence and puts their licence texts in it (packaging/appimage/components.mjs), checks what each
-# image carries (no glibc newer than 2.35, nothing of the Host's graphics stack, no path of the
-# machine that built it, no link out of it, all of it for every user), makes each image with
-# appimagetool, checks that it reports the version of the commit it was built from and its list, and
-# prints the size of each. Downloads are kept in target/appimage-cache between builds; nothing that
-# was built is. The container steps are this script with --fetch and --build.
+# allowed ones, none of LINE's), the build container's own downloads included, before it fetches the
+# crates and npm packages the lock files name, the recommended Runtime's archive and the Wine source
+# of each overlay ya-line puts on a Runtime it patches (ADR 0009). Between the two, the commit's own
+# scripts/build-runtime-overlay builds each overlay again from that source in its own container, and
+# fails unless it is the one the manifest pins. The second has no network at all: it builds the
+# frontend, ya-line (static, with musl) and the Launcher window, gathers the window's libraries with
+# linuxdeploy, puts the overlays in, checked against the manifest, makes the full variant's AppDir
+# the same with the recommended Runtime's archive (checked against the manifest's checksum in both
+# containers), lists every component each image carries with its version and licence and puts their
+# licence texts in it (packaging/appimage/components.mjs), checks what each image carries (no glibc
+# newer than 2.35, nothing of the Host's graphics stack, no path of the machine that built it, no
+# link out of it, all of it for every user), makes each image with appimagetool, checks that it
+# reports the version of the commit it was built from, the addresses it was given, LINE's App
+# profile as the one it installs unless the user chooses another (YA_LINE_DEFAULT_PROFILE,
+# docs/app-profile.md), and its list, and prints the size of each. Downloads are kept in
+# target/appimage-cache between builds; nothing that was built is. The container steps are this
+# script with --fetch and --build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -93,6 +95,9 @@ case "${1:-}" in
     # and the release page it looks on for a newer release, or none (docs/update.md).
     export YA_LINE_COMPATIBILITY_URL="${YA_LINE_COMPATIBILITY_URL:-}"
     export YA_LINE_RELEASES_URL="${YA_LINE_RELEASES_URL:-}"
+    # The App profile an Environment uses unless the user chooses another: LINE's, in the AppImage
+    # alone; every other build uses the Stand-in's (docs/app-profile.md).
+    export YA_LINE_DEFAULT_PROFILE=line
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
     name="ya-line-$version-x86_64.AppImage"
 
@@ -227,6 +232,14 @@ case "${1:-}" in
             exit 1
         fi
         echo "It looks for releases on ${looks:-no release page: it never looks}"
+        installs=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" config get \
+            environment.default.profile | grep -o ' default=[^ ]*' | sed 's/^ default=//')
+        if [ "$installs" != line ]; then
+            echo "${image##*/} installs the App profile \"$installs\" unless told otherwise," \
+                "not LINE's" >&2
+            exit 1
+        fi
+        echo "It installs LINE's App profile unless the user chooses another"
         about=$(APPIMAGE_EXTRACT_AND_RUN=1 YA_LINE_ROOT="$ROOT/probe" "$image" about)
         for group in "$@"; do
             if ! grep -q "^@@component group=$group " <<<"$about"; then

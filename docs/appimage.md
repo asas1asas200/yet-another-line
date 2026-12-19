@@ -72,6 +72,13 @@ Both containers work in `/ya-line-build`, a directory no other build uses, so th
 checked for any path of its build (below). Downloads are kept in `target/appimage-cache/` between
 builds; nothing that was built is.
 
+The image installs LINE's App profile unless the user chooses another: `scripts/build-appimage`
+builds its `ya-line` with `YA_LINE_DEFAULT_PROFILE=line`, and the build fails unless the image
+reports LINE's as the default of `environment.default.profile` (`ya-line config get`). Every other
+build of ya-line, a development build and the tests', installs the Stand-in's unless told otherwise,
+so that they run against the Stand-in (`docs/app-profile.md`); the tests of the image and the
+Fresh-install runs choose the Stand-in's in the configuration, as a user would choose a profile.
+
 The address the image fetches the Compatibility list from is the build's configuration
 (`docs/compatibility.md`): `YA_LINE_COMPATIBILITY_URL`, an `https://` address, in the environment of
 `scripts/build-appimage`, which passes it on to the build of `ya-line` and then checks that the

@@ -77,7 +77,7 @@ the caller's user ID, with an entry in the user database that only root can chan
 | Option | Effect |
 |---|---|
 | `--kind x11\|sway` | The kind of Bench; `x11` by default. |
-| `--profile ID` | The App profile, chosen in the configuration (`environment.default.profile`, `docs/app-profile.md`) before the install, as a user would choose it. Without it the run uses the Stand-in's, whatever ya-line's default is. |
+| `--profile ID` | The App profile, chosen in the configuration (`environment.default.profile`, `docs/app-profile.md`) before the install, as a user would choose it. Without it the run chooses the Stand-in's, which the AppImage does not install by itself, as its default is LINE's. |
 | `--network` | Download from the real addresses. |
 | `--no-runtime-route` | Serve no Runtime archive: its address has no route, as for a run with the full AppImage, which carries it. The run then checks that the recommended Runtime is installed with nothing asked of the server for it, and that the Session runs on, through the data folder's copy of `ya-line`, after the AppImage is deleted; the AppImage is put back for the rest of the run. |
 | `--no-wipe` | End once the first Session stopped: no Wipe, no comparison of the home, the runtime folder and `/tmp` with what they held before, and no second install. What the Wipe proves depends neither on the distribution nor on the variant of the AppImage, so the release check asks it of one run (`docs/checks.md`). |
