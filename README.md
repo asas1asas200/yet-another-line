@@ -37,95 +37,74 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 
 <table>
 <tr>
-<td width="50%" valign="top">
-
-**📦 One AppImage**<br>
-Download one file and run it. The plain AppImage downloads the Runtime as it installs; the full one carries it, for a slow or metered connection.
-
+<td width="25%" align="center" valign="top">
+<h3>📦</h3>
+<strong>One AppImage</strong><br>
+<sub>Download one file and run it; the full one carries the Runtime.</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧭 A guided install**<br>
-In English, Traditional Chinese or Japanese: three questions, then Next alone installs the Runtime, the fonts LINE needs, LINE's official installer from LINE's servers, and LINE.
-
+<td width="25%" align="center" valign="top">
+<h3>🧭</h3>
+<strong>Guided install</strong><br>
+<sub>Three questions, then Next installs LINE from LINE's servers.</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🔔 Desktop notifications**<br>
-In place of LINE's own popups, or beside them. They say only that something arrived, never who sent it or what it says.
-
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>Desktop notifications</strong><br>
+<sub>They say something arrived, never who sent it or what.</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧩 Its icon in your tray**<br>
-In the panel's own tray, or, through ya-line's Tray bridge, in a panel that shows only StatusNotifierItems, such as waybar.
-
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>Your tray</strong><br>
+<sub>In the panel's own tray, or in waybar through the Tray bridge.</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**🗂️ Opened by your own applications**<br>
-A link opens in your browser, a file in the application for its type, "Open folder" in your file manager. LINE's Downloads and Documents are your own folders.
-
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>Your own applications</strong><br>
+<sub>Links, files and Open folder open in your own programs.</sub>
 </td>
-<td width="50%" valign="top">
-
-**📞 Calls**<br>
-On the Runtime ya-line recommends, which carries the fix calls need.
-
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>Chinese, Japanese, Korean input</strong><br>
+<sub>fcitx5, or ibus through XIM, with nothing to set.</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🎬 Video messages**<br>
-Play them, and send a video from your computer as one, with GStreamer's libav, ugly and bad plugins.
-
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>Calls</strong><br>
+<sub>On the Runtime ya-line recommends, which carries the fix they need.</sub>
 </td>
-<td width="50%" valign="top">
-
-**😀 Emoji in colour**<br>
-On the recommended Runtime, with Twemoji Mozilla, downloaded from the Display settings.
-
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>Video messages</strong><br>
+<sub>Played and sent, with GStreamer's libav, ugly and bad plugins.</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**⌨️ Chinese, Japanese and Korean input**<br>
-With fcitx5, or ibus with its XIM server, without setting anything. A font for Chinese, Japanese, Korean or Thai is downloaded when your computer has none.
-
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>Emoji in colour</strong><br>
+<sub>On the recommended Runtime, with Twemoji Mozilla.</sub>
 </td>
-<td width="50%" valign="top">
-
-**🛡️ A Runtime it manages**<br>
-LINE runs on ya-line's own build of Wine, so a distribution's Wine update cannot break it overnight. A newer one comes only when you agree, and going back needs no download.
-
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>Resize from the edges</strong><br>
+<sub>Each side a setting; the top stays for moving the window.</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🩺 Doctor and the Diagnostic report**<br>
-Doctor checks your computer before anything is installed and gives the command that installs what is missing. The Diagnostic report leaves out your home folder, user name and computer name, and ya-line sends it nowhere.
-
+<td width="25%" align="center" valign="top">
+<h3>🔄</h3>
+<strong>Updates itself</strong><br>
+<sub>When you ask, keeping the version before beside it.</sub>
 </td>
-<td width="50%" valign="top">
-
-**🔒 LINE as it is**<br>
-ya-line ships no file of LINE's and changes none: LINE comes from LINE's servers, and ya-line works from outside its processes.
-
+<td width="25%" align="center" valign="top">
+<h3>🛡️</h3>
+<strong>Its own Wine</strong><br>
+<sub>A distribution's Wine update cannot break it; going back needs no download.</sub>
 </td>
 </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="The settings, General: the Tray bridge, the Compositor rules, the shadow frames and the sides of a window that resize it from its edge">
-  <img src="docs/images/settings-display.png" width="48%" alt="The settings, Display: the scale, and the font that shows each language, emoji in one colour and emoji in colour">
-</p>
+<p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway, and more in <a href="#desktops">Desktops</a></sub></p>
 
 ## How it works
 

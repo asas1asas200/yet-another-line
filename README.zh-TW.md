@@ -30,97 +30,74 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 
 <table>
 <tr>
-<td width="50%" valign="top">
-
-**📦 單一 AppImage**<br>
-下載一個檔案就能執行。一般版在安裝時下載執行環境；完整版內含執行環境，適合網路較慢或按流量計費的連線。
-
+<td width="25%" align="center" valign="top">
+<h3>📦</h3>
+<strong>單一 AppImage</strong><br>
+<sub>下載一個檔案就能執行；完整版內含執行環境。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧭 安裝導覽**<br>
-以英文、繁體中文或日文顯示，只問三件事，接著一路按「下一步」，就會裝好執行環境、LINE 需要的字型、從 LINE 伺服器下載的官方安裝程式，以及 LINE 本身。
-
+<td width="25%" align="center" valign="top">
+<h3>🧭</h3>
+<strong>安裝導覽</strong><br>
+<sub>只問三件事，接著按「下一步」，就從 LINE 的伺服器裝好 LINE。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🔔 桌面通知**<br>
-可以取代 LINE 自己的彈出視窗，或兩者並用。桌面通知只說有新內容送達，不會顯示是誰傳來的或內容是什麼。
-
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>桌面通知</strong><br>
+<sub>只說有新內容送達，不顯示是誰傳的或內容是什麼。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧩 圖示在系統匣裡**<br>
-放在面板本身的系統匣；面板只支援 StatusNotifierItem 時（例如 waybar），則透過 ya-line 的系統匣橋接顯示。
-
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>系統匣</strong><br>
+<sub>放在面板本身的系統匣，或透過系統匣橋接放進 waybar。</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**🗂️ 交給您自己的應用程式開啟**<br>
-網頁連結在瀏覽器開啟，檔案以該類型的應用程式開啟，「開啟資料夾」則在檔案管理員開啟。LINE 的「下載」「文件」就是您自己的資料夾。
-
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>交給您的應用程式</strong><br>
+<sub>連結、檔案和「開啟資料夾」都由您自己的程式開啟。</sub>
 </td>
-<td width="50%" valign="top">
-
-**📞 通話**<br>
-在 ya-line 建議的執行環境上可以通話，它帶有通話所需的修正。
-
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>中文、日文、韓文輸入</strong><br>
+<sub>fcitx5，或透過 XIM 的 ibus，不必另外設定。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🎬 影片訊息**<br>
-可以播放影片訊息，也能把電腦上的影片當成影片訊息傳送，需要 GStreamer 的 libav、ugly 與 bad 外掛。
-
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>通話</strong><br>
+<sub>使用 ya-line 建議的執行環境，內含通話需要的修正。</sub>
 </td>
-<td width="50%" valign="top">
-
-**😀 彩色表情符號**<br>
-在建議的執行環境上，從「顯示」設定下載 Twemoji Mozilla 後即可顯示。
-
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>影片訊息</strong><br>
+<sub>可以播放和傳送，需要 GStreamer 的 libav、ugly 和 bad 外掛。</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**⌨️ 中文、日文、韓文輸入**<br>
-使用 fcitx5，或啟用 XIM 伺服器的 ibus，不必另外設定。電腦缺少中文、日文、韓文或泰文字型時會自動下載。
-
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>彩色表情符號</strong><br>
+<sub>在建議的執行環境上，使用 Twemoji Mozilla。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🛡️ 自行管理的執行環境**<br>
-LINE 在 ya-line 自己的 Wine 組建上執行，發行版的 Wine 更新不會一夜之間讓它無法使用。只有您同意時才會換成較新的版本，退回也不必重新下載。
-
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>從邊緣改變大小</strong><br>
+<sub>每個邊都能單獨設定；上方保留給移動視窗。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🩺 Doctor 與診斷報告**<br>
-Doctor 會在安裝任何東西之前檢查您的電腦，並提供安裝缺少項目的指令。診斷報告不含您的家目錄路徑、使用者名稱與電腦名稱，而且 ya-line 不會把它傳送到任何地方。
-
+<td width="25%" align="center" valign="top">
+<h3>🔄</h3>
+<strong>自我更新</strong><br>
+<sub>您同意時才更新，前一版保留在旁邊。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🔒 原封不動的 LINE**<br>
-ya-line 不隨附也不修改 LINE 的任何檔案：LINE 從 LINE 的伺服器下載，ya-line 只在它的程序之外運作。
-
+<td width="25%" align="center" valign="top">
+<h3>🛡️</h3>
+<strong>自己的 Wine</strong><br>
+<sub>發行版的 Wine 更新不會弄壞它；退回也不必下載。</sub>
 </td>
 </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="設定的「一般」分頁（英文介面）：系統匣橋接、合成器規則、陰影框，以及可以從邊緣改變視窗大小的各邊">
-  <img src="docs/images/settings-display.png" width="48%" alt="設定的「顯示」分頁（英文介面）：縮放比例，以及顯示各語言、單色表情符號與彩色表情符號的字型">
-  <br>
-  <sub>設定視窗，以英文介面為例。</sub>
-</p>
+<p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway，更多請見<a href="#桌面環境">桌面環境</a></sub></p>
 
 ## 運作方式
 

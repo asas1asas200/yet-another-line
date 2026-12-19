@@ -30,97 +30,74 @@ ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デス�
 
 <table>
 <tr>
-<td width="50%" valign="top">
-
-**📦 AppImage 1 つで完結**<br>
-ファイルを 1 つダウンロードして実行するだけです。通常版はインストール時にランタイムをダウンロードし、フル版はランタイムを内蔵しているので、回線が遅いときや従量制の回線に向いています。
-
+<td width="25%" align="center" valign="top">
+<h3>📦</h3>
+<strong>AppImage 1 つで完結</strong><br>
+<sub>ファイルを 1 つダウンロードして実行するだけ。完全版はランタイムを内蔵。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧭 インストールガイド**<br>
-英語、繁体字中国語、日本語で表示され、尋ねるのは 3 つだけです。あとは「次へ」を押していくだけで、ランタイム、LINE に必要なフォント、LINE のサーバーからの公式インストーラー、そして LINE 本体がインストールされます。
-
+<td width="25%" align="center" valign="top">
+<h3>🧭</h3>
+<strong>インストールガイド</strong><br>
+<sub>質問は 3 つ。あとは「次へ」で LINE のサーバーから LINE をインストール。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🔔 デスクトップ通知**<br>
-LINE 自身のポップアップの代わりに、または両方を使うように選べます。何かが届いたことだけを伝え、送信者や内容は表示しません。
-
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>デスクトップ通知</strong><br>
+<sub>何かが届いたことだけを伝え、送り主や内容は出しません。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🧩 アイコンはトレイに**<br>
-パネル自身のトレイに表示されます。StatusNotifierItem しか表示しないパネル（waybar など）には、ya-line のトレイ ブリッジが表示します。
-
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>トレイ</strong><br>
+<sub>パネルのトレイに、または トレイ ブリッジで waybar に。</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**🗂️ お使いのアプリケーションで開く**<br>
-リンクはブラウザーで、ファイルはその種類のアプリケーションで、「フォルダーを開く」はファイル マネージャーで開きます。LINE の「ダウンロード」「ドキュメント」はあなた自身のフォルダーです。
-
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>お使いのアプリで開く</strong><br>
+<sub>リンク、ファイル、「フォルダーを開く」をお使いのアプリで。</sub>
 </td>
-<td width="50%" valign="top">
-
-**📞 通話**<br>
-ya-line が推奨するランタイムで通話できます。このランタイムには通話に必要な修正が入っています。
-
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>日本語・中国語・韓国語の入力</strong><br>
+<sub>fcitx5、または XIM 経由の ibus。設定は不要。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🎬 動画メッセージ**<br>
-動画メッセージを再生でき、コンピューターの動画を動画メッセージとして送れます。GStreamer の libav、ugly、bad プラグインが必要です。
-
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>通話</strong><br>
+<sub>推奨ランタイムに、通話に必要な修正が入っています。</sub>
 </td>
-<td width="50%" valign="top">
-
-**😀 カラー絵文字**<br>
-推奨ランタイムで、「表示」の設定から Twemoji Mozilla をダウンロードすると表示されます。
-
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>動画メッセージ</strong><br>
+<sub>再生も送信も。GStreamer の libav・ugly・bad プラグインを使います。</sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**⌨️ 日本語・中国語・韓国語の入力**<br>
-fcitx5、または XIM サーバーを有効にした ibus で、設定なしで入力できます。日本語、中国語、韓国語、タイ語のフォントがないときはダウンロードされます。
-
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>カラー絵文字</strong><br>
+<sub>推奨ランタイムで Twemoji Mozilla を使います。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🛡️ ya-line が管理するランタイム**<br>
-LINE は ya-line 独自の Wine のビルドで動くので、ディストリビューションの Wine の更新で突然動かなくなることはありません。新しい版に移るのは同意したときだけで、元に戻すときもダウンロードは不要です。
-
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>端からサイズ変更</strong><br>
+<sub>辺ごとに設定でき、上端はウィンドウの移動用に残します。</sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-**🩺 Doctor と診断レポート**<br>
-Doctor は、何かをインストールする前にコンピューターを確認し、足りないものをインストールするコマンドを示します。診断レポートにはホームフォルダーのパス、ユーザー名、コンピューター名が含まれず、ya-line がどこかへ送ることもありません。
-
+<td width="25%" align="center" valign="top">
+<h3>🔄</h3>
+<strong>自分で更新</strong><br>
+<sub>同意したときだけ。前の版は隣に残ります。</sub>
 </td>
-<td width="50%" valign="top">
-
-**🔒 LINE はそのまま**<br>
-ya-line は LINE のファイルを同梱も変更もしません。LINE は LINE のサーバーから入手し、ya-line はそのプロセスの外側で動きます。
-
+<td width="25%" align="center" valign="top">
+<h3>🛡️</h3>
+<strong>専用の Wine</strong><br>
+<sub>ディストリビューションの Wine 更新で壊れず、戻すときもダウンロード不要。</sub>
 </td>
 </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/settings-general.png" width="48%" alt="設定の「一般」タブ（英語表示）：トレイ ブリッジ、コンポジター ルール、影の枠、端からウィンドウのサイズを変えられる辺">
-  <img src="docs/images/settings-display.png" width="48%" alt="設定の「表示」タブ（英語表示）：表示倍率と、各言語、単色の絵文字、カラー絵文字を表示するフォント">
-  <br>
-  <sub>設定画面（英語表示の例）。</sub>
-</p>
+<p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway など。詳しくは<a href="#デスクトップ">デスクトップ</a></sub></p>
 
 ## しくみ
 
