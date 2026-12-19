@@ -2,3 +2,9 @@
 target/
 /dist/
 node_modules/
+
+# Notes of working sessions stay out of the repository (CLAUDE.md): the issues and the spec are
+# what readers follow.
+/.scratch/*/journal.md
+/.scratch/*/morning-report.md
+/.scratch/*/runbook.md
