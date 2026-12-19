@@ -470,6 +470,12 @@ Video messages may not play in the application: the Host's GStreamer, which Wine
 
 **What to do:** Install GStreamer's libav plugin (gstreamer1.0-libav on Debian and Ubuntu, gst-libav on Arch Linux; on Fedora and openSUSE it comes from RPM Fusion or Packman), then start the application again.
 
+### `host/media-encoders`
+
+A video you send may go as a file rather than as a video message: the Host's GStreamer, which Wine re-encodes the video with first, lacks an H.264 encoder, an AAC encoder, H.264's parser or the MP4 muxer.
+
+**What to do:** Install GStreamer's ugly and bad plugins and its libav plugin (gstreamer1.0-plugins-ugly, gstreamer1.0-plugins-bad and gstreamer1.0-libav on Debian and Ubuntu, gst-plugins-ugly, gst-plugins-bad and gst-libav on Arch Linux; on Fedora and openSUSE some come from RPM Fusion or Packman), then start the application again.
+
 ### `host/shared-folders`
 
 A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.

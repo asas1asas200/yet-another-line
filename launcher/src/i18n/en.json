@@ -408,6 +408,10 @@
         "message": "Video messages may not play in the application: the Host's GStreamer, which Wine plays media with, has no decoder for H.264 video or AAC sound.",
         "remedy": "Install GStreamer's libav plugin (gstreamer1.0-libav on Debian and Ubuntu, gst-libav on Arch Linux; on Fedora and openSUSE it comes from RPM Fusion or Packman), then start the application again."
       },
+      "host/media-encoders": {
+        "message": "A video you send may go as a file rather than as a video message: the Host's GStreamer, which Wine re-encodes the video with first, lacks an H.264 encoder, an AAC encoder, H.264's parser or the MP4 muxer.",
+        "remedy": "Install GStreamer's ugly and bad plugins and its libav plugin (gstreamer1.0-plugins-ugly, gstreamer1.0-plugins-bad and gstreamer1.0-libav on Debian and Ubuntu, gst-plugins-ugly, gst-plugins-bad and gst-libav on Arch Linux; on Fedora and openSUSE some come from RPM Fusion or Packman), then start the application again."
+      },
       "host/shared-folders": {
         "message": "A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on this computer, it is the computer's root folder or inside the application's own folders, or the application has a drive of its own by its letter.",
         "remedy": "Create the folder again or name your user directories in your desktop's settings; or, in the Files settings, share another folder, add the same one again so it gets another letter, or stop sharing it. The application sees the change from its next start."
@@ -907,6 +911,9 @@
     },
     "host/media-decoders": {
       "name": "Playing videos"
+    },
+    "host/media-encoders": {
+      "name": "Sending videos"
     },
     "host/shared-folders": {
       "name": "Shared folders"
