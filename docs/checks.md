@@ -24,7 +24,9 @@ Wine: 60 to 350 seconds each, where a test that does not takes under 4. Such a t
 for what no cheaper test proves; a property a unit test proves is not proven again through Wine for
 every step, option, kind of Bench or distribution (journal D253). Before ticket 53 (c402368) the
 test files took 10,812 test-seconds over 194 tests; after it 8,254 over 182, derived from the run of
-the files it changed.
+the files it changed. Ticket 55 moved eleven tests of what ya-line does around Wine onto a double of
+Wine (below): on 2026-12-19 they took 577 test-seconds on Wine and 54 on the double, from their own
+runs, four tests at a time.
 
 ## The quick check
 
@@ -56,10 +58,11 @@ script keeps two lists, the quick files (`QUICK_TESTS`) and the files that start
 | about, appimage, cli, launcher_words, notice, paths, records_vectors, runtime | nothing |
 | static_binary, doctor_containers | nothing here: their tests are ignored, and run in the whole check's static and container parts |
 | compatibility | the version read at each Session's start and end (a Session); the Supervisor's daily fetch, which waits 40 seconds for an idle Supervisor to end |
-| desktop | the entry that runs the AppImage, the start on login, the Wipe of the desktop's folders: the three that install |
-| doctor | the environment checks through a first Provisioning, the blockers under the provisioning lock: both install |
+| desktop | the entry that runs the AppImage and the start on login, which start the Stand-in; the Wipe of the desktop's folders runs, on the double of Wine |
+| doctor | the environment checks through a first Provisioning, which installs on Wine; the blockers under the provisioning lock run, on the double of Wine |
 | line_signing | every library the step signs, verified (61 seconds) |
-| provision | all but the registry changes that fail or do not hold (on a fake `wine`), the profile as configuration, and an Environment that cannot be written |
+| provision | the tests of what only Wine shows (below): an empty root made ready and a second run, the override the profile no longer names, the menu builder, and the kills while Wine makes the Prefix, while it names the fonts and while the installer runs |
+| reset | the four on Wine: one Repair, one Reinstall, one Wipe with the install after it, and each level refusing while the application runs; a Wipe cut short runs, on the double of Wine |
 
 Every other test file starts real Wine and runs only with `--test`, `--changed` or `--whole`. Three
 guards keep the lists from rotting unseen: every test program Cargo would build is in one of the two
@@ -68,8 +71,10 @@ that is no test of its file fails the quick check (the program's `--list`); and 
 by naming, as a warning, any quick file that took over 60 seconds.
 
 The quick files run half the cores' worth at a time (eight here) with four tests each: eight at once
-measured no shorter, as the longest single test, Doctor's display or bus that never answers (16
-seconds), sets the part's length.
+measured no shorter, as the longest single test sets the part's length: Doctor's display or bus that
+never answers (16 seconds) until ticket 55, and since then `provision.rs`'s test of each failure's
+code on the double of Wine (23 seconds), 20 of them ya-line's own wait for a program an interrupted
+Provisioning left.
 
 Every test file of ya-line's, in any mode, has a time limit: four times its weight in
 `scripts/check` (how long it took in a whole check), and ten minutes at least. A file that outlasts
@@ -84,9 +89,14 @@ in the parts (the browser tests 48, the unit tests and the other crates' tests 4
 files 40 with their build, the Launcher's other parts 13, the rest 8). The browser tests and the
 unit tests are most of it: the first are Playwright's, the second ya-line's unit tests and the
 Launcher's window and settings tests in Benches; neither has a cheap remedy found yet (for later:
-Playwright's number of workers, and the unit tests that wait). A watcher of the check container's
-processes saw no Wine executable and no Windows program in a quick check, only the shell script
-`provision.rs` uses as a fake `wine`.
+Playwright's number of workers, and the unit tests that wait). On 2026-12-19, once ticket 55 had
+moved tests onto the double of Wine, a quick check after edits in `crates/ya-line/src` took 219
+seconds on a machine busy with other work, not to be weighed against the quiet machine's: the quick
+test files 31 of them with their build, `provision.rs` the longest file at 26 seconds (its three
+quick tests took 1 before), `reset.rs` 3, `doctor.rs` 16, `desktop.rs` 2. A watcher of the check
+container's processes saw no Wine executable and no Windows program in a quick check, only the
+shell script `provision.rs` uses as a fake `wine`; since ticket 55, ya-line's double of Wine runs
+there too, a program named `wine` that runs no Windows code (below).
 
 ## The selection
 
@@ -159,6 +169,60 @@ Runtime, those that read what a first install leaves (the installer's and the fo
   Stand-in from nothing, as before, to tell a fault of the copy from one of the test:
   `YA_LINE_TEST_FRESH=1 scripts/check-in-container cargo test -p ya-line --test tray`.
   `scripts/check`, `scripts/check-in-container` and `scripts/check-desktop-suites` pass it on.
+
+## The double of Wine
+
+Much of what ya-line does around Wine depends on nothing Wine does: its records and codes, its
+stamp, its downloads, what it removes and keeps, what it does after a kill. A test of that
+provisions on ya-line's double of Wine (`crates/ya-line/tests/assets/wine-double.rs`, ticket 55): a
+program of the standard library alone, which the tests build with `rustc` into `wine-double` in
+Cargo's target directory, once for its source, the Stand-in's version and the compiler
+(`tests/common/wine_double.rs`), and choose as a user chooses a Wine at a path, `ya-line runtime use
+PATH`: ya-line has no test mode. It is named `wine`, as ya-line counts among a Prefix's processes
+only those whose executable's name starts so (`procs::of_prefix`). It answers `--version`; its
+`wineboot` makes a bare Prefix as the pinned Runtime makes one, in what ya-line reads of it; its
+`reg add`, `reg query` and `reg import` write and read the registry's files in the wine server's
+format, at once; it runs the Stand-in's installer, told by its bytes, doing what that installer
+does, and Notepad, which waits until it is stopped, each as a process whose command line begins
+with the program's Windows path, as Wine's do; any other Windows program it cannot run, and ends
+with 1. It writes each value it sets or removes to the file `YA_LINE_WINE_DOUBLE_LOG` names. A
+Provisioning on it takes a second or two where one on Wine took about a minute.
+
+`tests/wine_double.rs` holds it to the pinned Runtime on real Wine: in one Bench, two ya-line roots
+provision the Stand-in from nothing, one on the double and one on the pinned Runtime, both chosen
+by path so that ya-line decides alike for both. Both must leave the same answer from every step's
+check, as the first Provisioning reports them, as a second finds them and as Doctor does; the same
+values, as ya-line reads them, of everything the double's log names as set or removed; and the
+application as the App profile's checks see it; and a Windows program that fails ends with a status
+that is not 0 on both. Without that test, a test on the double proves nothing about ya-line on
+Wine. What only Wine shows stays on Wine at least once: the Prefix `wineboot` makes, registry
+changes that hold once the wine server ended, a kill while Wine makes the Prefix or changes its
+registry, the installer's own process, the menu builder, the install from end to end, one Repair,
+one Reinstall and one Wipe with the install after it.
+
+On the double, each saying in its comment why the double suffices and where what it no longer
+shows on Wine is still proven: in `provision.rs`, a directory in the Prefix's place, the kills while
+the installer downloads and after it finished, the download cut short, the Prefix an interrupted
+run was making, the stamp, and each failure's code; in `reset.rs`, a Wipe cut short; in `doctor.rs`,
+the blockers once the provisioning lock is held; in `desktop.rs`, the Wipe of the desktop's folders.
+They joined the quick check. Measured on 2026-12-19, with other work on the machine, four tests at
+a time: the seven of `provision.rs` took 381 test-seconds on Wine and 40 on the double, 138 seconds
+by the clock and 26 with the quick ones; `reset.rs`'s 123 and 3; `doctor.rs`'s 66 and 9;
+`desktop.rs`'s 6 and 2, from a copy of the prepared Environment on Wine. One of them,
+`each_failure_names_its_step_and_carries_a_code`, waits 20 seconds for a program an interrupted
+Provisioning left, ya-line's own limit (`IDLE_TIMEOUT`), and is the longest of the quick files'
+tests now. `scripts/check --test provision reset`, run alike before and after: the two files took
+267 and 262 seconds before and 136 and 141 after, the run 344 seconds in all before and 189 after.
+
+## What the Popup watch saw
+
+The Popup watch's decisions about Popups, menus and Shadow windows are tested without a display
+(ticket 58): the unit tests of `crates/ya-line/src/popups/decide.rs` replay records of what the
+watch saw and hold what it decides, in milliseconds, in the quick check. A Bench run writes such
+records while `YA_LINE_TEST_WATCH_RECORDS` names a folder: each Fixture's Supervisors write there
+what their watch saw, a file for each Bench (`YA_LINE_POPUP_WATCH_RECORDS`, `docs/session.md`), as
+in `YA_LINE_TEST_WATCH_RECORDS=DIR scripts/check --test notifications`. Whether Wine and a desktop
+still show what the records hold, only the Bench tests show; they stay.
 
 ## The release check
 

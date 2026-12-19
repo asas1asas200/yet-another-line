@@ -6,7 +6,8 @@
 //!
 //! A program of the test's own stands in for the AppImage file: it runs the ya-line under test as
 //! the AppImage runs its own. Entries are launched by GLib (`gio launch`), as a desktop launches
-//! them. The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
+//! them. The Stand-in comes installed, from the prepared Environment (`docs/checks.md`); for the
+//! Wipe, which starts no Session, it is installed on ya-line's double of Wine (ticket 55).
 
 mod common;
 
@@ -586,7 +587,6 @@ fn wipe_leaves_the_desktops_folders_as_they_were_before_the_installation() {
     assert_eq!(before.1, None);
 
     let data = home.join(".local/share/ya-line");
-    common::stand_in::runtimes_into(&bench, &data.join("runtimes"));
     let ya_line = |args: &[&str]| -> Run {
         let mut command = bench.command(ya_line_binary());
         command
@@ -610,10 +610,12 @@ fn wipe_leaves_the_desktops_folders_as_they_were_before_the_installation() {
     );
     write_program(&image, script.as_bytes());
     note_appimage_in(&data, &image);
-    // The Stand-in from the prepared Environment, which this Provisioning makes ready here.
-    if !common::prepared::fresh_forced() {
-        common::prepared::restore(&common::prepared::store(), &bench, &data);
-    }
+    // The Stand-in installed on ya-line's double of Wine (ticket 55): the entry, the start on login
+    // and the Wipe are ya-line's, and the Prefix only has to hold the application. A Wipe on real
+    // Wine is `reset.rs`'s.
+    let double = common::wine_double::runtime();
+    let chosen = ya_line(&["runtime", "use", double.to_str().expect("UTF-8")]);
+    assert_eq!(chosen.status, 0, "{}", chosen.stdout);
     let provision = ya_line(&["provision"]);
     assert_eq!(provision.status, 0, "{}", provision.stdout);
     assert_eq!(

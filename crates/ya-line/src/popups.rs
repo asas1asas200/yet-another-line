@@ -86,8 +86,18 @@
 //! then, and left in full screen if it is. Dialogs, which both float, a call's windows, which the
 //! profile floats, and Shadow windows, even one Wine has the window manager manage, are left as
 //! they are.
+//!
+//! What the watch decides about the Popups and the Shadow windows, and the notification type it
+//! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
+//! watch looks at a window, as a value of Structural signals, hands the look to the decisions, and
+//! does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file, it writes each look there,
+//! a record a line, so that a run's decisions can be replayed without a display.
+
+pub mod decide;
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -97,8 +107,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConfigureNotifyEvent, ConnectionExt as _, EventMask,
-    MapState, PropMode, Window,
+    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState, PropMode, Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -106,10 +115,17 @@ use x11rb::wrapper::ConnectionExt as _;
 use crate::compositor::Compositor;
 use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
+use crate::records::Record;
 use crate::scale::BASE_DPI;
+use decide::{Act, Decider, Look, Place, Rules, Seen};
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
 pub const SHADOWS_SETTING: &str = "shadows.hide";
+
+/// The variable that names a file the watch writes each of its looks to, a record a line
+/// ([`decide::Look::record`]), for a run's decisions to be replayed ([`decide::replay`]): Structural
+/// signals only (ADR 0006).
+pub const RECORDS_VAR: &str = "YA_LINE_POPUP_WATCH_RECORDS";
 
 /// How far from a window of a Popup's shape the pointer may be as the window maps, in pixels at
 /// 96 DPI, for the window to be a menu the user opened. A menu opened from a button opens beneath
@@ -119,16 +135,6 @@ pub const SHADOWS_SETTING: &str = "shadows.hide";
 /// beside it within this. A Popup comes on its own, and only one that maps while the pointer rests
 /// this near is taken for a menu: the larger the margin, the likelier that is.
 pub const MENU_MARGIN: u32 = 32;
-
-/// How soon after a menu of the application's unmapped a map of the same window is the same menu,
-/// as when the application hides and shows it again as it moves it while it is open. A later map
-/// is told anew by the pointer, as a window the application shows again for something else is.
-const MENU_KEPT: Duration = Duration::from_secs(2);
-
-/// How soon after the watch hid a window as a Shadow window a growth out of the rule shows it
-/// again: a menu that opens growing grows at once, while a window that grows later may have been
-/// hidden by the application meanwhile, which X does not tell of a window already unmapped.
-const OPENING: Duration = Duration::from_secs(2);
 
 /// How long after a window that maps first shows in the compositor's tree a turn to full screen is
 /// taken for Wine's answer to the compositor's taking the window, which the watch takes back.
@@ -188,6 +194,8 @@ pub struct Options {
     /// tells them, that it shows without a frame, and take back the full screen Wine puts such a
     /// window in as it maps, as sway and i3 let it cover its monitor; `None` for none.
     pub frame: Option<Compositor>,
+    /// The file to write each look of the watch's to ([`RECORDS_VAR`]); `None` for none.
+    pub records: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Options {
@@ -202,6 +210,7 @@ impl std::fmt::Debug for Options {
             .field("hide_minimized", &self.hide_minimized)
             .field("float", &self.float)
             .field("frame", &self.frame)
+            .field("records", &self.records)
             .finish_non_exhaustive()
     }
 }
@@ -261,6 +270,20 @@ impl Watch {
         let full_screen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
         let stopping = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
+        let decider = Decider::new(Rules {
+            profile: options.profile.clone(),
+            no_focus: options.no_focus,
+            hide_shadows: options.hide_shadows,
+            menu_margin: options.menu_margin,
+        });
+        // A file that cannot be written leaves the watch without records, and nothing else.
+        let records = options.records.as_ref().and_then(|path| {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+        });
         let thread = {
             let (stopping, ended) = (Arc::clone(&stopping), Arc::clone(&ended));
             std::thread::spawn(move || {
@@ -279,12 +302,11 @@ impl Watch {
                     net_wm_state,
                     full_screen,
                     options,
-                    hidden: HashSet::new(),
-                    hidden_owned: HashSet::new(),
-                    menus: HashMap::new(),
+                    decider,
+                    records,
+                    began: Instant::now(),
+                    hide_told: false,
                     followed: HashSet::new(),
-                    hidden_shadows: HashMap::new(),
-                    shown_ors: HashMap::new(),
                     managed: HashSet::new(),
                     closing: HashSet::new(),
                     awaiting: HashSet::new(),
@@ -334,39 +356,12 @@ struct Facts {
     types: Vec<u32>,
 }
 
-/// A window's rectangle on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Place {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-}
-
-impl Place {
-    /// Whether `point` lies on the rectangle grown by `margin` pixels on every side.
-    fn near(self, (x, y): (i32, i32), margin: u32) -> bool {
-        let margin = i64::from(margin);
-        let left = i64::from(self.x) - margin;
-        let top = i64::from(self.y) - margin;
-        let right = i64::from(self.x) + i64::from(self.width) + margin;
-        let bottom = i64::from(self.y) + i64::from(self.height) + margin;
-        (left..right).contains(&i64::from(x)) && (top..bottom).contains(&i64::from(y))
-    }
-}
-
 /// [`MENU_MARGIN`] for an application that draws at `dpi`: as many of the display's pixels as it
 /// makes of that many at 96 DPI, since its buttons and menus grow with its DPI.
 pub fn menu_margin(dpi: u32) -> u32 {
     let pixels =
         (u64::from(MENU_MARGIN) * u64::from(dpi) + u64::from(BASE_DPI) / 2) / u64::from(BASE_DPI);
     u32::try_from(pixels).unwrap_or(u32::MAX)
-}
-
-/// Whether a window the watch let show as a menu, which maps again at `now`, is still that menu:
-/// `unmapped` is when it unmapped since, `None` when the watch heard of no unmap.
-fn menu_kept(unmapped: Option<Instant>, now: Instant) -> bool {
-    unmapped.is_none_or(|at| now.saturating_duration_since(at) < MENU_KEPT)
 }
 
 /// What the watch reads of a window to tell whether the window manager shows it though the
@@ -410,21 +405,17 @@ struct Watching {
     /// `_NET_WM_STATE_FULLSCREEN`.
     full_screen: u32,
     options: Options,
-    /// The Popups it hid, while they last.
-    hidden: HashSet<Window>,
-    /// The windows it hid with them, while they last.
-    hidden_owned: HashSet<Window>,
-    /// The application's windows of a Popup's shape it let show as menus the user opened, while
-    /// they last: `None` while one is mapped, and when it unmapped since.
-    menus: HashMap<Window, Option<Instant>>,
+    /// What it decides about the Popups and the Shadow windows, with what it remembers of them.
+    decider: Decider,
+    /// Where it writes each look, when it does.
+    records: Option<fs::File>,
+    /// When it began, which its records count their times from.
+    began: Instant,
+    /// Whether the owner asked for the Popups to be hidden, as the decisions were last told.
+    hide_told: bool,
     /// The override-redirect windows whose properties it follows, to keep them from sway's
     /// focus: those not yet known to be of another program, while they last.
     followed: HashSet<Window>,
-    /// The Shadow windows it hid, while they last.
-    hidden_shadows: HashMap<Window, Hidden>,
-    /// The application's override-redirect windows that show, while it hides Shadow windows, with
-    /// what each shows of itself: one that turns into a Shadow window as it changes size is hidden.
-    shown_ors: HashMap<Window, WindowFacts>,
     /// The windows whose map and state it follows, to hide a main window of the application's
     /// that the application minimized and the window manager shows: those not yet known to be of
     /// another program, while they last.
@@ -524,17 +515,6 @@ impl Frame {
     }
 }
 
-/// A Shadow window the watch hid: what it showed of itself then, and when.
-struct Hidden {
-    facts: WindowFacts,
-    at: Instant,
-}
-
-/// How thick a window is: its smaller side.
-fn thickness(facts: &WindowFacts) -> u32 {
-    facts.width.min(facts.height)
-}
-
 /// Whether `WM_HINTS`, as their 32-bit values, ask for the iconic state (ICCCM: the flags, then
 /// the input hint, then the initial state, which counts when the flags have `StateHint`). Wine
 /// keeps a window's initial state iconic while the window is minimized.
@@ -553,6 +533,8 @@ fn state_normal(state: &[u32]) -> bool {
 
 impl Watching {
     fn run(&mut self, stopping: &AtomicBool) {
+        let began = decide::watch_record(self.decider.rules());
+        self.write_record(&began);
         self.follow_those_there();
         self.hide_shadows_there();
         self.follow_managed_there();
@@ -566,8 +548,12 @@ impl Watching {
                     Err(_) => return,
                 }
             }
-            if !self.options.hide.load(Ordering::SeqCst) {
-                self.show_hidden();
+            // Told as it changes, and while it does not ask and something of the Popups is hidden,
+            // which then shows again.
+            let hide = self.options.hide.load(Ordering::SeqCst);
+            if hide != self.hide_told || (!hide && self.decider.hiding_popups()) {
+                self.hide_told = hide;
+                self.look(Look::Mode { hide });
             }
             self.look_at_frames_due();
             if self.conn.flush().is_err() {
@@ -634,7 +620,7 @@ impl Watching {
                 self.mapped_managed(ev.window);
             }
             Event::MapNotify(ev) if ev.event == self.root => {
-                self.mapped(ev.window, ev.override_redirect);
+                self.look_at_mapped(ev.window, ev.override_redirect);
             }
             // Heard from the window itself, wherever the window manager put it.
             Event::MapNotify(ev)
@@ -644,24 +630,28 @@ impl Watching {
             {
                 self.mapped_managed(ev.window);
             }
-            Event::ConfigureNotify(ev) if ev.event == self.root => {
-                self.configured(ev);
+            Event::ConfigureNotify(ev)
+                if ev.event == self.root && self.decider.follows(ev.window) =>
+            {
+                self.look(Look::Configured {
+                    window: ev.window,
+                    override_redirect: ev.override_redirect,
+                    width: u32::from(ev.width),
+                    height: u32::from(ev.height),
+                });
             }
             Event::UnmapNotify(ev) if ev.event == self.root || ev.event == ev.window => {
-                self.shown_ors.remove(&ev.window);
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
-                if let Some(unmapped) = self.menus.get_mut(&ev.window) {
-                    unmapped.get_or_insert_with(Instant::now);
+                if self.decider.follows(ev.window) {
+                    self.look(Look::Unmapped { window: ev.window });
                 }
             }
             Event::DestroyNotify(ev) => {
-                self.hidden.remove(&ev.window);
-                self.hidden_owned.remove(&ev.window);
-                self.menus.remove(&ev.window);
+                if self.decider.follows(ev.window) {
+                    self.look(Look::Destroyed { window: ev.window });
+                }
                 self.followed.remove(&ev.window);
-                self.hidden_shadows.remove(&ev.window);
-                self.shown_ors.remove(&ev.window);
                 self.managed.remove(&ev.window);
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
@@ -707,62 +697,11 @@ impl Watching {
         }
     }
 
-    /// A window at the top level changed its size or place. A Shadow window it hid that grows
-    /// thicker out of the App profile's rule within [`OPENING`] of being hidden, as a menu the
-    /// application first made thin would, shows again; one that grows later stays hidden, as the
-    /// application may have hidden it meanwhile; one made smaller stays hidden, so that it does
-    /// not show as it grows back. A window of the application's that shows and turns into a
-    /// Shadow window is hidden.
-    fn configured(&mut self, ev: &ConfigureNotifyEvent) {
-        let now = |was: &WindowFacts| WindowFacts {
-            override_redirect: ev.override_redirect,
-            transient: was.transient,
-            width: u32::from(ev.width),
-            height: u32::from(ev.height),
-            image: was.image.clone(),
-        };
-        if let Some(hidden) = self.hidden_shadows.get(&ev.window) {
-            let now = now(&hidden.facts);
-            if thickness(&now) > thickness(&hidden.facts)
-                && hidden.at.elapsed() < OPENING
-                && self.options.profile.classify(&now) != WindowClass::Shadow
-            {
-                self.hidden_shadows.remove(&ev.window);
-                let _ = self.conn.map_window(ev.window);
-                let _ = self.conn.flush();
-                self.shown_ors.insert(ev.window, now);
-            }
-            return;
-        }
-        if let Some(seen) = self.shown_ors.get(&ev.window) {
-            let now = now(seen);
-            if self.options.profile.classify(&now) == WindowClass::Shadow {
-                self.hide_shadow(ev.window, now);
-            } else {
-                self.shown_ors.insert(ev.window, now);
-            }
-        }
-    }
-
-    /// Hides `window`, a Shadow window of the application's that shows, keeping what it showed of
-    /// itself and when.
-    fn hide_shadow(&mut self, window: Window, seen: WindowFacts) {
-        self.unmap(window);
-        self.shown_ors.remove(&window);
-        self.hidden_shadows.insert(
-            window,
-            Hidden {
-                facts: seen,
-                at: Instant::now(),
-            },
-        );
-    }
-
     /// Hides the Shadow windows of the application's that show as the watch begins, as when a
     /// Supervisor started again takes the Session over, and follows its other override-redirect
-    /// windows that show.
+    /// windows that show: each such window is a look of its own ([`Look::There`]).
     fn hide_shadows_there(&mut self) {
-        if !self.options.hide_shadows {
+        if !self.decider.rules().hide_shadows {
             return;
         }
         let Some(tree) = self
@@ -792,21 +731,8 @@ impl Watching {
             let Some(facts) = self.facts(window) else {
                 continue;
             };
-            if !facts.pid.is_some_and(|pid| (self.options.accept)(pid)) {
-                continue;
-            }
-            let seen = WindowFacts {
-                override_redirect: true,
-                transient: facts.owner.is_some(),
-                width: facts.width,
-                height: facts.height,
-                image: facts.pid.and_then(procs::image),
-            };
-            if self.options.profile.classify(&seen) == WindowClass::Shadow {
-                self.hide_shadow(window, seen);
-            } else {
-                self.shown_ors.insert(window, seen);
-            }
+            let seen = self.seen(&facts);
+            self.look(Look::There { window, seen });
         }
     }
 
@@ -1396,129 +1322,84 @@ impl Watching {
         })
     }
 
-    /// A window mapped at the top level: a Popup of the application's is told of, and hidden
-    /// while the watch hides them; a window a hidden Popup owns is hidden with it. A window of a
-    /// Popup's shape that is a menu the user opened is neither.
-    fn mapped(&mut self, window: Window, override_redirect: bool) {
+    /// A window mapped at the top level: a look at it, its facts and where the pointer is read in
+    /// one round trip, which the decisions take.
+    fn look_at_mapped(&mut self, window: Window, override_redirect: bool) {
         let hide = self.options.hide.load(Ordering::SeqCst);
-        if !override_redirect {
-            // A window the window manager manages is no Popup and no Shadow window, and the only
-            // duty there is for one, hiding what a hidden Popup owns, is for while Popups are.
-            self.hidden_shadows.remove(&window);
-            self.shown_ors.remove(&window);
-            if !hide {
-                return;
-            }
-        }
-        if self.hidden.contains(&window) {
-            // Mapped again, as an application that moves its Popup may have Wine do.
-            if hide {
-                self.unmap(window);
-            }
-            return;
-        }
-        let Some(facts) = self.facts(window) else {
-            return;
-        };
-        let seen = WindowFacts {
+        let pointer = self.conn.query_pointer(self.root).ok();
+        let facts = self.facts(window);
+        let pointer = pointer.and_then(|c| c.reply().ok()).and_then(|r| {
+            r.same_screen
+                .then_some((i32::from(r.root_x), i32::from(r.root_y)))
+        });
+        let seen = facts.map(|facts| self.seen(&facts));
+        self.look(Look::Mapped {
+            window,
             override_redirect,
-            transient: facts.owner.is_some(),
-            width: facts.width,
-            height: facts.height,
+            hide,
+            seen,
+            pointer,
+        });
+    }
+
+    /// What a window's facts show of it as Structural signals: whether it is the application's and
+    /// by which program, the window it belongs to, its place, and whether its types hold the
+    /// notification type.
+    fn seen(&self, facts: &Facts) -> Seen {
+        Seen {
+            app: facts.pid.is_some_and(|pid| (self.options.accept)(pid)),
             image: facts.pid.and_then(procs::image),
-        };
-        let class = self.options.profile.classify(&seen);
-        // Whether it is the application's, asked only of an override-redirect window a duty
-        // concerns.
-        let concerned =
-            self.options.no_focus || self.options.hide_shadows || class == WindowClass::Popup;
-        let ours = override_redirect
-            && concerned
-            && facts.pid.is_some_and(|pid| (self.options.accept)(pid));
-        // First of all: a window that maps without the type, too late for this map, has it for
-        // the next.
-        if self.options.no_focus && ours && !facts.types.contains(&self.notification) {
-            self.add_notification_type(window);
-        }
-        // Told again at each map, as Wine maps a Shadow window again when its window shows again.
-        if self.options.hide_shadows && ours && class == WindowClass::Shadow {
-            self.hide_shadow(window, seen);
-            return;
-        }
-        self.hidden_shadows.remove(&window);
-        if hide
-            && facts
-                .owner
-                .is_some_and(|owner| self.hidden.contains(&owner))
-        {
-            self.unmap(window);
-            self.hidden_owned.insert(window);
-            return;
-        }
-        if class == WindowClass::Popup && ours {
-            let place = Place {
+            owner: facts.owner,
+            place: Place {
                 x: facts.x,
                 y: facts.y,
                 width: facts.width,
                 height: facts.height,
-            };
-            if self.is_menu(window, place) {
-                self.menus.insert(window, None);
-            } else {
-                if hide {
-                    self.unmap(window);
-                    self.hidden.insert(window);
-                    self.hide_owned(window);
-                    let _ = self.conn.flush();
-                }
-                (self.options.popped)();
-                if hide {
-                    return;
-                }
+            },
+            notification_type: facts.types.contains(&self.notification),
+        }
+    }
+
+    /// Hands `look` to the decisions, writes it down when the watch writes its looks, and does what
+    /// the decisions say.
+    fn look(&mut self, look: Look) {
+        let now = Instant::now();
+        let record = look.record(now.saturating_duration_since(self.began));
+        self.write_record(&record);
+        for act in self.decider.decide(&look, now) {
+            self.act(act);
+        }
+    }
+
+    fn act(&mut self, act: Act) {
+        match act {
+            Act::Hide(window) => self.unmap(window),
+            Act::Show(window) => {
+                let _ = self.conn.map_window(window);
+                let _ = self.conn.flush();
+            }
+            Act::Announce => (self.options.popped)(),
+            Act::AddNotificationType(window) => self.add_notification_type(window),
+            Act::LookAtOwned(popup) => {
+                let shown = self.owned_shown(popup);
+                self.look(Look::Owned { popup, shown });
             }
         }
-        // Followed while it shows, so that it is hidden should it turn into a Shadow window.
-        if self.options.hide_shadows && ours {
-            self.shown_ors.insert(window, seen);
+    }
+
+    /// Writes `record` where the watch writes its looks; a write that fails ends the records.
+    fn write_record(&mut self, record: &Record) {
+        use std::io::Write as _;
+        if let Some(file) = &mut self.records
+            && writeln!(file, "{}", record.to_line()).is_err()
+        {
+            self.records = None;
         }
-    }
-
-    /// Whether `window`, a window of the application's of a Popup's shape that maps at `place`, is
-    /// a menu the user opened: one that maps with the pointer on it or within the margin of it, as
-    /// a menu opens where the user just clicked, or a menu that maps again within [`MENU_KEPT`] of
-    /// unmapping, as one the application moves while it is open may.
-    fn is_menu(&mut self, window: Window, place: Place) -> bool {
-        let kept = self
-            .menus
-            .remove(&window)
-            .is_some_and(|unmapped| menu_kept(unmapped, Instant::now()));
-        kept || self
-            .pointer()
-            .is_some_and(|pointer| place.near(pointer, self.options.menu_margin))
-    }
-
-    /// Where the pointer is on the screen, when it is on the watch's screen.
-    fn pointer(&self) -> Option<(i32, i32)> {
-        let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
-        reply
-            .same_screen
-            .then_some((i32::from(reply.root_x), i32::from(reply.root_y)))
     }
 
     fn unmap(&self, window: Window) {
         let _ = self.conn.unmap_window(window);
         let _ = self.conn.flush();
-    }
-
-    /// Maps again what it hid and is still there, the Popups first: its owner stopped it hiding,
-    /// as when no notification can be sent in their place.
-    fn show_hidden(&mut self) {
-        for window in self.hidden.drain().chain(self.hidden_owned.drain()) {
-            // A Shadow window stays hidden while Shadow windows are.
-            if !self.hidden_shadows.contains_key(&window) {
-                let _ = self.conn.map_window(window);
-            }
-        }
     }
 
     /// The facts of `window`, asked in one round trip; `None` when it is gone.
@@ -1566,16 +1447,16 @@ impl Watching {
         })
     }
 
-    /// Unmaps the windows at the top level that belong to `popup` and are mapped already: its
-    /// Shadow windows, which the application may show before it.
-    fn hide_owned(&mut self, popup: Window) {
+    /// The windows at the top level that belong to `popup` and are mapped already: its Shadow
+    /// windows, which the application may show before it.
+    fn owned_shown(&self, popup: Window) -> Vec<Window> {
         let Some(tree) = self
             .conn
             .query_tree(self.root)
             .ok()
             .and_then(|c| c.reply().ok())
         else {
-            return;
+            return Vec::new();
         };
         // Every question first, then every answer: one round trip for all the windows.
         let asked: Vec<_> = tree
@@ -1598,18 +1479,18 @@ impl Watching {
                 )
             })
             .collect();
-        for (child, owner, attributes) in asked {
-            let owner = owner
-                .and_then(|c| c.reply().ok())
-                .and_then(|r| r.value32()?.next());
-            let shown = attributes
-                .and_then(|c| c.reply().ok())
-                .is_some_and(|a| a.map_state != MapState::UNMAPPED);
-            if owner == Some(popup) && shown {
-                let _ = self.conn.unmap_window(child);
-                self.hidden_owned.insert(child);
-            }
-        }
+        asked
+            .into_iter()
+            .filter_map(|(child, owner, attributes)| {
+                let owner = owner
+                    .and_then(|c| c.reply().ok())
+                    .and_then(|r| r.value32()?.next());
+                let shown = attributes
+                    .and_then(|c| c.reply().ok())
+                    .is_some_and(|a| a.map_state != MapState::UNMAPPED);
+                (owner == Some(popup) && shown).then_some(child)
+            })
+            .collect()
     }
 }
 
@@ -1679,104 +1560,6 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_is_near_a_window_on_it_or_within_the_margin_of_it() {
-        // LINE's windows as they mapped on a sway Bench's 1280 by 800 screen (ticket 62). A chat's
-        // call menu, 3 pixels below the pointer that had just clicked its button.
-        let call_menu = Place {
-            x: 1140,
-            y: 83,
-            width: 139,
-            height: 96,
-        };
-        assert!(call_menu.near((1202, 80), MENU_MARGIN));
-        assert!(call_menu.near((1202, 80), 3));
-        assert!(!call_menu.near((1202, 80), 2));
-        // The "..." menu, which opened above its button, 6 pixels to the right of the pointer.
-        let more_menu = Place {
-            x: 37,
-            y: 561,
-            width: 124,
-            height: 205,
-        };
-        assert!(more_menu.near((31, 765), MENU_MARGIN));
-        assert!(more_menu.near((31, 765), 6));
-        assert!(!more_menu.near((31, 765), 5));
-        // A message's Popup, mapped at the screen's bottom right with 3 of its rows on the screen,
-        // to slide up from there: near only a pointer in the screen's bottom strip beside it.
-        let popup = Place {
-            x: 1033,
-            y: 797,
-            width: 246,
-            height: 60,
-        };
-        assert!(popup.near((1200, 799), MENU_MARGIN));
-        assert!(popup.near((1200, 765), MENU_MARGIN));
-        assert!(!popup.near((1200, 764), MENU_MARGIN));
-        assert!(!popup.near((1000, 799), MENU_MARGIN));
-        assert!(!popup.near((640, 400), MENU_MARGIN));
-        assert!(!popup.near((31, 765), MENU_MARGIN));
-        assert!(!popup.near((1202, 80), MENU_MARGIN));
-        // A menu's place, invented, at the edges.
-        let menu = Place {
-            x: 1000,
-            y: 86,
-            width: 124,
-            height: 205,
-        };
-        // On it, to its last pixel on each side, and no farther.
-        assert!(menu.near((1000, 86), 0));
-        assert!(menu.near((1123, 290), 0));
-        assert!(!menu.near((1124, 290), 0));
-        assert!(!menu.near((1123, 291), 0));
-        assert!(!menu.near((999, 150), 0));
-        assert!(!menu.near((1050, 85), 0));
-        // Within the margin on each side, and no farther.
-        assert!(menu.near((968, 150), 32));
-        assert!(!menu.near((967, 150), 32));
-        assert!(menu.near((1155, 150), 32));
-        assert!(!menu.near((1156, 150), 32));
-        assert!(menu.near((1050, 54), 32));
-        assert!(!menu.near((1050, 53), 32));
-        assert!(menu.near((1050, 322), 32));
-        assert!(!menu.near((1050, 323), 32));
-        // Beyond a corner: near while within the margin on both axes.
-        assert!(menu.near((968, 54), 32));
-        assert!(!menu.near((967, 54), 32));
-        assert!(!menu.near((968, 53), 32));
-        // Partly off the screen to its left and top.
-        let off = Place {
-            x: -100,
-            y: -50,
-            width: 120,
-            height: 80,
-        };
-        assert!(off.near((0, 0), 0));
-        assert!(off.near((19, 29), 0));
-        assert!(!off.near((20, 29), 0));
-        assert!(!off.near((19, 30), 0));
-        // A window of no size is near nothing but within a margin.
-        let none = Place {
-            x: 10,
-            y: 10,
-            width: 0,
-            height: 0,
-        };
-        assert!(!none.near((10, 10), 0));
-        assert!(none.near((10, 10), 1));
-        // At the ends of the numbers, without overflowing: the largest margin reaches from the
-        // last place to the first, and one less does not.
-        let far = Place {
-            x: i32::MAX,
-            y: i32::MAX,
-            width: u32::MAX,
-            height: u32::MAX,
-        };
-        assert!(far.near((i32::MAX, i32::MAX), 0));
-        assert!(far.near((i32::MIN, i32::MIN), u32::MAX));
-        assert!(!far.near((i32::MIN, i32::MIN), u32::MAX - 1));
-    }
-
-    #[test]
     fn the_menu_margin_grows_with_the_dpi_the_application_draws_at() {
         assert_eq!(menu_margin(96), MENU_MARGIN);
         assert_eq!(menu_margin(120), 40);
@@ -1789,22 +1572,5 @@ mod tests {
         assert_eq!(menu_margin(97), 32);
         assert_eq!(menu_margin(0), 0);
         assert_eq!(menu_margin(u32::MAX), 1_431_655_765);
-    }
-
-    #[test]
-    fn a_menu_that_maps_again_soon_after_it_unmapped_is_still_that_menu() {
-        let now = Instant::now();
-        // No unmap heard between: it never stopped showing.
-        assert!(menu_kept(None, now));
-        assert!(menu_kept(Some(now), now));
-        assert!(menu_kept(
-            Some(now),
-            now + MENU_KEPT - Duration::from_millis(1)
-        ));
-        // Later, it is told anew.
-        assert!(!menu_kept(Some(now), now + MENU_KEPT));
-        assert!(!menu_kept(Some(now), now + Duration::from_secs(60)));
-        // An unmap heard after the map in hand is no gap at all.
-        assert!(menu_kept(Some(now + Duration::from_secs(1)), now));
     }
 }

@@ -3,9 +3,9 @@
 //! Provisioning; and `ya-line provision` stopping at a failed blocker before it changes anything.
 //! The checks that need another distribution's files run in containers (`doctor_containers.rs`).
 //!
-//! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime installed in
+//! Needs the built Stand-in (`scripts/build-stand-in --here`), the pinned Runtime installed in
 //! `target/test-runtime` (`scripts/fetch-test-assets`, then the provision tests or `ya-line runtime
-//! update`), which `scripts/check` provides.
+//! update`), which `scripts/check` provides, and `rustc`, which builds ya-line's double of Wine.
 
 mod common;
 
@@ -171,6 +171,15 @@ impl Fixture {
         common::stand_in::runtimes_from_store(&self.bench, &self.root);
         let update = self.run(self.command(&["runtime", "update"]));
         assert_eq!(update.status, 0, "{}", update.stdout);
+    }
+
+    /// Serves the Stand-in's installer and chooses ya-line's double of Wine as the Runtime, as a
+    /// user chooses a Wine at a path (`tests/assets/wine-double.rs`, ticket 55).
+    fn ready_to_provision_on_double(&self) {
+        common::fixture::serve_assets(&self.bench);
+        let double = common::wine_double::runtime();
+        let chosen = self.run(self.command(&["runtime", "use", double.to_str().expect("UTF-8")]));
+        assert_eq!(chosen.status, 0, "{}", chosen.stdout);
     }
 }
 
@@ -994,10 +1003,13 @@ fn a_configuration_ya_line_cannot_read_leaves_the_disk_check_unknown() {
 /// The blockers look once Provisioning holds the Environment's lock: a run that waits for another
 /// one sees what that one leaves, not what it is still making. Here the second run, without a
 /// display, reports the wait and fails only once the first has ended.
+///
+/// On ya-line's double of Wine (ticket 55): the lock, the wait and the blockers are ya-line's, and
+/// the first run only has to hold the lock while it downloads the installer.
 #[test]
 fn the_blockers_look_once_the_provisioning_lock_is_held() {
     let f = Fixture::new(&Options::new(Kind::X11));
-    f.ready_to_provision();
+    f.ready_to_provision_on_double();
     // The installer comes slowly, so the first run holds the lock for a while.
     f.bench
         .http_trouble(&format!("/{INSTALLER}"), Trouble::Slow(150_000));

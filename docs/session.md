@@ -287,6 +287,18 @@ arrived. `ya-line status` says whether a notification service serves the session
 (`notifications`), and Doctor warns when none does while the setting asks for Native notifications,
 and skips the check otherwise (`host/notifications`).
 
+What the Popup watch decides about Popups, menus and Shadow windows, and the notification type it
+adds as a window maps, is decided apart from where it reads the display and acts on it
+(`crates/ya-line/src/popups/decide.rs`, ticket 58): the watch looks at a window, hands the look to
+the decisions as a value, and does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file
+in the Supervisor's environment, the watch writes each look there, a record a line in the format of
+`docs/records.md`: a window's identifier, whether it bypasses the window manager, whether it is the
+application's and by which program, the window it belongs to, its place and size, whether its types
+hold the notification type, where the pointer is, and whether the Popups are to be hidden; never a
+title or a pixel (ADR 0006). A test replays such records and holds the decisions, without Wine or a
+display; a Bench run writes them while `YA_LINE_TEST_WATCH_RECORDS` names a folder
+(`docs/checks.md`).
+
 ### Compositor rules
 
 The Supervisor tells the compositor of the Host's session as it starts. sway and i3 by the first

@@ -1,0 +1,209 @@
+@@watch at=0 profile=stand-in no-focus=no hide-shadows=no menu-margin=32
+@@mode at=201 hide=yes
+@@mapped at=439 window=0x20008a override-redirect=yes hide=yes app=no x=0 y=0 width=1280 height=800 notification-type=no pointer=640,400
+@@mapped at=443 window=0x140000d override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400001 x=480 y=0 width=12 height=300 notification-type=no pointer=640,400
+@@mapped at=444 window=0x140000f override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400001 x=-12 y=300 width=504 height=12 notification-type=no pointer=640,400
+@@mapped at=823 window=0xe00001 override-redirect=yes hide=yes app=no x=0 y=0 width=1280 height=800 notification-type=no pointer=220,144
+@@mapped at=824 window=0x1400010 override-redirect=yes hide=yes app=yes image=stand-in.exe x=220 y=158 width=124 height=205 notification-type=no pointer=220,144
+@@unmapped at=2292 window=0x1400010
+@@unmapped at=2292 window=0x1400010
+@@configured at=2292 window=0x1400010 override-redirect=yes width=124 height=205
+@@mapped at=2295 window=0x1400010 override-redirect=yes hide=yes app=yes image=stand-in.exe x=220 y=166 width=124 height=205 notification-type=no pointer=640,400
+@@unmapped at=7555 window=0x1400010
+@@unmapped at=7555 window=0x1400010
+@@destroyed at=7555 window=0x1400010
+@@mapped at=7940 window=0x1400011 override-redirect=yes hide=yes app=yes image=stand-in.exe x=220 y=158 width=124 height=205 notification-type=no pointer=220,144
+@@unmapped at=8125 window=0x1400011
+@@unmapped at=8125 window=0x1400011
+@@destroyed at=8125 window=0x1400011
+@@mapped at=11634 window=0x1400012 override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=704 width=320 height=84 notification-type=no pointer=640,400
+@@owned at=11634 popup=0x1400012 shown=""
+@@unmapped at=11634 window=0x1400012
+@@unmapped at=11634 window=0x1400012
+@@mapped at=11634 window=0x1400018 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=704 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11634 window=0x1400018
+@@unmapped at=11634 window=0x1400018
+@@mapped at=11635 window=0x140001a override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=692 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11635 window=0x140001a
+@@unmapped at=11635 window=0x140001a
+@@mapped at=11635 window=0x140001c override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=1268 y=704 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11635 window=0x140001c
+@@unmapped at=11635 window=0x140001c
+@@mapped at=11636 window=0x140001e override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=788 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11636 window=0x140001e
+@@unmapped at=11636 window=0x140001e
+@@mapped at=11639 window=0x140001f override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=608 width=320 height=84 notification-type=no pointer=640,400
+@@owned at=11640 popup=0x140001f shown=""
+@@unmapped at=11640 window=0x140001f
+@@unmapped at=11640 window=0x140001f
+@@mapped at=11640 window=0x1400025 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=608 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11640 window=0x1400025
+@@unmapped at=11640 window=0x1400025
+@@mapped at=11641 window=0x1400027 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=596 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11641 window=0x1400027
+@@unmapped at=11641 window=0x1400027
+@@mapped at=11642 window=0x1400029 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=1268 y=608 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11642 window=0x1400029
+@@unmapped at=11642 window=0x1400029
+@@mapped at=11643 window=0x140002b override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=692 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11643 window=0x140002b
+@@unmapped at=11643 window=0x140002b
+@@mapped at=11647 window=0x140002c override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=512 width=320 height=84 notification-type=no pointer=640,400
+@@owned at=11647 popup=0x140002c shown=""
+@@unmapped at=11647 window=0x140002c
+@@unmapped at=11647 window=0x140002c
+@@mapped at=11647 window=0x1400032 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=512 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11648 window=0x1400032
+@@unmapped at=11648 window=0x1400032
+@@mapped at=11648 window=0x1400034 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=500 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11648 window=0x1400034
+@@unmapped at=11648 window=0x1400034
+@@mapped at=11649 window=0x1400036 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=1268 y=512 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=11649 window=0x1400036
+@@unmapped at=11649 window=0x1400036
+@@mapped at=11650 window=0x1400038 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=596 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=11650 window=0x1400038
+@@unmapped at=11650 window=0x1400038
+@@mapped at=14857 window=0x1400039 override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=416 width=320 height=84 notification-type=no pointer=640,400
+@@owned at=14857 popup=0x1400039 shown=""
+@@unmapped at=14857 window=0x1400039
+@@unmapped at=14857 window=0x1400039
+@@mapped at=14858 window=0x140003f override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=416 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=14858 window=0x140003f
+@@unmapped at=14858 window=0x140003f
+@@mapped at=14859 window=0x1400041 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=404 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=14859 window=0x1400041
+@@unmapped at=14859 window=0x1400041
+@@mapped at=14860 window=0x1400043 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=1268 y=416 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=14860 window=0x1400043
+@@unmapped at=14860 window=0x1400043
+@@mapped at=14861 window=0x1400045 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=500 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=14861 window=0x1400045
+@@unmapped at=14861 window=0x1400045
+@@configured at=20122 window=0x1400012 override-redirect=yes width=320 height=84
+@@mapped at=20122 window=0x1400012 override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=696 width=320 height=84 notification-type=no pointer=640,400
+@@unmapped at=20122 window=0x1400012
+@@unmapped at=20122 window=0x1400012
+@@configured at=20122 window=0x1400018 override-redirect=yes width=12 height=84
+@@mapped at=20123 window=0x1400018 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=696 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20123 window=0x140001a override-redirect=yes width=344 height=12
+@@unmapped at=20123 window=0x1400018
+@@unmapped at=20123 window=0x1400018
+@@mapped at=20123 window=0x140001a override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=684 width=344 height=12 notification-type=no pointer=640,400
+@@configured at=20123 window=0x140001c override-redirect=yes width=12 height=84
+@@unmapped at=20123 window=0x140001a
+@@unmapped at=20123 window=0x140001a
+@@mapped at=20123 window=0x140001c override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=1268 y=696 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20123 window=0x140001e override-redirect=yes width=344 height=12
+@@unmapped at=20123 window=0x140001c
+@@unmapped at=20123 window=0x140001c
+@@mapped at=20123 window=0x140001e override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400012 x=936 y=780 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=20124 window=0x140001e
+@@unmapped at=20124 window=0x140001e
+@@configured at=20126 window=0x140001f override-redirect=yes width=320 height=84
+@@mapped at=20127 window=0x140001f override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=600 width=320 height=84 notification-type=no pointer=640,400
+@@unmapped at=20127 window=0x140001f
+@@unmapped at=20127 window=0x140001f
+@@configured at=20128 window=0x1400025 override-redirect=yes width=12 height=84
+@@mapped at=20129 window=0x1400025 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=600 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20129 window=0x1400027 override-redirect=yes width=344 height=12
+@@unmapped at=20129 window=0x1400025
+@@unmapped at=20129 window=0x1400025
+@@mapped at=20129 window=0x1400027 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=588 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=20129 window=0x1400027
+@@unmapped at=20129 window=0x1400027
+@@configured at=20129 window=0x1400029 override-redirect=yes width=12 height=84
+@@mapped at=20130 window=0x1400029 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=1268 y=600 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=20130 window=0x1400029
+@@unmapped at=20130 window=0x1400029
+@@configured at=20130 window=0x140002b override-redirect=yes width=344 height=12
+@@mapped at=20131 window=0x140002b override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140001f x=936 y=684 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=20131 window=0x140002b
+@@unmapped at=20131 window=0x140002b
+@@configured at=20133 window=0x140002c override-redirect=yes width=320 height=84
+@@mapped at=20134 window=0x140002c override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=504 width=320 height=84 notification-type=no pointer=640,400
+@@unmapped at=20134 window=0x140002c
+@@unmapped at=20134 window=0x140002c
+@@configured at=20134 window=0x1400032 override-redirect=yes width=12 height=84
+@@mapped at=20134 window=0x1400032 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=504 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20134 window=0x1400034 override-redirect=yes width=344 height=12
+@@unmapped at=20134 window=0x1400032
+@@unmapped at=20134 window=0x1400032
+@@mapped at=20134 window=0x1400034 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=492 width=344 height=12 notification-type=no pointer=640,400
+@@configured at=20134 window=0x1400036 override-redirect=yes width=12 height=84
+@@unmapped at=20134 window=0x1400034
+@@unmapped at=20134 window=0x1400034
+@@mapped at=20135 window=0x1400036 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=1268 y=504 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20135 window=0x1400038 override-redirect=yes width=344 height=12
+@@unmapped at=20135 window=0x1400036
+@@unmapped at=20135 window=0x1400036
+@@mapped at=20135 window=0x1400038 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x140002c x=936 y=588 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=20135 window=0x1400038
+@@unmapped at=20135 window=0x1400038
+@@configured at=20136 window=0x1400039 override-redirect=yes width=320 height=84
+@@configured at=20136 window=0x1400039 override-redirect=yes width=320 height=84
+@@mapped at=20136 window=0x1400039 override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=408 width=320 height=84 notification-type=no pointer=640,400
+@@unmapped at=20136 window=0x1400039
+@@unmapped at=20136 window=0x1400039
+@@configured at=20136 window=0x140003f override-redirect=yes width=12 height=84
+@@configured at=20137 window=0x140003f override-redirect=yes width=12 height=84
+@@mapped at=20137 window=0x140003f override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=408 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=20137 window=0x140003f
+@@unmapped at=20137 window=0x140003f
+@@configured at=20137 window=0x1400041 override-redirect=yes width=344 height=12
+@@mapped at=20137 window=0x1400041 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=396 width=344 height=12 notification-type=no pointer=640,400
+@@configured at=20137 window=0x1400043 override-redirect=yes width=12 height=84
+@@unmapped at=20137 window=0x1400041
+@@unmapped at=20137 window=0x1400041
+@@mapped at=20137 window=0x1400043 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=1268 y=408 width=12 height=84 notification-type=no pointer=640,400
+@@configured at=20137 window=0x1400045 override-redirect=yes width=344 height=12
+@@unmapped at=20137 window=0x1400043
+@@unmapped at=20137 window=0x1400043
+@@mapped at=20137 window=0x1400045 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400039 x=936 y=492 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=20137 window=0x1400045
+@@unmapped at=20137 window=0x1400045
+@@mapped at=33693 window=0x1400046 override-redirect=yes hide=yes app=yes image=stand-in.exe x=948 y=320 width=320 height=84 notification-type=no pointer=640,400
+@@owned at=33693 popup=0x1400046 shown=""
+@@unmapped at=33693 window=0x1400046
+@@unmapped at=33693 window=0x1400046
+@@mapped at=33694 window=0x140004c override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400046 x=936 y=320 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=33694 window=0x140004c
+@@unmapped at=33694 window=0x140004c
+@@mapped at=33695 window=0x140004e override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400046 x=936 y=308 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=33695 window=0x140004e
+@@unmapped at=33695 window=0x140004e
+@@mapped at=33698 window=0x1400050 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400046 x=1268 y=320 width=12 height=84 notification-type=no pointer=640,400
+@@unmapped at=33698 window=0x1400050
+@@unmapped at=33698 window=0x1400050
+@@mapped at=33702 window=0x1400052 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400046 x=936 y=404 width=344 height=12 notification-type=no pointer=640,400
+@@unmapped at=33702 window=0x1400052
+@@unmapped at=33702 window=0x1400052
+@@mapped at=36961 window=0x1400053 override-redirect=yes hide=yes app=yes image=stand-in.exe owner=0x1400001 x=640 y=400 width=159 height=66 notification-type=no pointer=640,400
+@@mapped at=40771 window=0x2000b5 override-redirect=yes hide=yes app=no x=0 y=1 width=1280 height=798 notification-type=no pointer=640,400
+@@mapped at=40774 window=0xe00001 override-redirect=yes hide=yes app=no x=0 y=0 width=1280 height=800 notification-type=no pointer=640,400
+@@destroyed at=40925 window=0x1400018
+@@destroyed at=40925 window=0x140001a
+@@destroyed at=40926 window=0x140001c
+@@destroyed at=40926 window=0x140001e
+@@destroyed at=40926 window=0x1400012
+@@destroyed at=40928 window=0x1400025
+@@destroyed at=40928 window=0x1400027
+@@destroyed at=40929 window=0x1400029
+@@destroyed at=40930 window=0x140002b
+@@destroyed at=40931 window=0x140001f
+@@destroyed at=40933 window=0x1400032
+@@destroyed at=40934 window=0x1400034
+@@destroyed at=40935 window=0x1400036
+@@destroyed at=40936 window=0x1400038
+@@destroyed at=40937 window=0x140002c
+@@destroyed at=40940 window=0x140003f
+@@destroyed at=40941 window=0x1400041
+@@destroyed at=40941 window=0x1400043
+@@destroyed at=40942 window=0x1400045
+@@destroyed at=40942 window=0x1400039
+@@configured at=40945 window=0x1400052 override-redirect=yes width=344 height=12
+@@destroyed at=40945 window=0x140004c
+@@destroyed at=40946 window=0x140004e
+@@destroyed at=40947 window=0x1400050
+@@destroyed at=40948 window=0x1400052
+@@destroyed at=40949 window=0x1400046

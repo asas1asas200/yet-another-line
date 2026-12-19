@@ -23,6 +23,11 @@ const INSTALLER: &str = "stand-in.ya-line.invalid/stand-in-setup.exe";
 /// How long a command that may provision may take.
 pub const LONG: Duration = Duration::from_secs(300);
 
+/// With this variable naming a folder, each Fixture's Supervisors write their Popup watch's looks
+/// there, a file each Bench (`YA_LINE_POPUP_WATCH_RECORDS`, ticket 58), for a run's decisions to be
+/// replayed: `YA_LINE_TEST_WATCH_RECORDS=DIR scripts/check --test notifications`.
+pub const WATCH_RECORDS_VAR: &str = "YA_LINE_TEST_WATCH_RECORDS";
+
 /// The value of `key` in `record`; empty when it has none.
 pub fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
@@ -122,6 +127,25 @@ impl Fixture {
         fixture
     }
 
+    /// A Fixture with nothing installed, whose Runtime is ya-line's double of Wine, chosen as a user
+    /// chooses a Wine at a path (`tests/assets/wine-double.rs`, ticket 55): for the tests of what
+    /// ya-line does around Wine, whose Provisioning then takes a second or two and starts no Wine.
+    /// No Managed runtime is linked into its root.
+    pub fn on_double(kind: Kind) -> Self {
+        let bench = Bench::start(&Options::new(kind)).expect("a Bench");
+        serve_assets(&bench);
+        let root = bench.dir().join("ya-line-root");
+        super::acknowledge_notice(&root);
+        let fixture = Self {
+            bench,
+            root,
+            profile: Profile::built_in("stand-in").expect("the Stand-in's profile"),
+        };
+        let double = super::wine_double::runtime();
+        fixture.succeed(&["runtime", "use", double.to_str().expect("UTF-8")]);
+        fixture
+    }
+
     /// A Fixture on a Bench started with `options`.
     pub fn with_options(options: &Options) -> Self {
         let bench = Bench::start(options).expect("a Bench");
@@ -143,6 +167,11 @@ impl Fixture {
             .args(args)
             .env("YA_LINE_ROOT", &self.root)
             .env(ya_line::runtime::OVERLAY_VAR, super::runtime_overlay());
+        if let Some(dir) = std::env::var_os(WATCH_RECORDS_VAR) {
+            let name = self.bench.dir().file_name().expect("the Bench's name");
+            let file = PathBuf::from(dir).join(format!("{}.records", name.to_string_lossy()));
+            command.env(ya_line::popups::RECORDS_VAR, file);
+        }
         let finished = finish(command, LONG);
         Run::from(Output {
             status: finished.status,

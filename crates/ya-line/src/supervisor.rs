@@ -520,7 +520,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         unrecognised: false,
         logged: None,
         notifications,
-        last_arrival: None,
+        arrivals: Arrivals::default(),
         last_unread: status::unread::UNKNOWN,
         compositor,
         rules,
@@ -702,6 +702,7 @@ fn start_notifications(
             hide_minimized: duties.hide_minimized,
             float: duties.float,
             frame: duties.frame.clone(),
+            records: std::env::var_os(popups::RECORDS_VAR).map(std::path::PathBuf::from),
         })
     };
     match start_watch() {
@@ -944,8 +945,8 @@ struct Supervisor {
     logged: Option<Record>,
     /// What `notifications.mode` asked for, as it started.
     notifications: Notifications,
-    /// When something last arrived: a Popup, or the Unread indicator turning to yes.
-    last_arrival: Option<Instant>,
+    /// The arrivals, as the burst rule counts them: a Popup, or the Unread indicator turning to yes.
+    arrivals: Arrivals,
     /// The Unread indicator at the last look.
     last_unread: &'static str,
     /// The tiling compositor of the session, which the Supervisor asks what it holds, and, while
@@ -1156,6 +1157,26 @@ impl Retry {
 
 /// How long a burst of arrivals lasts past its latest: one Native notification goes for each.
 const BURST: Duration = Duration::from_secs(10);
+
+/// The burst rule: one Native notification goes for the first arrival of a burst, which lasts
+/// while arrivals come less than [`BURST`] apart.
+#[derive(Debug, Default)]
+pub struct Arrivals {
+    /// When the latest arrival came.
+    last: Option<Instant>,
+}
+
+impl Arrivals {
+    /// Notes an arrival at `now`, and tells whether a Native notification goes for it: whether it
+    /// begins a burst.
+    pub fn notifies(&mut self, now: Instant) -> bool {
+        let burst = self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < BURST);
+        self.last = Some(now);
+        !burst
+    }
+}
 
 impl Supervisor {
     fn run(&mut self, incoming: &Receiver<Request>) {
@@ -1700,12 +1721,7 @@ impl Supervisor {
     /// apart. The session log keeps none of it, so that it does not keep when messages arrived;
     /// it notes the first notification that could not be sent.
     fn arrived(&mut self) {
-        let now = Instant::now();
-        let burst = self
-            .last_arrival
-            .is_some_and(|last| now.duration_since(last) < BURST);
-        self.last_arrival = Some(now);
-        if burst {
+        if !self.arrivals.notifies(Instant::now()) {
             return;
         }
         let Some(notifier) = &self.notifications.notifier else {

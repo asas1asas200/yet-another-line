@@ -5,9 +5,20 @@
 //! runs and after it ended); the Host left without menu entries or associations; registry changes
 //! that survive the wine server; the stamp's states; and each failure path's code.
 //!
+//! What only Wine shows runs on the pinned Runtime: the Prefix `wineboot` makes, registry changes
+//! that hold once the wine server ended, a kill while Wine makes the Prefix or changes its registry,
+//! the installer's own process, the menu builder, the install from end to end. What ya-line does
+//! around Wine, its records and codes, its stamp, its downloads, what it removes and keeps and what
+//! it does after a kill, runs on ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket
+//! 55), chosen as a user chooses a Wine at a path, in a second or two where a Provisioning on Wine
+//! takes about a minute: `tests/wine_double.rs` holds the double to the pinned Runtime on real Wine.
+//! Each test on the double says why it suffices, and where what it no longer shows on real Wine is
+//! still proven.
+//!
 //! Needs the built Stand-in (`scripts/build-stand-in --here`), the pinned Runtime's archive
-//! (`scripts/fetch-test-assets`) and `x86_64-w64-mingw32-gcc`, which `scripts/check` provides, and
-//! the distribution's Wine, which one test uses as a System runtime.
+//! (`scripts/fetch-test-assets`), `rustc`, which builds the double, and `x86_64-w64-mingw32-gcc`,
+//! which `scripts/check` provides, and the distribution's Wine, which one test uses as a System
+//! runtime.
 
 mod common;
 
@@ -119,6 +130,22 @@ impl Fixture {
         common::stand_in::runtimes_from_store(&self.bench, &self.root);
     }
 
+    /// Chooses ya-line's double of Wine as the Runtime, as a user chooses a Wine at a path (`ya-line
+    /// runtime use PATH`), for a test of what ya-line does around Wine (ticket 55).
+    fn use_double(&self) {
+        let double = common::wine_double::runtime();
+        let chosen = self.ya_line(&["runtime", "use", double.to_str().expect("UTF-8")]);
+        assert_eq!(chosen.status, 0, "{}", chosen.stdout);
+    }
+
+    /// Readies the Wine a test provisions with.
+    fn on(&self, wine: Wine) {
+        match wine {
+            Wine::Pinned => self.share_runtimes(),
+            Wine::Double => self.use_double(),
+        }
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut command = self.bench.command(ya_line_binary());
         command
@@ -178,7 +205,9 @@ impl Fixture {
         self.busy_with(&[])
     }
 
-    /// [`Fixture::busy`] with more variables in its environment.
+    /// [`Fixture::busy`] with more variables in its environment. It runs once Notepad's own
+    /// process is in the Prefix, and, on a Runtime with a wine server, once the wine server runs:
+    /// ya-line's double of Wine has none.
     fn busy_with(&self, extra: &[(&str, &str)]) -> std::process::Child {
         let child = self
             .wine(&["notepad"])
@@ -187,12 +216,20 @@ impl Fixture {
             .stderr(Stdio::null())
             .spawn()
             .expect("Notepad starts");
+        let served = self.wine_binary().with_file_name("wineserver").is_file();
+        let started = || {
+            let running = ya_line::procs::of_prefix(&self.prefix());
+            let notepad = running.iter().any(|p| {
+                ya_line::procs::image(p.pid).is_some_and(|i| i.eq_ignore_ascii_case("notepad.exe"))
+            });
+            notepad && (!served || running.iter().any(|p| p.comm == "wineserver"))
+        };
         let deadline = Instant::now() + Duration::from_secs(60);
-        while !ya_line::procs::of_prefix(&self.prefix())
-            .iter()
-            .any(|p| p.comm == "wineserver")
-        {
-            assert!(Instant::now() < deadline, "no wine server started");
+        while !started() {
+            assert!(
+                Instant::now() < deadline,
+                "Notepad did not start in the Prefix"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
         child
@@ -218,6 +255,15 @@ impl Fixture {
         }
         entries
     }
+}
+
+/// The Wine a test provisions with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wine {
+    /// The pinned Runtime, shared from earlier runs.
+    Pinned,
+    /// ya-line's double of Wine (ticket 55).
+    Double,
 }
 
 fn steps(run: &Run) -> Vec<(String, String)> {
@@ -589,15 +635,14 @@ fn stdout_of(mut command: Command) -> String {
     text
 }
 
-/// Kills `ya-line provision` once the step `id` is being applied, then runs it again.
+/// Kills `ya-line provision` on the pinned Runtime once the step `id` is being applied, then runs
+/// it again.
 fn kill_at(id: &str) {
-    kill_at_record(&format!("@@step id={id} state=applying"));
-}
-
-/// Kills `ya-line provision` as soon as it reports a line that starts with `marker`, then runs it
-/// again and expects the state an uninterrupted run leaves.
-fn kill_at_record(marker: &str) {
-    kill_at_moment(marker, false);
+    kill_at_moment(
+        &format!("@@step id={id} state=applying"),
+        false,
+        Wine::Pinned,
+    );
 }
 
 /// Whether the Stand-in's installer runs in `prefix`.
@@ -607,17 +652,18 @@ fn installer_runs(prefix: &Path) -> bool {
     })
 }
 
-/// [`kill_at_record`], and with `while_installing` the kill comes only once the installer's own
-/// process is seen. The installer is then told to wait before it installs (`docs/stand-in.md`):
-/// an install takes well under a second, and looking for it every so often can miss it. The
-/// Runtime is shared from earlier runs: an install of it cut short, and the next that finishes it
-/// from what it left, are `runtime.rs`'s, with a fake Runtime
+/// Kills `ya-line provision` on `wine` as soon as it reports a line that starts with `marker`, then
+/// runs it again and expects the state an uninterrupted run leaves. With `while_installing` the
+/// kill comes only once the installer's own process is seen. The installer is then told to wait
+/// before it installs (`docs/stand-in.md`): an install takes well under a second, and looking for it
+/// every so often can miss it. The pinned Runtime is shared from earlier runs: an install of it cut
+/// short, and the next that finishes it from what it left, are `runtime.rs`'s, with a fake Runtime
 /// (`an_interrupted_download_resumes_where_it_stopped`,
 /// `an_interrupted_unpack_never_leaves_a_runtime_that_can_be_selected`); the Runtime's step
 /// installs through the same code as `ya-line runtime update`.
-fn kill_at_moment(marker: &str, while_installing: bool) {
+fn kill_at_moment(marker: &str, while_installing: bool, wine: Wine) {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.on(wine);
     let mut command = f.command(&["provision"]);
     if while_installing {
         command.env("YA_LINE_STANDIN_SETUP_HOLD", "5");
@@ -676,22 +722,36 @@ fn a_run_killed_while_naming_the_fonts_is_finished_by_the_next() {
 
 /// Killed once the download of the installer has begun, which has made its file by then. A run
 /// killed as the application's step begins, a moment before, leaves less: no file, or that one.
+///
+/// On ya-line's double of Wine (ticket 55): the kill comes while ya-line downloads, with no program
+/// of Wine's running, and what the next run makes of what it left is ya-line's alone. That a run
+/// after a kill on real Wine ends ready, as [`assert_ready`] holds, the kills that stay on the
+/// pinned Runtime prove: while Wine makes the Prefix, while it names the fonts and while the
+/// installer runs.
 #[test]
 fn a_run_killed_while_downloading_the_installer_is_finished_by_the_next() {
-    kill_at_record("@@progress step=download");
+    kill_at_moment("@@progress step=download", false, Wine::Double);
 }
 
 #[test]
 fn a_run_killed_while_the_installer_runs_is_finished_by_the_next() {
-    kill_at_moment("@@progress step=install", true);
+    kill_at_moment("@@progress step=install", true, Wine::Pinned);
 }
 
 /// A run killed after the installer had finished, before the install was recorded as complete,
 /// leaves no stamp and no record: the next run installs again and ends as a first run does.
+///
+/// On ya-line's double of Wine (ticket 55): what the next run reads, the stamp and the record, and
+/// what it does about them, running the installer again, are ya-line's, and the double's installer
+/// leaves what the Stand-in's leaves (`tests/wine_double.rs`). The installer run again over an
+/// installed application on real Wine is Repair's and Reinstall's (`reset.rs`:
+/// `one_repair_puts_back_every_steps_work_and_what_no_check_sees`,
+/// `reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte`), and a run that ends ready
+/// on real Wine is `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`.
 #[test]
 fn a_run_killed_after_the_installer_finished_is_finished_by_the_next() {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.use_double();
     let first = f.provision();
     assert_eq!(first.status, 0, "{}", first.stdout);
     fs::remove_file(f.environment().join("stamp.toml")).expect("no stamp yet");
@@ -710,10 +770,14 @@ fn a_run_killed_after_the_installer_finished_is_finished_by_the_next() {
 
 /// An installer download cut short fails the step, leaves no partial file and nothing in the
 /// cache, and the next run downloads it again from its beginning.
+///
+/// On ya-line's double of Wine (ticket 55): the download and the cache are ya-line's alone. That
+/// the next run ends ready on real Wine, as [`assert_ready`] holds, is
+/// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`.
 #[test]
 fn an_installer_download_cut_short_starts_again_from_the_beginning() {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.use_double();
     f.bench
         .http_trouble(&format!("/{INSTALLER}"), Trouble::CutAfter(4096));
     let cut = f.provision();
@@ -755,10 +819,16 @@ fn an_installer_download_cut_short_starts_again_from_the_beginning() {
 /// What an interrupted run left of a Prefix it was making is ended and removed by the next run,
 /// even when the Prefix itself is ready and a program of the half-made one had not yet made its
 /// directory when the next run began.
+///
+/// On ya-line's double of Wine (ticket 55): the programs left behind are the test's shells, on
+/// either Runtime, which ya-line finds by the Prefix's name whatever they run, and the Prefix ready
+/// beside them only has to be there. Wine's own programs, left in a Prefix Wine was making, are
+/// ended and their Prefix made again on real Wine in
+/// `a_run_killed_while_creating_the_prefix_is_finished_by_the_next`.
 #[test]
 fn a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run() {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.use_double();
     let first = f.provision();
     assert_eq!(first.status, 0, "{}", first.stdout);
     let spawn = |prefix: &Path, script: &str| {
@@ -840,10 +910,15 @@ fn assert_ready_again(f: &Fixture) {
     assert_eq!(get(&status, "application.version"), "1.0.0");
 }
 
+/// On ya-line's double of Wine (ticket 55): the stamp is ya-line's own record of what its
+/// Provisioning did, and the installer's checksum and the redirect it followed are its download's.
+/// On real Wine, a first run ends `fresh` in
+/// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`, and the application is
+/// installed again over what is left of it by Repair and Reinstall (`reset.rs`).
 #[test]
 fn the_stamp_tells_how_the_environment_was_last_provisioned() {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.use_double();
     assert_eq!(get(&f.status(), "stamp"), "unknown");
     // The installer has moved on its own host: the redirect is followed, through the mirror.
     let moved = f
@@ -944,10 +1019,12 @@ fn the_profile_is_configuration_and_the_version_is_in_status() {
     f.bench.stop().expect("the Bench stops");
 }
 
+/// On ya-line's double of Wine (ticket 55): the step fails before any program of Wine's runs but
+/// `wine --version`, which the Runtime's check asks of either.
 #[test]
 fn a_directory_in_the_prefixs_place_is_left_alone() {
     let f = Fixture::new();
-    f.share_runtimes();
+    f.use_double();
     let keep = f.prefix().join("notes.txt");
     fs::create_dir_all(f.prefix()).expect("a directory where the Prefix goes");
     fs::write(&keep, "someone's file").expect("a file in it");
@@ -1071,10 +1148,19 @@ fn failing_installer(dir: &Path) -> PathBuf {
     exe
 }
 
+/// The manifest first, with the recommended Runtime selected: a Wine at a path reads no manifest
+/// (`runtime::selected`), so a bad one would fail nothing on it. Then on ya-line's double of Wine
+/// (ticket 55): the downloads, the redirects, a Runtime that is not there, a busy Prefix and the
+/// codes are ya-line's. What they no longer show on real Wine is proven there elsewhere: the steps
+/// before the application's applied, in
+/// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`; a Windows program that
+/// fails ending with a status that is not 0, as the double ends one it cannot run, in
+/// `tests/wine_double.rs`; Wine's programs taken for the application's (`reset.rs`,
+/// `each_level_refuses_while_the_application_runs_unless_told_to_stop_it`), and those a killed run
+/// left waited for, in `a_run_killed_while_naming_the_fonts_is_finished_by_the_next`.
 #[test]
 fn each_failure_names_its_step_and_carries_a_code() {
     let f = Fixture::new();
-    f.share_runtimes();
     let installer = f.bench.www().join(INSTALLER);
 
     // A manifest that cannot be read fails the Runtime's step.
@@ -1094,6 +1180,7 @@ fn each_failure_names_its_step_and_carries_a_code() {
         run.stdout
     );
     assert_eq!(steps(&run), [("runtime".to_owned(), "failed".to_owned())]);
+    f.use_double();
 
     // No installer at its address.
     fs::remove_file(&installer).expect("the installer goes");
@@ -1164,7 +1251,7 @@ fn each_failure_names_its_step_and_carries_a_code() {
     );
 
     // A Runtime that is not there and cannot be installed by ya-line, in settings written whole,
-    // which keep the first-run notice's acknowledgement.
+    // which keep the first-run notice's acknowledgement; then the double again.
     let config = f.root.join("config/config.toml");
     fs::create_dir_all(config.parent().expect("a directory")).expect("the config directory");
     fs::write(
@@ -1181,7 +1268,6 @@ fn each_failure_names_its_step_and_carries_a_code() {
         steps(&run).last(),
         Some(&("runtime".to_owned(), "failed".to_owned()))
     );
-    // The default Runtime again, the acknowledgement kept.
     fs::write(
         &config,
         format!(
@@ -1189,7 +1275,8 @@ fn each_failure_names_its_step_and_carries_a_code() {
             ya_line::notice::VERSION
         ),
     )
-    .expect("the default Runtime again");
+    .expect("the acknowledgement alone");
+    f.use_double();
 
     // A program that runs in the Prefix is the application, or one a person started there: the
     // Environment is not changed under it, and Provisioning says so at once.
