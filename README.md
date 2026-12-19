@@ -1,14 +1,13 @@
 <div align="center">
 
-<img src="launcher/src-tauri/icons/128x128.png" width="96" height="96" alt="">
-
-# ya-line
-
-**Install and run the official LINE for Windows on Linux, through Wine, at home on your desktop.**
+<img src="docs/images/banner.svg" width="100%" alt="ya-line: run the official LINE for Windows on your Linux desktop">
 
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Platform: Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#what-you-need)
 [![Display: X11, or Wayland through XWayland](https://img.shields.io/badge/display-X11%20%7C%20Wayland%20%28XWayland%29-informational)](#desktops)
+[![Runtime: Wine 11.21, ya-line's build](https://img.shields.io/badge/runtime-Wine%2011.21-8b5cf6)](docs/runtime.md)
+
+**[Quick start](#quick-start)** · **[Features](#features)** · **[How it works](#how-it-works)** · **[Desktops](#desktops)** · **[Known issues](#known-issues-and-reporting-a-problem)** · **[Documentation](docs/README.md)**
 
 **English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -36,35 +35,108 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 
 ## Features
 
-- **One AppImage**, in two variants: the plain one downloads the Runtime as it installs, the full
-  one carries it, for a slow or metered connection.
-- **A guided install.** The installation guide, in English, Traditional Chinese or Japanese, asks
-  three things, and Next alone installs the rest: the Runtime, the fonts LINE needs, LINE's official
-  installer from LINE's servers, then LINE.
-- **Its icon in your tray**, in the panel's own tray, or, through ya-line's Tray bridge, in a panel
-  that shows only StatusNotifierItems, such as waybar.
-- **Desktop notifications**, if you choose them, in place of LINE's own popups or beside them. They
-  say only that something arrived, never who sent it or what it says.
-- **Your desktop's applications open what LINE opens:** a web link in your browser, a file you
-  received in the application for its type, "Open folder" in your file manager. LINE's Downloads,
-  Documents and other personal folders are your own.
-- **Calls**, on the Runtime ya-line recommends, which carries the fix they need.
-- **Emoji in colour**, on the recommended Runtime, with Twemoji Mozilla downloaded from the Display
-  settings.
-- **Chinese, Japanese and Korean input** with fcitx5, or ibus with its XIM server, without setting
-  anything; a font for Chinese, Japanese, Korean or Thai is downloaded when your computer has none.
-- **A Runtime it manages.** ya-line runs LINE on its own build of Wine, so that a distribution's
-  Wine update cannot break LINE overnight. It moves to a newer one only when you agree, and going
-  back needs no download.
-- **Doctor and the Diagnostic report.** Doctor checks your computer before anything is installed
-  and gives the command that installs what is missing. The Diagnostic report holds what a bug
-  report needs, without your home folder's path, your user name or your computer's name, and
-  ya-line sends it nowhere.
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**📦 One AppImage**<br>
+Download one file and run it. The plain AppImage downloads the Runtime as it installs; the full one carries it, for a slow or metered connection.
+
+</td>
+<td width="50%" valign="top">
+
+**🧭 A guided install**<br>
+In English, Traditional Chinese or Japanese: three questions, then Next alone installs the Runtime, the fonts LINE needs, LINE's official installer from LINE's servers, and LINE.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🔔 Desktop notifications**<br>
+In place of LINE's own popups, or beside them. They say only that something arrived, never who sent it or what it says.
+
+</td>
+<td width="50%" valign="top">
+
+**🧩 Its icon in your tray**<br>
+In the panel's own tray, or, through ya-line's Tray bridge, in a panel that shows only StatusNotifierItems, such as waybar.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🗂️ Opened by your own applications**<br>
+A link opens in your browser, a file in the application for its type, "Open folder" in your file manager. LINE's Downloads and Documents are your own folders.
+
+</td>
+<td width="50%" valign="top">
+
+**📞 Calls**<br>
+On the Runtime ya-line recommends, which carries the fix calls need.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🎬 Video messages**<br>
+Play them, and send a video from your computer as one, with GStreamer's libav, ugly and bad plugins.
+
+</td>
+<td width="50%" valign="top">
+
+**😀 Emoji in colour**<br>
+On the recommended Runtime, with Twemoji Mozilla, downloaded from the Display settings.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**⌨️ Chinese, Japanese and Korean input**<br>
+With fcitx5, or ibus with its XIM server, without setting anything. A font for Chinese, Japanese, Korean or Thai is downloaded when your computer has none.
+
+</td>
+<td width="50%" valign="top">
+
+**🛡️ A Runtime it manages**<br>
+LINE runs on ya-line's own build of Wine, so a distribution's Wine update cannot break it overnight. A newer one comes only when you agree, and going back needs no download.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🩺 Doctor and the Diagnostic report**<br>
+Doctor checks your computer before anything is installed and gives the command that installs what is missing. The Diagnostic report leaves out your home folder, user name and computer name, and ya-line sends it nowhere.
+
+</td>
+<td width="50%" valign="top">
+
+**🔒 LINE as it is**<br>
+ya-line ships no file of LINE's and changes none: LINE comes from LINE's servers, and ya-line works from outside its processes.
+
+</td>
+</tr>
+</table>
 
 <p align="center">
   <img src="docs/images/settings-general.png" width="48%" alt="The settings, General: the Compatibility list, the Tray bridge, the Compositor rules and the shadow frames">
   <img src="docs/images/settings-display.png" width="48%" alt="The settings, Display: the scale, and the font that shows each language, emoji in one colour and emoji in colour">
 </p>
+
+## How it works
+
+<p align="center">
+  <img src="docs/images/how-it-works.svg" width="100%" alt="How ya-line works: the AppImage opens the Launcher window, which installs and starts LINE for Windows, official and unchanged; the Runtime, ya-line's own build of Wine, runs it; ya-line connects it to your desktop's tray, notifications and files">
+</p>
+
+ya-line downloads LINE's official installer from LINE's servers and installs LINE into an Environment
+of its own, run by the Runtime, ya-line's own build of Wine. While LINE runs, ya-line puts its icon
+in your tray, its notifications on your desktop and its windows where your desktop expects them,
+from outside LINE's processes.
 
 ## Quick start
 

@@ -1,14 +1,13 @@
 <div align="center">
 
-<img src="launcher/src-tauri/icons/128x128.png" width="96" height="96" alt="">
-
-# ya-line
-
-**透過 Wine，在 Linux 上安裝並執行官方的 Windows 版 LINE，用起來就像桌面原生的應用程式。**
+<img src="docs/images/banner-zh-TW.svg" width="100%" alt="ya-line：在 Linux 桌面上安裝與執行官方 Windows 版 LINE">
 
 [![授權：MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![平台：Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-informational)](#系統需求)
 [![顯示：X11，或透過 XWayland 的 Wayland](https://img.shields.io/badge/display-X11%20%7C%20Wayland%20%28XWayland%29-informational)](#桌面環境)
+[![執行環境：Wine 11.21，ya-line 的組建](https://img.shields.io/badge/runtime-Wine%2011.21-8b5cf6)](docs/runtime.md)
+
+**[快速開始](#快速開始)** · **[功能](#功能)** · **[運作方式](#運作方式)** · **[桌面環境](#桌面環境)** · **[已知問題](#已知問題與回報問題)** · **[文件](docs/README.md)**
 
 [English](README.md) · **繁體中文** · [日本語](README.ja.md)
 
@@ -29,16 +28,92 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 
 ## 功能
 
-- **單一 AppImage**，分為兩種：一般版在安裝時下載執行環境；完整版內含執行環境，適合網路較慢或按流量計費的連線。
-- **安裝導覽**：以英文、繁體中文或日文顯示，只問三件事，其餘只要一路按「下一步」就會裝好：執行環境、LINE 需要的字型、從 LINE 伺服器下載的官方安裝程式，最後是 LINE 本身。
-- **圖示在系統匣裡**：放在面板本身的系統匣；面板只支援 StatusNotifierItem 時（例如 waybar），則透過 ya-line 的系統匣橋接顯示。
-- **桌面通知**：可以選擇用桌面通知取代 LINE 自己的彈出視窗，或兩者並用。桌面通知只說有新內容送達，不會顯示是誰傳來的或內容是什麼。
-- **LINE 要開啟的東西，交給您桌面上的應用程式**：網頁連結在您的瀏覽器開啟，收到的檔案以該類型的應用程式開啟，資料夾在您的檔案管理員開啟。LINE 的「下載」「文件」等個人資料夾就是您自己的資料夾。
-- **通話**：在 ya-line 建議的執行環境上可以通話，它帶有通話所需的修正。
-- **彩色表情符號**：在建議的執行環境上，從「顯示」設定下載 Twemoji Mozilla 後即可顯示。
-- **中文、日文、韓文輸入**：使用 fcitx5，或啟用 XIM 伺服器的 ibus，不必另外設定；電腦缺少中文、日文、韓文或泰文字型時會自動下載。
-- **自行管理的執行環境**：ya-line 用自己的 Wine 組建執行 LINE，發行版的 Wine 更新不會一夜之間讓 LINE 無法使用。只有在您同意時才會換成較新的執行環境，退回前一個也不必重新下載。
-- **Doctor 與診斷報告**：Doctor 會在安裝任何東西之前檢查您的電腦，並提供安裝缺少項目的指令。診斷報告包含回報問題需要的資訊，但不含您的家目錄路徑、使用者名稱與電腦名稱，而且 ya-line 不會把它傳送到任何地方。
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**📦 單一 AppImage**<br>
+下載一個檔案就能執行。一般版在安裝時下載執行環境；完整版內含執行環境，適合網路較慢或按流量計費的連線。
+
+</td>
+<td width="50%" valign="top">
+
+**🧭 安裝導覽**<br>
+以英文、繁體中文或日文顯示，只問三件事，接著一路按「下一步」，就會裝好執行環境、LINE 需要的字型、從 LINE 伺服器下載的官方安裝程式，以及 LINE 本身。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🔔 桌面通知**<br>
+可以取代 LINE 自己的彈出視窗，或兩者並用。桌面通知只說有新內容送達，不會顯示是誰傳來的或內容是什麼。
+
+</td>
+<td width="50%" valign="top">
+
+**🧩 圖示在系統匣裡**<br>
+放在面板本身的系統匣；面板只支援 StatusNotifierItem 時（例如 waybar），則透過 ya-line 的系統匣橋接顯示。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🗂️ 交給您自己的應用程式開啟**<br>
+網頁連結在瀏覽器開啟，檔案以該類型的應用程式開啟，「開啟資料夾」則在檔案管理員開啟。LINE 的「下載」「文件」就是您自己的資料夾。
+
+</td>
+<td width="50%" valign="top">
+
+**📞 通話**<br>
+在 ya-line 建議的執行環境上可以通話，它帶有通話所需的修正。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🎬 影片訊息**<br>
+可以播放影片訊息，也能把電腦上的影片當成影片訊息傳送，需要 GStreamer 的 libav、ugly 與 bad 外掛。
+
+</td>
+<td width="50%" valign="top">
+
+**😀 彩色表情符號**<br>
+在建議的執行環境上，從「顯示」設定下載 Twemoji Mozilla 後即可顯示。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**⌨️ 中文、日文、韓文輸入**<br>
+使用 fcitx5，或啟用 XIM 伺服器的 ibus，不必另外設定。電腦缺少中文、日文、韓文或泰文字型時會自動下載。
+
+</td>
+<td width="50%" valign="top">
+
+**🛡️ 自行管理的執行環境**<br>
+LINE 在 ya-line 自己的 Wine 組建上執行，發行版的 Wine 更新不會一夜之間讓它無法使用。只有您同意時才會換成較新的版本，退回也不必重新下載。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🩺 Doctor 與診斷報告**<br>
+Doctor 會在安裝任何東西之前檢查您的電腦，並提供安裝缺少項目的指令。診斷報告不含您的家目錄路徑、使用者名稱與電腦名稱，而且 ya-line 不會把它傳送到任何地方。
+
+</td>
+<td width="50%" valign="top">
+
+**🔒 原封不動的 LINE**<br>
+ya-line 不隨附也不修改 LINE 的任何檔案：LINE 從 LINE 的伺服器下載，ya-line 只在它的程序之外運作。
+
+</td>
+</tr>
+</table>
 
 <p align="center">
   <img src="docs/images/settings-general.png" width="48%" alt="設定的「一般」分頁（英文介面）：相容性清單、系統匣橋接、合成器規則與陰影框">
@@ -46,6 +121,14 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
   <br>
   <sub>設定視窗，以英文介面為例。</sub>
 </p>
+
+## 運作方式
+
+<p align="center">
+  <img src="docs/images/how-it-works-zh-TW.svg" width="100%" alt="ya-line 的運作方式：AppImage 開啟 ya-line 視窗，由它安裝並啟動官方原版、不做修改的 Windows 版 LINE；執行環境（ya-line 自己的 Wine 組建）執行它；ya-line 再把它接上您桌面的系統匣、通知與檔案">
+</p>
+
+ya-line 從 LINE 的伺服器下載官方安裝程式，把 LINE 安裝在它自己的環境裡，由執行環境（ya-line 自己的 Wine 組建）來執行。LINE 執行時，ya-line 在 LINE 的程序之外，把它的圖示放進您的系統匣、把通知送到您的桌面，並讓它的視窗出現在桌面預期的位置。
 
 ## 快速開始
 
