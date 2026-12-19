@@ -143,10 +143,6 @@ These documents are generated, and the quick check fails while one differs from 
 | `docs/doctor.md` | `cargo run -q -p ya-line -- doctor --markdown > docs/doctor.md` | `crates/ya-line/src/doctor/` or a code a check uses |
 | The table of desktops in `README.md`, `README.zh-TW.md` and `README.ja.md` | `scripts/desktop-table --write` | the matrix in `docs/desktops.md` |
 
-The READMEs' screenshots of the Launcher window, in `docs/images/`, are made again by
-`scripts/check-in-container scripts/readme-screenshots`, from the window against the fake adapter
-with the browser tests' invented values, after a change to what they show; no check compares them.
-
 Real LINE runs only where a ticket says so: `scripts/check-in-container scripts/check-line`
 provisions and starts it in an X11 and a sway Bench until its login window shows, which downloads
 LINE's installer once.

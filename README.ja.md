@@ -13,12 +13,6 @@
 
 </div>
 
-<p align="center">
-  <img src="docs/images/guide-welcome-ja.png" width="32%" alt="インストールガイドの最初のページ：最初のお知らせ、利用規約、ウィンドウの言語、「了解しました」ボタン">
-  <img src="docs/images/guide-computer-ja.png" width="32%" alt="インストールガイドの「お使いのコンピューター」ページ：LINE をインストールする準備ができており、足りない動画デコーダーとそのインストール コマンドが表示されている">
-  <img src="docs/images/main-running-ja.png" width="32%" alt="ya-line ウィンドウのメイン画面：LINE が実行中で、未読メッセージ、バージョン、互換性、ランタイムと、「表示」「停止」ボタンが表示されている">
-</p>
-
 ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デスクトップにインストールし、Wine で動かします。LINE はデスクトップのほかのアプリケーションと同じようにふるまいます。アイコンはトレイに、通知はデスクトップに表示され、リンクやファイルはお使いのプログラムで開きます。ya-line は 1 つの AppImage で、そのウィンドウ（ya-line ウィンドウ）で LINE のインストール、起動、停止、設定を行います。
 
 > [!IMPORTANT]

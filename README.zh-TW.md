@@ -13,12 +13,6 @@
 
 </div>
 
-<p align="center">
-  <img src="docs/images/guide-welcome-zh-TW.png" width="32%" alt="安裝導覽的第一頁：使用前的說明、服務條款、視窗語言，以及「我了解」按鈕">
-  <img src="docs/images/guide-computer-zh-TW.png" width="32%" alt="安裝導覽的「您的電腦」頁面：可以安裝 LINE 了，並列出缺少的影片解碼器與安裝它的指令">
-  <img src="docs/images/main-running-zh-TW.png" width="32%" alt="ya-line 視窗的主畫面：LINE 執行中，顯示未讀訊息、版本、相容性與執行環境，以及「顯示」與「停止」按鈕">
-</p>
-
 ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 LINE，並透過 Wine 執行，讓它用起來像桌面原生的應用程式：圖示在系統匣裡，通知出現在桌面上，連結與檔案由您自己的程式開啟。整個 ya-line 就是一個 AppImage 檔案，由它的視窗（ya-line 視窗）安裝、啟動、停止與設定 LINE。
 
 > [!IMPORTANT]

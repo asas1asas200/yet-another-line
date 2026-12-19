@@ -13,12 +13,6 @@
 
 </div>
 
-<p align="center">
-  <img src="docs/images/guide-welcome.png" width="32%" alt="The installation guide's first page: the first-run notice, the terms of use, the window's language and I understand">
-  <img src="docs/images/guide-computer.png" width="32%" alt="The installation guide's Your computer page: ready to install LINE, and a missing video decoder with the command that installs it">
-  <img src="docs/images/main-running.png" width="32%" alt="The Launcher window's main view: LINE running, with unread messages, its version, its compatibility and the Runtime, and Show and Stop">
-</p>
-
 ya-line (yet-another-line) installs the official LINE for Windows on a Linux desktop and runs it
 through Wine, so that it behaves like the desktop's own applications: its icon in the tray, its
 notifications on the desktop, its links and files opened by your own programs. It comes as one

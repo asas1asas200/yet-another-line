@@ -92,5 +92,5 @@ For coding agents ([`agents/`](agents/)):
 - [Issue tracker](agents/issue-tracker.md): issues and specs as Markdown files under `.scratch/`.
 - [Triage labels](agents/triage-labels.md): the five triage roles and the labels they map to.
 
-The READMEs' screenshots of the Launcher window are in [`images/`](images/);
-`scripts/readme-screenshots` makes them again.
+The READMEs' banner and the drawing of how ya-line works are in [`images/`](images/). The
+repository keeps no screenshot, so that a clone stays small.
