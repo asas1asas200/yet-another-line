@@ -9,6 +9,9 @@
 //! None of it depends on the desktop: the desktops' own Benches (`docs/desktops.md`) run the
 //! suites that do, each of which starts and stops a Session there.
 //!
+//! The test of a Supervisor of another version starts from the prepared Environment
+//! (`docs/checks.md`).
+//!
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
 
@@ -264,6 +267,26 @@ impl Fixture {
         common::stand_in::runtimes_from_store(&bench, &root);
         common::acknowledge_notice(&root);
         Self { bench, root }
+    }
+
+    /// A Fixture with the Stand-in installed and its Environment ready, as `ya-line provision`
+    /// reports it: a copy of the prepared Environment made ready for this Bench
+    /// (`common::prepared`), or, with `YA_LINE_TEST_FRESH`, one installed from nothing. For the
+    /// tests that look at nothing a first install leaves.
+    fn prepared(kind: Kind) -> Self {
+        let f = Self::new(kind);
+        if !common::prepared::fresh_forced() {
+            common::prepared::restore(&common::prepared::store(), &f.bench, &f.root.join("data"));
+        }
+        let run = f.ya_line(&["provision"]);
+        assert_eq!(run.status, 0, "{}", run.stdout);
+        assert_eq!(
+            get(run.first("provision"), "stamp"),
+            "fresh",
+            "{}",
+            run.stdout
+        );
+        f
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -882,7 +905,10 @@ fn ya_line_of_another_version(dir: &Path) -> (PathBuf, String) {
 /// application's processes go on as they were (ADR 0003).
 #[test]
 fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending_the_session() {
-    let f = Fixture::new(Kind::X11);
+    // From the prepared Environment, made ready by this ya-line: the other version's start then
+    // finds every step satisfied rather than installing, which nothing here depends on, as the
+    // test reads the Supervisors, the application's processes and ya-line's copy, and no stamp.
+    let f = Fixture::prepared(Kind::X11);
     let this = version_of(&ya_line_binary());
     let (other_ya_line, other) = ya_line_of_another_version(f.bench.dir());
     let mut start = f.bench.command(&other_ya_line);
