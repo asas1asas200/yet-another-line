@@ -27,6 +27,9 @@ The rules every change follows:
 - Checks run locally. No workflow file goes under `.github/workflows/` until the repository is
   public.
 - Commits read `component: why`, one logical change each.
+- A contribution is made under the licence of what it changes: the MIT licence of the project
+  (`LICENSE`), or, for the patches to Wine in `packaging/runtime/patches/`, Wine's licence, the LGPL
+  2.1 or later.
 
 ## Building
 

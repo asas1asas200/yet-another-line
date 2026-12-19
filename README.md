@@ -376,5 +376,7 @@ lives in [CONTEXT.md](CONTEXT.md), the project's vocabulary, [docs/adr/](docs/ad
 
 ## Licence
 
-MIT, in [LICENSE](LICENSE). The AppImage carries other components under their own licences, which
-its About settings list.
+MIT, in [LICENSE](LICENSE). The patches ya-line makes to Wine,
+[packaging/runtime/patches/](packaging/runtime/patches/), are under Wine's licence, the LGPL 2.1 or
+later. The AppImage carries other components under their own licences, which its About settings
+list.
