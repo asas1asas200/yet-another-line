@@ -193,6 +193,14 @@ an interrupt (SIGINT, SIGTERM or SIGHUP) ends the parts running, which keep thei
 no other; a second ends them at once. One release check runs at a time in a checkout, as two would
 share its builds and stores.
 
+The three desktops' suites share one store of Managed runtimes (`YA_LINE_DESKTOP_RUNTIMES`,
+`docs/desktops.md`), made empty before the parts start and removed after they end, where each
+desktop installed the Runtime again before, about 100 seconds for its first test file (ticket 55).
+The first suite that needs it installs it, under ya-line's install lock, a file lock that holds
+across containers, and a suite that needs it meanwhile waits for that install: side by side, what
+is saved is the work and the room on disk of two installs, and the install's time for a desktop
+whose suites start after it.
+
 Each part's result is kept with the commit it ran on, in
 `target/release-check/results/<commit>/<part>`: passed, failed or interrupted, when it ended, how
 long it took, its log, and what else it depends on. A later run on the same commit takes up each

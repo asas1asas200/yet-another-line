@@ -122,11 +122,15 @@ real_parts() {
                 "scripts/fresh-install-run $distribution $FULL --no-runtime-route --no-wipe"
         fi
     done
+    # The three desktops' suites share one store of Managed runtimes, so that the Runtime is
+    # installed once for the three, not once each (docs/desktops.md); it is made empty before the
+    # parts start and removed after they end.
+    desktop_runtimes=target/release-check/desktop-runtimes
     for desktop in gnome xfce kde; do
         add "desktop-bench-$desktop" "appimages desktop-images" \
             "scripts/check-desktop-bench $desktop"
         add "desktop-suites-$desktop" "desktop-bench-$desktop" \
-            "scripts/check-desktop-suites $desktop"
+            "YA_LINE_DESKTOP_RUNTIMES=$desktop_runtimes scripts/check-desktop-suites $desktop"
     done
 }
 
@@ -778,6 +782,12 @@ run_part() {
     mv "$logs/.$name.result" "$logs/$name.result"
 }
 
+desktop_runtimes=${desktop_runtimes:-}
+if [ -n "$desktop_runtimes" ]; then
+    rm -rf "$desktop_runtimes"
+    mkdir -p "$desktop_runtimes"
+fi
+
 running=0
 stop=""
 start() {
@@ -907,6 +917,7 @@ while :; do
     sleep 0.1
 done
 trap - INT TERM HUP
+[ -z "$desktop_runtimes" ] || rm -rf "$desktop_runtimes"
 for name in "${names[@]}"; do
     case ${state[$name]} in
     pending | before) state[$name]="not run" ;;
