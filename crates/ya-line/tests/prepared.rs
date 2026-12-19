@@ -1,15 +1,17 @@
 //! The prepared Environment (`docs/checks.md`, `tests/common/prepared.rs`), which the tests that
 //! need the Stand-in installed start from, against an Environment installed from nothing, in each
-//! Bench kind the whole check uses, one pair each:
+//! Bench kind the whole check uses, one pair each, and in an X11 Bench whose X server declares 192
+//! DPI, where the scale tests start from it: the template is made at the X server's default DPI,
+//! and the copy's Provisioning gives it the Bench's.
 //!
 //! - A copy of the template, made ready by `ya-line provision` in a Bench of the template's kind,
 //!   is one installed there: its Provisioning installs nothing again, neither the Prefix nor the
 //!   application; a further `ya-line provision` finds every step satisfied in both and keeps both
-//!   stamps fresh; `ya-line status` and `ya-line doctor` say the same of both, but for what is each
-//!   Bench's own, the Environment's paths and the X display; both hold the same files, but those
-//!   named after paths; and nothing of the copy's ya-line root, no file's bytes and no link's
-//!   target, names the Bench the template was made in, which the template's font configuration
-//!   names.
+//!   stamps fresh; both Prefixes have the same DPI; `ya-line status` and `ya-line doctor` say the
+//!   same of both, but for what is each Bench's own, the Environment's paths and the X display;
+//!   both hold the same files, but those named after paths; and nothing of the copy's ya-line
+//!   root, no file's bytes and no link's target, names the Bench the template was made in, which
+//!   the template's font configuration names.
 //! - Two first uses of an empty store at once make one template, and copies share no file with it
 //!   or with each other: one copy's registry damaged in place leaves the template and the next
 //!   copy as installed.
@@ -24,21 +26,29 @@ use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::time::Instant;
 
-use bench::Kind;
+use bench::{Kind, Options};
 use common::Run;
 use common::fixture::{Fixture, get};
 use common::prepared;
 use common::stand_in::target_dir;
 use ya_line::records::Record;
+use ya_line::registry::{Hive, Value};
 
 #[test]
 fn a_copy_made_ready_is_an_environment_installed_there_in_an_x11_bench() {
-    same_as_installed(Kind::X11);
+    same_as_installed(&Options::new(Kind::X11));
 }
 
 #[test]
 fn a_copy_made_ready_is_an_environment_installed_there_in_a_sway_bench() {
-    same_as_installed(Kind::Sway);
+    same_as_installed(&Options::new(Kind::Sway));
+}
+
+/// The template is made at the X server's default DPI; the scale step sets a copy's to the DPI of
+/// the Bench it is made ready in, here twice that, as in `tests/scale.rs`.
+#[test]
+fn a_copy_made_ready_is_an_environment_installed_there_in_an_x11_bench_of_192_dpi() {
+    same_as_installed(&Options::new(Kind::X11).dpi(192));
 }
 
 /// The steps of a Provisioning, as `id state`, each step's last state.
@@ -167,6 +177,15 @@ fn naming(path: &Path, name: &str) -> Vec<String> {
     found
 }
 
+/// The DPI the Fixture's Prefix has, `LogPixels` in its user hive (`docs/scale.md`).
+fn dpi(f: &Fixture) -> u32 {
+    let hive = Hive::read(&f.prefix().join("user.reg")).expect("the user hive");
+    match hive.value(r"Control Panel\Desktop", "LogPixels") {
+        Some(Value::Number(dpi)) => *dpi,
+        other => panic!("LogPixels is {other:?}"),
+    }
+}
+
 /// Whether `bytes` hold `needle`.
 fn contains(bytes: &[u8], needle: &[u8]) -> bool {
     let mut from = 0;
@@ -179,8 +198,9 @@ fn contains(bytes: &[u8], needle: &[u8]) -> bool {
     false
 }
 
-fn same_as_installed(kind: Kind) {
-    let installed = Fixture::new(kind);
+fn same_as_installed(options: &Options) {
+    let kind = options.kind;
+    let installed = Fixture::with_options(options);
     let run = installed.succeed(&["provision"]);
     assert_eq!(
         get(run.first("provision"), "stamp"),
@@ -189,7 +209,7 @@ fn same_as_installed(kind: Kind) {
         run.stdout
     );
 
-    let copied = Fixture::new(kind);
+    let copied = Fixture::with_options(options);
     let started = Instant::now();
     let restored = prepared::restore(&prepared::store(), &copied.bench, &copied.root.join("data"));
     let copy_took = started.elapsed();
@@ -198,8 +218,9 @@ fn same_as_installed(kind: Kind) {
     let ready_took = started.elapsed();
     let states = last_states(&run);
     eprintln!(
-        "{kind:?}: the template {}, copied in {copy_took:?}, made ready in {ready_took:?}: \
-         {states:?}",
+        "{kind:?}, {:?} DPI: the template {}, copied in {copy_took:?}, made ready in \
+         {ready_took:?}: {states:?}",
+        options.dpi,
         if restored.made { "made" } else { "found" }
     );
     // The copy saved the install: its Provisioning made no Prefix and ran no installer.
@@ -219,6 +240,7 @@ fn same_as_installed(kind: Kind) {
 
     ready(&installed);
     ready(&copied);
+    assert_eq!(dpi(&copied), dpi(&installed), "the DPI of each Prefix");
 
     let status = |f: &Fixture| own_paths_aside(f, &[&f.status()]);
     assert_eq!(status(&copied), status(&installed));

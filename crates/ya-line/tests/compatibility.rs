@@ -3,7 +3,8 @@
 //! send, which lists they take and which they ignore, the setting that turns fetching off, the
 //! download page of a newer ya-line, and, with the Stand-in on the pinned Runtime in an X11 Bench,
 //! the application's version as it is read at each Session's start and end and judged by the list:
-//! nothing of that depends on the kind of Bench, whose Sessions `session.rs` runs in both.
+//! nothing of that depends on the kind of Bench, whose Sessions `session.rs` runs in both. The
+//! Stand-in comes installed there, from the prepared Environment (`docs/checks.md`).
 //!
 //! The development build fetches from an address under `.invalid` (`crates/ya-line/build.rs`),
 //! which only a mirror on this machine answers: the Bench's server, through
@@ -575,7 +576,10 @@ fn version_events(f: &Fixture) -> Vec<Record> {
 
 #[test]
 fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
-    let f = Fixture::new(Kind::X11);
+    // From the prepared Environment: the test reads the version as Sessions start and end, the
+    // list's requests and Doctor's findings, and nothing a first install leaves. Its Provisioning
+    // comes before the list is served, which changes nothing: no Provisioning asks for the list.
+    let f = Fixture::prepared(Kind::X11);
     let serve = |text: &str| {
         let served = f.bench.www().join(LIST_PATH.trim_start_matches('/'));
         fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
@@ -598,8 +602,6 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
         ]),
         Some(("99.0.0", "https://ya-line.example/releases")),
     ));
-    let provision = f.ya_line(&["provision"]);
-    assert_eq!(provision.status, 0, "{}", provision.stdout);
     let wine = PathBuf::from(
         f.ya_line(&["runtime", "list"])
             .of_kind("runtime")

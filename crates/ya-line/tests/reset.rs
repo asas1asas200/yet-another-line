@@ -19,6 +19,12 @@
 //!   left: on ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket 55), as what it shows
 //!   is ya-line's alone.
 //!
+//! Reinstall's test, the refusals' and the Wipe's up to the Wipe start from the prepared
+//! Environment (`docs/checks.md`), as they read nothing a first install leaves; the install after
+//! the Wipe starts from nothing still. The Repair's test installs, as it reads what an install
+//! leaves, the installer kept since then and a Runtime of the root's own; the Wipe cut short
+//! provisions on the double of Wine.
+//!
 //! Needs the built Stand-in, the pinned Runtime's archive, and `rustc`, which builds the double.
 
 mod common;
@@ -337,8 +343,10 @@ fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
 
 #[test]
 fn reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte() {
-    let f = Fixture::new(Kind::X11);
-    f.succeed(&["provision"]);
+    // From the prepared Environment: Reinstall downloads the installer anew whatever was kept, and
+    // the test reads the program and data folders and the installer's requests from here on,
+    // nothing a first install leaves.
+    let f = Fixture::prepared(Kind::X11);
     // What the application's user would have: files and a folder in its data folder.
     fs::create_dir_all(data(&f).join("chats")).expect("a data folder");
     fs::write(data(&f).join("marker.bin"), [0u8, 1, 2, 254, 255]).expect("a marker");
@@ -383,7 +391,9 @@ fn reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte() {
 
 #[test]
 fn wipe_removes_ya_lines_places_and_an_install_starts_over() {
-    let f = Fixture::new(Kind::X11);
+    // From the prepared Environment, up to the Wipe: the Wipe removes ya-line's places whatever
+    // made them, and the test reads what it leaves. The install after it starts from nothing.
+    let f = Fixture::prepared(Kind::X11);
     // A Shared folder with a file, which Wipe leaves as it is.
     let projects = f.bench.dir().join("projects");
     fs::create_dir_all(&projects).expect("a folder");
@@ -463,7 +473,9 @@ fn wipe_removes_ya_lines_places_and_an_install_starts_over() {
 
 #[test]
 fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
-    let f = Fixture::new(Kind::X11);
+    // From the prepared Environment: the test reads the levels' refusals and what `--stop` stops,
+    // and nothing a first install leaves.
+    let f = Fixture::prepared(Kind::X11);
     f.succeed(&["start"]);
     f.main_until("shown");
     for level in ["repair", "reinstall", "wipe"] {
@@ -492,6 +504,9 @@ fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
         assert_eq!(get(&f.status(), "state"), "running", "after {level}");
     }
     assert_eq!(get(&f.status(), "notice"), "no");
+    // A whole Repair, whose work is the subject of the Repair's own test: here, that the level goes
+    // on once the application stopped and the notice was acknowledged. Reinstall, the other level
+    // that waits for the notice, would run the installer too.
     let repaired = f.succeed(&["reset", "repair", "--stop", "--acknowledge"]);
     assert_eq!(get(&f.status(), "notice"), "yes");
     assert_eq!(

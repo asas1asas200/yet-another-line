@@ -12,6 +12,12 @@
 //!   can be told: Automatic is 100 percent, `ya-line scale` says the guess came from nothing, and
 //!   Doctor says the scale could not be detected.
 //!
+//! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`): the tests read
+//! the scale ya-line guesses, Doctor's finding and the DPI the Stand-in is given, which the scale
+//! step of every Provisioning sets, and nothing a first install leaves. The template is made in a
+//! Bench of the X server's default DPI and the copy's first Provisioning gives it the Bench's own,
+//! as `tests/prepared.rs` holds for an X11 Bench of 192 DPI.
+//!
 //! Needs the built Stand-in, the pinned Runtime's archive, and xrdb (the check container has it).
 
 mod common;
@@ -61,7 +67,10 @@ fn stand_in_dpi(f: &Fixture) -> u64 {
 
 #[test]
 fn the_scale_in_an_x11_bench_whose_x_server_declares_its_dpi() {
-    let f = Fixture::with_options(&Options::new(Kind::X11).dpi(192));
+    // A copy of the prepared Environment, made at the X server's default DPI: its first
+    // Provisioning sets the DPI of this Bench, as each Provisioning sets the one the scale calls
+    // for, and nothing here reads what a first install leaves.
+    let f = Fixture::prepared_with_options(&Options::new(Kind::X11).dpi(192));
     assert_eq!(
         scale(&f),
         ("200".into(), "200".into(), "192".into(), "screen".into())
@@ -105,8 +114,12 @@ fn the_scale_in_an_x11_bench_whose_x_server_declares_its_dpi() {
 
 #[test]
 fn the_scale_in_a_sway_bench_with_and_without_an_output_scale() {
+    // Each Fixture is a copy of the prepared Environment, made ready by Provisioning, which sets
+    // the DPI the scale calls for; nothing here reads what a first install leaves.
+    //
     // sway enlarges XWayland windows by the output's scale: not a second time.
-    let f = Fixture::with_options(&Options::new(Kind::Sway).compositor(&["output * scale 2"]));
+    let f =
+        Fixture::prepared_with_options(&Options::new(Kind::Sway).compositor(&["output * scale 2"]));
     let (in_use, guess, dpi, source) = scale(&f);
     assert_eq!((in_use.as_str(), guess.as_str()), ("100", "100"));
     assert_eq!((dpi.as_str(), source.as_str()), ("", "compositor"));
@@ -114,7 +127,7 @@ fn the_scale_in_a_sway_bench_with_and_without_an_output_scale() {
     f.bench.stop().expect("the Bench stops");
 
     // A headless output reports no physical size: nothing to tell.
-    let f = Fixture::new(Kind::Sway);
+    let f = Fixture::prepared(Kind::Sway);
     let (in_use, _, _, source) = scale(&f);
     assert_eq!((in_use.as_str(), source.as_str()), ("100", "none"));
     let (result, text) = doctor_scale(&f);
