@@ -40,11 +40,11 @@
 //!   ya-line's of a pixel, on sway its own title bar (ya-line's once sway takes the window shown
 //!   again without one), and ya-line's once sway is configured without borders, as many are. The
 //!   window does not cover its output, and holds no Resize zones, as the frame resizes it (ticket
-//!   65), while a call's window, which floats without a frame, holds its twelve. A second window of
-//!   the Session's then shows beside it: viewable, and tiled by the compositor on the same
-//!   workspace, apart from the main window. Alone again, the main window stays out of full screen;
-//!   so it does after a dialog that has Wine set its motif hints anew, from which i3 takes the
-//!   window's frame anew, and when hidden and shown again. The compositor holds none of the
+//!   65), while a call's window, which floats without a frame, holds its seven, the top off. A
+//!   second window of the Session's then shows beside it: viewable, and tiled by the compositor on
+//!   the same workspace, apart from the main window. Alone again, the main window stays out of full
+//!   screen; so it does after a dialog that has Wine set its motif hints anew, from which i3 takes
+//!   the window's frame anew, and when hidden and shown again. The compositor holds none of the
 //!   Session's other windows, its Shadow windows among them, and a call's window, which the profile
 //!   does not call a main window, gets no frame of ya-line's.
 //! - With the rules off, Wine has the main window full screen, and the second window opens on the
@@ -1129,9 +1129,10 @@ fn frames(kind: Kind) {
         "{}",
         about(&f, call.id)
     );
-    // Floating without a frame of ya-line's, it is resized from its Resize zones.
+    // Floating without a frame of ya-line's, it is resized from its Resize zones: seven, as the
+    // settings are at first, the top off.
     eventually("the call window's Resize zones", || {
-        (input_only_children(bench, call.id) == 12).then_some(())
+        (input_only_children(bench, call.id) == 7).then_some(())
     });
     f.ask("close-call");
 

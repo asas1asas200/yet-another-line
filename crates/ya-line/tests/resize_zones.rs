@@ -1,23 +1,34 @@
 //! Resize zones (ticket 65): the Stand-in's main window without a frame, as LINE's is (`frameless`),
 //! with its Shadow windows hidden, the default, where the window manager draws it no frame: on each
-//! desktop's own Bench, GNOME Shell, Xfce and KDE Plasma, and on i3 with ya-line's Compositor rules
-//! off, so that ya-line has i3 frame nothing and the window floats there without a frame.
+//! desktop's own Bench, GNOME Shell, Xfce and KDE Plasma, and on i3 and sway with ya-line's
+//! Compositor rules off, so that ya-line has the compositor frame nothing and the window floats
+//! there without a frame.
 //!
-//! - The session log says the zones are on, and the main window holds twelve input-only windows
-//!   along the inside of its edges, all shown.
-//! - A drag of the first button from two pixels inside each side and each corner outward resizes the
-//!   window from that side or corner by the drag's length, as X shows it and as Windows sees it.
-//! - A press of the right button and a turn of the wheel two pixels inside its left edge reach the
+//! - As the settings are at first, the top off: the session log says the zones are on, for the
+//!   bottom, the left and the right, and the main window holds the seven input-only windows of those
+//!   sides and of the two bottom corners, all shown. Two pixels inside each of those, the pointer
+//!   shows that side's resize cursor, by the name XFixes gives the cursor under it, and a drag of
+//!   the first button outward resizes the window from there by the drag's length, as X shows it and
+//!   as Windows sees it. Two pixels inside the top, the pointer shows no resize cursor, and a drag
+//!   resizes nothing; inside a top corner, which has no zone of its own, the side's zone, which
+//!   runs the whole side, shows the side's cursor and resizes the window from that side alone.
+//! - A press of the right button and a turn of the wheel two pixels inside the left edge reach the
 //!   window, as the Stand-in counts them.
-//! - Maximized both ways, it shows none of its zones; restored, it shows them again. i3 maximizes
-//!   no window: there, full screen and back.
+//! - Maximized both ways, the window shows none of its zones; restored, it shows them again. i3 and
+//!   sway maximize no window: there, full screen and back.
+//! - With the top switched on, and a Supervisor started again, the window holds twelve zones, and
+//!   the top and its corners show their own cursors and resize it from there.
 //!
-//! On GNOME, a Wayland session, mutter resizes from its own pointer, which X's input does not move:
-//! the test moves that one through mutter's remote desktop interface
-//! (`org.gnome.Mutter.RemoteDesktop`), from the top left corner it first pushes it into. On the
-//! others, sessions on X, it moves X's pointer (`xdotool`). Where ya-line has the compositor frame
-//! the window, on i3 and sway with the Compositor rules on, the window has no zones:
-//! `crates/ya-line/tests/compositor.rs` holds that.
+//! i3 and sway float the Stand-in's windows from the start (`for_window`): a window sway tiled is
+//! told it is maximized, and Wine keeps it so once sway floats it, which hides its zones.
+//!
+//! The pointer is the one a user's would be. On a session on X, X's (`xdotool`). On GNOME's Wayland
+//! session, mutter's own, which X's input does not move: the test moves it through mutter's remote
+//! desktop interface (`org.gnome.Mutter.RemoteDesktop`), from the top left corner it first pushes
+//! it into. On sway, sway's own, through a virtual pointer device the test makes
+//! (`common::virtual_pointer`). Where ya-line has the compositor frame the main window, on i3 and
+//! sway with the Compositor rules on, it has no zones: `crates/ya-line/tests/compositor.rs` holds
+//! that.
 //!
 //! The desktops' tests run in a desktop image: `scripts/check-desktop-suites DESKTOP`, as the Bench
 //! kinds of a desktop's own come with a desktop installation, not with the check container. The
@@ -26,12 +37,14 @@
 
 mod common;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bench::{Bench, Kind};
 use common::fixture::Fixture;
 use common::stand_in::eventually;
+use common::virtual_pointer::VirtualPointer;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
     ClientMessageEvent, ConnectionExt as _, EventMask, MapState, Window, WindowClass,
@@ -49,10 +62,13 @@ const DRAG: i32 = 40;
 /// the Bench's 96 DPI.
 const INSIDE: i32 = 2;
 
-/// A side or corner of the window, as the steps a drag from it outward takes along each axis.
+/// A side or corner of the window, as the steps a drag from it outward takes along each axis, with
+/// the cursor its zone shows.
 #[derive(Debug, Clone, Copy)]
 struct Side {
     name: &'static str,
+    /// The cursor's name, as the X cursor font and cursor themes give it.
+    cursor: &'static str,
     /// -1 from the left edge, 1 from the right one, 0 from neither.
     dx: i32,
     /// -1 from the top edge, 1 from the bottom one, 0 from neither.
@@ -62,48 +78,63 @@ struct Side {
 const SIDES: [Side; 8] = [
     Side {
         name: "left",
+        cursor: "left_side",
         dx: -1,
         dy: 0,
     },
     Side {
         name: "right",
+        cursor: "right_side",
         dx: 1,
         dy: 0,
     },
     Side {
         name: "top",
+        cursor: "top_side",
         dx: 0,
         dy: -1,
     },
     Side {
         name: "bottom",
+        cursor: "bottom_side",
         dx: 0,
         dy: 1,
     },
     Side {
         name: "top left",
+        cursor: "top_left_corner",
         dx: -1,
         dy: -1,
     },
     Side {
         name: "top right",
+        cursor: "top_right_corner",
         dx: 1,
         dy: -1,
     },
     Side {
         name: "bottom left",
+        cursor: "bottom_left_corner",
         dx: -1,
         dy: 1,
     },
     Side {
         name: "bottom right",
+        cursor: "bottom_right_corner",
         dx: 1,
         dy: 1,
     },
 ];
 
-/// The pointer a user's would be: X's on a session on X, mutter's own on GNOME's Wayland session;
-/// with where the test last put it.
+impl Side {
+    /// Whether it lies along the top, which has no zone as the settings are at first.
+    fn top(self) -> bool {
+        self.dy < 0
+    }
+}
+
+/// The pointer a user's would be: X's on a session on X, mutter's own on GNOME's Wayland session,
+/// sway's own on sway; with where the test last put it.
 struct Pointer<'a> {
     driver: Driver<'a>,
     at: Cell<(i32, i32)>,
@@ -113,6 +144,8 @@ enum Driver<'a> {
     X(&'a Bench),
     /// A session of mutter's remote desktop interface, whose pointer moves by steps alone.
     Mutter(zbus::blocking::Proxy<'static>),
+    /// A virtual pointer device on sway's seat.
+    Sway(RefCell<VirtualPointer>),
 }
 
 /// The evdev codes of the buttons mutter's remote desktop interface takes.
@@ -155,6 +188,13 @@ impl<'a> Pointer<'a> {
                 .call::<_, _, ()>("Start", &())
                 .expect("the session starts");
             Driver::Mutter(session)
+        } else if kind == Kind::Sway {
+            let var = |name: &str| bench.var(name).map(PathBuf::from).unwrap_or_default();
+            let socket = var("XDG_RUNTIME_DIR").join(var("WAYLAND_DISPLAY"));
+            let (width, height) = bench.screen_size().expect("the screen's size");
+            let pointer = VirtualPointer::connect(&socket, width, height)
+                .unwrap_or_else(|e| panic!("a virtual pointer on sway's seat: {e}"));
+            Driver::Sway(RefCell::new(pointer))
         } else {
             Driver::X(bench)
         };
@@ -185,6 +225,7 @@ impl<'a> Pointer<'a> {
                 "NotifyPointerMotionRelative",
                 &(f64::from(dx), f64::from(dy)),
             ),
+            Driver::Sway(pointer) => pointer.borrow_mut().put(x, y).expect("the pointer moves"),
         }
         self.at.set((x, y));
     }
@@ -206,6 +247,7 @@ impl<'a> Pointer<'a> {
                     &(f64::from(x), f64::from(y)),
                 );
             }
+            Driver::Sway(pointer) => pointer.borrow_mut().put(x, y).expect("the pointer moves"),
         }
         self.at.set((x, y));
     }
@@ -223,6 +265,14 @@ impl<'a> Pointer<'a> {
                 let code = if button == 1 { BTN_LEFT } else { BTN_RIGHT };
                 Self::mutter(session, "NotifyPointerButton", &(code, down));
             }
+            Driver::Sway(pointer) => {
+                let code = if button == 1 {
+                    common::virtual_pointer::BTN_LEFT
+                } else {
+                    common::virtual_pointer::BTN_RIGHT
+                };
+                pointer.borrow_mut().button(code, down).expect("the button");
+            }
         }
     }
 
@@ -239,6 +289,7 @@ impl<'a> Pointer<'a> {
             Driver::Mutter(session) => {
                 Self::mutter(session, "NotifyPointerAxisDiscrete", &(0_u32, 1_i32));
             }
+            Driver::Sway(pointer) => pointer.borrow_mut().wheel().expect("the wheel"),
         }
     }
 
@@ -317,14 +368,17 @@ fn windows_size(f: &Fixture) -> Option<(u32, u32)> {
 /// Has the window manager put the main window at `place`, and waits until X and Windows see it
 /// there.
 fn lay_out(f: &Fixture, kind: Kind, main: u32, (x, y, width, height): (i32, i32, u32, u32)) {
-    if kind == Kind::X11 {
-        // Out of the full screen Wine puts a window without a frame in as i3 tiles it alone,
-        // which ya-line takes back only with the rules on.
+    if matches!(kind, Kind::X11 | Kind::Sway) {
+        // Out of the full screen Wine puts a window without a frame in as the compositor tiles it
+        // alone, which ya-line takes back only with the rules on.
         let command = format!(
             "[id={main}] fullscreen disable, floating enable, border none, \
              resize set {width} {height}, move position {x} {y}"
         );
-        let out = f.bench.msg(&[&command]).expect("i3's message tool runs");
+        let out = f
+            .bench
+            .msg(&[&command])
+            .expect("the compositor's message tool runs");
         assert!(out.status.success(), "{command}: {out:?}");
     } else {
         xdotool(
@@ -367,14 +421,18 @@ fn zones(conn: &RustConnection, main: Window) -> Vec<(Window, bool)> {
 }
 
 /// Asks the window manager to maximize the main window both ways, or to restore it, as a pager
-/// does (EWMH `_NET_WM_STATE`); i3, which maximizes no window, to have it full screen or not.
+/// does (EWMH `_NET_WM_STATE`); i3 and sway, which maximize no window, to have it full screen or
+/// not.
 fn maximize(f: &Fixture, kind: Kind, conn: &RustConnection, root: Window, main: Window, on: bool) {
-    if kind == Kind::X11 {
+    if matches!(kind, Kind::X11 | Kind::Sway) {
         let command = format!(
             "[id={main}] fullscreen {}",
             if on { "enable" } else { "disable" }
         );
-        let out = f.bench.msg(&[&command]).expect("i3's message tool runs");
+        let out = f
+            .bench
+            .msg(&[&command])
+            .expect("the compositor's message tool runs");
         assert!(out.status.success(), "{command}: {out:?}");
         return;
     }
@@ -477,10 +535,124 @@ fn number(f: &Fixture, key: &str) -> u64 {
     f.ask("state")[key].as_u64().unwrap_or(0)
 }
 
+/// The name of the cursor the pointer shows, as XFixes tells it.
+fn cursor_name(conn: &RustConnection) -> String {
+    use x11rb::protocol::xfixes::ConnectionExt as _;
+    conn.xfixes_query_version(5, 0)
+        .expect("XFixes")
+        .reply()
+        .expect("XFixes");
+    let image = conn
+        .xfixes_get_cursor_image_and_name()
+        .expect("the cursor")
+        .reply()
+        .expect("the cursor");
+    String::from_utf8_lossy(&image.name).into_owned()
+}
+
+/// The point `INSIDE` pixels inside the window at `place`, by `side`: in the middle of a side.
+fn inside(side: Side, (x, y, width, height): (i32, i32, u32, u32)) -> (i32, i32) {
+    let (width, height) = (
+        i32::try_from(width).expect("a width"),
+        i32::try_from(height).expect("a height"),
+    );
+    (
+        match side.dx {
+            -1 => x + INSIDE,
+            1 => x + width - 1 - INSIDE,
+            _ => x + width / 2,
+        },
+        match side.dy {
+            -1 => y + INSIDE,
+            1 => y + height - 1 - INSIDE,
+            _ => y + height / 2,
+        },
+    )
+}
+
+/// What a press two pixels inside a side or corner does: resize from `zone` with its cursor, or
+/// nothing where no zone lies (`None`).
+type Press = (Side, Option<Side>);
+
+/// The cursor two pixels inside each press's place: its zone's resize cursor, or no resize cursor
+/// where no zone lies.
+fn cursors(conn: &RustConnection, pointer: &Pointer, presses: &[Press]) {
+    let resizing: Vec<&str> = SIDES.iter().map(|side| side.cursor).collect();
+    for (at, zone) in presses {
+        pointer.put(inside(*at, PLACE));
+        if let Some(zone) = zone {
+            eventually(&format!("the {} side's cursor", at.name), || {
+                (cursor_name(conn) == zone.cursor).then_some(())
+            });
+        } else {
+            std::thread::sleep(Duration::from_millis(500));
+            let shown = cursor_name(conn);
+            assert!(
+                !resizing.contains(&shown.as_str()),
+                "the {} side, where no zone lies, shows {shown:?}",
+                at.name
+            );
+        }
+    }
+}
+
+/// Drags from two pixels inside each press's place outward, the way the zone there resizes, or the
+/// way out of the place where no zone lies: the window resizes from the zone by the drag's length,
+/// or stays as it is. A side's zone at a corner is dragged along the side alone: i3 resizes a
+/// floating window from the corner nearest the pointer, whichever side the request names.
+fn drags(f: &Fixture, kind: Kind, pointer: &Pointer, main: u32, presses: &[Press]) {
+    let (x, y, width, height) = PLACE;
+    for (at, zone) in presses {
+        let way = zone.unwrap_or(*at);
+        pointer.drag(inside(*at, PLACE), (way.dx * DRAG, way.dy * DRAG));
+        let Some(zone) = zone else {
+            std::thread::sleep(Duration::from_secs(1));
+            assert_eq!(
+                geometry(f, main),
+                Some(PLACE),
+                "a drag from the {} side, where no zone lies, resized the window",
+                at.name
+            );
+            continue;
+        };
+        let grown = |d: i32| u32::try_from(DRAG * d.abs()).expect("a length");
+        let expected = (
+            if zone.dx < 0 { x - DRAG } else { x },
+            if zone.dy < 0 { y - DRAG } else { y },
+            width + grown(zone.dx),
+            height + grown(zone.dy),
+        );
+        let seen = eventually(
+            &format!("the window resized from its {} side", at.name),
+            || {
+                let now = geometry(f, main)?;
+                (now == expected).then_some(now)
+            },
+        );
+        eventually(
+            &format!("Windows to see the size from the {} side", at.name),
+            || (windows_size(f) == Some((seen.2, seen.3))).then_some(()),
+        );
+        lay_out(f, kind, main, PLACE);
+    }
+}
+
+/// The side or corner of `SIDES` named `name`.
+fn side(name: &str) -> Side {
+    *SIDES.iter().find(|side| side.name == name).expect("a side")
+}
+
+/// i3 and sway float every window of the Stand-in's from the start.
+const FLOAT: &str = r#"for_window [class="stand-in"] floating enable"#;
+
 fn resize_from_the_edges(kind: Kind) {
-    let f = Fixture::prepared(kind);
-    if kind == Kind::X11 {
-        // So that ya-line has i3 frame nothing: the window floats there without a frame.
+    let f = if matches!(kind, Kind::X11 | Kind::Sway) {
+        Fixture::prepared_with_options(&bench::Options::new(kind).compositor(&[FLOAT]))
+    } else {
+        Fixture::prepared(kind)
+    };
+    if matches!(kind, Kind::X11 | Kind::Sway) {
+        // So that ya-line has the compositor frame nothing: the window floats without a frame.
         f.succeed(&["config", "set", "compositor.rules", "false"]);
     }
     f.succeed(&["start"]);
@@ -494,61 +666,67 @@ fn resize_from_the_edges(kind: Kind) {
     f.main_until("shown");
     let log = f.log();
     assert!(log.contains("event=shadows hide=on"), "{log}");
-    assert!(log.contains("event=resize zones=on"), "{log}");
+    assert!(
+        log.contains("event=resize zones=on sides=bottom,left,right"),
+        "{log}"
+    );
     let main = main_window(&f);
     lay_out(&f, kind, main, PLACE);
 
     let (conn, screen) = x11rb::connect(Some(f.bench.display())).expect("the display");
     let root = conn.setup().roots[screen].root;
-    until(&conn, main, "the main window's zones to show", |zones| {
-        zones.len() == 12 && zones.iter().all(|(_, mapped)| *mapped)
-    });
-
-    let pointer = Pointer::new(&f.bench, kind);
-    let (x, y, width, height) = PLACE;
-    let (right, bottom) = (
-        x + i32::try_from(width).expect("a width") - 1,
-        y + i32::try_from(height).expect("a height") - 1,
+    let shown = |count: usize| {
+        move |zones: &[(Window, bool)]| {
+            zones.len() == count && zones.iter().all(|(_, mapped)| *mapped)
+        }
+    };
+    // The top off: its side and its two corners have no zone, and a top corner is the side's.
+    until(
+        &conn,
+        main,
+        "the main window's seven zones to show",
+        shown(7),
     );
-    for side in SIDES {
-        let from = (
-            match side.dx {
-                -1 => x + INSIDE,
-                1 => right - INSIDE,
-                _ => x + i32::try_from(width / 2).expect("a width"),
-            },
-            match side.dy {
-                -1 => y + INSIDE,
-                1 => bottom - INSIDE,
-                _ => y + i32::try_from(height / 2).expect("a height"),
-            },
-        );
-        pointer.drag(from, (side.dx * DRAG, side.dy * DRAG));
-        let grown = |d: i32| u32::try_from(DRAG * d.abs()).expect("a length");
-        let expected = (
-            if side.dx < 0 { x - DRAG } else { x },
-            if side.dy < 0 { y - DRAG } else { y },
-            width + grown(side.dx),
-            height + grown(side.dy),
-        );
-        let seen = eventually(
-            &format!("the window resized from its {} side", side.name),
-            || {
-                let now = geometry(&f, main)?;
-                (now == expected).then_some(now)
-            },
-        );
-        eventually(
-            &format!("Windows to see the size from the {} side", side.name),
-            || (windows_size(&f) == Some((seen.2, seen.3))).then_some(()),
-        );
-        lay_out(&f, kind, main, PLACE);
-    }
+    let at_first: Vec<Press> = SIDES
+        .iter()
+        .map(|at| {
+            let zone = match at.name {
+                "top" => None,
+                "top left" => Some(side("left")),
+                "top right" => Some(side("right")),
+                _ => Some(*at),
+            };
+            (*at, zone)
+        })
+        .collect();
+    let top: Vec<Press> = SIDES
+        .iter()
+        .filter(|at| at.top())
+        .map(|at| (*at, Some(*at)))
+        .collect();
+    let pointer = Pointer::new(&f.bench, kind);
+    let middle = inside(
+        Side {
+            name: "middle",
+            cursor: "",
+            dx: 0,
+            dy: 0,
+        },
+        PLACE,
+    );
+    pointer.put(middle);
+    std::thread::sleep(Duration::from_millis(500));
+    let plain = cursor_name(&conn);
+    assert!(
+        SIDES.iter().all(|side| side.cursor != plain),
+        "the middle of the window shows {plain:?}"
+    );
+    cursors(&conn, &pointer, &at_first);
+    drags(&f, kind, &pointer, main, &at_first);
 
     // The right button and the wheel reach the window through its left edge's zone.
     let (clicks, turns) = (number(&f, "right_clicks"), number(&f, "wheel_turns"));
-    let edge = (x + INSIDE, y + i32::try_from(height / 2).expect("a height"));
-    pointer.put(edge);
+    pointer.put(inside(SIDES[0], PLACE));
     std::thread::sleep(Duration::from_millis(300));
     pointer.click(3);
     pointer.wheel();
@@ -575,8 +753,27 @@ fn resize_from_the_edges(kind: Kind) {
         &conn,
         main,
         "the zones to show as the window is restored",
-        |zones| zones.len() == 12 && zones.iter().all(|(_, mapped)| *mapped),
+        shown(7),
     );
+    lay_out(&f, kind, main, PLACE);
+
+    // The top switched on, which a Supervisor started again takes: twelve zones, and the top and
+    // its corners resize too.
+    f.succeed(&["config", "set", "resize.top", "true"]);
+    f.succeed(&["restart-supervisor"]);
+    eventually("the Supervisor started again to say every side", || {
+        f.log()
+            .contains("event=resize zones=on sides=top,bottom,left,right")
+            .then_some(())
+    });
+    until(
+        &conn,
+        main,
+        "the main window's twelve zones to show",
+        shown(12),
+    );
+    cursors(&conn, &pointer, &top);
+    drags(&f, kind, &pointer, main, &top);
     f.shot(&format!("{}-resize-zones", kind.name()));
     drop(pointer);
     f.succeed(&["stop"]);
@@ -587,6 +784,13 @@ fn resize_from_the_edges(kind: Kind) {
 #[test]
 fn resize_zones_in_an_x11_bench() {
     resize_from_the_edges(Kind::X11);
+}
+
+/// On sway with the Compositor rules off, the window floating, with sway's own pointer. Runs with
+/// the other Wine tests.
+#[test]
+fn resize_zones_in_a_sway_bench() {
+    resize_from_the_edges(Kind::Sway);
 }
 
 /// In GNOME's own session, on Wayland. Runs in a desktop image: `scripts/check-desktop-suites

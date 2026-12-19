@@ -10,6 +10,7 @@ pub mod stand_in;
 pub mod tray;
 pub mod update;
 pub mod video;
+pub mod virtual_pointer;
 pub mod wine_double;
 
 use std::path::{Path, PathBuf};
