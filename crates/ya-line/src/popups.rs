@@ -89,6 +89,21 @@
 //! profile floats, and Shadow windows, even one Wine has the window manager manage, are left as
 //! they are.
 //!
+//! While its owner asks, which is wherever the Shadow windows are hidden, it also gives each
+//! managed window of the application's that draws its own frame and resizes, as Wine's motif hints
+//! tell it (no decorations, resizing among its functions), but a main window it has the compositor
+//! frame, whose frame resizes it, Resize zones ([`zones`], ticket 65): input-only windows of its
+//! own, children of the application's window, a few pixels thick along the inside of its edges,
+//! which the application resizes the window from no more once its Shadow windows are hidden. A
+//! press of the first button in one asks the window manager to resize the window from that side or
+//! corner (`_NET_WM_MOVERESIZE`); the watch takes that button alone, by a grab on the zone, and
+//! every other button and the wheel reach the application's window beneath. Window gravity keeps
+//! the zones at their sides as the window is resized, and the watch places them anew as it hears of
+//! the new size; they hide while the window is full screen or maximized both ways, and go back on
+//! top when something of the application's is made, shown or stacked anew inside the window. A
+//! window there as the watch begins gets its zones then; they go with the window, and with the
+//! watch's connection as it stops.
+//!
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
 //! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
 //! watch looks at a window, as a value of Structural signals, hands the look to the decisions, and
@@ -96,6 +111,7 @@
 //! a record a line, so that a run's decisions can be replayed without a display.
 
 pub mod decide;
+pub mod zones;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -109,7 +125,9 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, MapState, PropMode, Window,
+    AtomEnum, ButtonIndex, ButtonPressEvent, ChangeWindowAttributesAux, ClientMessageEvent,
+    ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, Cursor, EventMask, GrabMode, MapState,
+    ModMask, PropMode, StackMode, Window, WindowClass as XClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -196,6 +214,11 @@ pub struct Options {
     /// tells them, that it shows without a frame, and take back the full screen Wine puts such a
     /// window in as it maps, as sway and i3 let it cover its monitor; `None` for none.
     pub frame: Option<Compositor>,
+    /// The size of the Resize zones to give each managed window of the application's that draws its
+    /// own frame and resizes ([`zones::sizes`] of the DPI the application draws at), wherever its
+    /// Shadow windows are hidden, but a main window the watch has the compositor frame; `None` for
+    /// none.
+    pub zones: Option<zones::Sizes>,
     /// The file to write each look of the watch's to ([`RECORDS_VAR`]); `None` for none.
     pub records: Option<PathBuf>,
 }
@@ -212,6 +235,7 @@ impl std::fmt::Debug for Options {
             .field("hide_minimized", &self.hide_minimized)
             .field("float", &self.float)
             .field("frame", &self.frame)
+            .field("zones", &self.zones)
             .field("records", &self.records)
             .finish_non_exhaustive()
     }
@@ -270,6 +294,9 @@ impl Watch {
         let motif = atom(b"_MOTIF_WM_HINTS")?;
         let net_wm_state = atom(b"_NET_WM_STATE")?;
         let full_screen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
+        let maximized_vertically = atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?;
+        let maximized_horizontally = atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?;
+        let moveresize = atom(b"_NET_WM_MOVERESIZE")?;
         let stopping = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let decider = Decider::new(Rules {
@@ -291,6 +318,7 @@ impl Watch {
             std::thread::spawn(move || {
                 let mut watching = Watching {
                     conn,
+                    screen,
                     root,
                     pid,
                     window_type,
@@ -303,6 +331,9 @@ impl Watch {
                     motif,
                     net_wm_state,
                     full_screen,
+                    maximized_vertically,
+                    maximized_horizontally,
+                    moveresize,
                     options,
                     decider,
                     records,
@@ -316,6 +347,10 @@ impl Watch {
                     floated: HashSet::new(),
                     frames: HashMap::new(),
                     frame_quiet: None,
+                    zone_followed: HashSet::new(),
+                    zoned: HashMap::new(),
+                    zone_of: HashMap::new(),
+                    cursors: None,
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -383,6 +418,8 @@ struct ManagedFacts {
 
 struct Watching {
     conn: RustConnection,
+    /// The screen of the display it watches, whose cursor theme the Resize zones take.
+    screen: usize,
     root: Window,
     /// `_NET_WM_PID`.
     pid: u32,
@@ -406,6 +443,12 @@ struct Watching {
     net_wm_state: u32,
     /// `_NET_WM_STATE_FULLSCREEN`.
     full_screen: u32,
+    /// `_NET_WM_STATE_MAXIMIZED_VERT`.
+    maximized_vertically: u32,
+    /// `_NET_WM_STATE_MAXIMIZED_HORZ`.
+    maximized_horizontally: u32,
+    /// `_NET_WM_MOVERESIZE`.
+    moveresize: u32,
     options: Options,
     /// What it decides about the Popups and the Shadow windows, with what it remembers of them.
     decider: Decider,
@@ -437,6 +480,27 @@ struct Watching {
     frames: HashMap<Window, Frame>,
     /// Until when it asks the compositor nothing about frames, after a question it did not answer.
     frame_quiet: Option<Instant>,
+    /// The managed windows whose properties and map it follows, to give them Resize zones: those
+    /// not yet known to be of another program, while they last.
+    zone_followed: HashSet<Window>,
+    /// Of those, the windows that have zones, with them.
+    zoned: HashMap<Window, Zoned>,
+    /// Each zone, with its window and the side it resizes from.
+    zone_of: HashMap<Window, (Window, zones::Edge)>,
+    /// The cursors the zones show, by side, once the first zones are made.
+    cursors: Option<HashMap<zones::Edge, Cursor>>,
+}
+
+/// The Resize zones of a window.
+#[derive(Debug)]
+struct Zoned {
+    /// Each zone, with the side it resizes from, in the order they stack from the bottom, which is
+    /// [`zones::layout`]'s.
+    zones: Vec<(Window, zones::Edge)>,
+    /// Whether they are mapped.
+    shown: bool,
+    /// The window's size as they were last placed for it.
+    size: (u16, u16),
 }
 
 /// A managed window the watch keeps framed. As it maps, the compositor takes it before the watch
@@ -542,6 +606,7 @@ impl Watching {
         self.follow_managed_there();
         self.float_those_there();
         self.frame_those_there();
+        self.zone_those_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.conn.poll_for_event() {
@@ -662,6 +727,10 @@ impl Watching {
             }
             _ => {}
         }
+        // Last: a window's float and frame must come before it maps, and its zones can wait.
+        if self.options.zones.is_some() {
+            self.zones_event(event);
+        }
     }
 
     /// Follows the override-redirect windows at the top level that are there as the watch begins,
@@ -750,18 +819,25 @@ impl Watching {
     }
 
     /// Asks of `window` the events its duties need, as the sets it is in say: its properties
-    /// while it is followed for any duty, and its own map while it is followed as managed.
+    /// while it is followed for any duty, its own map while it is followed as managed, framed or
+    /// for zones, and what happens inside it while it has zones.
     fn listen(&self, window: Window) -> bool {
         let mut mask = EventMask::NO_EVENT;
+        let zoning = self.zone_followed.contains(&window) || self.zoned.contains_key(&window);
         if self.followed.contains(&window)
             || self.managed.contains(&window)
             || self.floating.contains(&window)
             || self.frames.contains_key(&window)
+            || zoning
         {
             mask |= EventMask::PROPERTY_CHANGE;
         }
-        if self.managed.contains(&window) || self.frames.contains_key(&window) {
+        if self.managed.contains(&window) || self.frames.contains_key(&window) || zoning {
             mask |= EventMask::STRUCTURE_NOTIFY;
+        }
+        // What is made, shown and stacked inside a window with zones, which go back on top.
+        if self.zoned.contains_key(&window) {
+            mask |= EventMask::SUBSTRUCTURE_NOTIFY;
         }
         self.conn
             .change_window_attributes(window, &ChangeWindowAttributesAux::new().event_mask(mask))
@@ -1143,6 +1219,359 @@ impl Watching {
                 continue;
             }
             self.look_at_frame(window);
+        }
+    }
+
+    /// What the zones duty makes of `event` (ticket 65): a managed window made at the top level is
+    /// followed; one of the application's that draws its own frame and resizes gets Resize zones
+    /// as it maps or as Wine sets its motif hints anew, and loses them when it no longer does; they
+    /// show while its state lets it be resized, keep their places as it is resized, and go back on
+    /// top when something is made, shown or stacked anew inside it; a press in a zone asks the
+    /// window manager to resize the window.
+    fn zones_event(&mut self, event: &Event) {
+        match event {
+            Event::CreateNotify(ev) if ev.parent == self.root && !ev.override_redirect => {
+                self.follow_zones(ev.window);
+            }
+            // Heard from the window itself, wherever the window manager put it.
+            Event::MapNotify(ev)
+                if ev.event == ev.window && self.zone_followed.contains(&ev.window) =>
+            {
+                self.zone_if_ours(ev.window);
+            }
+            Event::PropertyNotify(ev)
+                if self.zone_followed.contains(&ev.window)
+                    && (ev.atom == self.pid || ev.atom == self.motif) =>
+            {
+                self.zone_if_ours(ev.window);
+            }
+            Event::PropertyNotify(ev)
+                if ev.atom == self.net_wm_state && self.zoned.contains_key(&ev.window) =>
+            {
+                self.show_zones(ev.window);
+            }
+            Event::ConfigureNotify(ev)
+                if ev.event == ev.window && self.zoned.contains_key(&ev.window) =>
+            {
+                self.place_zones(ev.window, (ev.width, ev.height));
+            }
+            Event::ButtonPress(ev) if self.zone_of.contains_key(&ev.event) => {
+                self.resize_from(ev);
+            }
+            // Something of the application's made, shown or stacked anew inside a window with
+            // zones, as Wine's window for drawing with OpenGL may be: the zones go back on top.
+            Event::CreateNotify(ev)
+                if self.zoned.contains_key(&ev.parent)
+                    && !self.zone_of.contains_key(&ev.window) =>
+            {
+                self.raise_zones(ev.parent);
+            }
+            Event::MapNotify(ev)
+                if ev.event != ev.window
+                    && self.zoned.contains_key(&ev.event)
+                    && !self.zone_of.contains_key(&ev.window) =>
+            {
+                self.raise_zones(ev.event);
+            }
+            Event::ConfigureNotify(ev)
+                if ev.event != ev.window
+                    && self.zoned.contains_key(&ev.event)
+                    && !self.zone_of.contains_key(&ev.window) =>
+            {
+                self.raise_zones(ev.event);
+            }
+            // The window's zones go with it.
+            Event::DestroyNotify(ev) => {
+                self.zone_followed.remove(&ev.window);
+                self.zone_of.remove(&ev.window);
+                if let Some(zoned) = self.zoned.remove(&ev.window) {
+                    for (zone, _) in zoned.zones {
+                        self.zone_of.remove(&zone);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Follows `window`, made at the top level and managed, to give it zones should it be of the
+    /// application's and draw its own frame.
+    fn follow_zones(&mut self, window: Window) {
+        self.zone_followed.insert(window);
+        if self.listen(window) {
+            self.zone_if_ours(window);
+        } else {
+            self.zone_followed.remove(&window);
+        }
+    }
+
+    /// Gives a followed window zones when it is of the application's, its motif hints ask for no
+    /// decorations and let it be resized, and it is no main window the watch has the compositor
+    /// frame, whose frame resizes it; takes them away when that no longer holds; stops following a
+    /// window of another program.
+    fn zone_if_ours(&mut self, window: Window) {
+        // Both questions first, then both answers: one round trip.
+        let pid = self
+            .conn
+            .get_property(false, window, self.pid, AtomEnum::CARDINAL, 0, 1)
+            .ok();
+        let hints = self
+            .conn
+            .get_property(false, window, self.motif, AtomEnum::ANY, 0, 5)
+            .ok();
+        let pid = pid
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| r.value32()?.next());
+        let hints: Vec<u32> = hints
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| Some(r.value32()?.collect()))
+            .unwrap_or_default();
+        // A window that names no process yet may name one soon.
+        let Some(pid) = pid else { return };
+        if !(self.options.accept)(pid) {
+            self.zone_followed.remove(&window);
+            let _ = self.listen(window);
+            let _ = self.conn.flush();
+            return;
+        }
+        let framed = self.options.frame.is_some() && self.is_main(window);
+        if zones::frameless_resizable(&hints) && !framed {
+            if !self.zoned.contains_key(&window) {
+                self.make_zones(window);
+            }
+        } else if let Some(zoned) = self.zoned.remove(&window) {
+            for (zone, _) in zoned.zones {
+                self.zone_of.remove(&zone);
+                let _ = self.conn.destroy_window(zone);
+            }
+            let _ = self.listen(window);
+            let _ = self.conn.flush();
+        }
+    }
+
+    /// Lays the zones inside `window`'s edges, each with the cursor of its side and a grab of the
+    /// first button, then shows them as the window's state lets it be resized.
+    fn make_zones(&mut self, window: Window) {
+        let Some(sizes) = self.options.zones else {
+            return;
+        };
+        let Some(geometry) = self
+            .conn
+            .get_geometry(window)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            return;
+        };
+        let cursors = self.cursors();
+        let mut made = Vec::new();
+        for zone in zones::layout(geometry.width, geometry.height, sizes) {
+            let Ok(id) = self.conn.generate_id() else {
+                break;
+            };
+            let aux = CreateWindowAux::new()
+                .win_gravity(zone.gravity)
+                .cursor(cursors.get(&zone.edge).copied().unwrap_or(x11rb::NONE));
+            let created = self.conn.create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                id,
+                window,
+                zone.x,
+                zone.y,
+                zone.width,
+                zone.height,
+                0,
+                XClass::INPUT_ONLY,
+                x11rb::COPY_FROM_PARENT,
+                &aux,
+            );
+            if created.is_err() {
+                break;
+            }
+            // The first button alone, whatever the modifiers: every other button and the wheel,
+            // which no client asks of the zone, reach the window beneath. A window manager's grab
+            // on its frame comes first, and lets the press go on to the zone.
+            let _ = self.conn.grab_button(
+                false,
+                id,
+                EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE,
+                GrabMode::ASYNC,
+                GrabMode::ASYNC,
+                x11rb::NONE,
+                x11rb::NONE,
+                ButtonIndex::M1,
+                ModMask::ANY,
+            );
+            made.push((id, zone.edge));
+        }
+        for (zone, edge) in &made {
+            self.zone_of.insert(*zone, (window, *edge));
+        }
+        self.zoned.insert(
+            window,
+            Zoned {
+                zones: made,
+                shown: false,
+                size: (geometry.width, geometry.height),
+            },
+        );
+        let _ = self.listen(window);
+        self.show_zones(window);
+    }
+
+    /// The cursor of each side, from the display's cursor theme, or the X cursor font when it has
+    /// none; loaded once. A cursor that cannot be loaded leaves the zone with the window's own.
+    fn cursors(&mut self) -> HashMap<zones::Edge, Cursor> {
+        if let Some(cursors) = &self.cursors {
+            return cursors.clone();
+        }
+        let mut cursors = HashMap::new();
+        let handle = x11rb::resource_manager::new_from_default(&self.conn)
+            .ok()
+            .and_then(|database| {
+                x11rb::cursor::Handle::new(&self.conn, self.screen, &database)
+                    .ok()?
+                    .reply()
+                    .ok()
+            });
+        if let Some(handle) = handle {
+            for edge in zones::Edge::ALL {
+                if let Ok(cursor) = handle.load_cursor(&self.conn, edge.cursor()) {
+                    cursors.insert(edge, cursor);
+                }
+            }
+        }
+        self.cursors = Some(cursors.clone());
+        cursors
+    }
+
+    /// Maps `window`'s zones when its state lets it be resized, and unmaps them when it does not:
+    /// while it is full screen or maximized both ways.
+    fn show_zones(&mut self, window: Window) {
+        let state: Vec<u32> = self
+            .conn
+            .get_property(false, window, self.net_wm_state, AtomEnum::ATOM, 0, 32)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| Some(r.value32()?.collect()))
+            .unwrap_or_default();
+        let state = zones::State {
+            full_screen: state.contains(&self.full_screen),
+            maximized_vertically: state.contains(&self.maximized_vertically),
+            maximized_horizontally: state.contains(&self.maximized_horizontally),
+        };
+        let show = state.shows_zones();
+        let Some(zoned) = self.zoned.get_mut(&window) else {
+            return;
+        };
+        if zoned.shown == show {
+            return;
+        }
+        zoned.shown = show;
+        for (zone, _) in &zoned.zones {
+            let _ = if show {
+                self.conn.map_window(*zone)
+            } else {
+                self.conn.unmap_window(*zone)
+            };
+        }
+        if show {
+            self.raise_zones(window);
+        }
+        let _ = self.conn.flush();
+    }
+
+    /// Places `window`'s zones for its new size, where window gravity has already kept them at
+    /// their sides but for a window that was smaller than its zones.
+    fn place_zones(&mut self, window: Window, size: (u16, u16)) {
+        let Some(sizes) = self.options.zones else {
+            return;
+        };
+        let Some(zoned) = self.zoned.get_mut(&window) else {
+            return;
+        };
+        if zoned.size == size {
+            return;
+        }
+        zoned.size = size;
+        for ((zone, _), place) in zoned.zones.iter().zip(zones::layout(size.0, size.1, sizes)) {
+            let _ = self.conn.configure_window(
+                *zone,
+                &ConfigureWindowAux::new()
+                    .x(i32::from(place.x))
+                    .y(i32::from(place.y))
+                    .width(u32::from(place.width))
+                    .height(u32::from(place.height)),
+            );
+        }
+        let _ = self.conn.flush();
+    }
+
+    /// Stacks `window`'s zones above everything else inside it, in their order.
+    fn raise_zones(&self, window: Window) {
+        let Some(zoned) = self.zoned.get(&window) else {
+            return;
+        };
+        for (zone, _) in &zoned.zones {
+            let _ = self.conn.configure_window(
+                *zone,
+                &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+            );
+        }
+        let _ = self.conn.flush();
+    }
+
+    /// A press of the first button in a zone: lets the pointer go and asks the window manager to
+    /// resize the zone's window from its side, from where the press was, by the button pressed
+    /// (EWMH `_NET_WM_MOVERESIZE`, from an application, as its last value says).
+    fn resize_from(&self, press: &ButtonPressEvent) {
+        let Some(&(window, edge)) = self.zone_of.get(&press.event) else {
+            return;
+        };
+        let _ = self.conn.ungrab_pointer(press.time);
+        let root_x = u32::from_ne_bytes(i32::from(press.root_x).to_ne_bytes());
+        let root_y = u32::from_ne_bytes(i32::from(press.root_y).to_ne_bytes());
+        let message = ClientMessageEvent::new(
+            32,
+            window,
+            self.moveresize,
+            [root_x, root_y, edge.direction(), u32::from(press.detail), 1],
+        );
+        let _ = self.conn.send_event(
+            false,
+            self.root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            message,
+        );
+        let _ = self.conn.flush();
+    }
+
+    /// Loads the zones' cursors, then follows the application's managed windows that are there as
+    /// the watch begins, as when a Supervisor started again takes the Session over, and gives zones
+    /// to those that draw their own frame: those at the top level, and those the window manager
+    /// lists as its clients, which may sit in its frames.
+    fn zone_those_there(&mut self) {
+        if self.options.zones.is_none() {
+            return;
+        }
+        // The cursors now, which reading the cursor theme makes slow, rather than as the first
+        // window that wants zones is made, while other duties wait on its events.
+        self.cursors();
+        for window in self.windows_there() {
+            let managed = self
+                .conn
+                .get_window_attributes(window)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|a| !a.override_redirect);
+            let ours = managed
+                && self
+                    .facts(window)
+                    .and_then(|facts| facts.pid)
+                    .is_some_and(|pid| (self.options.accept)(pid));
+            if ours {
+                self.follow_zones(window);
+            }
         }
     }
 

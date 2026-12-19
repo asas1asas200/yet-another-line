@@ -441,6 +441,13 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // back the full screen they get as they map, while the rules are on.
     let frame = compositor.clone().filter(|c| rules && c.asked());
     log.write(&event(name, "frame").field("windows", if frame.is_some() { "on" } else { "off" }));
+    // With the Shadow windows hidden, a window the application draws its own frame for has no edge
+    // left to resize it by, as LINE resizes its windows from their Shadow windows alone, and a
+    // window manager draws no frame for a window that asks for no decorations: the Popup watch lays
+    // Resize zones inside the edges of each such window, but a main window it has the compositor
+    // frame, whose frame resizes it (ticket 65).
+    let zones = hide_shadows;
+    log.write(&event(name, "resize").field("zones", if zones { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -453,6 +460,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             hide_minimized,
             float,
             frame,
+            zones,
         },
         &mut log,
     );
@@ -655,6 +663,7 @@ fn start_notifications(
         && !duties.hide_minimized
         && !duties.float
         && duties.frame.is_none()
+        && !duties.zones
     {
         return notifications;
     }
@@ -681,10 +690,11 @@ fn start_notifications(
     let popped = requests.clone();
     let hide = Arc::clone(&notifications.hide);
     // A menu the user opened is told from a Popup by the pointer's nearness, in the pixels the
-    // application draws its buttons and menus in: the Prefix's DPI sets their size.
-    let menu_margin = popups::menu_margin(
-        crate::scale::prefix_dpi(environment).unwrap_or(crate::scale::BASE_DPI),
-    );
+    // application draws its buttons and menus in: the Prefix's DPI sets their size, and the size of
+    // the frame it draws, which the Resize zones lie in.
+    let dpi = crate::scale::prefix_dpi(environment).unwrap_or(crate::scale::BASE_DPI);
+    let menu_margin = popups::menu_margin(dpi);
+    let zones = duties.zones.then(|| popups::zones::sizes(dpi));
     let start_watch = move || {
         let (prefix, popped) = (prefix.clone(), popped.clone());
         let ours = application.clone();
@@ -705,6 +715,7 @@ fn start_notifications(
             hide_minimized: duties.hide_minimized,
             float: duties.float,
             frame: duties.frame.clone(),
+            zones,
             records: std::env::var_os(popups::RECORDS_VAR).map(std::path::PathBuf::from),
         })
     };
@@ -1083,6 +1094,9 @@ struct Duties {
     /// back the full screen Wine puts them in as they map, as sway and i3 let them cover their
     /// monitor.
     frame: Option<Compositor>,
+    /// Lay Resize zones inside the edges of each window the application draws its own frame for,
+    /// whose Shadow windows no longer resize it, but a main window the compositor frames.
+    zones: bool,
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
