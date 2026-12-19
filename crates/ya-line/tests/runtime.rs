@@ -997,14 +997,25 @@ fn a_version_check_is_bounded_whatever_wine_leaves_behind() {
         "took {:?}",
         started.elapsed()
     );
+    // ya-line ends the process before it answers, and a process told to end runs until it gets
+    // the processor to end: under load that takes a moment (ticket 57), so its state is looked at
+    // until it ends, five seconds at most. A process nothing ended sleeps on, and fails this.
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
-    let state = fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| stat.rsplit(')').next().map(|s| s.trim().to_owned()))
-        .and_then(|rest| rest.chars().next());
+    let state_of = || {
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| stat.rsplit(')').next().map(|s| s.trim().to_owned()))
+            .and_then(|rest| rest.chars().next())
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut state = state_of();
+    while !matches!(state, None | Some('Z' | 'X')) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        state = state_of();
+    }
     assert!(
         matches!(state, None | Some('Z' | 'X')),
-        "the process the hanging wine started is still alive: {state:?}"
+        "the process the hanging wine started is still alive after five seconds: {state:?}"
     );
     f.bench.stop().unwrap();
 }
