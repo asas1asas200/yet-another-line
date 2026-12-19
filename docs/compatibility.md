@@ -1,7 +1,8 @@
 # The Compatibility list
 
 The Compatibility list is data the project publishes that says which versions of an application
-work with which Runtimes, which Runtime ya-line recommends, and which ya-line is the newest. LINE
+work with which Runtimes, and which Runtime ya-line recommends; which ya-line is the newest, the
+project's release page says (`docs/update.md`). LINE
 updates itself whenever it starts, and has stopped working on a Wine version within a day of a
 release; the list is how ya-line tells a user, after such an update, whether the version they now
 run is known to work, and what to do when it is not. The code is
@@ -24,7 +25,6 @@ Schema, draft 07):
 | `applications.*[].version` | The version exactly as the App profile reads it from the registry. |
 | `applications.*[].status` | By Runtime identifier, `works`, `broken` or `untested`. A Runtime not named here is untested with this version. |
 | `applications.*[].advisory` | Optional: what a user of the version does while it is broken: `update-ya-line` (a newer ya-line works with it), `switch-runtime` (the recommended Runtime works with it), or `wait` (nothing works with it yet). |
-| `ya-line` | Optional: the newest ya-line, `version` (`MAJOR.MINOR.PATCH`) and `download`, the HTTPS page a user downloads it from. |
 
 ya-line reads a list as the schema says, and refuses what the schema cannot say: a Runtime listed
 twice; a recommended Runtime, or a version's status for a Runtime, that the list does not list; a
@@ -150,17 +150,14 @@ is killed, as at a logout, reads no end, and the next start reads the version an
 `ya-line status` reports what the list in use says of the installed version with the selected
 Runtime (`application.compatibility`: `works`, `broken`, `untested`, `unknown` when the version
 cannot be read, empty when nothing is installed), the advisory while it is broken
-(`application.advisory`), the newest ya-line the list names (`ya-line.newest`), and whether it is
-newer than the `ya-line` that reports the status (`ya-line.newer`): the Supervisor may be of another
-version. Doctor reports the same (`environment/compatibility`): while a Session runs, of the version
+(`application.advisory`). Doctor reports the same (`environment/compatibility`): while a Session runs, of the version
 its Supervisor reports, and of the version in the registry files otherwise; and the list in use with
 its age (`environment/compatibility-list`, `docs/doctor.md`).
 
 ## In the Launcher window
 
 The status summary shows the installed version's status (Works, Does not work, Untested, or
-Unknown, never a guess); a version known not to work brings a warning with the list's advice; a
-newer ya-line named by the list brings a notice with a button that opens its download page in the
-web browser, through `ya-line compatibility open-download-page` and the Host's opener (`xdg-open`).
-Nothing is downloaded: the user downloads from the page. The General settings hold the switch for
-the fetch, the date of the list in use, and Check now (`docs/launcher.md`).
+Unknown, never a guess); a version known not to work brings a warning with the list's advice, and
+for `update-ya-line` the notice of a newer ya-line offers the update (`docs/update.md`). The General
+settings hold the switch for the fetch, the date of the list in use, and Check now
+(`docs/launcher.md`).

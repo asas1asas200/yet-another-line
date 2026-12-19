@@ -93,11 +93,17 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   (`application.compatibility=broken`), a warning says so, with the Compatibility list's advice
   when it gives one (`application.advisory`: update ya-line, select the Runtime ya-line recommends,
   or wait for a fix); `launcher/src/components/CompatibilityAdvisory.vue`.
-- While the status says the list names a ya-line newer than the window's (`ya-line.newer=yes`), a
-  notice names its version (`ya-line.newest`) and offers its download page, which `ya-line
-  compatibility open-download-page` opens in the web browser; nothing is downloaded. While it opens,
-  the button says so; a failure shows its translated message and details. The notice is
-  `launcher/src/components/NewerYaLineNotice.vue`, which runs its command itself.
+- While the status says the release page has a release newer than the window's ya-line
+  (`ya-line.newer=yes`), a notice names its version (`ya-line.newest`) and offers Update, with the
+  size of the AppImage it downloads, which runs `ya-line update install` and shows its progress, and
+  What's new, which opens the release's page (`ya-line update open-page`). Where the AppImage cannot
+  be replaced (`replaceable` of `ya-line update`), the notice says why and offers the page alone.
+  Once the update is in place, the notice offers the new version's window: `ya-line update
+  relaunch` opens it, and the window closes itself. A failure shows its translated message and
+  details. The notice is `launcher/src/components/UpdateNotice.vue`, which runs its commands itself
+  (`docs/update.md`).
+- As the window opens while no Supervisor runs, so while the application does not run, it looks for
+  a newer release once, unless `update.check` is off (`ya-line update check --opening`).
 - While the status says the Supervisor is of another version of ya-line (`supervisor.current=no`),
   as after the AppImage was replaced while the application ran, a notice names that version and
   offers Restart: `ya-line restart-supervisor`, which leaves the application running
@@ -204,6 +210,14 @@ General holds:
   the list in use already the newest, a list that could not be used, or the failure's message. Check
   now waits, and says why, while the list is read, while it runs and while the switch is off; in a
   build of ya-line that fetches no list, both controls stay disabled and say so.
+- Updates of ya-line itself (`launcher/src/settings/UpdateSetting.vue`, `docs/update.md`): a switch
+  for the looks ya-line makes by itself (`update.check`), once a day and as the window opens while
+  the application does not run, with a sentence that says what a look asks, that it identifies
+  nobody and that nothing is installed until the user chooses Update; which AppImage an update
+  downloads (`update.variant`: the same kind as the one that runs, the plain one or the full one);
+  and Check now, which runs `ya-line update check`, whatever the switch says, and says whether a
+  newer version is out or the failure's message. In a build of ya-line that looks on no release
+  page, the controls stay disabled and say so.
 - The Tray bridge (`tray.bridge`), a switch with a sentence that says what it does: on, it shows
   the application's tray icon in panels without a classic system tray (ADR 0007). It reaches a
   running application when it restarts. While its value is not known, the switch shows none.
@@ -363,8 +377,10 @@ tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.t
 state and transition of the main view in each of the three languages, with the expected words
 read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
 dialog, `tests/e2e/guide.spec.ts` every page of the installation guide with Back, Skip, a reload
-on every page, failure and retry and the guide run again, and `tests/e2e/compatibility.spec.ts`
-the Compatibility list's summary, advice, newer ya-line and General section. A Rust test, `crates/ya-line/tests/launcher_words.rs`, checks that every state,
+on every page, failure and retry and the guide run again, `tests/e2e/compatibility.spec.ts`
+the Compatibility list's summary, advice and General section, and `tests/e2e/update.spec.ts` the
+notice of a newer release, an update with its progress and the new version's window, the look as
+the window opens, and the updates in General. A Rust test, `crates/ya-line/tests/launcher_words.rs`, checks that every state,
 Provisioning step, progress step, stop level, place and place state ya-line reports has a
 translation, and every status, advice and fetch outcome of the Compatibility list.
 

@@ -152,6 +152,16 @@ Maintenance tab (`docs/report.md`).
 **Compatibility list**:
 Data published by the project that says which LINE versions work with which Runtimes.
 
+**Release file**:
+The file of a release on the project's release page that names its version and each AppImage's
+size and SHA-256, signed with a release key; ya-line believes nothing in it before it has found
+the signature of a key it trusts (`docs/update.md`).
+
+**Update** (of ya-line):
+Putting a newer release's AppImage in place of the one ya-line runs from, when the user asks.
+Distinct from a Runtime update, which moves an Environment to another Runtime, and from LINE
+updating itself.
+
 **Repair**:
 The reset level that re-applies Provisioning and keeps everything else, but for what a plug-in
 download of LINE's that did not finish left, which it clears after keeping a copy.

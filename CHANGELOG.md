@@ -20,7 +20,12 @@ The first version, v1.
   need, which moves to a newer one only when the user agrees and goes back without a download. The
   system's Wine, or a Wine at a path, can be selected instead.
 - The Compatibility list, fetched once a day with a request that identifies nobody, which warns
-  when the installed LINE is known not to work and says what to do, and announces a newer ya-line.
+  when the installed LINE is known not to work and says what to do.
+- Updates of ya-line itself: it looks on the project's release page for a newer release once a day
+  and when the window opens while LINE does not run, with a request that identifies nobody, and
+  never offers a release candidate. Update, when the user chooses it, downloads the new release's
+  AppImage of the same kind (or the kind the settings name), checks its signature, checksum and
+  that it starts, and puts it in place of the AppImage ya-line runs from; what runs keeps running.
 - LINE's tray icon in the desktop's tray, or, through the Tray bridge, in a panel that shows only
   StatusNotifierItems.
 - Desktop notifications, in place of LINE's own popups or beside them, which say only that

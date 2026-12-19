@@ -39,6 +39,8 @@ How ya-line works:
   expects.
 - [Runtimes](runtime.md): the Wine builds ya-line runs LINE with, their fixes, updates and
   Rollback.
+- [Updates of ya-line](update.md): how ya-line finds a newer release of itself, what it trusts,
+  and how it replaces its AppImage when asked.
 - [The Compatibility list](compatibility.md): which LINE versions work with which Runtime, and how
   ya-line fetches the list.
 - [The AppImage](appimage.md): how the two variants are built, and what they carry.
