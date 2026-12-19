@@ -22,12 +22,18 @@ IMAGE=ya-line-runtime-overlay:22.04
 # The make target that builds the overlay's file at the path $1 of a Runtime, and the strip
 # command for it, as "TARGET STRIP": nothing for a path no rule here knows. A Windows library is
 # stripped of its debugging information too, by the cross toolchain's strip, as Wine's release
-# builds are: with it the file is four times the size of the one it replaces.
+# builds are: with it the file is four times the size of the one it replaces. A Unix library is a
+# module's in dlls/NAME, or a driver's in dlls/NAME.drv; it is looked for in the source, where the
+# function runs.
 target_of() {
-    local name
+    local name dir
     name=${1##*/}
     case $1 in
-    lib/wine/x86_64-unix/*.so) echo "dlls/${name%.so}/$name strip" ;;
+    lib/wine/x86_64-unix/*.so)
+        dir=dlls/${name%.so}
+        [ -d "$dir" ] || dir=$dir.drv
+        echo "$dir/$name strip"
+        ;;
     lib/wine/x86_64-windows/*.dll)
         echo "dlls/${name%.dll}/x86_64-windows/$name x86_64-w64-mingw32-strip"
         ;;
@@ -55,12 +61,17 @@ if [ "${1:-}" = --here ]; then
     done
     # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
     # library gets no link time in its header, so that two builds give the same file. GStreamer, for
-    # winegstreamer, is the container's.
+    # winegstreamer, is the container's, as are X and the libraries the X11 driver loads, each asked
+    # for by name, so that one the container lacks fails the build rather than leave the driver
+    # without it.
     if ! ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
         CROSSLDFLAGS=-Wl,--no-insert-timestamp \
         --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
-        --without-x --without-freetype --without-wayland --without-alsa --without-pulse \
-        --with-gstreamer --without-vulkan --without-opengl --without-cups --without-dbus \
+        --with-x --with-xcomposite --with-xcursor --with-xfixes --with-xinerama --with-xinput \
+        --with-xinput2 --with-xrandr --with-xrender --with-xshape --with-xshm --with-xxf86vm \
+        --with-opengl --with-vulkan \
+        --without-freetype --without-wayland --without-alsa --without-pulse \
+        --with-gstreamer --without-cups --without-dbus \
         --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
         --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
         --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1; then
