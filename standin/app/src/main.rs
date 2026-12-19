@@ -34,10 +34,13 @@ use windows_sys::Win32::Globalization::{
     GetACP, GetUserDefaultLocaleName, GetUserDefaultUILanguage,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, COLOR_WINDOW, DEFAULT_GUI_FONT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetMonitorInfoW, GetStockObject,
-    GetSysColor, GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CAPTUREBLT, COLOR_WINDOW,
+    CreateCompatibleBitmap, CreateCompatibleDC, DEFAULT_GUI_FONT, DIB_RGB_COLORS, DT_CENTER,
+    DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, FrameRect,
+    GetDC, GetDIBits, GetDeviceCaps, GetMonitorInfoW, GetStockObject, GetSysColor,
+    GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode,
+    SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
@@ -475,6 +478,73 @@ fn is_visible(window: HWND) -> bool {
 fn is_minimized(window: HWND) -> bool {
     // SAFETY: any handle may be asked; a stale one answers false.
     !window.is_null() && unsafe { IsIconic(window) } != 0
+}
+
+/// Grabs a part of the screen as Qt's `QScreen::grabWindow(0)` does, LINE's capture tool among its
+/// users: through the screen's DC (`GetDC(NULL)`, `BitBlt` with `CAPTUREBLT`). Says whether the copy
+/// succeeded, how many of its pixels are not black, and its most common colour, as `#rrggbb`.
+fn grab_screen(x: i32, y: i32, width: i32, height: i32) -> Result<Answer, String> {
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 {
+        return Err("grab takes a size from 1 to 4096".to_owned());
+    }
+    // SAFETY: every handle made here is released here; the buffer holds width * height pixels of
+    // 32 bits, as the header asks GetDIBits for.
+    unsafe {
+        let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return Err("no screen DC".to_owned());
+        }
+        let memory = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let old = SelectObject(memory, bitmap);
+        let copied = BitBlt(
+            memory,
+            0,
+            0,
+            width,
+            height,
+            screen,
+            x,
+            y,
+            SRCCOPY | CAPTUREBLT,
+        ) != 0;
+        SelectObject(memory, old);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let mut pixels = vec![0u32; (width * height) as usize];
+        let lines = GetDIBits(
+            memory,
+            bitmap,
+            0,
+            height as u32,
+            pixels.as_mut_ptr().cast(),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(null_mut(), screen);
+        let mut counts = std::collections::HashMap::new();
+        for pixel in &pixels {
+            *counts.entry(pixel & 0x00ff_ffff).or_insert(0u32) += 1;
+        }
+        let nonblack = pixels.iter().filter(|p| *p & 0x00ff_ffff != 0).count();
+        let common = counts
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map(|(colour, _)| *colour)
+            .unwrap_or_default();
+        Ok(Answer::new()
+            .flag("copied", copied)
+            .number("lines", lines)
+            .number("nonblack", nonblack)
+            .text("common", &format!("#{common:06x}")))
+    }
 }
 
 fn is_maximized(window: HWND) -> bool {
@@ -1717,6 +1787,19 @@ fn run(
             // as X saw LINE's main window when a message arrived while LINE was in its tray.
             unsafe { ShowWindow(main, SW_SHOWMINNOACTIVE) };
             done(Answer::new())
+        }
+        "grab" => {
+            let numbers: Vec<i32> = word
+                .split_whitespace()
+                .map(|n| {
+                    n.parse()
+                        .map_err(|_| "grab takes X Y WIDTH HEIGHT".to_owned())
+                })
+                .collect::<Result<_, _>>()?;
+            let [x, y, width, height] = numbers[..] else {
+                return Err("grab takes X Y WIDTH HEIGHT".to_owned());
+            };
+            done(grab_screen(x, y, width, height)?)
         }
         "maximize" => {
             // SAFETY: the main window belongs to this thread. As the application's own maximize

@@ -149,6 +149,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
 | `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for; maximized, it covers its monitor's work area, as LINE's does, not the whole monitor | |
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
+| `grab X Y WIDTH HEIGHT` | grabs that part of the screen as Qt's `QScreen::grabWindow(0)` does, LINE's capture tool among its users: `BitBlt` from the screen's DC with `CAPTUREBLT` | `copied`, whether the copy succeeded; `lines`, the lines GetDIBits read; `nonblack`, its pixels that are not black; `common`, its most common colour as `#rrggbb` |
 | `maximize` / `restore` | maximizes the main window, as the application's own maximize button does (LINE's draws its own), or restores it | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
