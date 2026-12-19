@@ -1,0 +1,137 @@
+Do not maximize a window that draws its own frame because a window manager holds it maximized
+where a maximized window is not: give it the window manager's place and size, as before, leave the
+window manager its state, and restore the window if its application maximized it.
+
+sway marks every X window it tiles with _NET_WM_STATE_MAXIMIZED_VERT and _HORZ, and Wine 11.21
+maximizes the Win32 window for that (window_update_client_state), then gives it the tile's rect,
+which the application cannot refuse (SWP_NOSENDCHANGING). An application that draws its window's
+frame itself, as LINE's Qt does, sizes the client area of a maximized window to its monitor's work
+area, which Windows always gives a maximized window, whatever the window's own size. LINE's login
+window, 906 by 624 pixels and of a fixed size, tiled in a column of sway's, had a client area of
+the whole monitor in a window of the tile's size; once sway floated it, LINE took the difference
+for its frame, shrank the window to the smallest size Windows allows, then grew it to 2120 by 1428
+and kept that size against every resize (ya-line's ticket 69). Without a frame of its own, the
+window covered its monitor once maximized, which Wine puts in full screen, over the other windows
+of its workspace (ya-line's ticket 48).
+
+A window manager's maximized state now maximizes a window Wine gives no decorations
+(get_mwm_decorations) only where a maximized window goes, the work area of a monitor, as a
+stacking window manager maximizes; anywhere else the window is held: it is not maximized, it takes
+the window manager's rect as before, update_net_wm_states keeps the window manager's maximized
+state rather than ask to remove it, and does not ask for full screen unless the window covers a
+monitor, and a window its application maximized is restored, as one never covers a work area
+there. A window whose frame the window manager draws is maximized as before, and so is a held
+window once the window manager gives it a work area.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21, after the fifth patch (dlls/winex11.drv). ya-line builds winex11.so from this
+patch and the fifth.
+
+diff '--color=auto' -u -r b/dlls/winex11.drv/window.c c/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1487,7 +1487,11 @@
+ 
+     style = NtUserGetWindowLongW( data->hwnd, GWL_STYLE );
+     if (style & WS_MINIMIZE) new_state |= data->desired_state.net_wm_state & fullscreen_mask;
+-    if (data->is_fullscreen)
++    /* a window the window manager holds maximized, which is not maximized for it, keeps that
++     * state, the window manager's to change (see window_update_client_state) */
++    if (data->wm_maximized && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !data->is_fullscreen)
++        new_state |= (1 << NET_WM_STATE_MAXIMIZED);
++    else if (data->is_fullscreen)
+     {
+         if ((style & WS_MAXIMIZE) && (style & WS_CAPTION) == WS_CAPTION)
+             new_state |= (1 << NET_WM_STATE_MAXIMIZED);
+@@ -1677,6 +1681,7 @@
+ static UINT window_update_client_state( struct x11drv_win_data *data )
+ {
+     UINT old_style = NtUserGetWindowLongW( data->hwnd, GWL_STYLE ), new_style;
++    BOOL held;
+ 
+     if (!data->managed) return 0; /* unmanaged windows are managed by the Win32 side */
+     if (data->desired_state.wm_state == WithdrawnState) return 0; /* ignore state changes on invisible windows */
+@@ -1691,9 +1696,19 @@
+     if (data->current_state.wm_state == IconicState) new_style |= WS_MINIMIZE;
+     if (data->current_state.net_wm_state & (1 << NET_WM_STATE_MAXIMIZED)) new_style |= WS_MAXIMIZE;
+ 
++    /* An application that draws its window's frame itself takes the window, maximized, to cover
++     * its monitor's work area, and sizes what it draws by that. A window manager that holds such
++     * a window maximized anywhere else, as a tiling one holds each window it tiles, gives it a
++     * place and a size, which window_update_client_config has it take, but does not maximize it:
++     * the Win32 window is not maximized for it, and one its application maximized is restored. */
++    held = (new_style & WS_MAXIMIZE) &&
++           !get_mwm_decorations( data, old_style, NtUserGetWindowLongW( data->hwnd, GWL_EXSTYLE ) ) &&
++           !xinerama_is_work_area( &data->current_state.rect );
++    if (!held) data->wm_maximized = FALSE;
++
+     if ((old_style & WS_MINIMIZE) && !(new_style & WS_MINIMIZE))
+     {
+-        if ((old_style & WS_CAPTION) == WS_CAPTION && (new_style & WS_MAXIMIZE))
++        if ((old_style & WS_CAPTION) == WS_CAPTION && (new_style & WS_MAXIMIZE) && !held)
+         {
+             if ((old_style & WS_MAXIMIZEBOX) && !(old_style & WS_DISABLED))
+             {
+@@ -1721,6 +1736,20 @@
+ 
+     if ((old_style & WS_CAPTION) == WS_CAPTION || !data->is_fullscreen)
+     {
++        if (held && (old_style & WS_MAXIMIZE))
++        {
++            TRACE( "window %p/%lx is held at %s, not where it is maximized, restoring\n", data->hwnd,
++                   data->whole_window, wine_dbgstr_rect(&data->current_state.rect) );
++            return SC_RESTORE;
++        }
++        if (held)
++        {
++            if (!data->wm_maximized)
++                TRACE( "window %p/%lx is held maximized at %s by the window manager\n", data->hwnd,
++                       data->whole_window, wine_dbgstr_rect(&data->current_state.rect) );
++            data->wm_maximized = TRUE;
++            return 0;
++        }
+         if ((new_style & WS_MAXIMIZE) && !(old_style & WS_MAXIMIZE))
+         {
+             TRACE( "window %p/%lx is maximized\n", data->hwnd, data->whole_window );
+diff '--color=auto' -u -r b/dlls/winex11.drv/x11drv.h c/dlls/winex11.drv/x11drv.h
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -695,6 +695,7 @@
+     UINT        parent_invalid : 1; /* is the parent host window possibly invalid */
+     UINT        reparenting : 1; /* window is being reparented, likely from a decoration change */
+     UINT        is_resizable : 1; /* window is allowed to be resized by the window manager */
++    UINT        wm_maximized : 1; /* window manager holds the window maximized, not where it is maximized */
+     Window      embedder;       /* window id of embedder */
+     Pixmap         icon_pixmap;
+     Pixmap         icon_mask;
+@@ -786,6 +787,7 @@
+ extern BOOL xinerama_get_fullscreen_monitors( const RECT *rect, unsigned long *generation, long *indices );
+ extern void xinerama_init( unsigned int width, unsigned int height );
+ extern POINT xinerama_get_monitors_origin(void);
++extern BOOL xinerama_is_work_area( const RECT *rect );
+ extern void init_recursive_mutex( pthread_mutex_t *mutex );
+ extern void init_icm_profile(void);
+ 
+diff '--color=auto' -u -r b/dlls/winex11.drv/xinerama.c c/dlls/winex11.drv/xinerama.c
+--- a/dlls/winex11.drv/xinerama.c
++++ b/dlls/winex11.drv/xinerama.c
+@@ -338,6 +338,19 @@
+     return origin;
+ }
+ 
++/* Whether rect, in virtual screen coordinates, is the work area of a monitor: where a maximized
++ * window goes */
++BOOL xinerama_is_work_area( const RECT *rect )
++{
++    BOOL ret = FALSE;
++    int i;
++
++    pthread_mutex_lock( &xinerama_mutex );
++    for (i = 0; i < nb_monitors && !ret; i++) ret = EqualRect( rect, &monitors[i].rcWork );
++    pthread_mutex_unlock( &xinerama_mutex );
++    return ret;
++}
++
+ void xinerama_init( unsigned int width, unsigned int height )
+ {
+     struct x11drv_display_device_handler handler;
