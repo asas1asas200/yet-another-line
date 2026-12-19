@@ -549,7 +549,7 @@ if [ "$MODE" != test ]; then
     part "packaging list tests" node --test packaging/appimage/components.test.mjs
     part "test selection map" scripts/check-select --self-test
     # The release check's own logic, on parts that are short commands: what it runs side by side,
-    # and what it starts after a failure or an interrupt.
+    # what it starts after a failure or an interrupt, and which results it takes up again.
     part "release check's logic" scripts/release-check --self-test
     # The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
     part "READMEs' tables of desktops" scripts/desktop-table --check
