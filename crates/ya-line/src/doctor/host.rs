@@ -227,6 +227,10 @@ pub fn xwayland(cx: &Context) -> Vec<Finding> {
     }]
 }
 
+/// Whether the outputs begin at the X screen's origin, where Wine 11.21 takes the virtual screen to
+/// begin, or the selected Runtime places windows and the pointer where the outputs are
+/// (`monitor-layouts`, ticket 68). The outputs begin at the origin when one reaches its left edge
+/// and one its top edge, the same one or not.
 pub fn origin_output(cx: &Context) -> Vec<Finding> {
     let display = match cx.display() {
         Ok(display) => display,
@@ -234,18 +238,36 @@ pub fn origin_output(cx: &Context) -> Vec<Finding> {
     };
     vec![match display.display.monitors() {
         Ok(monitors) if monitors.is_empty() => Finding::unknown("the X display names no outputs"),
-        Ok(monitors) => match monitors.iter().find(|m| m.x == 0 && m.y == 0) {
-            Some(m) => Finding::passed(format!("an output of {}x{} at 0,0", m.width, m.height)),
-            None => {
-                let places: Vec<String> = monitors
-                    .iter()
-                    .map(|m| format!("{}x{} at {},{}", m.width, m.height, m.x, m.y))
-                    .collect();
-                Finding::failed(format!("the outputs are {}", places.join(", ")))
+        Ok(monitors) => {
+            let places: Vec<String> = monitors
+                .iter()
+                .map(|m| format!("{}x{} at {},{}", m.width, m.height, m.x, m.y))
+                .collect();
+            let left = monitors.iter().map(|m| m.x).min().unwrap_or_default();
+            let top = monitors.iter().map(|m| m.y).min().unwrap_or_default();
+            let places = places.join(", ");
+            if (left, top) == (0, 0) {
+                Finding::passed(format!("the outputs begin at 0,0: {places}"))
+            } else if maps_monitors(cx) {
+                Finding::passed(format!(
+                    "the outputs begin at {left},{top}, where the selected Runtime places windows: \
+                     {places}"
+                ))
+            } else {
+                Finding::failed(format!("the outputs begin at {left},{top}: {places}"))
             }
-        },
+        }
         Err(why) => Finding::unknown(why),
     }]
+}
+
+/// Whether the selected Runtime places windows and the pointer where the monitors are, also when
+/// they do not begin at the X screen's origin (`monitor-layouts`): not when ya-line cannot tell.
+fn maps_monitors(cx: &Context) -> bool {
+    cx.survey().as_ref().is_ok_and(|survey| {
+        crate::runtime::capabilities(cx.paths, &survey.runtime)
+            .is_some_and(|c| c.contains(&crate::runtime::manifest::Capability::MonitorLayouts))
+    })
 }
 
 /// The directories the dynamic loader looks in: those `/etc/ld.so.conf` names, then the

@@ -286,7 +286,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::HOST_ORIGIN_OUTPUT,
         severity: Severity::Warning,
-        about: "An output that starts at the X screen's origin. Wine on a screen whose only output starts elsewhere has been reported to fall back to Xinerama, with no cursor and with clicks ignored (an unverified report, `docs/research/wine11-integration.md`).",
+        about: "Outputs that begin at the X screen's origin, one at its left edge and one at its top edge, or a Runtime that places windows and the pointer where the outputs are (`monitor-layouts`, ticket 68). Wine 11.21 takes the virtual screen to begin at the X screen's origin, where Xwayland's screen begins whether or not an output is there: on a desktop whose outputs begin elsewhere, as a sway's can, every window and every click is off by the distance, so clicks land on another window or outside every window, and windows can open where no output shows them.",
         packages: &[],
         run: host::origin_output,
     },

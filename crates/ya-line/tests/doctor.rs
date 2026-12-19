@@ -532,25 +532,47 @@ fn the_xwayland_check_fails_on_a_wayland_session_without_xwayland() {
 
 /// With the only output moved away from the screen's origin, along either axis, the origin check
 /// fails and names where the outputs are; moved back, it passes.
+/// The origin check, on a sway whose outputs it moves: outputs that do not begin at the X screen's
+/// origin are a warning on a Runtime of which ya-line cannot tell whether it places windows where
+/// the outputs are, a Wine at a path, and pass on the recommended one, which does
+/// (`monitor-layouts`, ticket 68). Two outputs that begin at the origin together, one at its left
+/// edge and the other at its top edge, pass on any Runtime.
 #[test]
-fn the_origin_check_fails_when_no_output_starts_at_the_origin() {
+fn the_origin_check_fails_when_the_outputs_begin_elsewhere_on_a_runtime_without_the_fix() {
     let f = Fixture::new(&Options::new(Kind::Sway).only(&[]));
-    let outputs = f.bench.msg(&["-t", "get_outputs", "-r"]).expect("swaymsg");
-    let outputs: serde_json::Value =
-        serde_json::from_slice(&outputs.stdout).expect("the outputs as JSON");
-    let name = outputs[0]["name"]
+    let outputs = || -> serde_json::Value {
+        let outputs = f.bench.msg(&["-t", "get_outputs", "-r"]).expect("swaymsg");
+        serde_json::from_slice(&outputs.stdout).expect("the outputs as JSON")
+    };
+    let name = outputs()[0]["name"]
         .as_str()
         .expect("an output's name")
         .to_owned();
-    let place = |x: &str, y: &str| {
+    let place = |name: &str, x: &str, y: &str| {
         let moved = f
             .bench
-            .msg(&["output", &name, "pos", x, y])
+            .msg(&["output", name, "pos", x, y])
             .expect("swaymsg");
         assert!(moved.status.success(), "{moved:?}");
     };
+    let detail = |run: &Run| get(finding(run, "host/origin-output"), "finding").to_owned();
+
+    // The recommended Runtime places windows where the outputs are.
+    place(&name, "200", "0");
+    let run = f.wait_for_doctor(|run| detail(run).contains("at 200,0"));
+    assert_result(
+        &run,
+        "host/origin-output",
+        "passed",
+        "where the selected Runtime places windows",
+    );
+
+    // A Wine at a path: ya-line cannot tell, and warns.
+    let double = common::wine_double::runtime();
+    let chosen = f.run(f.command(&["runtime", "use", double.to_str().expect("UTF-8")]));
+    assert_eq!(chosen.status, 0, "{}", chosen.stdout);
     for (x, y) in [("200", "0"), ("0", "100")] {
-        place(x, y);
+        place(&name, x, y);
         let run =
             f.wait_for_doctor(|run| get(finding(run, "host/origin-output"), "result") == "failed");
         assert_result(&run, "host/origin-output", "failed", &format!("at {x},{y}"));
@@ -560,11 +582,30 @@ fn the_origin_check_fails_when_no_output_starts_at_the_origin() {
         );
         // A warning does not make the command fail.
         assert!(run.error_codes().is_empty(), "{}", run.stdout);
-        place("0", "0");
+        place(&name, "0", "0");
         let run =
             f.wait_for_doctor(|run| get(finding(run, "host/origin-output"), "result") == "passed");
         assert_result(&run, "host/origin-output", "passed", "at 0,0");
     }
+
+    // Two outputs, neither at the origin, that begin there together: the first lower down at the
+    // left edge, the second beside it at the top edge.
+    let made = f.bench.msg(&["create_output"]).expect("swaymsg");
+    assert!(made.status.success(), "{made:?}");
+    let all = outputs();
+    let second = all
+        .as_array()
+        .expect("the outputs")
+        .iter()
+        .map(|o| o["name"].as_str().expect("an output's name"))
+        .find(|n| *n != name)
+        .expect("a second output")
+        .to_owned();
+    let width = all[0]["rect"]["width"].as_i64().expect("a width");
+    place(&name, "0", "100");
+    place(&second, &width.to_string(), "0");
+    let run = f.wait_for_doctor(|run| detail(run).contains(&format!("at {width},0")));
+    assert_result(&run, "host/origin-output", "passed", "begin at 0,0");
     f.bench.stop().expect("the Bench stops");
 }
 

@@ -480,9 +480,9 @@ The desktop runs on Wayland without XWayland, which the application's windows ne
 
 ### `host/origin-output`
 
-No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.
+The screens do not begin at the top-left corner of the desktop, and the selected Runtime places the application's windows as if they did: clicks land elsewhere, and some windows can open where you cannot see them.
 
-**What to do:** Arrange your screens in the display settings so that one starts at the top-left corner.
+**What to do:** Select the Runtime ya-line recommends, which places them where the screens are, or arrange your screens in the display settings so that they begin at the top-left corner.
 
 ### `host/libraries`
 

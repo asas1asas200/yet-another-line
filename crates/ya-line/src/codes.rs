@@ -288,8 +288,8 @@ registry! {
         "The desktop runs on Wayland without XWayland, which the application's windows need.",
         "Install XWayland with the command shown, or turn it on in your desktop's settings, then log in again.";
     HOST_ORIGIN_OUTPUT: "host/origin-output" =>
-        "No screen starts at the top-left corner of the desktop, so some windows can open where you cannot see them.",
-        "Arrange your screens in the display settings so that one starts at the top-left corner.";
+        "The screens do not begin at the top-left corner of the desktop, and the selected Runtime places the application's windows as if they did: clicks land elsewhere, and some windows can open where you cannot see them.",
+        "Select the Runtime ya-line recommends, which places them where the screens are, or arrange your screens in the display settings so that they begin at the top-left corner.";
     HOST_LIBRARIES: "host/libraries" =>
         "Libraries that Wine needs to run the application are missing.",
         "Install the missing packages with the command shown, then try again.";
