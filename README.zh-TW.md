@@ -132,17 +132,17 @@ ya-line 從 LINE 的伺服器下載官方安裝程式，把 LINE 安裝在它自
 
 ## 快速開始
 
-1. **下載** `ya-line-VERSION-x86_64.AppImage`。它會發布在專案的發行頁面上；在第一個版本發布之前，請用 `scripts/build-appimage` 自行建置（[CONTRIBUTING.md](CONTRIBUTING.md)）。網路較慢或按流量計費時，請改用內含執行環境的 `ya-line-VERSION-full-x86_64.AppImage`。
+1. 從[最新版本](../../releases/latest)**下載** `ya-line-x86_64.AppImage`。網路較慢或按流量計費時，請改用內含執行環境的 `ya-line-full-x86_64.AppImage`。檔名不含版本號，因為更新時會直接取代原本的檔案。想自行建置，請見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 2. **加上執行權限：**
 
    ```bash
-   chmod +x ya-line-VERSION-x86_64.AppImage
+   chmod +x ya-line-x86_64.AppImage
    ```
 
 3. **執行：**
 
    ```bash
-   ./ya-line-VERSION-x86_64.AppImage
+   ./ya-line-x86_64.AppImage
    ```
 
 ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或日文。各頁會顯示 ya-line 找到的情況，而且只問三件事：您是否接受上面那段說明、LINE 可以看到您的哪些資料夾，以及登入時是否啟動 LINE。只要一路按「下一步」，就能完成可用的安裝：執行環境、LINE 需要的字型、從 LINE 伺服器下載的安裝程式，最後是 LINE 本身，每個步驟都會顯示進度。某個步驟失敗時會說明原因，按「重試」就會從那裡繼續。完成後按「啟動 LINE」，再像在 Windows 上一樣登入即可。
@@ -177,8 +177,8 @@ ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或
 - **通知**預設是 LINE 自己的彈出視窗。在「通知」設定中可以改用桌面通知，或兩者並用。桌面通知只說有新內容送達，不會說是誰或是什麼，點一下就會顯示 LINE。
 - **連結、檔案與資料夾**都在您的桌面上開啟：網頁連結在瀏覽器開啟；LINE 開啟的檔案，例如收到的文件或影片，以該類型的應用程式開啟；LINE 要開啟資料夾時，則在您的檔案管理員開啟。
 - **共用資料夾**：LINE 的「桌面」「文件」「下載」「圖片」「影片」就是您自己的資料夾，所以 LINE 存到它的「下載」的檔案就在您的「下載」裡，您也可以從自己的資料夾附加檔案。「檔案」設定可以停止共用其中一個，或把另一個資料夾以磁碟機的形式共用。它們讓 LINE 的對話框保持整齊，但並非安全防護。
-- **設定**：ya-line 視窗右上角的齒輪。「一般」包含視窗的語言、登入時啟動，以及 ya-line 如何處理 LINE 的系統匣圖示與視窗；「通知」是新訊息的提示方式；「輸入」「顯示」「檔案」是輸入法、縮放比例、字型與共用資料夾；「執行環境」是執行環境與它的更新；「維護」是修復與診斷報告；「關於」是版本與授權（[docs/launcher.md](docs/launcher.md)）。
-- **更新**：LINE 會自行更新，和在 Windows 上一樣。ya-line 保有一份相容性清單，記錄已知可以運作的 LINE 版本，除非在「一般」中關閉，每天會向專案取得一次，請求中不含任何可辨識身分的資訊；您的 LINE 已知無法運作時，它會提出警告並說明該怎麼做。有建議的新執行環境時，「執行環境」設定會連同大小一起提供更新，也可以不必下載就退回前一個。有新版 ya-line 時會附上下載頁面通知您；ya-line 從不自行更新。
+- **設定**：ya-line 視窗右上角的齒輪。「一般」包含視窗的語言、登入時啟動、相容性清單、ya-line 本身的更新，以及 ya-line 如何處理 LINE 的系統匣圖示與視窗；「通知」是新訊息的提示方式；「輸入」「顯示」「檔案」是輸入法、縮放比例、字型與共用資料夾；「執行環境」是執行環境與它的更新；「維護」是修復與診斷報告；「關於」是版本與授權（[docs/launcher.md](docs/launcher.md)）。
+- **更新**：LINE 會自行更新，和在 Windows 上一樣。ya-line 保有一份相容性清單，記錄已知可以運作的 LINE 版本，除非在「一般」中關閉，每天會向專案取得一次，請求中不含任何可辨識身分的資訊；您的 LINE 已知無法運作時，它會提出警告並說明該怎麼做。有建議的新執行環境時，「執行環境」設定會連同大小一起提供更新，也可以不必下載就退回前一個。ya-line 也用同樣的方式查詢自己有沒有新版，有的話會在 ya-line 視窗中通知您；只有在您按下「更新」時，才會直接取代原本的 AppImage，並把前一版保留在旁邊（[docs/update.md](docs/update.md)）。
 
 </details>
 
@@ -189,12 +189,12 @@ ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或
 
 </summary>
 
-ya-line 的每個指令也都能透過 AppImage 執行；以下的 `ya-line COMMAND` 代表 `./ya-line-VERSION-x86_64.AppImage COMMAND`。在終端機中進行和安裝導覽相同、預設值也相同的安裝：
+ya-line 的每個指令也都能透過 AppImage 執行；以下的 `ya-line COMMAND` 代表 `./ya-line-x86_64.AppImage COMMAND`。在終端機中進行和安裝導覽相同、預設值也相同的安裝：
 
 ```bash
-./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # 接受說明並安裝
-./ya-line-VERSION-x86_64.AppImage start
-./ya-line-VERSION-x86_64.AppImage --help                    # 所有指令
+./ya-line-x86_64.AppImage provision --acknowledge   # 接受說明並安裝
+./ya-line-x86_64.AppImage start
+./ya-line-x86_64.AppImage --help                    # 所有指令
 ```
 
 其他幾個常用指令：
@@ -279,10 +279,10 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 「維護」設定中的「清除」會移除 ya-line 放在電腦上的所有東西：LINE 與它在這台電腦上的資料（包括您的登入）、執行環境、ya-line 下載的字型、它的記錄檔，以及 LINE 的選單項目與登入時啟動。勾選「也移除我的設定」，就連設定也一併移除。LINE 存到共用資料夾裡的東西會保留，例如您的「下載」。在終端機中執行時，若 LINE 正在執行，會先停止它：
 
 ```bash
-./ya-line-VERSION-x86_64.AppImage reset wipe --settings --stop
+./ya-line-x86_64.AppImage reset wipe --settings --stop
 ```
 
-最後刪除 AppImage 檔案即可。
+最後刪除 AppImage 檔案即可；更新過的話，旁邊還有更新時保留的前一版 `.ya-line-x86_64.AppImage.prev`，也一併刪除。
 
 </details>
 

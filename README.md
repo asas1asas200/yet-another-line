@@ -140,20 +140,20 @@ from outside LINE's processes.
 
 ## Quick start
 
-1. **Download** `ya-line-VERSION-x86_64.AppImage`. It is published on the project's release page;
-   until the first release, build it with `scripts/build-appimage`
-   ([CONTRIBUTING.md](CONTRIBUTING.md)). On a slow or metered connection, take
-   `ya-line-VERSION-full-x86_64.AppImage` instead, which carries the Runtime.
+1. **Download** `ya-line-x86_64.AppImage` from the [latest release](../../releases/latest). On a
+   slow or metered connection, take `ya-line-full-x86_64.AppImage` instead, which carries the
+   Runtime. Their names carry no version, as an update replaces the file where it is. To build it
+   yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 2. **Make it executable:**
 
    ```bash
-   chmod +x ya-line-VERSION-x86_64.AppImage
+   chmod +x ya-line-x86_64.AppImage
    ```
 
 3. **Run it:**
 
    ```bash
-   ./ya-line-VERSION-x86_64.AppImage
+   ./ya-line-x86_64.AppImage
    ```
 
 The Launcher window opens on the installation guide, in English, Traditional Chinese or Japanese.
@@ -217,16 +217,18 @@ guide, or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every ch
   Files settings stop sharing one, or share another folder as a drive. They keep LINE's dialogs
   tidy; they are no security boundary.
 - **Settings**: the gear of the Launcher window. General holds the window's language, start on
-  login, and how ya-line treats LINE's tray icon and windows; Notifications how new messages
-  announce themselves; Input, Display and Files the input method, the scale, the fonts and the
-  Shared folders; Runtime the Runtime and its updates; Maintenance the repairs and the Diagnostic
-  report; About the versions and the licences ([docs/launcher.md](docs/launcher.md)).
+  login, the Compatibility list, ya-line's own updates, and how ya-line treats LINE's tray icon and
+  windows; Notifications how new messages announce themselves; Input, Display and Files the input
+  method, the scale, the fonts and the Shared folders; Runtime the Runtime and its updates;
+  Maintenance the repairs and the Diagnostic report; About the versions and the licences
+  ([docs/launcher.md](docs/launcher.md)).
 - **Updates.** LINE updates itself, as on Windows. ya-line keeps a Compatibility list of the LINE
   versions known to work, which it fetches from the project once a day unless General says
   otherwise, with a request that identifies nobody; it warns when your LINE is known not to work,
   and says what to do. When a newer Runtime is recommended, the Runtime settings offer it with its
-  size, and can go back to the one before without a download. A newer ya-line is announced with its
-  download page; ya-line never updates itself.
+  size, and can go back to the one before without a download. ya-line looks for a newer release of
+  itself the same way, and the Launcher window announces it; Update replaces the AppImage where it
+  is, only when you ask, and keeps the one before beside it ([docs/update.md](docs/update.md)).
 
 </details>
 
@@ -238,13 +240,13 @@ guide, or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every ch
 </summary>
 
 Every command of ya-line also runs through the AppImage; below, `ya-line COMMAND` stands for
-`./ya-line-VERSION-x86_64.AppImage COMMAND`. The same installation as the guide's, with the same
+`./ya-line-x86_64.AppImage COMMAND`. The same installation as the guide's, with the same
 defaults, from a shell:
 
 ```bash
-./ya-line-VERSION-x86_64.AppImage provision --acknowledge   # accepts the notice and installs
-./ya-line-VERSION-x86_64.AppImage start
-./ya-line-VERSION-x86_64.AppImage --help                    # every command
+./ya-line-x86_64.AppImage provision --acknowledge   # accepts the notice and installs
+./ya-line-x86_64.AppImage start
+./ya-line-x86_64.AppImage --help                    # every command
 ```
 
 Some of the others:
@@ -355,10 +357,11 @@ leaves what LINE saved into your Shared folders, such as your Downloads. From a 
 stopped first if it runs:
 
 ```bash
-./ya-line-VERSION-x86_64.AppImage reset wipe --settings --stop
+./ya-line-x86_64.AppImage reset wipe --settings --stop
 ```
 
-Then delete the AppImage.
+Then delete the AppImage, and the one before it that an update keeps beside it,
+`.ya-line-x86_64.AppImage.prev`, if there is one.
 
 </details>
 

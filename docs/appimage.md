@@ -6,7 +6,9 @@ it needs, and ya-line's overlay of each Runtime it patches (`docs/runtime.md`, A
 `ya-line-VERSION-x86_64.AppImage` downloads the Runtime the first time a user installs
 (`docs/runtime.md`); the full variant, `ya-line-VERSION-full-x86_64.AppImage`, for slow or metered
 connections, carries the recommended Runtime's archive as well, and unpacks it from itself into the
-data folder instead. Everything else is the same.
+data folder instead. Everything else is the same. A release names them `ya-line-x86_64.AppImage` and
+`ya-line-full-x86_64.AppImage`, without the version, as an update replaces the file where it is
+(`docs/update.md`).
 
 ## Building it
 
@@ -184,10 +186,9 @@ The AppImage's runtime mounts the image, adds `APPDIR`, `APPIMAGE`, `ARGV0` and 
 environment, and runs `AppRun`:
 
 ```bash
-./ya-line-0.1.0-x86_64.AppImage            # opens the Launcher window
-./ya-line-0.1.0-x86_64.AppImage --version  # prints ya-line's version; --help prints its help
-./ya-line-0.1.0-x86_64.AppImage start      # runs `ya-line start`; any ya-line command works this
-                                           # way
+./ya-line-x86_64.AppImage            # opens the Launcher window
+./ya-line-x86_64.AppImage --version  # prints ya-line's version; --help prints its help
+./ya-line-x86_64.AppImage start      # runs `ya-line start`; any ya-line command works this way
 ```
 
 `AppRun` is a copy of `ya-line`, which takes that role when its file is named `AppRun`

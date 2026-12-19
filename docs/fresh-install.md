@@ -51,7 +51,7 @@ of this holds:
 
 ```bash
 scripts/fresh-install-run ubuntu-22.04
-scripts/fresh-install-run arch target/appimage/ya-line-0.1.0-x86_64.AppImage --kind sway
+scripts/fresh-install-run arch target/appimage/ya-line-VERSION-x86_64.AppImage --kind sway
 scripts/fresh-install-run --list
 ```
 
