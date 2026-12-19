@@ -34,7 +34,7 @@
 # parts, which tell nothing about a release.
 set -uo pipefail
 self=$(realpath "$0")
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 usage() {
     echo "usage: scripts/release-check [--list | --self-test] [--fresh] [--strict]" \
@@ -144,7 +144,9 @@ pending=(
 )
 
 # The self-test: this script, copied into a git repository of its own, runs parts that are short
-# commands, and what each run did is held to what it should have done.
+# commands, and what each run did is held to what it should have done. Each check reads
+# `CONDITIONS || fail`, fail running when any of the conditions does not hold, as meant.
+# shellcheck disable=SC2015
 self_test() {
     local tmp repo fake
     tmp=$(mktemp -d)
@@ -717,7 +719,7 @@ failed_test_files() {
     for name in $names; do
         [[ $name =~ ^[a-z0-9_]+$ ]] && [ -f "crates/ya-line/tests/$name.rs" ] || return 1
     done
-    printf '%s\n' $names
+    tr -s ' ' '\n' <<<"$names"
 }
 
 # The rule for test files that fail under load (ticket 57, docs/checks.md): when the whole check
@@ -850,7 +852,7 @@ finish() {
 # when there were any at the start or are now, or HEAD moved meanwhile; and what it depends on.
 dirtied=""
 keep() {
-    local name=$1 state_now=clean dir
+    local name=$1 state_now=clean dir entry
     [ "$tree" = clean ] && [ "$(tree_state)" = clean ] &&
         [ "$(git rev-parse HEAD 2>/dev/null)" = "$commit" ] || state_now=dirty
     dir=$results/$commit
@@ -869,7 +871,11 @@ keep() {
         echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "seconds=${seconds[$name]}"
         echo "log=$logs/$name.log"
-        [ -z "${retried[$name]}" ] || sed 's/^/retry=/' <<<"${retried[$name]}"
+        if [ -n "${retried[$name]}" ]; then
+            while IFS= read -r entry; do
+                echo "retry=$entry"
+            done <<<"${retried[$name]}"
+        fi
         inputs_of "$name" | sed 's/^/input=/'
     } >"$dir/.$name"
     mv "$dir/.$name" "$dir/$name"
