@@ -25,7 +25,7 @@ window once the window manager gives it a work area.
 
 Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
 Against Wine 11.21, after the fifth patch (dlls/winex11.drv). ya-line builds winex11.so from this
-patch and the fifth.
+patch, the fifth and the seventh.
 
 diff '--color=auto' -u -r b/dlls/winex11.drv/window.c c/dlls/winex11.drv/window.c
 --- a/dlls/winex11.drv/window.c

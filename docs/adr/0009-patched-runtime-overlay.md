@@ -118,3 +118,9 @@ OpenGL, EGL, Vulkan and xkbregistry. It installs their headers and asks Wine's c
 name, so that a header it lacks fails the build rather than leave the driver without what the
 pinned build's driver has; the driver built there loads the same libraries as the pinned build's
 (compared on 2026-12-20), and the earlier revisions' files are the same bytes built with it.
+
+Later the same day, before the revision was published, it was amended in place, as `ya-line3` was,
+with a seventh patch: a file dropped or pasted from the Host's file manager that no drive reaches is
+named through a link to its folder on drive C:, as ya-line's Prefixes have no drive for the Host's
+root and LINE does not take Wine's `\\?\unix\` names (ticket 70). It is carried on the same terms,
+and changes `winex11.so` alone.

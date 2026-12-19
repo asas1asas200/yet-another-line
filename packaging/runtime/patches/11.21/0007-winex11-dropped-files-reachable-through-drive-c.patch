@@ -1,0 +1,204 @@
+Give a dropped or pasted file that no drive reaches a name on drive C:, through a link to its
+folder, rather than Wine's \\?\unix\ name, which an application may not take for a file's.
+
+ya-line's Prefixes have no drive for the Host's root, Wine's Z:, so that the application's dialogs
+list the user's shared folders alone. Wine names a file by a drive only (ntdll_get_dos_file_name),
+so a file dragged from the Host's file manager, or copied there and pasted, from anywhere but
+drive C: came as \\?\unix\ followed by its path. LINE took such a drop, then offered to send no
+file ("Send (0)"), where a file of drive C: dropped the same way was sent (ya-line's ticket 70).
+
+uri_to_dos and file_list_to_drop_files now ask reachable_dos_file_name: when the name is a
+\\?\unix\ one, the file's folder is linked from C:\windows\temp\dropped, one link a file, named
+PID-NUMBER in hexadecimal, as the user's shared folders are linked from their profile, and the
+file is named through that link. A process's first such link removes those of processes that have
+ended. A folder of drive C: that no dialog lists keeps the dialogs as they were.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21, after the sixth patch (dlls/winex11.drv). ya-line builds winex11.so from this
+patch, the fifth and the sixth.
+
+--- a/dlls/winex11.drv/clipboard.c
++++ b/dlls/winex11.drv/clipboard.c
+@@ -79,6 +79,10 @@
+ #include <limits.h>
+ #include <time.h>
+ #include <assert.h>
++#include <dirent.h>
++#include <errno.h>
++#include <signal.h>
++#include <sys/stat.h>
+ 
+ #include "ntstatus.h"
+ #include "x11drv.h"
+@@ -608,6 +612,135 @@
+ }
+ 
+ 
++/* Where, inside the prefix, a file that no drive reaches is linked from: a folder of drive C:
++ * that no dialog lists. */
++static const char dropped_folder[] = "/drive_c/windows/temp/dropped";
++
++/***********************************************************************
++ *           dropped_dir
++ *
++ *  The Unix path of the prefix's folder of links to dropped files, made if missing; NULL when
++ *  the prefix is not known.
++ */
++static char *dropped_dir(void)
++{
++    const char *prefix = getenv( "WINEPREFIX" ), *home = getenv( "HOME" );
++    char *dir, *p;
++
++    if (prefix && *prefix)
++    {
++        if (!(dir = malloc( strlen( prefix ) + sizeof(dropped_folder) ))) return NULL;
++        strcpy( dir, prefix );
++    }
++    else if (home && *home)
++    {
++        if (!(dir = malloc( strlen( home ) + sizeof("/.wine") + sizeof(dropped_folder) ))) return NULL;
++        strcpy( dir, home );
++        strcat( dir, "/.wine" );
++    }
++    else return NULL;
++    p = dir + strlen( dir );
++    strcat( dir, dropped_folder );
++    /* make the folders below the prefix that are missing, windows/temp/dropped */
++    while ((p = strchr( p + 1, '/' )))
++    {
++        *p = 0;
++        mkdir( dir, 0777 );
++        *p = '/';
++    }
++    if (mkdir( dir, 0777 ) && errno != EEXIST)
++    {
++        free( dir );
++        return NULL;
++    }
++    return dir;
++}
++
++/***********************************************************************
++ *           remove_ended_links
++ *
++ *  Removes the links that processes which have ended left in the folder of links, named
++ *  PID-NUMBER in hexadecimal.
++ */
++static void remove_ended_links( const char *dir )
++{
++    struct dirent *entry;
++    unsigned int pid, number;
++    char *path;
++    DIR *folder;
++
++    if (!(folder = opendir( dir ))) return;
++    while ((entry = readdir( folder )))
++    {
++        if (sscanf( entry->d_name, "%x-%x", &pid, &number ) != 2) continue;
++        if (pid == (unsigned int)getpid()) continue;
++        if (!kill( pid, 0 ) || errno != ESRCH) continue;
++        if (!(path = malloc( strlen( dir ) + strlen( entry->d_name ) + 2 ))) break;
++        sprintf( path, "%s/%s", dir, entry->d_name );
++        unlink( path );
++        free( path );
++    }
++    closedir( folder );
++}
++
++/***********************************************************************
++ *           reachable_dos_file_name
++ *
++ *  The DOS name of the Unix file at path, as ntdll_get_dos_file_name gives it, unless no drive
++ *  reaches the file and the name is a \\?\unix\ one, which an application may not take as a
++ *  file's: then the file's folder is linked from a folder of drive C:, a link a drop, as a shared
++ *  folder is linked from the user's, and the name is the file's through that link.
++ */
++static WCHAR *reachable_dos_file_name( const char *path )
++{
++    static const WCHAR unix_prefix[] = {'\\','\\','?','\\','u','n','i','x','\\'};
++    static LONG count;
++    static BOOL cleaned;
++    const char *slash = strrchr( path, '/' );
++    char *dir = NULL, *link = NULL, *parent = NULL;
++    WCHAR *ret = NULL, *linked = NULL;
++
++    ntdll_get_dos_file_name( path, &ret, FILE_OPEN );
++    if (!ret || wcsncmp( ret, unix_prefix, ARRAY_SIZE(unix_prefix) )) return ret;
++    if (!slash || !slash[1]) return ret;
++    if (!(dir = dropped_dir())) return ret;
++    if (!cleaned)
++    {
++        remove_ended_links( dir );
++        cleaned = TRUE;
++    }
++    if (!(parent = malloc( slash - path + 2 ))) goto done;
++    if (slash == path) strcpy( parent, "/" );
++    else
++    {
++        memcpy( parent, path, slash - path );
++        parent[slash - path] = 0;
++    }
++    if (!(link = malloc( strlen( dir ) + 2 * 8 + 3 + strlen( slash ) + 1 ))) goto done;
++    sprintf( link, "%s/%x-%x", dir, (unsigned int)getpid(), (unsigned int)InterlockedIncrement( &count ) );
++    if (symlink( parent, link ))
++    {
++        WARN( "cannot link %s from %s: %s\n", debugstr_a(parent), debugstr_a(link), strerror(errno) );
++        goto done;
++    }
++    strcat( link, slash );
++    ntdll_get_dos_file_name( link, &linked, FILE_OPEN );
++    if (linked && wcsncmp( linked, unix_prefix, ARRAY_SIZE(unix_prefix) ))
++    {
++        TRACE( "%s is reached as %s\n", debugstr_a(path), debugstr_w(linked) );
++        free( ret );
++        ret = linked;
++        linked = NULL;
++    }
++done:
++    free( linked );
++    free( link );
++    free( parent );
++    free( dir );
++    return ret;
++}
++
++
+ /***********************************************************************
+  *           uri_to_dos
+  *
+@@ -655,7 +788,7 @@
+             if (uri[7] == '/')
+             {
+                 /* file:///path/to/file (nautilus, thunar) */
+-                ntdll_get_dos_file_name( &uri[7], &ret, FILE_OPEN );
++                ret = reachable_dos_file_name( &uri[7] );
+             }
+             else if (uri[7])
+             {
+@@ -669,7 +802,7 @@
+                         (!gethostname(hostname, sizeof(hostname)) && !strcmp(hostname, &uri[7])))
+                     {
+                         *path = '/';
+-                        ntdll_get_dos_file_name( path, &ret, FILE_OPEN );
++                        ret = reachable_dos_file_name( path );
+                     }
+                 }
+             }
+@@ -677,7 +810,7 @@
+         else if (uri[6])
+         {
+             /* file:/path/to/file (konqueror) */
+-            ntdll_get_dos_file_name( &uri[5], &ret, FILE_OPEN );
++            ret = reachable_dos_file_name( &uri[5] );
+         }
+     }
+     free( uri );
+@@ -954,7 +1087,7 @@
+ 
+     for (ptr = data; ptr < (const char *)data + size; ptr += strlen( ptr ) + 1)
+     {
+-        ntdll_get_dos_file_name( ptr, &path, FILE_OPEN );
++        path = reachable_dos_file_name( ptr );
+ 
+         TRACE( "converted URI %s to DOS path %s\n", debugstr_a(ptr), debugstr_w(path) );
+ 

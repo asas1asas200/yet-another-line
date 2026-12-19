@@ -183,7 +183,8 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
-its record names them.
+its record names them. `ya-line4` was amended in place once, on 2026-12-20, before it was published,
+for the seventh patch: its `winex11.so` pin changed.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -254,6 +255,14 @@ maximized window goes, the monitor's work area, as a stacking window manager max
 else the window takes the window manager's place and size without being maximized. The overlay
 container builds the driver against X and the libraries the pinned build's driver loads, each
 asked for by name, so that it loads the same ones.
+
+The seventh patch (`0007`), in the same driver, names a file dragged from the Host's file manager,
+or copied there and pasted, that no drive reaches. Wine names such a file by a drive alone, and
+ya-line's Prefixes have none for the Host's root (`docs/folders.md`), so Wine 11.21 gave it its
+`\\?\unix\` name, which LINE takes for no file: it offered to send none (ticket 70). The driver now
+links the file's folder from `C:\windows\temp\dropped`, one link a file named for the process and a
+number, as the shared folders are linked from the user's profile, and names the file through it; a
+process's first link removes those of processes that have ended. No dialog lists that folder.
 
 The `ntdll.so` patch:
 Wine 11.21 does
