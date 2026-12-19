@@ -726,7 +726,7 @@ failed_test_files() {
 # failed in ya-line's test files alone, each file that failed runs once more, alone, as
 # `scripts/check --test` runs it. When every one passes then, the check passed with a warning, which
 # the summary gives with both logs of each file; when one fails again, the check failed. Each file
-# is noted in retried as `NAME|UNDER LOAD|ALONE|SECONDS ALONE|LOG UNDER LOAD|LOG ALONE`.
+# is noted in tried as `NAME|UNDER LOAD|ALONE|SECONDS ALONE|LOG UNDER LOAD|LOG ALONE`.
 retry_test_files() {
     local files file under alone seconds_alone loaded own began_alone every=passed
     files=$(failed_test_files "$logs/$name.log") || return 0
@@ -763,12 +763,13 @@ retry_test_files() {
 
 # Runs part NAME, in the background: its output to its log, how it ended to NAME.result.
 run_part() {
-    local name=$1 began=$SECONDS status signalled="" result entry
+    local name=$1 began=$SECONDS status code signalled="" result entry
     local -a tried=()
     trap 'signalled=yes' INT TERM HUP
     run_logged "$logs/$name.log" "${command[$name]}"
+    code=$status
     result=passed
-    if [ "$status" -ne 0 ]; then
+    if [ "$code" -ne 0 ]; then
         result=failed
         if [ "$name" = check ] && [ -z "$strict" ] && [ -z "$signalled" ]; then
             retry_test_files
@@ -776,7 +777,7 @@ run_part() {
     fi
     [ -z "$signalled" ] || result=interrupted
     {
-        printf 'result=%s\nstatus=%s\nseconds=%s\n' "$result" "$status" "$((SECONDS - began))"
+        printf 'result=%s\nstatus=%s\nseconds=%s\n' "$result" "$code" "$((SECONDS - began))"
         for entry in "${tried[@]}"; do
             echo "retry=$entry"
         done
