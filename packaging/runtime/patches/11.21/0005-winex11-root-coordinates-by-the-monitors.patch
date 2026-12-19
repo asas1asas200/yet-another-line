@@ -1,0 +1,189 @@
+Convert between the root window's coordinates and the virtual screen's by where the monitors are
+on the root window, not as if they began at its origin. Under Xwayland the root window's
+coordinates are the compositor's layout's, and the root window begins at the layout's origin
+whether or not an output is there: sway places an output wherever its configuration says. With the
+only output at 1920,0, Wine 11.21 has the virtual screen begin at the root window's origin, 1920
+pixels left of the output, whose left edge is then the virtual screen's 1920. A window that
+bypasses the window manager, a menu or a popup, opens where no output shows it, and a pointer event
+past the virtual screen's width is clamped to its edge: a click there reaches another window than
+the one under the pointer, or another part of the same one, its frame among them (ya-line's ticket
+68). Moving the output to the layout's origin was the only remedy.
+
+Wine keeps the monitors' rects on the root window from Xinerama (xinerama_init). The virtual
+screen's top left corner is the top left corner of their bounding box, and virtual_screen_to_root
+and root_to_virtual_screen now offset by it. A virtual desktop keeps its origin.
+
+- xinerama: keep the root window coordinates of the monitors' bounding box's top left corner, read
+  before the monitors are moved to put the primary one at the origin, and compare a window with
+  the monitors for _NET_WM_FULLSCREEN_MONITORS by it; the window's rect is converted before the
+  monitors are locked, as the conversion now reads them.
+- x11drv_main: every thread selects XRandR's change events and registers their handlers, not only
+  the desktop window's thread, so that every process updates its monitors when an output is added,
+  removed or moved, as its conversions read them; in Wine 11.21 only the desktop window's process
+  did. The handlers are the same ones, which registering again keeps.
+- window: a window just made keeps its rect in virtual screen coordinates, as every later
+  configuration is kept, not in the root window's.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv). ya-line builds winex11.so from this patch and the next.
+
+diff '--color=auto' -u -r a/dlls/winex11.drv/display.c b/dlls/winex11.drv/display.c
+--- a/dlls/winex11.drv/display.c
++++ b/dlls/winex11.drv/display.c
+@@ -264,23 +264,37 @@
+     return ret;
+ }
+ 
++/* The root window coordinates of the virtual screen's top left corner, which is the top left
++ * corner of the monitors' bounding box: the root window's origin, but not under an Xwayland whose
++ * compositor places no output at the origin of its layout, where the root window begins all the
++ * same. A virtual desktop is a window of its own, which begins at its origin. */
++static POINT get_virtual_screen_origin(void)
++{
++    POINT origin = {0, 0};
++
++    if (!is_virtual_desktop()) origin = xinerama_get_monitors_origin();
++    return origin;
++}
++
+ POINT virtual_screen_to_root(INT x, INT y)
+ {
+     RECT virtual = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++    POINT origin = get_virtual_screen_origin();
+     POINT pt;
+ 
+-    pt.x = x - virtual.left;
+-    pt.y = y - virtual.top;
++    pt.x = x - virtual.left + origin.x;
++    pt.y = y - virtual.top + origin.y;
+     return pt;
+ }
+ 
+ POINT root_to_virtual_screen(INT x, INT y)
+ {
+     RECT virtual = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++    POINT origin = get_virtual_screen_origin();
+     POINT pt;
+ 
+-    pt.x = x + virtual.left;
+-    pt.y = y + virtual.top;
++    pt.x = x + virtual.left - origin.x;
++    pt.y = y + virtual.top - origin.y;
+     return pt;
+ }
+ 
+diff '--color=auto' -u -r a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -2452,7 +2452,11 @@
+                                         cx, cy, 0, data->vis.depth, InputOutput,
+                                         data->vis.visual, mask, &attr );
+     if (!data->whole_window) goto done;
+-    SetRect( &data->current_state.rect, pos.x, pos.y, pos.x + cx, pos.y + cy );
++    /* the state rects are in virtual screen coordinates, as the window's later configurations
++     * are kept, not in the root window's, which are not the same when the monitors do not begin
++     * at the root window's origin */
++    SetRect( &data->current_state.rect, data->rects.visible.left, data->rects.visible.top,
++             data->rects.visible.left + cx, data->rects.visible.top + cy );
+     data->pending_state.rect = data->current_state.rect;
+     data->desired_state.rect = data->current_state.rect;
+ 
+diff '--color=auto' -u -r a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -785,6 +785,7 @@
+ extern RECT get_work_area( const RECT *monitor_rect );
+ extern BOOL xinerama_get_fullscreen_monitors( const RECT *rect, unsigned long *generation, long *indices );
+ extern void xinerama_init( unsigned int width, unsigned int height );
++extern POINT xinerama_get_monitors_origin(void);
+ extern void init_recursive_mutex( pthread_mutex_t *mutex );
+ extern void init_icm_profile(void);
+ 
+diff '--color=auto' -u -r a/dlls/winex11.drv/x11drv_main.c b/dlls/winex11.drv/x11drv_main.c
+--- a/dlls/winex11.drv/x11drv_main.c
++++ b/dlls/winex11.drv/x11drv_main.c
+@@ -765,6 +765,9 @@
+     x11drv_xinput2_init( data );
+     net_supported_init( data );
+     net_active_window_init( data );
++    /* each thread hears when the monitors change, so that every process, not only the desktop
++     * window's, knows where they are on the root window as it converts coordinates */
++    X11DRV_DisplayDevices_RegisterEventHandlers();
+ 
+     return data;
+ }
+diff '--color=auto' -u -r a/dlls/winex11.drv/xinerama.c b/dlls/winex11.drv/xinerama.c
+--- a/dlls/winex11.drv/xinerama.c
++++ b/dlls/winex11.drv/xinerama.c
+@@ -36,6 +36,9 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(x11drv);
+ 
++/* the root coordinates of the top left corner of the monitors' bounding box */
++static POINT monitors_origin;
++
+ static MONITORINFOEXW default_monitor =
+ {
+     sizeof(default_monitor),    /* cbSize */
+@@ -133,8 +136,6 @@
+     POINT offset;
+     INT i;
+ 
+-    pthread_mutex_lock( &xinerama_mutex );
+-
+     /* Convert window rectangle to root coordinates */
+     offset = virtual_screen_to_root( rect->left, rect->top );
+     window_rect.left = offset.x;
+@@ -142,6 +143,8 @@
+     window_rect.right = window_rect.left + rect->right - rect->left;
+     window_rect.bottom = window_rect.top + rect->bottom - rect->top;
+ 
++    pthread_mutex_lock( &xinerama_mutex );
++
+     /* Compare to xinerama monitor rectangles in root coordinates */
+     offset.x = INT_MAX;
+     offset.y = INT_MAX;
+@@ -150,6 +153,8 @@
+         offset.x = min( offset.x, monitors[i].rcMonitor.left );
+         offset.y = min( offset.y, monitors[i].rcMonitor.top );
+     }
++    offset.x -= monitors_origin.x;
++    offset.y -= monitors_origin.y;
+ 
+     indices[0] = indices[1] = indices[2] = indices[3] = -1;
+     *generation = xinerama_generation;
+@@ -321,6 +326,18 @@
+     free( monitors );
+ }
+ 
++/* Get the root coordinates of the top left corner of the monitors' bounding box, which is the
++ * virtual screen's */
++POINT xinerama_get_monitors_origin(void)
++{
++    POINT origin;
++
++    pthread_mutex_lock( &xinerama_mutex );
++    origin = monitors_origin;
++    pthread_mutex_unlock( &xinerama_mutex );
++    return origin;
++}
++
+ void xinerama_init( unsigned int width, unsigned int height )
+ {
+     struct x11drv_display_device_handler handler;
+@@ -339,6 +356,15 @@
+         monitors = &default_monitor;
+     }
+ 
++    /* where the monitors are on the root window: not at its origin under an Xwayland whose
++     * compositor has no output at the origin of its layout */
++    monitors_origin.x = monitors_origin.y = INT_MAX;
++    for (i = 0; i < nb_monitors; i++)
++    {
++        monitors_origin.x = min( monitors_origin.x, monitors[i].rcMonitor.left );
++        monitors_origin.y = min( monitors_origin.y, monitors[i].rcMonitor.top );
++    }
++
+     primary = get_primary();
+ 
+     /* coordinates (0,0) have to point to the primary monitor origin */
