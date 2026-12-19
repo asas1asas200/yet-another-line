@@ -20,6 +20,12 @@
 //!   as they are at first, the main window tiled alone, then beside the second window, is not
 //!   maximized, not in full screen, and Windows has it where X shows it; floated, it takes its own
 //!   size again.
+//! - On a desktop whose window manager maximizes a window to the work area, as GNOME's, Xfce's and
+//!   KDE Plasma's do, such a window is maximized as before, and stays so, where X shows it:
+//!   maximized by the application, as LINE's maximize button does, and by the window manager, each
+//!   then restored. The Session starts once the desktop's work area has settled, as GNOME's dock
+//!   comes a moment after its session: Wine 11.21 reads the work area as a process starts, and
+//!   follows no later change of it (ticket 73).
 //!
 //! The pointer is sway's own, through a virtual pointer device (`common::virtual_pointer`). The
 //! Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs what
@@ -28,13 +34,16 @@
 mod common;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bench::{Kind, Options, x11::XWindow};
 use common::fixture::Fixture;
 use common::stand_in::eventually;
 use common::virtual_pointer::{BTN_RIGHT, VirtualPointer};
 use serde_json::Value;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask};
+use x11rb::rust_connection::RustConnection;
 
 /// sway floats every window of the Stand-in's from the start.
 const FLOAT: &str = r#"for_window [class="stand-in"] floating enable"#;
@@ -253,4 +262,166 @@ fn find(node: &Value, window: u32) -> Option<&Value> {
         .filter_map(|key| node[*key].as_array())
         .flatten()
         .find_map(|child| find(child, window))
+}
+
+/// How long a state is watched to hold, as Wine undoing it at once would not let it.
+const HOLDS: Duration = Duration::from_secs(3);
+
+/// A connection to the Bench's X display, and its screen.
+fn x(f: &Fixture) -> (RustConnection, usize) {
+    x11rb::connect(Some(f.bench.display())).expect("the display")
+}
+
+fn atom(conn: &RustConnection, name: &str) -> u32 {
+    conn.intern_atom(false, name.as_bytes())
+        .expect("an atom")
+        .reply()
+        .expect("an atom")
+        .atom
+}
+
+/// The first work area the window manager publishes on the root window (`_NET_WORKAREA`):
+/// x, y, width, height.
+fn work_area(f: &Fixture) -> Option<(u32, u32, u32, u32)> {
+    let (conn, screen) = x(f);
+    let root = conn.setup().roots[screen].root;
+    let reply = conn
+        .get_property(
+            false,
+            root,
+            atom(&conn, "_NET_WORKAREA"),
+            AtomEnum::CARDINAL,
+            0,
+            4,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
+    let values: Vec<u32> = reply.value32()?.collect();
+    let [x, y, width, height] = values[..] else {
+        return None;
+    };
+    Some((x, y, width, height))
+}
+
+/// Asks the window manager to maximize the window `window`, or to restore it, as a pager or a
+/// keyboard shortcut does (EWMH `_NET_WM_STATE`).
+fn window_manager_maximizes(f: &Fixture, window: u32, maximize: bool) {
+    let (conn, screen) = x(f);
+    let root = conn.setup().roots[screen].root;
+    let event = ClientMessageEvent::new(
+        32,
+        window,
+        atom(&conn, "_NET_WM_STATE"),
+        [
+            u32::from(maximize),
+            atom(&conn, "_NET_WM_STATE_MAXIMIZED_VERT"),
+            atom(&conn, "_NET_WM_STATE_MAXIMIZED_HORZ"),
+            2,
+            0,
+        ],
+    );
+    conn.send_event(
+        false,
+        root,
+        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+        event,
+    )
+    .expect("the request");
+    conn.flush().expect("the request is sent");
+}
+
+/// Waits until the work area the window manager publishes has stayed the same for `HOLDS`.
+fn settled_work_area(f: &Fixture) {
+    let until = Instant::now() + Duration::from_secs(60);
+    let mut last = (work_area(f), Instant::now());
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(250));
+        let now = work_area(f);
+        if now != last.0 {
+            last = (now, Instant::now());
+        } else if now.is_some() && last.1.elapsed() >= HOLDS {
+            return;
+        }
+    }
+    panic!("the work area did not settle: {:?}", last.0);
+}
+
+/// Waits until Windows considers the main window maximized, or not, as `maximized` says, then
+/// watches that it stays so for `HOLDS`; a maximized window is also where X shows it.
+fn holds(f: &Fixture, main: u32, maximized: bool, when: &str) {
+    eventually(&format!("{when}: maximized={maximized}"), || {
+        (f.ask("state")["maximized"] == maximized).then_some(())
+    });
+    let until = Instant::now() + HOLDS;
+    while Instant::now() < until {
+        let state = f.ask("state");
+        assert_eq!(state["maximized"], maximized, "{when}: {state}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if maximized {
+        // Windows has the window where X shows it.
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut seen = None;
+        while Instant::now() < until {
+            let w = x_window(f, main);
+            let rect = windows_rect(f);
+            if let (Some(w), Some(rect)) = (w, rect) {
+                let (x, y) = (i64::from(w.x), i64::from(w.y));
+                let shown = (x, y, x + i64::from(w.width), y + i64::from(w.height));
+                if rect == shown {
+                    return;
+                }
+                seen = Some((rect, shown));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        panic!(
+            "{when}: Windows has the main window at {:?} and X shows it at {:?}, as left, top, \
+             right, bottom; the work area is {:?}",
+            seen.map(|s| s.0),
+            seen.map(|s| s.1),
+            work_area(f)
+        );
+    }
+}
+
+fn maximizes_where_a_maximized_window_goes(kind: Kind) {
+    let f = Fixture::prepared(kind);
+    settled_work_area(&f);
+    let main = start_frameless(&f);
+    // The application maximizes it, as LINE's maximize button does, then restores it.
+    f.ask("maximize");
+    holds(&f, main, true, "maximized by the application");
+    f.ask("restore");
+    holds(&f, main, false, "restored by the application");
+    // The window manager maximizes it, as its keyboard shortcut does, then restores it.
+    window_manager_maximizes(&f, main, true);
+    holds(&f, main, true, "maximized by the window manager");
+    window_manager_maximizes(&f, main, false);
+    holds(&f, main, false, "restored by the window manager");
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// In GNOME's own session, on Wayland. Runs in a desktop image: `scripts/check-desktop-suites
+/// gnome x11_driver`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn a_window_that_draws_its_own_frame_maximizes_where_a_maximized_window_goes_in_a_gnome_bench() {
+    maximizes_where_a_maximized_window_goes(Kind::Gnome);
+}
+
+/// In Xfce. Runs in a desktop image: `scripts/check-desktop-suites xfce x11_driver`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn a_window_that_draws_its_own_frame_maximizes_where_a_maximized_window_goes_in_an_xfce_bench() {
+    maximizes_where_a_maximized_window_goes(Kind::Xfce);
+}
+
+/// In KDE Plasma. Runs in a desktop image: `scripts/check-desktop-suites kde x11_driver`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn a_window_that_draws_its_own_frame_maximizes_where_a_maximized_window_goes_in_a_kde_bench() {
+    maximizes_where_a_maximized_window_goes(Kind::Kde);
 }
