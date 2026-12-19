@@ -99,11 +99,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends x11-xserver-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# For the test of the Runtime's video-message classes (crates/ya-line/tests/runtime_pinned.rs):
-# GStreamer's libav plugin, through which Wine decodes H.264 video, and ffmpeg, which makes the
-# small H.264 video the test reads.
+# For the tests of the Runtime's video-message classes (crates/ya-line/tests/runtime_pinned.rs,
+# video_classes.rs): GStreamer's libav plugin, through which Wine decodes H.264 video and AAC sound;
+# its ugly plugins' x264enc and its bad plugins' h264parse, with which Wine encodes H.264 video and
+# writes it into MP4; and ffmpeg, which makes the small H.264 video the tests read.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gstreamer1.0-libav ffmpeg \
+    && apt-get install -y --no-install-recommends gstreamer1.0-libav gstreamer1.0-plugins-ugly \
+        gstreamer1.0-plugins-bad ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright

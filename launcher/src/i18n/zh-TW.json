@@ -408,6 +408,10 @@
         "message": "應用程式可能無法播放影片訊息：Wine 用來播放媒體的 Host GStreamer，沒有 H.264 影像或 AAC 聲音的解碼器。",
         "remedy": "請安裝 GStreamer 的 libav 外掛（Debian 與 Ubuntu 為 gstreamer1.0-libav，Arch Linux 為 gst-libav；Fedora 與 openSUSE 請從 RPM Fusion 或 Packman 取得），然後重新啟動應用程式。"
       },
+      "host/media-encoders": {
+        "message": "你傳送的影片可能會以檔案而非影片訊息送出：Wine 先用來重新編碼影片的 Host GStreamer，缺少 H.264 編碼器、AAC 編碼器、H.264 剖析器或 MP4 封裝器。",
+        "remedy": "請安裝 GStreamer 的 ugly 與 bad 外掛以及 libav 外掛（Debian 與 Ubuntu 為 gstreamer1.0-plugins-ugly、gstreamer1.0-plugins-bad 與 gstreamer1.0-libav，Arch Linux 為 gst-plugins-ugly、gst-plugins-bad 與 gst-libav；Fedora 與 openSUSE 有些請從 RPM Fusion 或 Packman 取得），然後重新啟動應用程式。"
+      },
       "host/shared-folders": {
         "message": "有共用資料夾無法共用，所以應用程式改用自己的資料夾，或沒有那個磁碟機：資料夾不在這台電腦上、是電腦的根資料夾或位在應用程式自己的資料夾裡，或是應用程式自己已用了那個代號的磁碟機。",
         "remedy": "請重新建立該資料夾，或在桌面環境的設定中指定使用者目錄；也可以在「檔案」設定中共用其他資料夾、再新增一次同一個資料夾以換一個代號，或停止共用。應用程式下次啟動時會套用變更。"
@@ -907,6 +911,9 @@
     },
     "host/media-decoders": {
       "name": "播放影片"
+    },
+    "host/media-encoders": {
+      "name": "傳送影片"
     },
     "host/shared-folders": {
       "name": "共用資料夾"

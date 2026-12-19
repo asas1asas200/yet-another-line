@@ -113,7 +113,11 @@ fn video_class_keys(f: &Fixture) -> Vec<(String, bool)> {
     let hive = ya_line::registry::Hive::read(&f.prefix().join("system.reg")).expect("system.reg");
     ya_line::provision::CLASS_VIEWS
         .iter()
-        .flat_map(|view| ya_line::provision::VIDEO_CLASSES.map(|class| format!(r"{view}\{class}")))
+        .flat_map(|view| {
+            ya_line::provision::VIDEO_CLASSES
+                .iter()
+                .map(move |(class, _)| format!(r"{view}\{class}"))
+        })
         .filter(|key| hive.has_key(key))
         .map(|key| {
             let marked = hive.value(&key, "ya-line").is_some();

@@ -172,11 +172,13 @@ with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): th
 `ya-line1`, carries Wine's `ntdll.so`; the second, `ya-line2`, carries the same `ntdll.so` and
 Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x86_64-windows/` and
 `lib/wine/i386-windows/`); the third, `ya-line3`, which ya-line recommends, carries the same files
-and Wine's `windows.storage.dll` for both architectures. An Environment on an earlier revision moves
-to a later one by an update, and back by a Rollback. `ya-line3` was amended in place twice on
-2026-12-19, before it was published, to add the decoder and then what saves the picture: its
-`windows.storage.dll` pins changed each time, and `ya-line runtime update` installs again a
-`ya-line3` installed with earlier files, as its record names them.
+and Wine's `windows.storage.dll`, `windows.media.dll`, `wintypes.dll` and `winegstreamer.dll` for
+both architectures, with `winegstreamer.so`. An Environment on an earlier revision moves to a later
+one by an update, and back by a Rollback. `ya-line3` was amended in place three times on 2026-12-19,
+before it was published, to add the decoder, then what saves the picture, then the video's
+re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
+libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
+its record names them.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -203,6 +205,31 @@ up to another Wine, which a change between ya-line's Runtimes does not always do
 Prefix only for a `wine.inf` of another time, and a Rollback leaves the registrations of the classes
 the Runtime it goes back to lacks: the `winrt-classes` Provisioning step registers them on a Runtime
 that has them and removes them on another (`docs/provisioning.md`).
+
+The fourth patch (`0004`), in `windows.media.dll`, `wintypes.dll` and winegstreamer, adds what LINE
+asks for next (ticket 59): `Windows.Foundation.Metadata.ApiInformation` answers whether the types,
+methods and properties of `Windows.Media.MediaProperties` and `Windows.Media.Transcoding` it
+implements are present, as Windows 10 does, where Wine 11.21 says no to every question;
+`Windows.Media.MediaProperties`' `MediaEncodingProfile` (`CreateMp4` by quality,
+`CreateFromFileAsync`, which reads an MP4's stored codecs and bitrates, and its video, audio and
+container), `VideoEncodingProperties`, `AudioEncodingProperties` and `ContainerEncodingProperties`;
+and `Windows.Media.Transcoding.MediaTranscoder`, whose `PrepareFileTranscodeAsync` says whether the
+video can be transcoded (`CanTranscode`, `FailureReason`) and whose `TranscodeAsync` re-encodes it,
+with its progress, into an MP4 of H.264 video and AAC sound of the profile's size, frame rate,
+bitrates, sample rate and channels: Media Foundation's source reader decodes the video, its frames
+are scaled into the profile's size keeping their shape, black where they do not reach, and dropped
+or repeated for its frame rate, an H.264 encoder and an AAC encoder encode them, and the MPEG-4
+media sink writes the file. Wine 11.21 has the encoders' parts but no AAC encoder, its transform
+refuses the caps of GStreamer's AAC encoders, and its sink writer neither runs encoders nor finishes
+a file, so the patch adds an AAC encoder to `winegstreamer.dll`, which `windows.media.dll` alone
+uses and nothing registers, mends the caps in `winegstreamer.so`, and drives the encoders and the
+sink itself. The encoding is the Host's GStreamer's, as Wine's decoding is: an H.264 encoder
+(x264's, of GStreamer's ugly plugins, or openh264's), an AAC encoder (libav's, or another of
+GStreamer's), H.264's parser (of its bad plugins), through which the muxer puts the encoder's stream
+into the form MP4 takes, and the MP4 muxer (of its good plugins). Preparing tries each encoder:
+without one that gives output `CanTranscode` is false, with `CodecNotFound`, and nothing is written;
+Doctor warns (`host/media-encoders`). The overlay's `winegstreamer.so` is built against the overlay
+container's GStreamer, Ubuntu 22.04's 1.20, so it asks the Host for no newer one.
 
 The `ntdll.so` patch:
 Wine 11.21 does

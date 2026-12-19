@@ -1360,20 +1360,50 @@ impl Step for DllOverridesStep {
 #[derive(Debug)]
 pub struct WinRtClassesStep;
 
-/// The classes, by the names the application asks for them by: the file, the clip and the
-/// composition that makes its picture; the decoder, the transform and the bitmap that read the
-/// picture; and the folder, the encoder and its options that save it.
-pub const VIDEO_CLASSES: [&str; 10] = [
-    "Windows.Storage.StorageFile",
-    "Windows.Media.Editing.MediaClip",
-    "Windows.Media.Editing.MediaComposition",
-    "Windows.Graphics.Imaging.BitmapDecoder",
-    "Windows.Graphics.Imaging.BitmapTransform",
-    "Windows.Graphics.Imaging.SoftwareBitmap",
-    "Windows.Storage.StorageFolder",
-    "Windows.Graphics.Imaging.BitmapEncoder",
-    "Windows.Graphics.Imaging.BitmapPropertySet",
-    "Windows.Graphics.Imaging.BitmapTypedValue",
+/// The libraries that serve the classes, named in both views as Wine names them: a 32-bit
+/// program's `system32` is the Prefix's `syswow64`.
+const STORAGE_LIBRARY: &str = r"C:\windows\system32\windows.storage.dll";
+const MEDIA_LIBRARY: &str = r"C:\windows\system32\windows.media.dll";
+
+/// The classes, by the names the application asks for them by, each with the library that serves
+/// it: the file, the clip and the composition that makes its picture; the decoder, the transform
+/// and the bitmap that read the picture; the folder, the encoder and its options that save it; and
+/// the profile and properties the video is encoded to. `Windows.Media.Transcoding.MediaTranscoder`,
+/// which encodes it, is not among them: Wine 11.21 registers it itself, with `windows.media.dll`.
+pub const VIDEO_CLASSES: [(&str, &str); 15] = [
+    ("Windows.Storage.StorageFile", STORAGE_LIBRARY),
+    ("Windows.Media.Editing.MediaClip", STORAGE_LIBRARY),
+    ("Windows.Media.Editing.MediaComposition", STORAGE_LIBRARY),
+    ("Windows.Graphics.Imaging.BitmapDecoder", STORAGE_LIBRARY),
+    ("Windows.Graphics.Imaging.BitmapTransform", STORAGE_LIBRARY),
+    ("Windows.Graphics.Imaging.SoftwareBitmap", STORAGE_LIBRARY),
+    ("Windows.Storage.StorageFolder", STORAGE_LIBRARY),
+    ("Windows.Graphics.Imaging.BitmapEncoder", STORAGE_LIBRARY),
+    (
+        "Windows.Graphics.Imaging.BitmapPropertySet",
+        STORAGE_LIBRARY,
+    ),
+    ("Windows.Graphics.Imaging.BitmapTypedValue", STORAGE_LIBRARY),
+    (
+        "Windows.Media.MediaProperties.MediaEncodingProfile",
+        MEDIA_LIBRARY,
+    ),
+    (
+        "Windows.Media.MediaProperties.VideoEncodingProperties",
+        MEDIA_LIBRARY,
+    ),
+    (
+        "Windows.Media.MediaProperties.AudioEncodingProperties",
+        MEDIA_LIBRARY,
+    ),
+    (
+        "Windows.Media.MediaProperties.ContainerEncodingProperties",
+        MEDIA_LIBRARY,
+    ),
+    (
+        "Windows.Media.MediaProperties.MediaPropertySet",
+        MEDIA_LIBRARY,
+    ),
 ];
 
 /// Where Windows Runtime classes are registered under `HKEY_LOCAL_MACHINE`, for 64-bit programs and
@@ -1382,10 +1412,6 @@ pub const CLASS_VIEWS: [&str; 2] = [
     r"Software\Microsoft\WindowsRuntime\ActivatableClassId",
     r"Software\Wow6432Node\Microsoft\WindowsRuntime\ActivatableClassId",
 ];
-
-/// The library that serves the classes, named in both views as Wine names it: a 32-bit program's
-/// `system32` is the Prefix's `syswow64`.
-const CLASS_LIBRARY: &str = r"C:\windows\system32\windows.storage.dll";
 
 /// The value that marks a class's key as one ya-line wrote, and its data: for a person who reads the
 /// registry, as the step removes the keys whoever wrote them.
@@ -1397,17 +1423,17 @@ const CLASS_MARK: (&str, &str) = ("ya-line", "video-messages");
 fn class_changes(hive: &Hive, wanted: bool) -> Vec<RegSection<'static>> {
     let mut sections = Vec::new();
     for root in CLASS_VIEWS {
-        for class in VIDEO_CLASSES {
+        for (class, library) in VIDEO_CLASSES {
             let key = format!(r"{root}\{class}");
             if wanted {
                 if !hive
                     .text(&key, "DllPath")
-                    .is_some_and(|path| path.eq_ignore_ascii_case(CLASS_LIBRARY))
+                    .is_some_and(|path| path.eq_ignore_ascii_case(library))
                 {
                     sections.push((
                         format!(r"HKEY_LOCAL_MACHINE\{key}"),
                         vec![
-                            ("DllPath", Some(CLASS_LIBRARY)),
+                            ("DllPath", Some(library)),
                             (CLASS_MARK.0, Some(CLASS_MARK.1)),
                         ],
                     ));
@@ -2678,7 +2704,16 @@ mod tests {
             }
             Hive::parse(&text)
         };
-        let dll_path = |_: usize, _: &str| format!("\"DllPath\"={}", reg_quoted(CLASS_LIBRARY));
+        // The library of each class, as Wine registers it.
+        let library_of = |class: &str| {
+            VIDEO_CLASSES
+                .iter()
+                .find(|(name, _)| *name == class)
+                .map_or(STORAGE_LIBRARY, |(_, library)| *library)
+        };
+        let dll_path =
+            |_: usize, class: &str| format!("\"DllPath\"={}", reg_quoted(library_of(class)));
+        let names: Vec<&str> = VIDEO_CLASSES.iter().map(|(name, _)| *name).collect();
         let removals = |changes: &[RegSection<'static>]| -> Vec<String> {
             changes
                 .iter()
@@ -2691,13 +2726,13 @@ mod tests {
                 .collect()
         };
         let every_key: Vec<String> = (0..CLASS_VIEWS.len())
-            .flat_map(|view| VIDEO_CLASSES.map(|class| key(view, class)))
+            .flat_map(|view| names.iter().map(move |class| key(view, class)))
             .collect();
 
         // A Prefix without them: each class in each view, with the library and the mark.
         let empty = Hive::parse("WINE REGISTRY Version 2\n#arch=win64\n");
         let added = class_changes(&empty, true);
-        assert_eq!(added.len(), 20);
+        assert_eq!(added.len(), 30);
         assert!(added.contains(&(
             r"HKEY_LOCAL_MACHINE\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Storage.StorageFile"
                 .to_owned(),
@@ -2714,17 +2749,25 @@ mod tests {
                 ("ya-line", Some("video-messages"))
             ]
         )));
+        assert!(added.contains(&(
+            r"HKEY_LOCAL_MACHINE\Software\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Media.MediaProperties.MediaEncodingProfile"
+                .to_owned(),
+            vec![
+                ("DllPath", Some(r"C:\windows\system32\windows.media.dll")),
+                ("ya-line", Some("video-messages"))
+            ]
+        )));
         assert!(class_changes(&empty, false).is_empty());
 
         // Registered by Wine, as the patched Runtime registers them when it makes the Prefix or
         // brings it up: nothing to do on a Runtime that has them; on one without, after a Rollback,
         // every key goes, though Wine wrote it, and Wine's own class stays.
-        let wines = hive(&VIDEO_CLASSES, &dll_path);
+        let wines = hive(&names, &dll_path);
         assert!(class_changes(&wines, true).is_empty());
         assert_eq!(removals(&class_changes(&wines, false)), every_key);
 
         // Registered by ya-line, with its mark: the same.
-        let ours = hive(&VIDEO_CLASSES, &|view, class| {
+        let ours = hive(&names, &|view, class| {
             format!("{}\n\"ya-line\"=\"video-messages\"", dll_path(view, class))
         });
         assert!(class_changes(&ours, true).is_empty());
@@ -2740,7 +2783,7 @@ mod tests {
         let of_first_build = |key: &str| first_build.iter().any(|class| key.ends_with(class));
         let some = hive(&first_build, &dll_path);
         let added = class_changes(&some, true);
-        assert_eq!(added.len(), 14);
+        assert_eq!(added.len(), 24);
         assert!(
             !added.iter().any(|(key, _)| of_first_build(key)),
             "{added:?}"
@@ -2751,10 +2794,10 @@ mod tests {
 
         // Another library: registered again, with the mark, on a Runtime that has the classes, and
         // removed on one without.
-        let other = hive(&VIDEO_CLASSES, &|_, _| {
+        let other = hive(&names, &|_, _| {
             "\"DllPath\"=\"C:\\\\other\\\\windows.storage.dll\"".to_owned()
         });
-        assert_eq!(class_changes(&other, true).len(), 20);
+        assert_eq!(class_changes(&other, true).len(), 30);
         assert_eq!(removals(&class_changes(&other, false)), every_key);
 
         // Wine's own class is never among the changes.
@@ -2767,6 +2810,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_step_follows_the_video_messages_capability_a_manifest_declares() {
+        use crate::runtime::manifest::{Capability, Manifest};
+
+        // Two Runtimes of an invented manifest, one with the capability and one without.
+        let runtime = |id: &str, capabilities: &str| {
+            format!(
+                "\n[[runtime]]\nid = \"{id}\"\nwine = \"1.0\"\nurl = \"https://downloads.example/{id}.tar.xz\"\n\
+                 sha256 = \"{}\"\nsize = 1000\nroot = \"{id}\"\ncapabilities = {capabilities}\n",
+                "0".repeat(64)
+            )
+        };
+        let manifest = Manifest::parse(&format!(
+            "schema = 1\nrecommended = \"with\"\n{}{}",
+            runtime("with", r#"["calls", "video-messages"]"#),
+            runtime("without", r#"["calls"]"#)
+        ))
+        .expect("the manifest");
+        let wanted = |id: &str| {
+            manifest
+                .get(id)
+                .and_then(|entry| entry.capabilities.as_ref())
+                .is_some_and(|capabilities| capabilities.contains(&Capability::VideoMessages))
+        };
+        assert!(wanted("with"));
+        assert!(!wanted("without"));
+
+        // A Prefix with every class registered by Wine, as the patched Runtime leaves it, and a
+        // class of Wine's own: nothing to do on the Runtime with the capability; every key of the
+        // classes goes on the other, and Wine's own class stays.
+        let mut text = String::from("WINE REGISTRY Version 2\n#arch=win64\n");
+        for root in CLASS_VIEWS {
+            for (class, library) in VIDEO_CLASSES.iter().copied().chain([(
+                "Windows.Foundation.Uri",
+                r"C:\windows\system32\wintypes.dll",
+            )]) {
+                text.push_str(&format!(
+                    "\n[{}\\\\{class}] 1734213742\n\"DllPath\"={}\n",
+                    root.replace('\\', "\\\\"),
+                    reg_quoted(library)
+                ));
+            }
+        }
+        let hive = Hive::parse(&text);
+        assert!(class_changes(&hive, wanted("with")).is_empty());
+        let removed = class_changes(&hive, wanted("without"));
+        assert_eq!(removed.len(), 2 * VIDEO_CLASSES.len());
+        assert!(
+            removed
+                .iter()
+                .all(|(key, values)| key.starts_with('-') && values.is_empty())
+        );
+        assert!(
+            !removed
+                .iter()
+                .any(|(key, _)| key.ends_with("Windows.Foundation.Uri"))
+        );
     }
 
     #[test]

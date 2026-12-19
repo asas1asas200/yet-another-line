@@ -79,3 +79,20 @@ stream they read, rather than in a library of their own, which Wine's build woul
 revision keeps its identifier, as it was never pushed or published; its `windows.storage.dll` pins
 changed each time, and an Environment installed with earlier files installs it again at its next
 `ya-line runtime update`, as the Runtime's record names them.
+
+Amended in place a third time on 2026-12-19, still unpublished. Given the classes above, LINE made
+the picture, then asked `ApiInformation.IsMethodPresent` whether `MediaEncodingProfile` has
+`CreateMp4`, which Wine 11.21's `wintypes.dll` denies, and sent the video as a file: it re-encodes a
+video before it sends it as a video message. A fourth patch carries what that takes, in the
+libraries Wine keeps it in: `ApiInformation`'s answers in `wintypes.dll`, the encoding profile and
+properties and `MediaTranscoder` in `windows.media.dll`, which registers the transcoder already, and
+an AAC encoder in `winegstreamer.dll`, which Wine lacks, with the caps Wine's transform refused of
+GStreamer's AAC encoders mended in `winegstreamer.so`. The overlay grows by these three libraries
+for both architectures and by `winegstreamer.so`, which the overlay container now builds against its
+own GStreamer, Ubuntu 22.04's, the oldest a supported Host has; and the `winrt-classes` step
+registers the profile's classes as it does the others, by the library that serves each. The AAC
+encoder is a class of its own that nothing registers: `windows.media.dll` asks `winegstreamer.dll`
+for it directly, so that no Prefix keeps a registration a Rollback would leave pointing at a library
+without it. The transcoder drives the encoders and the MPEG-4 sink itself, as Wine 11.21's sink
+writer does not run its encoders or finish a file, rather than carrying a fifth library whose sink
+writer would.

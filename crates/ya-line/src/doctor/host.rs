@@ -22,6 +22,22 @@ pub const GST_LIBAV: Package = Package {
     suse: "gstreamer-plugins-libav",
 };
 
+/// GStreamer's ugly plugins, which have x264's H.264 encoder.
+pub const GST_PLUGINS_UGLY: Package = Package {
+    debian: "gstreamer1.0-plugins-ugly",
+    fedora: "gstreamer1-plugins-ugly",
+    arch: "gst-plugins-ugly",
+    suse: "gstreamer-plugins-ugly",
+};
+
+/// GStreamer's bad plugins, which have H.264's parser.
+pub const GST_PLUGINS_BAD: Package = Package {
+    debian: "gstreamer1.0-plugins-bad",
+    fedora: "gstreamer1-plugins-bad-free",
+    arch: "gst-plugins-bad",
+    suse: "gstreamer-plugins-bad",
+};
+
 pub const XWAYLAND: Package = Package {
     debian: "xwayland",
     fedora: "xorg-x11-server-Xwayland",
@@ -546,6 +562,59 @@ fn media_decoders_in(dirs: &[PathBuf]) -> Finding {
     }
 }
 
+/// What the Host's GStreamer needs for Wine to re-encode a video before the application sends it as
+/// a video message: an H.264 encoder, an AAC encoder, H.264's parser, through which Wine's muxer
+/// puts the encoder's stream into the form MP4 takes, and the MP4 muxer. Hardware encoders do not
+/// count, as their plugin can be there without a driver that works.
+pub fn media_encoders(_cx: &Context) -> Vec<Finding> {
+    let env = crate::childenv::launch_environment();
+    let dirs = gstreamer_plugin_dirs(|name| {
+        env.iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    });
+    vec![media_encoders_in(&dirs)]
+}
+
+/// What re-encoding a video message takes of GStreamer, each by the plugins that have it, by the
+/// file name GStreamer gives each.
+const ENCODING_PLUGINS: [(&str, &[&str]); 4] = [
+    ("an H.264 encoder", &["libgstx264.so", "libgstopenh264.so"]),
+    (
+        "an AAC encoder",
+        &[
+            "libgstlibav.so",
+            "libgstvoaacenc.so",
+            "libgstfaac.so",
+            "libgstfdkaac.so",
+        ],
+    ),
+    ("H.264's parser", &["libgstvideoparsersbad.so"]),
+    ("the MP4 muxer", &["libgstisomp4.so"]),
+];
+
+fn media_encoders_in(dirs: &[PathBuf]) -> Finding {
+    if dirs.is_empty() {
+        return Finding::unknown("no GStreamer plugin folder was found");
+    }
+    let missing: Vec<&str> = ENCODING_PLUGINS
+        .iter()
+        .filter(|(_, names)| {
+            !names
+                .iter()
+                .any(|n| dirs.iter().any(|d| d.join(n).is_file()))
+        })
+        .map(|(what, _)| *what)
+        .collect();
+    match missing.as_slice() {
+        [] => Finding::passed("GStreamer can encode H.264 video and AAC sound into MP4"),
+        [one] => Finding::failed(format!("GStreamer lacks {one}")),
+        [rest @ .., last] => {
+            Finding::failed(format!("GStreamer lacks {} and {last}", rest.join(", ")))
+        }
+    }
+}
+
 /// GStreamer's plugin folders: those its variables name, then the usual ones of each family, that
 /// are there.
 fn gstreamer_plugin_dirs(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
@@ -821,6 +890,52 @@ fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn media_encoders_need_an_h264_and_an_aac_encoder_the_h264_parser_and_the_mp4_muxer() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = [dir.path().to_path_buf()];
+        let with = |files: &[&str]| {
+            for f in fs::read_dir(dir.path()).unwrap() {
+                fs::remove_file(f.unwrap().path()).unwrap();
+            }
+            for f in files {
+                fs::write(dir.path().join(f), b"").unwrap();
+            }
+            media_encoders_in(&dirs)
+        };
+        let all = [
+            "libgstx264.so",
+            "libgstlibav.so",
+            "libgstvideoparsersbad.so",
+            "libgstisomp4.so",
+        ];
+        assert!(with(&all).text.contains("can encode"));
+        assert!(
+            with(&[
+                "libgstopenh264.so",
+                "libgstvoaacenc.so",
+                "libgstvideoparsersbad.so",
+                "libgstisomp4.so"
+            ])
+            .text
+            .contains("can encode")
+        );
+        assert_eq!(with(&all[1..]).text, "GStreamer lacks an H.264 encoder");
+        assert_eq!(
+            with(&["libgstx264.so", "libgstisomp4.so"]).text,
+            "GStreamer lacks an AAC encoder and H.264's parser"
+        );
+        assert_eq!(
+            with(&["libgstva.so"]).text,
+            "GStreamer lacks an H.264 encoder, an AAC encoder, H.264's parser and the MP4 muxer"
+        );
+        assert!(
+            media_encoders_in(&[])
+                .text
+                .contains("no GStreamer plugin folder")
+        );
+    }
 
     #[test]
     fn media_decoders_need_an_h264_and_an_aac_software_decoder() {

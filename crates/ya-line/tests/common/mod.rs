@@ -8,6 +8,7 @@ pub mod maps;
 pub mod prepared;
 pub mod stand_in;
 pub mod tray;
+pub mod video;
 pub mod wine_double;
 
 use std::path::{Path, PathBuf};

@@ -14,7 +14,9 @@
 # LINE asks of its helpers before it trusts them (information class 44); since its second revision
 # Wine's dwrite.dll, which gives the run a colour glyph starts with as Windows does, so that LINE
 # draws emoji in colour (ticket 50); and since its third Wine's windows.storage.dll, with the
-# Windows Runtime classes LINE asks for to send a video as a video message (ticket 59).
+# Windows Runtime classes LINE asks for to send a video as a video message, windows.media.dll,
+# which re-encodes the video as LINE asks before it sends it, wintypes.dll, which tells LINE the
+# re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses (ticket 59).
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.
@@ -103,10 +105,45 @@ size = 524701
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-windows/windows.storage.dll"
-sha256 = "249f21c7563c3f4291698d036f008280d96571680b83a2e61ea50b84a6b81d30"
+sha256 = "872f62f880d766d10ac02bcc9ebbdb232de252ca2caed6ae5ab6d705d46514dc"
 size = 360757
 
 [[runtime.overlay]]
 path = "lib/wine/i386-windows/windows.storage.dll"
-sha256 = "c683d0ff3b3c3344bd11dbe01b447d0f6a9b1a888ca50d30d4b3abae250e868b"
+sha256 = "ad2a7665acda0b47d5f23268ad194307b4512d8249a3dbddbb9d4526c3dbb4cd"
 size = 398218
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/windows.media.dll"
+sha256 = "c501123c48b63bae000714730e89522887604975c21212377dbc2df980e408f6"
+size = 171451
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/windows.media.dll"
+sha256 = "189ab01dedf6e886b0067f1135742c6122d014ea54290bb6a043652148916a36"
+size = 183947
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/wintypes.dll"
+sha256 = "3d720017d8459650b0739a9913c2702a03b8dcb8071d4eb61ffe79eb8a792c01"
+size = 162235
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/wintypes.dll"
+sha256 = "574fd673420ebf479872f3199f297c24930ab8bbf7a02aac2ab0e1cc32033963"
+size = 170553
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/winegstreamer.dll"
+sha256 = "bfa7288f75803a5eaeebdf4c5335c8d5552efe2abaa44512e8103d595b0170c5"
+size = 421347
+
+[[runtime.overlay]]
+path = "lib/wine/i386-windows/winegstreamer.dll"
+sha256 = "8376ea2eedc142ed2a38b92e36fea74144eb27f7ec8635b3e15686cd335f66d7"
+size = 462533
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/winegstreamer.so"
+sha256 = "d59e4e218380e10d33f247510ad1e55334dc3bb68d4451bdfdc2648861ecf071"
+size = 155840

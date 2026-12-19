@@ -408,6 +408,10 @@
         "message": "アプリケーションで動画メッセージを再生できない場合があります。Wine がメディアの再生に使う Host の GStreamer に、H.264 の映像や AAC の音声のデコーダーがありません。",
         "remedy": "GStreamer の libav プラグインをインストールしてから、アプリケーションをもう一度起動してください（Debian と Ubuntu では gstreamer1.0-libav、Arch Linux では gst-libav。Fedora と openSUSE では RPM Fusion または Packman から入手できます）。"
       },
+      "host/media-encoders": {
+        "message": "送信する動画が、動画メッセージではなくファイルとして送られる場合があります。Wine が先に動画を再エンコードするのに使う Host の GStreamer に、H.264 エンコーダー、AAC エンコーダー、H.264 パーサー、または MP4 マルチプレクサーがありません。",
+        "remedy": "GStreamer の ugly と bad のプラグイン、および libav プラグインをインストールしてから、アプリケーションをもう一度起動してください（Debian と Ubuntu では gstreamer1.0-plugins-ugly、gstreamer1.0-plugins-bad、gstreamer1.0-libav、Arch Linux では gst-plugins-ugly、gst-plugins-bad、gst-libav。Fedora と openSUSE では一部を RPM Fusion または Packman から入手できます）。"
+      },
       "host/shared-folders": {
         "message": "共有フォルダーを共有できないため、アプリケーションは代わりに自分のフォルダーを使うか、そのドライブはありません。フォルダーがこのコンピューターにない、コンピューターのルートフォルダーかアプリケーション自身のフォルダーの中にある、またはアプリケーションがその文字のドライブを自分で使っている、のいずれかです。",
         "remedy": "フォルダーを作り直すか、デスクトップの設定でユーザーディレクトリを指定してください。または「ファイル」の設定で、別のフォルダーを共有するか、同じフォルダーを追加し直して別の文字にするか、共有をやめてください。変更はアプリケーションの次の起動から反映されます。"
@@ -907,6 +911,9 @@
     },
     "host/media-decoders": {
       "name": "動画の再生"
+    },
+    "host/media-encoders": {
+      "name": "動画の送信"
     },
     "host/shared-folders": {
       "name": "共有フォルダー"

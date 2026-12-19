@@ -152,6 +152,20 @@ The Host's GStreamer, which Wine plays video messages with, has a software decod
 |---|---|---|---|
 | `gstreamer1.0-libav` | `gstreamer1-libav` | `gst-libav` | `gstreamer-plugins-libav` |
 
+## `host/media-encoders`
+
+The Host's GStreamer, which Wine re-encodes a video with before the application sends it as a video message, has an H.264 encoder (x264's or openh264's), an AAC encoder (libav's, VisualOn's, faac's or fdk-aac's), H.264's parser (of its bad plugins) and the MP4 muxer (of its good plugins), in GStreamer's plugin folders.
+
+- **Severity:** warning
+- **When it fails:** A video you send may go as a file rather than as a video message: the Host's GStreamer, which Wine re-encodes the video with first, lacks an H.264 encoder, an AAC encoder, H.264's parser or the MP4 muxer.
+- **What to do:** Install GStreamer's ugly and bad plugins and its libav plugin (gstreamer1.0-plugins-ugly, gstreamer1.0-plugins-bad and gstreamer1.0-libav on Debian and Ubuntu, gst-plugins-ugly, gst-plugins-bad and gst-libav on Arch Linux; on Fedora and openSUSE some come from RPM Fusion or Packman), then start the application again.
+
+| Debian and Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|
+| `gstreamer1.0-plugins-ugly` | `gstreamer1-plugins-ugly` | `gst-plugins-ugly` | `gstreamer-plugins-ugly` |
+| `gstreamer1.0-plugins-bad` | `gstreamer1-plugins-bad-free` | `gst-plugins-bad` | `gstreamer-plugins-bad` |
+| `gstreamer1.0-libav` | `gstreamer1-libav` | `gst-libav` | `gstreamer-plugins-libav` |
+
 ## `host/shared-folders`
 
 Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.

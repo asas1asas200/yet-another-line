@@ -468,7 +468,14 @@ root = "a"
                 "lib/wine/x86_64-windows/dwrite.dll",
                 "lib/wine/i386-windows/dwrite.dll",
                 "lib/wine/x86_64-windows/windows.storage.dll",
-                "lib/wine/i386-windows/windows.storage.dll"
+                "lib/wine/i386-windows/windows.storage.dll",
+                "lib/wine/x86_64-windows/windows.media.dll",
+                "lib/wine/i386-windows/windows.media.dll",
+                "lib/wine/x86_64-windows/wintypes.dll",
+                "lib/wine/i386-windows/wintypes.dll",
+                "lib/wine/x86_64-windows/winegstreamer.dll",
+                "lib/wine/i386-windows/winegstreamer.dll",
+                "lib/wine/x86_64-unix/winegstreamer.so"
             ]
         );
         // What each of ya-line's Runtimes does that the plain build does not (`docs/runtime.md`).

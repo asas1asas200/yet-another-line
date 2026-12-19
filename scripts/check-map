@@ -39,7 +39,9 @@ crates/ya-line/src/about.rs            about
 crates/ya-line/src/version.rs          about cli
 crates/ya-line/src/codes.rs            cli
 crates/ya-line/src/compatibility/      compatibility runtime runtime_update about launcher_words
-crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line prepared
+crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line prepared video_classes
+crates/ya-line/tests/assets/videoprobe.c runtime_pinned video_classes
+crates/ya-line/tests/common/video.rs   runtime_pinned video_classes
 crates/ya-line/src/doctor/             doctor doctor_containers provision prepared
 crates/ya-line/src/line_signing.rs     line_signing line
 crates/ya-line/tests/vectors/          records_vectors compatibility runtime
