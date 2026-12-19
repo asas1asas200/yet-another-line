@@ -24,6 +24,9 @@ class Unreachable implements Adapter {
   saveText(): Promise<boolean> {
     return Promise.reject(new Error('the desktop is out of reach'))
   }
+  quit(): Promise<void> {
+    return Promise.reject(new Error('the window is out of reach'))
+  }
 }
 
 /**

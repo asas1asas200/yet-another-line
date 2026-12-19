@@ -295,7 +295,7 @@ fn url_for(address: &str, mirror: Option<String>) -> Result<String, String> {
 }
 
 /// What failed, by the kind of a transport's error.
-fn transport_reason(kind: ureq::ErrorKind) -> String {
+pub(crate) fn transport_reason(kind: ureq::ErrorKind) -> String {
     use ureq::ErrorKind as K;
     match kind {
         K::Dns => "the server's name could not be resolved",

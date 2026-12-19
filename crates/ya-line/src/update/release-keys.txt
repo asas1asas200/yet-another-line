@@ -1,0 +1,4 @@
+# The project's release keys: the public halves of the Ed25519 keys a release file may be signed
+# with, one in hexadecimal on each line (docs/update.md). Every copy of ya-line believes a release
+# file only when one of these signed it, so a key stays here for as long as copies that need it are
+# in use. `scripts/publish-release keygen` makes a key and adds its public half here.

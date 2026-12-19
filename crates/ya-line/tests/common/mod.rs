@@ -8,6 +8,7 @@ pub mod maps;
 pub mod prepared;
 pub mod stand_in;
 pub mod tray;
+pub mod update;
 pub mod video;
 pub mod wine_double;
 
@@ -44,6 +45,20 @@ pub fn acknowledge_notice(root: &Path) {
             ya_line::notice::SETTING,
             &ya_line::notice::VERSION.to_string(),
         ])
+        .env_clear()
+        .env("YA_LINE_ROOT", root)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("ya-line runs");
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// Switches off, in the ya-line root `root`, the looks for a newer ya-line that a Supervisor makes
+/// by itself (`update.check`), as a test that runs one is not about updates (`tests/update.rs`
+/// is): its daily look would be one more request to the Bench's server.
+pub fn quiet_updates(root: &Path) {
+    let output = Command::new(ya_line_binary())
+        .args(["config", "set", ya_line::update::CHECK_SETTING, "false"])
         .env_clear()
         .env("YA_LINE_ROOT", root)
         .env("PATH", "/usr/bin:/bin")

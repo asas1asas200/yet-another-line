@@ -51,6 +51,7 @@ pub mod session;
 pub mod status;
 pub mod supervisor;
 pub mod tray;
+pub mod update;
 pub mod version;
 pub mod x11;
 pub mod zone;

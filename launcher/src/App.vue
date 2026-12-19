@@ -18,7 +18,7 @@ import SettingsDialog from './settings/SettingsDialog.vue'
 import { createFlow } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
 import { noteApplicationState } from './composables/setting'
-import { createYaLineState, followStatus, readSetting } from './composables/ya-line'
+import { createYaLineState, followStatus, readSetting, runCommand } from './composables/ya-line'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
 const { t } = useI18n()
@@ -73,6 +73,20 @@ watch(
     if (before === undefined || before === 'not-installed' || before === 'unknown') return
     await shown.load()
     shown.decide(yaLine.status)
+  },
+)
+// As the window opens while no Supervisor runs, so while the application does not run, ya-line looks
+// for a newer release of itself, once, unless its looks are switched off (`docs/update.md`): the
+// status, which reads what the look found, says so when it is out.
+let looked = false
+watch(
+  () => [yaLine.status.supervisor, adapter.value] as const,
+  ([supervisor, made]) => {
+    if (looked || !made || supervisor === undefined) return
+    looked = true
+    if (supervisor !== 'running') {
+      void runCommand(made, ['update', 'check', '--opening']).catch(() => {})
+    }
   },
 )
 // The guide run again from the settings takes the window: the settings close. A first install's

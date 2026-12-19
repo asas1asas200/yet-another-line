@@ -136,6 +136,7 @@ impl Fixture {
         serve_assets(&bench);
         let root = bench.dir().join("ya-line-root");
         super::acknowledge_notice(&root);
+        super::quiet_updates(&root);
         let fixture = Self {
             bench,
             root,
@@ -154,6 +155,7 @@ impl Fixture {
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.
         super::stand_in::runtimes_from_store(&bench, &root);
         super::acknowledge_notice(&root);
+        super::quiet_updates(&root);
         Self {
             bench,
             root,

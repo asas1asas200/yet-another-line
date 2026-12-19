@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::codes;
+use crate::codes::{self, Code};
 use crate::http::{self, Redirects};
 use crate::out::{Failure, Out};
 use crate::progress::{Progress, Step};
@@ -55,55 +55,89 @@ impl Download<'_> {
     }
 }
 
-fn failed(reason: impl Into<String>) -> Failure {
-    Failure::new(codes::RUNTIME_DOWNLOAD_FAILED, reason)
+/// The codes a download's failures are reported with.
+#[derive(Debug, Clone, Copy)]
+pub struct Codes {
+    /// The transfer failed.
+    pub failed: Code,
+    /// What arrived is not the file the checksum names, so it was discarded.
+    pub mismatch: Code,
+    /// The file could not be written where it goes.
+    pub cache: Code,
 }
 
-/// A failure of the download directory rather than of the transfer.
-fn cache_failed(path: &Path, e: &std::io::Error) -> Failure {
-    Failure::new(
-        codes::DOWNLOAD_CACHE_FAILED,
-        format!("{}: {e}", path.display()),
-    )
+/// The codes of a download into the download directory, as of a Runtime.
+pub const DOWNLOADS: Codes = Codes {
+    failed: codes::RUNTIME_DOWNLOAD_FAILED,
+    mismatch: codes::RUNTIME_CHECKSUM_MISMATCH,
+    cache: codes::DOWNLOAD_CACHE_FAILED,
+};
+
+impl Codes {
+    fn failed(&self, reason: impl Into<String>) -> Failure {
+        Failure::new(self.failed, reason)
+    }
+
+    fn mismatch(&self, reason: impl Into<String>) -> Failure {
+        Failure::new(self.mismatch, reason)
+    }
+
+    /// A failure of where the file goes rather than of the transfer.
+    fn cache(&self, path: &Path, e: &std::io::Error) -> Failure {
+        Failure::new(self.cache, format!("{}: {e}", path.display()))
+    }
 }
 
 /// Downloads into `dir` and verifies the result; returns the complete file. A complete file left
 /// by an earlier run is verified and used without downloading again.
 pub fn fetch(download: &Download<'_>, dir: &Path, out: &mut Out) -> Result<PathBuf, Failure> {
-    fs::create_dir_all(dir).map_err(|e| cache_failed(dir, &e))?;
+    fs::create_dir_all(dir).map_err(|e| DOWNLOADS.cache(dir, &e))?;
     let name = download.file_name();
     let complete = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
+    fetch_as(download, &complete, &part, DOWNLOADS, out)?;
+    Ok(complete)
+}
+
+/// Downloads to `part`, verifies it and renames it to `complete`, reporting failures with `codes`.
+/// A complete file left by an earlier run is verified and used without downloading again.
+pub fn fetch_as(
+    download: &Download<'_>,
+    complete: &Path,
+    part: &Path,
+    codes: Codes,
+    out: &mut Out,
+) -> Result<(), Failure> {
     if complete.is_file() {
-        if digest_of(&complete, out)? == download.sha256 {
-            return Ok(complete);
+        if digest_of(complete, codes, out)? == download.sha256 {
+            return Ok(());
         }
-        let _ = fs::remove_file(&complete);
+        let _ = fs::remove_file(complete);
     }
     let mirror = http::mirror();
-    let url = http::mirrored(download.url, mirror.as_deref()).map_err(failed)?;
+    let url = http::mirrored(download.url, mirror.as_deref()).map_err(|e| codes.failed(e))?;
     let mut restarted = false;
     loop {
-        match transfer(download, &url, mirror.as_deref(), &part, out)? {
+        match transfer(download, &url, mirror.as_deref(), part, codes, out)? {
             Transfer::Done => break,
             // The server could not continue the partial file; start once from the beginning.
             Transfer::Restart if !restarted => {
                 restarted = true;
-                fs::remove_file(&part).map_err(|e| cache_failed(&part, &e))?;
+                fs::remove_file(part).map_err(|e| codes.cache(part, &e))?;
             }
-            Transfer::Restart => return Err(failed("the server cannot resume the download")),
+            Transfer::Restart => return Err(codes.failed("the server cannot resume the download")),
         }
     }
-    let actual = digest_of(&part, out)?;
+    let actual = digest_of(part, codes, out)?;
     if actual != download.sha256 {
-        let _ = fs::remove_file(&part);
-        return Err(Failure::new(
-            codes::RUNTIME_CHECKSUM_MISMATCH,
-            format!("expected SHA-256 {}, got {actual}", download.sha256),
-        ));
+        let _ = fs::remove_file(part);
+        return Err(codes.mismatch(format!(
+            "expected SHA-256 {}, got {actual}",
+            download.sha256
+        )));
     }
-    fs::rename(&part, &complete).map_err(|e| cache_failed(&complete, &e))?;
-    Ok(complete)
+    fs::rename(part, complete).map_err(|e| codes.cache(complete, &e))?;
+    Ok(())
 }
 
 enum Transfer {
@@ -117,13 +151,14 @@ fn transfer(
     url: &str,
     mirror: Option<&str>,
     part: &Path,
+    codes: Codes,
     out: &mut Out,
 ) -> Result<Transfer, Failure> {
     let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     if have > 0 && download.size == have {
         return Ok(Transfer::Done);
     }
-    let agent = http::agent(url, Redirects::Follow).map_err(failed)?;
+    let agent = http::agent(url, Redirects::Follow).map_err(|e| codes.failed(e))?;
     let mut request = agent.get(url);
     if have > 0 {
         request = request.set("Range", &format!("bytes={have}-"));
@@ -132,14 +167,14 @@ fn transfer(
         Ok(response) => response,
         Err(ureq::Error::Status(416, _)) if have > 0 => return Ok(Transfer::Restart),
         Err(ureq::Error::Status(code, response)) => {
-            return Err(failed(http::refused(
+            return Err(codes.failed(http::refused(
                 code,
                 response.status_text(),
                 download.url,
                 mirror,
             )));
         }
-        Err(e) => return Err(failed(e.to_string())),
+        Err(e) => return Err(codes.failed(e.to_string())),
     };
     // What the server says it sends: all of it arriving short of the download's size is the whole
     // of another file, not a transfer cut short.
@@ -163,7 +198,7 @@ fn transfer(
         .truncate(start == 0)
         .append(start > 0)
         .open(part)
-        .map_err(|e| cache_failed(part, &e))?;
+        .map_err(|e| codes.cache(part, &e))?;
     let mut progress = Progress::new(Step::Download, total);
     progress.set(start, out);
     let mut body = response.into_reader();
@@ -177,39 +212,33 @@ fn transfer(
             Err(e) => {
                 let _ = file.flush();
                 progress.finish(out);
-                return Err(failed(format!(
-                    "the transfer stopped after {done} bytes: {e}"
-                )));
+                return Err(codes.failed(format!("the transfer stopped after {done} bytes: {e}")));
             }
         };
         file.write_all(&buf[..n])
-            .map_err(|e| cache_failed(part, &e))?;
+            .map_err(|e| codes.cache(part, &e))?;
         done += n as u64;
         if done > total {
             drop(file);
             let _ = fs::remove_file(part);
-            return Err(Failure::new(
-                codes::RUNTIME_CHECKSUM_MISMATCH,
-                format!("the server sent more than the expected {total} bytes"),
-            ));
+            return Err(codes.mismatch(format!(
+                "the server sent more than the expected {total} bytes"
+            )));
         }
         progress.set(done, out);
     }
-    file.sync_all().map_err(|e| cache_failed(part, &e))?;
+    file.sync_all().map_err(|e| codes.cache(part, &e))?;
     progress.finish(out);
     if done < total {
         if length.is_some_and(|length| start + length == done) {
             // Kept, it would be resumed with the rest of the right file after it.
             drop(file);
             let _ = fs::remove_file(part);
-            return Err(Failure::new(
-                codes::RUNTIME_CHECKSUM_MISMATCH,
-                format!("the server's file has {done} bytes, not the expected {total}"),
-            ));
+            return Err(codes.mismatch(format!(
+                "the server's file has {done} bytes, not the expected {total}"
+            )));
         }
-        return Err(failed(format!(
-            "the transfer ended after {done} of {total} bytes"
-        )));
+        return Err(codes.failed(format!("the transfer ended after {done} of {total} bytes")));
     }
     Ok(Transfer::Done)
 }
@@ -218,12 +247,12 @@ fn transfer(
 /// names: its SHA-256, read with the same progress as a download kept from before; an error when
 /// it cannot be read.
 pub fn verified(download: &Download<'_>, path: &Path, out: &mut Out) -> Result<bool, Failure> {
-    Ok(path.is_file() && digest_of(path, out)? == download.sha256)
+    Ok(path.is_file() && digest_of(path, DOWNLOADS, out)? == download.sha256)
 }
 
 /// The SHA-256 of a file, reporting progress as `verify`.
-fn digest_of(path: &Path, out: &mut Out) -> Result<String, Failure> {
-    let mut file = File::open(path).map_err(|e| cache_failed(path, &e))?;
+fn digest_of(path: &Path, codes: Codes, out: &mut Out) -> Result<String, Failure> {
+    let mut file = File::open(path).map_err(|e| codes.cache(path, &e))?;
     let total = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut progress = Progress::new(Step::Verify, total);
     let mut hasher = Sha256::new();
@@ -233,7 +262,7 @@ fn digest_of(path: &Path, out: &mut Out) -> Result<String, Failure> {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(cache_failed(path, &e)),
+            Err(e) => return Err(codes.cache(path, &e)),
         };
         hasher.update(&buf[..n]);
         progress.add(n as u64, out);

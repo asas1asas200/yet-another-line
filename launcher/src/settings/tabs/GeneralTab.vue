@@ -9,6 +9,7 @@ import { PLACES, createPlaces } from '../../composables/places'
 import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
 import CompatibilitySetting from '../CompatibilitySetting.vue'
+import UpdateSetting from '../UpdateSetting.vue'
 import LanguageSetting from '../sections/LanguageSetting.vue'
 import LocaleSetting from '../sections/LocaleSetting.vue'
 import StartOnLogin from '../sections/StartOnLogin.vue'
@@ -18,7 +19,8 @@ import StartOnLogin from '../sections/StartOnLogin.vue'
  * application's language and region (`LocaleSetting.vue`); whether the application starts, hidden,
  * when the user logs in, which says how to show it where the status finds no tray (this and the
  * window's language are the guide's sections too); the Compatibility list and its daily fetch
- * (`CompatibilitySetting.vue`); whether the Tray bridge presents the application's tray icon;
+ * (`CompatibilitySetting.vue`); updates of ya-line itself, the looks for them and which AppImage an
+ * update downloads (`UpdateSetting.vue`); whether the Tray bridge presents the application's tray icon;
  * whether ya-line asks a tiling compositor to bring the application's window into view and keep its
  * popups from the keyboard; whether it hides the shadow frames the application draws around its
  * windows; and where ya-line keeps its files with the space each takes.
@@ -145,6 +147,8 @@ onMounted(() => {
     </div>
 
     <CompatibilitySetting class="mt-2" :adapter="adapter" />
+
+    <UpdateSetting class="mt-4" :adapter="adapter" />
 
     <v-tooltip :text="trayBusy" :disabled="!trayBusy" location="bottom">
       <template #activator="{ props: activator }">

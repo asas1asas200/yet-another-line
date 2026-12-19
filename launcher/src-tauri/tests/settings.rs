@@ -12,8 +12,8 @@ use std::path::Path;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, attribute_of, click, click_found, content_of, launcher_binary, translated, translations,
-    wait_for, wait_until, ya_line_binary,
+    WAIT, attribute_of, click, click_found, content_of, launcher_binary, quiet_updates, translated,
+    translations, wait_for, wait_until, ya_line_binary,
 };
 use ya_line::records::{Line, parse_line};
 
@@ -54,9 +54,12 @@ fn settings_in(kind: Kind) {
     let bench = Bench::start(&Options::new(kind).only(&[])).expect("a Bench");
     let ya_line = ya_line_binary();
     let root = bench.dir().join("root");
-    // Something to measure in the data directory; the cache stays empty.
+    // Something to measure in the data directory. The looks for a newer ya-line, which would keep a
+    // note in the cache as the window opens, are switched off, which writes the configuration; the
+    // cache and the logs stay empty.
     fs::create_dir_all(root.join("data")).expect("the data directory");
     fs::write(root.join("data/blob"), vec![1u8; 2_000_000]).expect("a file to measure");
+    quiet_updates(&bench, &ya_line, &root);
     let driver = Driver::start(
         &bench,
         &[
@@ -87,7 +90,11 @@ fn settings_in(kind: Kind) {
             &path.display().to_string(),
             |w| content_of(w, &format!("{row} [data-testid=place-path]")),
         );
-        let state = if name == "data" { "measured" } else { "absent" };
+        let state = if matches!(name, "data" | "config") {
+            "measured"
+        } else {
+            "absent"
+        };
         wait_until(&window, &format!("{name}'s state"), state, |w| {
             attribute_of(w, &row, "data-state")
         });

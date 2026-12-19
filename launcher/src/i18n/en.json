@@ -43,10 +43,21 @@
       "switch-runtime": "Another Runtime works with it: select the Runtime ya-line recommends in the Runtime settings.",
       "wait": "No fix is out yet: wait for one."
     },
-    "newer": {
+    "update": {
       "text": "ya-line {version} is out.",
-      "open": "Download page",
-      "opening": "Opening…"
+      "install": "Update ({size})",
+      "installNoSize": "Update",
+      "installing": "Updating…",
+      "notes": "What's new",
+      "opening": "Opening…",
+      "installed": "ya-line {version} is in place. Open it to use it; what runs now keeps running.",
+      "relaunch": "Open the new version",
+      "relaunching": "Opening…",
+      "manual": {
+        "not-an-appimage": "This ya-line does not run from an AppImage, so it cannot update itself: download the new version from its page.",
+        "unwritable": "The folder the AppImage is in cannot be written, so ya-line cannot update itself there: move the AppImage to a folder of your own, or download the new version from its page.",
+        "other": "ya-line cannot update itself here: download the new version from its page."
+      }
     }
   },
   "notice": {
@@ -320,9 +331,57 @@
         "message": "The Compatibility list could not be fetched.",
         "remedy": "Check the network connection and any proxy settings, then try again; meanwhile ya-line goes by the list it has."
       },
-      "compatibility/open-failed": {
-        "message": "The download page could not be opened.",
+      "update/no-address": {
+        "message": "This build of ya-line has no release page to look for newer versions on.",
+        "remedy": "Use a release of ya-line, which looks on the project's release page; this build is updated by hand."
+      },
+      "update/check-failed": {
+        "message": "ya-line could not look for a newer version.",
+        "remedy": "Check the network connection and any proxy settings, then try again."
+      },
+      "update/unusable": {
+        "message": "What the release page gave is not a release this ya-line can trust or use.",
+        "remedy": "Try again later. If it happens again, report it with the details; meanwhile ya-line stays as it is."
+      },
+      "update/open-failed": {
+        "message": "The release page could not be opened.",
         "remedy": "Open the page named in the details in your web browser yourself."
+      },
+      "update/not-an-appimage": {
+        "message": "ya-line can replace only the AppImage it runs from, and this ya-line does not run from one.",
+        "remedy": "Start ya-line from its AppImage and update from there, or download the new version from the release page yourself."
+      },
+      "update/unwritable": {
+        "message": "The folder the AppImage is in cannot be written, so the AppImage cannot be replaced.",
+        "remedy": "Move the AppImage to a folder of your own, such as Applications in your home folder, start it from there and update again; or download the new version yourself."
+      },
+      "update/no-asset": {
+        "message": "The new release holds no AppImage of the kind the settings choose.",
+        "remedy": "Choose the other kind in the General settings, or download the new version from the release page yourself."
+      },
+      "update/download-failed": {
+        "message": "The new version could not be downloaded.",
+        "remedy": "Check the network connection and any proxy settings, then try again; the download resumes where it stopped."
+      },
+      "update/checksum-mismatch": {
+        "message": "The downloaded AppImage is not the one the release names, so it was discarded.",
+        "remedy": "Try again. If it happens again, something between you and the server changes the file: report it."
+      },
+      "update/probe-failed": {
+        "message": "The new version did not start on this computer, so it was not put in place.",
+        "remedy": "Report it with the details; the version you have stays as it is."
+      },
+      "update/replace-failed": {
+        "message": "The AppImage could not be replaced.",
+        "remedy": "Check that the disk is not full and the folder named in the details is writable, then try again; the version you have stays as it is."
+      },
+      "update/relaunch-failed": {
+        "message": "The new version could not be started.",
+        "remedy": "Close ya-line and start it again from the application menu; the new version starts then."
+      },
+      "update/release-file-failed": {
+        "message": "The release file could not be written.",
+        "remedy": "Name a private release key this build trusts and AppImages that can be read, as the details say."
       },
       "handoff/refused": {
         "message": "The link was not opened: only web links (http and https) are handed to your browser.",
@@ -526,7 +585,7 @@
         "id": "Bahasa Indonesia"
       },
       "compatibility": "Compatibility list",
-      "compatibilityHint": "While the application runs, ya-line asks the project once a day which versions of the application work and whether a newer ya-line is out. The request carries nothing that identifies you.",
+      "compatibilityHint": "While the application runs, ya-line asks the project once a day which versions of the application work. The request carries nothing that identifies you.",
       "compatibilityInUse": "List in use: {date}",
       "compatibilityCheck": "Check now",
       "compatibilityChecking": "Checking…",
@@ -536,6 +595,21 @@
         "updated": "A newer list is in use now.",
         "not-newer": "The list in use is the newest.",
         "unusable": "The project's list could not be used; ya-line goes by the one it has."
+      },
+      "update": "Look for new versions of ya-line",
+      "updateHint": "ya-line looks on the project's release page once a day, and when this window opens while the application does not run. The request carries nothing that identifies you. Nothing is installed until you choose Update.",
+      "updateUnavailable": "This build of ya-line does not look for new versions.",
+      "updateVariant": "An update downloads",
+      "updateVariants": {
+        "same": "The same kind of AppImage as this one",
+        "plain": "The plain AppImage, which downloads the Runtime",
+        "full": "The full AppImage, which carries the Runtime"
+      },
+      "updateCheck": "Check now",
+      "updateChecking": "Checking…",
+      "updateOutcome": {
+        "newer": "ya-line {version} is out.",
+        "latest": "This is the newest version."
       },
       "trayBridge": "Tray bridge",
       "trayBridgeHint": "Shows the application's tray icon in panels that have no classic system tray.",

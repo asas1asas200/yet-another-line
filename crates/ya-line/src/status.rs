@@ -428,7 +428,8 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
         }
         _ => (compatibility::UNKNOWN, ""),
     };
-    let newest = list.list.ya_line.as_ref().map(|y| y.version.clone());
+    // The newest release the last look on the release page found.
+    let newest = crate::update::newest(paths).map(|v| v.to_string());
     record = record
         .field("stamp", stamp)
         .field(

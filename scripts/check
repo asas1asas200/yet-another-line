@@ -187,7 +187,7 @@ STATIC_TESTS=(cli runtime runtime_pinned runtime_update provision doctor session
 # or Stand-in), and of a file that also has tests that do, the others (LEAVE_OUT). static_binary's
 # and doctor_containers' tests are all ignored here and run in parts of their own.
 QUICK_TESTS=(about appimage cli compatibility desktop doctor doctor_containers launcher_words line_signing notice
-    paths provision records_vectors reset runtime static_binary)
+    paths provision records_vectors reset runtime static_binary update)
 # The test files that start real Wine, or real LINE: the quick check leaves them out. Every test
 # file is in one of the two lists, never in neither (guarded below).
 WINE_TESTS=(compositor focus folders fonts handoff input line locale minimized notifications open_folder
@@ -246,7 +246,7 @@ declare -A WEIGHT=(
     [compositor]=137 [input]=133 [compatibility]=124 [wine_double]=92 [tray]=115 [fonts]=104
     [shadows]=103 [report]=89 [open_folder]=90 [folders]=81 [doctor]=65 [handoff]=64 [tray_bridge]=64
     [tray_double_click]=50 [video_classes]=40 [runtime_pinned]=38 [runtime]=32 [minimized]=30
-    [stand_in]=6 [cli]=3 [notice]=1 [appimage]=1
+    [stand_in]=6 [cli]=3 [update]=2 [notice]=1 [appimage]=1
     [about]=1 [paths]=1 [records_vectors]=1 [launcher_words]=1 [line]=1 [static_binary]=1
     [doctor_containers]=1
 )

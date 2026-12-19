@@ -271,6 +271,23 @@ pub const SETTINGS: &[Setting] = &[
                   asked: one HTTPS request that carries nothing that identifies the user.",
     },
     Setting {
+        key: crate::update::CHECK_SETTING,
+        kind: Kind::Bool,
+        default: "true",
+        restart: false,
+        summary: "Whether ya-line looks on the project's release page for a newer version by \
+                  itself, once a day and when the Launcher window opens while the application does \
+                  not run: one HTTPS request that carries nothing that identifies the user.",
+    },
+    Setting {
+        key: crate::update::VARIANT_SETTING,
+        kind: Kind::Choice(crate::update::VARIANTS),
+        default: "same",
+        restart: false,
+        summary: "Which AppImage an update downloads: the same kind as the one that runs, the plain \
+                  one, which downloads the Runtime as it installs, or the full one, which carries it.",
+    },
+    Setting {
         key: GUIDE_SETTING,
         kind: Kind::Choice(GUIDE_PAGES),
         default: "welcome",

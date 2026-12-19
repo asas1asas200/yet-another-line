@@ -17,6 +17,8 @@ cms = "0.2.3"
 der = { version = "0.7", features = ["derive", "oid", "pem", "std"] }
 liblzma = { version = "0.4", features = ["static"] }
 png = "0.18"
+# Ed25519, to check the signature of a release file (src/update/release.rs); rustls brings it already.
+ring = "0.17"
 rsa = { version = "0.9", features = ["getrandom"] }
 rustix = { version = "1", features = ["event", "fs", "net", "process", "stdio", "system"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }

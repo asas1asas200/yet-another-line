@@ -473,20 +473,15 @@ fn subscription(paths: &Paths, name: &str, wait: Duration) -> Result<Option<Reco
 /// A status record as this ya-line reports it, with whether the Supervisor that runs is of this
 /// ya-line's version (`supervisor.current`): `yes`, `no`, `unknown` when the record was read here
 /// without its answer, or empty when none runs. A Supervisor too old to name its version is of
-/// another one. And whether the newest ya-line the Compatibility list names is newer than this one
-/// (`ya-line.newer`): `yes`, `no`, or empty when the list names none; this ya-line tells, since the
-/// Supervisor may be of another version. Other records pass unchanged.
+/// another one. And whether the newest release the last look on the release page found is newer
+/// than this ya-line (`ya-line.newer`): `yes`, `no`, or empty when no look found one; this ya-line
+/// tells, since the Supervisor may be of another version. Other records pass unchanged.
 fn reported(mut record: Record, from_supervisor: bool) -> Record {
     if !record.is(kind::STATUS) {
         return record;
     }
     let newest = record.get("ya-line.newest").unwrap_or_default().to_owned();
-    let newer = match newest.as_str() {
-        "" => "",
-        newest if crate::compatibility::newer_than_this(newest) => "yes",
-        _ => "no",
-    };
-    record.set("ya-line.newer", newer);
+    record.set("ya-line.newer", crate::update::newer_than_this(&newest));
     let runs = record.get("supervisor") == Some("running");
     let version = record
         .get("supervisor.version")
@@ -803,7 +798,7 @@ mod tests {
                 .unwrap_or("absent")
                 .to_owned()
         };
-        // This ya-line tells, whichever version the Supervisor that read the list is of.
+        // This ya-line tells, whichever version the Supervisor that looked is of.
         for from_supervisor in [true, false] {
             assert_eq!(newer(Some("999.0.0"), from_supervisor), "yes");
             assert_eq!(
@@ -811,7 +806,7 @@ mod tests {
                 "no"
             );
             assert_eq!(newer(Some("0.0.0"), from_supervisor), "no");
-            // A list that names no ya-line, or a record of a Supervisor too old to say.
+            // No look found a release, or a record of a Supervisor too old to say.
             assert_eq!(newer(Some(""), from_supervisor), "");
             assert_eq!(newer(None, from_supervisor), "");
         }

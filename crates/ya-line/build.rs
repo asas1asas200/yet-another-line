@@ -1,5 +1,6 @@
 //! Embeds the build identifier shown in `ya-line --version` and recorded in an Environment's stamp,
-//! and the address the build fetches the Compatibility list from (`docs/compatibility.md`).
+//! the address the build fetches the Compatibility list from (`docs/compatibility.md`), and the
+//! release page it looks for newer versions on (`docs/update.md`).
 
 use std::process::Command;
 
@@ -8,6 +9,11 @@ use std::process::Command;
 /// mirror on the same machine answers it, as a Bench's local server does for the tests. A release
 /// build that names none has no address and never fetches.
 const DEVELOPMENT_ADDRESS: &str = "https://compatibility.ya-line.invalid/compatibility-1.json";
+
+/// The release page a development build looks for newer versions on when the build names none:
+/// under `.invalid` too, for the tests' local server alone. A release build that names none never
+/// looks.
+const DEVELOPMENT_RELEASES: &str = "https://releases.ya-line.invalid/ya-line/releases";
 
 fn main() {
     println!("cargo:rerun-if-env-changed=YA_LINE_BUILD_ID");
@@ -27,15 +33,33 @@ fn main() {
         }
         Err(_) => String::new(),
     };
-    let usable = address.is_empty()
-        || (address.starts_with("https://")
-            && address.len() > "https://".len()
-            && !address.chars().any(|c| c.is_whitespace() || c.is_control()));
     assert!(
-        usable,
+        usable(&address),
         "YA_LINE_COMPATIBILITY_URL must be empty or an https:// address, not {address:?}"
     );
     println!("cargo:rustc-env=YA_LINE_COMPATIBILITY_URL={address}");
+
+    println!("cargo:rerun-if-env-changed=YA_LINE_RELEASES_URL");
+    let releases = match std::env::var("YA_LINE_RELEASES_URL") {
+        Ok(releases) => releases,
+        Err(_) if std::env::var("PROFILE").as_deref() == Ok("debug") => {
+            DEVELOPMENT_RELEASES.to_owned()
+        }
+        Err(_) => String::new(),
+    };
+    assert!(
+        usable(&releases),
+        "YA_LINE_RELEASES_URL must be empty or an https:// address, not {releases:?}"
+    );
+    println!("cargo:rustc-env=YA_LINE_RELEASES_URL={releases}");
+}
+
+/// Whether an address can be embedded: none, or HTTPS without spaces or control characters.
+fn usable(address: &str) -> bool {
+    address.is_empty()
+        || (address.starts_with("https://")
+            && address.len() > "https://".len()
+            && !address.chars().any(|c| c.is_whitespace() || c.is_control()))
 }
 
 /// The checkout's commit, with `.dirty` when the working tree has changes. The value is

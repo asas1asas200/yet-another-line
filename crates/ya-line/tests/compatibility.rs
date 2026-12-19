@@ -1,7 +1,7 @@
 //! The Compatibility list (ticket 28) at the command seam, in Benches whose local HTTP server
 //! stands in for the project's: what `ya-line compatibility fetch` and the Supervisor's daily fetch
-//! send, which lists they take and which they ignore, the setting that turns fetching off, the
-//! download page of a newer ya-line, and, with the Stand-in on the pinned Runtime in an X11 Bench,
+//! send, which lists they take and which they ignore, the setting that turns fetching off, and,
+//! with the Stand-in on the pinned Runtime in an X11 Bench,
 //! the application's version as it is read at each Session's start and end and judged by the list:
 //! nothing of that depends on the kind of Bench, whose Sessions `session.rs` runs in both. The
 //! Stand-in comes installed there, from the prepared Environment (`docs/checks.md`).
@@ -22,6 +22,7 @@ use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::{Fixture, LONG, get};
 use common::stand_in::{SOON, eventually, finish};
+use common::update::{image, latest_path, release_file, test_pair};
 use common::{Run, ya_line_binary};
 use serde_json::{Value, json};
 use ya_line::compatibility::{List, Time};
@@ -43,15 +44,15 @@ fn after_built_in(seconds: i64) -> String {
 }
 
 /// A list of the schema ya-line reads, published at `published`, that knows the pinned Runtime and
-/// says of the Stand-in's versions what `stand_in` says, and names `newest` ya-line when given.
-fn list(published: &str, stand_in: Value, newest: Option<(&str, &str)>) -> String {
+/// says of the Stand-in's versions what `stand_in` says.
+fn list(published: &str, stand_in: Value) -> String {
     let built_in = List::built_in();
     let pin = built_in
         .runtimes
         .iter()
         .find(|r| r.id == PINNED)
         .expect("the built-in list knows the pinned Runtime");
-    let mut list = json!({
+    let list = json!({
         "schema": 1,
         "published": published,
         "recommended": PINNED,
@@ -61,9 +62,6 @@ fn list(published: &str, stand_in: Value, newest: Option<(&str, &str)>) -> Strin
         }],
         "applications": { "line": [], "stand-in": stand_in },
     });
-    if let Some((version, download)) = newest {
-        list["ya-line"] = json!({ "version": version, "download": download });
-    }
     list.to_string()
 }
 
@@ -72,7 +70,6 @@ fn newer_list() -> String {
     list(
         &after_built_in(3600),
         json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]),
-        None,
     )
 }
 
@@ -260,7 +257,7 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
         record
     };
     let stand_in = json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]);
-    let older = list(&after_built_in(-86_400), stand_in.clone(), None);
+    let older = list(&after_built_in(-86_400), stand_in.clone());
     let record = ignored(
         &older,
         "not-newer",
@@ -285,7 +282,7 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
     );
     let ahead = Time(Time::now().0 + 3 * 86_400).to_string();
     ignored(
-        &list(&ahead, stand_in, None),
+        &list(&ahead, stand_in),
         "unusable",
         "ahead of this computer's clock",
     );
@@ -339,7 +336,6 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
     s.serve(&list(
         &after_built_in(7200),
         json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]),
-        None,
     ));
     let run = s.ya_line(&["compatibility", "fetch"]);
     assert_eq!(
@@ -369,6 +365,9 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
 #[test]
 fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches_once_a_day() {
     let s = Server::new();
+    // The Supervisor's daily look for a newer ya-line would be a request too; it is another
+    // setting's (`tests/update.rs`).
+    common::quiet_updates(&s.root);
     s.serve(&newer_list());
     let set = s.ya_line(&["config", "set", "compatibility.fetch", "false"]);
     assert_eq!(set.status, 0, "{}", set.stdout);
@@ -421,66 +420,6 @@ fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches
 fn get_toml(text: &str, key: &str) -> String {
     let doc: toml_edit::DocumentMut = text.parse().expect("TOML");
     doc[key].as_str().expect("text").to_owned()
-}
-
-#[test]
-fn the_download_page_of_a_newer_ya_line_opens_in_the_browser_and_nothing_is_downloaded() {
-    let s = Server::new();
-    // The list this build carries names no newer ya-line, and so no page.
-    let run = s.ya_line(&["compatibility", "open-download-page"]);
-    assert_eq!(
-        run.error_codes(),
-        ["compatibility/open-failed"],
-        "{}",
-        run.stdout
-    );
-    let status = s.ya_line(&["status"]);
-    assert_eq!(get(status.first("status"), "ya-line.newer"), "");
-
-    let page = "https://ya-line.example/releases";
-    s.serve(&list(
-        &after_built_in(3600),
-        json!([]),
-        Some(("99.0.0", page)),
-    ));
-    s.fetch();
-    let shown = s.shown();
-    assert_eq!(
-        (
-            get(&shown, "newest"),
-            get(&shown, "newer"),
-            get(&shown, "download")
-        ),
-        ("99.0.0", "yes", page)
-    );
-    let status = s.ya_line(&["status"]);
-    let status = status.first("status");
-    assert_eq!(get(status, "ya-line.newest"), "99.0.0");
-    assert_eq!(get(status, "ya-line.newer"), "yes");
-
-    let run = s.ya_line(&["compatibility", "open-download-page"]);
-    assert_eq!(run.status, 0, "{}", run.stdout);
-    assert_eq!(get(run.first("compatibility"), "opened"), page);
-    let opened = eventually("the opener to be called", || {
-        let opened = s.bench.opened();
-        (!opened.is_empty()).then_some(opened)
-    });
-    assert_eq!(opened.len(), 1, "{opened:?}");
-    assert_eq!(opened[0].args, [page]);
-    // Nothing but the list was asked of any server: the user downloads from the page.
-    assert_eq!(s.requests().len(), 1, "{:#?}", s.requests());
-
-    // A list that names this ya-line's own version says nothing newer.
-    s.serve(&list(
-        &after_built_in(7200),
-        json!([]),
-        Some((env!("CARGO_PKG_VERSION"), page)),
-    ));
-    s.fetch();
-    assert_eq!(get(&s.shown(), "newer"), "no");
-    let status = s.ya_line(&["status"]);
-    assert_eq!(get(status.first("status"), "ya-line.newer"), "no");
-    s.bench.stop().expect("the Bench stops");
 }
 
 #[test]
@@ -600,8 +539,19 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
             { "version": "1.0.0", "status": { PINNED: "works" } },
             { "version": "2.0.0", "status": { PINNED: "broken" }, "advisory": "wait" },
         ]),
-        Some(("99.0.0", "https://ya-line.example/releases")),
     ));
+    // And its release page names a newer ya-line, which the Supervisor's daily look finds.
+    let release = f.bench.www().join(latest_path().trim_start_matches('/'));
+    fs::create_dir_all(release.parent().expect("a directory")).expect("www directories");
+    fs::write(
+        release,
+        release_file(
+            "99.0.0",
+            &[("ya-line-x86_64.AppImage", &image("99.0.0"))],
+            &test_pair(),
+        ),
+    )
+    .expect("the release file is served");
     let wine = PathBuf::from(
         f.ya_line(&["runtime", "list"])
             .of_kind("runtime")
@@ -611,12 +561,14 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
             .expect("the selected Runtime"),
     );
 
-    // The first Supervisor fetches the list as it starts.
+    // The first Supervisor fetches the list, and looks for a newer ya-line, as it starts.
+    f.succeed(&["config", "set", "update.check", "true"]);
     f.succeed(&["start"]);
-    eventually("the Supervisor's fetch to end", || {
-        f.log()
-            .contains("event=compatibility outcome=updated")
-            .then_some(())
+    eventually("the Supervisor's fetch and look to end", || {
+        let log = f.log();
+        (log.contains("event=compatibility outcome=updated")
+            && log.contains("event=update outcome=received"))
+        .then_some(())
     });
     let status = f.status_until("ya-line.newest", "99.0.0");
     assert_eq!(get(&status, "application.version"), "1.0.0");

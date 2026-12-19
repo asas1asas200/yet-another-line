@@ -13,7 +13,7 @@ use crate::paths::Paths;
 use crate::records::Record;
 use crate::{
     appimage, childenv, compatibility, control, doctor, places, provision, runtime, supervisor,
-    version,
+    update, version,
 };
 
 /// ya-line installs and runs the official LINE for Windows client through Wine.
@@ -102,12 +102,31 @@ pub enum Command {
     /// takes: every place at once, then each again once measured.
     Paths,
     /// Show the Compatibility list in use: which versions of the application work with which
-    /// Runtimes, and the newest ya-line. Also whether and from where ya-line fetches a newer list,
-    /// once a day unless `compatibility.fetch` is off, and what the last fetch came to.
+    /// Runtimes. Also whether and from where ya-line fetches a newer list, once a day unless
+    /// `compatibility.fetch` is off, and what the last fetch came to.
     Compatibility {
         /// What to do instead of showing it.
         #[command(subcommand)]
         action: Option<CompatibilityCommand>,
+    },
+    /// Show whether and where ya-line looks for a newer version of itself, what the last look
+    /// found, and what an update would download and replace here.
+    Update {
+        /// What to do instead of showing it.
+        #[command(subcommand)]
+        action: Option<UpdateCommand>,
+    },
+    /// Write the release file of this version and the AppImages named, signed with a release key
+    /// this build trusts, to standard output. For the tools that publish a release.
+    #[command(hide = true)]
+    ReleaseFile {
+        /// The private key, PKCS#8 in PEM as `openssl genpkey -algorithm ed25519` writes it; `-`
+        /// reads it from standard input.
+        #[arg(long)]
+        key: std::path::PathBuf,
+        /// The AppImages the release holds.
+        #[arg(required = true)]
+        images: Vec<std::path::PathBuf>,
     },
     /// Show the input method the desktop runs, the one Wine is set up for, and the input style
     /// Wine asks for.
@@ -209,9 +228,29 @@ pub enum CompatibilityCommand {
     /// Fetch the Compatibility list now: one HTTPS request that carries nothing that identifies
     /// you. A newer list becomes the one in use; another is ignored, and the record says why.
     Fetch,
-    /// Open the download page of the newest ya-line the list names in your web browser. Nothing is
-    /// downloaded.
-    OpenDownloadPage,
+}
+
+/// `ya-line update`.
+#[derive(Debug, Subcommand)]
+pub enum UpdateCommand {
+    /// Look for a newer version now: one HTTPS request for the latest release's file on the
+    /// project's release page, which carries nothing that identifies you. Release candidates are
+    /// never offered.
+    Check {
+        /// Look as the Launcher window does when it opens: only when `update.check` is on.
+        #[arg(long)]
+        opening: bool,
+    },
+    /// Look for a newer version, and when there is one, download its AppImage, check it and put it
+    /// in the place of the AppImage this ya-line runs from. What runs keeps running; the next start
+    /// is of the new version.
+    Install,
+    /// Open the page of the newest release in your web browser.
+    OpenPage,
+    /// Open the Launcher window from the AppImage ya-line was last started from: after an update,
+    /// the new version. For the window, which closes itself then.
+    #[command(hide = true)]
+    Relaunch,
 }
 
 /// `ya-line fonts`.
@@ -371,10 +410,25 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                     Ok(())
                 }
                 Some(CompatibilityCommand::Fetch) => compatibility::fetch_now(&paths, out),
-                Some(CompatibilityCommand::OpenDownloadPage) => {
-                    compatibility::open_download_page(&paths, out)
-                }
             }
+        }
+        Command::Update { action } => {
+            let paths = Paths::from_env()?;
+            match action {
+                None => {
+                    update::report(&paths, out);
+                    Ok(())
+                }
+                Some(UpdateCommand::Check { opening }) => update::check_now(&paths, opening, out),
+                Some(UpdateCommand::Install) => update::install::install(&paths, out),
+                Some(UpdateCommand::OpenPage) => update::open_page(&paths, out),
+                Some(UpdateCommand::Relaunch) => update::relaunch(&paths, out),
+            }
+        }
+        Command::ReleaseFile { key, images } => {
+            let text = update::write_release_file(&images, &key)?;
+            out.text(&text);
+            Ok(())
         }
         Command::Input => {
             // Settings that cannot be read are taken to say auto, as Doctor takes them.

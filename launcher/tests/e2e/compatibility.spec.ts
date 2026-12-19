@@ -15,9 +15,8 @@ import {
 
 /**
  * The Compatibility list in the Launcher window, in each language: what the list says of the
- * installed version in the status summary, its advice while that version is known not to work, a
- * newer ya-line with the link to its download page, and the list in the General settings, with the
- * switch for its daily fetch and Check now.
+ * installed version in the status summary, its advice while that version is known not to work, and
+ * the list in the General settings, with the switch for its daily fetch and Check now.
  */
 
 const installed = (fields: Record<string, string>) =>
@@ -165,68 +164,6 @@ for (const language of LANGUAGES) {
         )
         await expect(advisory).toHaveCount(0)
       }
-    })
-
-    test('a newer ya-line is said, with its download page; nothing is downloaded', async ({
-      page,
-    }) => {
-      await open(page, {
-        status: [installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': 'yes' })],
-        responses: {
-          'compatibility open-download-page': {
-            script: [
-              { hold: 'open' },
-              { out: '@@compatibility opened=https://ya-line.example/releases' },
-            ],
-          },
-        },
-      })
-      await expect(page.getByTestId('newer-ya-line-text')).toHaveText(
-        t('status.newer.text', { version: '9.9.9' }),
-      )
-      const link = page.getByTestId('newer-ya-line-open')
-      await expect(link).toHaveText(t('status.newer.open'))
-      await link.click()
-      await reached(page, 'open')
-      await expect(link).toHaveText(t('status.newer.opening'))
-      await expect(link).toBeDisabled()
-      await expectWhy(page, 'newer-ya-line-open-area', t('action.why.wait'))
-      await release(page, 'open')
-      await expect(link).toHaveText(t('status.newer.open'))
-      await expect(link).toBeEnabled()
-      await expect(page.getByTestId('newer-ya-line-error')).toHaveCount(0)
-      expect(await count(page, 'compatibility open-download-page')).toBe(1)
-      // The window runs no other command for it: the page is opened, nothing is fetched.
-      expect(await count(page, 'compatibility fetch')).toBe(0)
-
-      // Nothing is said while this ya-line is the newest, or the list names none.
-      for (const newer of ['no', '']) {
-        await pushStatus(page, installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': newer }))
-        await expect(page.getByTestId('newer-ya-line')).toHaveCount(0)
-      }
-    })
-
-    test('a download page that cannot be opened says why', async ({ page }) => {
-      await open(page, {
-        status: [installed({ 'ya-line.newest': '9.9.9', 'ya-line.newer': 'yes' })],
-        responses: {
-          'compatibility open-download-page': {
-            lines: [
-              '@@error code=compatibility/open-failed message="The download page could not be opened." reason="xdg-open could not be started (not found); the page is https://ya-line.example/releases"',
-            ],
-            exitCode: 1,
-          },
-        },
-      })
-      await page.getByTestId('newer-ya-line-open').click()
-      const error = page.getByTestId('newer-ya-line-error')
-      await expect(error).toHaveAttribute('data-code', 'compatibility/open-failed')
-      await expect(error.getByTestId('error-message')).toHaveText(
-        t('error.codes.compatibility/open-failed.message'),
-      )
-      await expect(error.getByTestId('error-reason')).toContainText(
-        'https://ya-line.example/releases',
-      )
     })
 
     test('General switches the daily fetch through ya-line config set and names the list in use', async ({

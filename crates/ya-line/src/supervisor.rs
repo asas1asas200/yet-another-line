@@ -466,6 +466,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // Whether the daily fetch of the Compatibility list runs, as the setting is now; the fetch
     // reads the setting again each time it looks.
     log.write(&event(name, "compatibility").field("fetch", compatibility::fetching(paths)));
+    // And whether the daily look for a newer version of ya-line runs, as its setting is now.
+    log.write(&event(name, "update").field("check", crate::update::checking(paths)));
     // The version as the registry files hold it now, as the last Session left it; an adopted
     // Session's is read through its wine server at once.
     let version = Version {
@@ -528,6 +530,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         compositor_quiet: None,
         version,
         daily: compatibility::fetch::Daily::new(),
+        looks: crate::update::Daily::new(),
         wine_input: input::wine_variables(&input),
         locale,
         zone: Some(zone),
@@ -963,6 +966,8 @@ struct Supervisor {
     version: Version,
     /// The daily fetch of the Compatibility list.
     daily: compatibility::fetch::Daily,
+    /// The daily look for a newer version of ya-line.
+    looks: crate::update::Daily,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
     /// The locale every Wine process of the Session runs in ([`session_locale`]).
@@ -1359,6 +1364,13 @@ impl Supervisor {
         if let Some(attempt) = self.daily.tick(&self.paths) {
             self.log.write(
                 &event(&self.name, "compatibility")
+                    .field("outcome", attempt.outcome.map_or("", |o| o.name()))
+                    .field("reason", attempt.reason),
+            );
+        }
+        if let Some(attempt) = self.looks.tick(&self.paths) {
+            self.log.write(
+                &event(&self.name, "update")
                     .field("outcome", attempt.outcome.map_or("", |o| o.name()))
                     .field("reason", attempt.reason),
             );

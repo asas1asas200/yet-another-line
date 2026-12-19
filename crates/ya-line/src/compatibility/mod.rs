@@ -1,11 +1,12 @@
 //! The Compatibility list (spec, Compatibility list and LINE's version; `docs/compatibility.md`):
 //! data the project publishes that says which versions of an application work with which
-//! Runtimes, which Runtime ya-line recommends, and which ya-line is the newest.
+//! Runtimes, and which Runtime ya-line recommends. Which ya-line is the newest, the project's
+//! release page says (`crate::update`).
 //!
 //! ya-line carries a copy, the repository's `compatibility/list.json`. A fetched copy (`fetch`) is
 //! used instead while it is newer, of a schema this ya-line understands. `ya-line status` reports
-//! the installed application's version as the list in use judges it with the selected Runtime, and
-//! the newest ya-line it names; Doctor reports the same and the list's age.
+//! the installed application's version as the list in use judges it with the selected Runtime;
+//! Doctor reports the same and the list's age.
 //!
 //! A list is JSON, described by the published schema `compatibility/schema.json`. ya-line reads it
 //! as the schema says, refuses what the schema cannot express (a Runtime named that the list does
@@ -16,13 +17,10 @@ pub mod fetch;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use serde::Deserialize;
 
-use crate::childenv;
 use crate::codes;
 use crate::config::Config;
 use crate::out::{Failure, Out};
@@ -242,15 +240,6 @@ pub struct Version {
     pub advisory: Option<Advisory>,
 }
 
-/// The newest ya-line.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct YaLine {
-    /// Its version, `MAJOR.MINOR.PATCH`.
-    pub version: String,
-    /// The page a user downloads it from.
-    pub download: String,
-}
-
 /// A list, read and checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct List {
@@ -262,8 +251,6 @@ pub struct List {
     pub runtimes: Vec<Runtime>,
     /// By App profile, the versions it knows.
     pub applications: BTreeMap<String, Vec<Version>>,
-    /// The newest ya-line, when it names one.
-    pub ya_line: Option<YaLine>,
 }
 
 /// A list as the schema lays it out.
@@ -273,8 +260,6 @@ struct Layout {
     recommended: String,
     runtimes: Vec<Runtime>,
     applications: BTreeMap<String, Vec<Version>>,
-    #[serde(default, rename = "ya-line")]
-    ya_line: Option<YaLine>,
 }
 
 /// What a list's statement about one installed version comes to.
@@ -353,26 +338,11 @@ impl List {
                 }
             }
         }
-        if let Some(ya_line) = &layout.ya_line {
-            if release(&ya_line.version).is_none() {
-                return Err(format!(
-                    "ya-line: {:?} is not a version written as MAJOR.MINOR.PATCH",
-                    ya_line.version
-                ));
-            }
-            if !is_https(&ya_line.download) {
-                return Err(format!(
-                    "ya-line: the download page {:?} is not an https:// address",
-                    ya_line.download
-                ));
-            }
-        }
         Ok(Self {
             published,
             recommended: layout.recommended,
             runtimes: layout.runtimes,
             applications: layout.applications,
-            ya_line: layout.ya_line,
         })
     }
 
@@ -408,37 +378,6 @@ impl List {
             named: true,
         }
     }
-}
-
-/// Whether a ya-line of the version `newest` is newer than this one, whose version is `ours`; both
-/// `MAJOR.MINOR.PATCH`, `ours` as a build's own version reads before any `-` or `+`. A version
-/// that does not read so is newer than nothing.
-pub fn newer(newest: &str, ours: &str) -> bool {
-    let ours = ours.split(['-', '+']).next().unwrap_or(ours);
-    match (release(newest), release(ours)) {
-        (Some(theirs), Some(ours)) => theirs > ours,
-        _ => false,
-    }
-}
-
-/// Whether a ya-line of the version `newest` is newer than this one.
-pub fn newer_than_this(newest: &str) -> bool {
-    newer(newest, env!("CARGO_PKG_VERSION"))
-}
-
-/// A version `MAJOR.MINOR.PATCH`, each a number without leading zeros of at most nine digits.
-fn release(text: &str) -> Option<(u32, u32, u32)> {
-    let mut parts = text.split('.');
-    let mut number = || {
-        let part = parts.next()?;
-        let plain = !part.is_empty()
-            && part.len() <= 9
-            && part.bytes().all(|b| b.is_ascii_digit())
-            && (part == "0" || !part.starts_with('0'));
-        plain.then(|| part.parse().ok()).flatten()
-    };
-    let version = (number()?, number()?, number()?);
-    parts.next().is_none().then_some(version)
 }
 
 fn check_runtime(runtime: &Runtime) -> Result<(), String> {
@@ -595,13 +534,12 @@ pub fn fetching(paths: &Paths) -> &'static str {
     }
 }
 
-/// The `compatibility` record: the list in use, whether and from where ya-line fetches it, the last
-/// attempt, and the newest ya-line it names.
+/// The `compatibility` record: the list in use, whether and from where ya-line fetches it, and the
+/// last attempt.
 pub fn record(paths: &Paths) -> Record {
     let now = Time::now();
     let in_use = in_use(paths);
     let attempt = fetch::last_attempt(paths);
-    let ya_line = in_use.list.ya_line.as_ref();
     Record::new(KIND)
         .field("source", in_use.source.name())
         .field("published", in_use.list.published.to_string())
@@ -628,22 +566,6 @@ pub fn record(paths: &Paths) -> Record {
                 .as_ref()
                 .map(|a| a.reason.as_str())
                 .unwrap_or_default(),
-        )
-        .field(
-            "newest",
-            ya_line.map(|y| y.version.as_str()).unwrap_or_default(),
-        )
-        .field(
-            "newer",
-            match ya_line {
-                Some(ya_line) if newer_than_this(&ya_line.version) => "yes",
-                Some(_) => "no",
-                None => "",
-            },
-        )
-        .field(
-            "download",
-            ya_line.map(|y| y.download.as_str()).unwrap_or_default(),
         )
 }
 
@@ -690,40 +612,6 @@ pub fn fetch_now(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
         }
         _ => Ok(()),
     }
-}
-
-/// `ya-line compatibility open-download-page`: opens the download page of the newest ya-line the
-/// list in use names, through the Host's opener (`xdg-open`) with the clean child environment, and
-/// does not wait for it. Nothing is downloaded: the user downloads from the page.
-pub fn open_download_page(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
-    let Some(ya_line) = in_use(paths).list.ya_line else {
-        return Err(Failure::new(
-            codes::COMPATIBILITY_OPEN_FAILED,
-            "the Compatibility list in use names no download page",
-        ));
-    };
-    let mut command = childenv::command("xdg-open", std::iter::empty::<(&str, &str)>());
-    command
-        .arg(&ya_line.download)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let mut child = command.spawn().map_err(|e| {
-        Failure::new(
-            codes::COMPATIBILITY_OPEN_FAILED,
-            format!(
-                "xdg-open could not be started ({e}); the page is {}",
-                ya_line.download
-            ),
-        )
-    })?;
-    // The opener may run for as long as the browser it started; it is left to itself, and a
-    // thread reaps it should this command still run when it ends.
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    out.record(&Record::new(KIND).field("opened", &ya_line.download));
-    Ok(())
 }
 
 #[cfg(test)]

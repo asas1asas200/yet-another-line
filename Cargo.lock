@@ -5394,6 +5394,7 @@ dependencies = [
  "liblzma",
  "object",
  "png 0.18.1",
+ "ring",
  "rsa",
  "rustix",
  "rustls",

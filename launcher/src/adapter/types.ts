@@ -37,6 +37,12 @@ export interface Adapter {
    * be written.
    */
   saveText(text: string, labels: SaveLabels): Promise<boolean>
+
+  /**
+   * Closes the window and ends its program, as after an update, once the window of the new version
+   * was opened (`ya-line update relaunch`).
+   */
+  quit(): Promise<void>
 }
 
 /** What the Rust side sends over a channel: a line of output, or the end of the output. */

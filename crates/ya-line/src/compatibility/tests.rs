@@ -79,13 +79,6 @@ fn the_base_list_of_the_vectors_reads_as_written() {
     assert_eq!(list.runtimes.len(), 2);
     assert_eq!(list.runtimes[0].unpacked, Some(5000));
     assert_eq!(list.runtimes[1].unpacked, None);
-    assert_eq!(
-        list.ya_line,
-        Some(YaLine {
-            version: "0.2.0".into(),
-            download: "https://ya-line.example/download".into(),
-        })
-    );
     let line = &list.applications["line"];
     assert_eq!(line[1].advisory, Some(Advisory::SwitchRuntime));
     assert_eq!(line[1].status["test-2.0"], Status::Works);
@@ -104,10 +97,6 @@ fn the_built_in_list_reads_and_names_the_runtimes_of_the_manifest_as_the_manifes
     for runtime in &list.runtimes {
         let entry = manifest.get(&runtime.id).expect("the manifest names it");
         assert_eq!(runtime.patched, entry.overlay.is_some(), "{}", runtime.id);
-    }
-    // It names no ya-line newer than the build that carries it, which would say so to every user.
-    if let Some(ya_line) = &list.ya_line {
-        assert!(!newer_than_this(&ya_line.version), "{}", ya_line.version);
     }
     // It was not published after the day it is built: a later date would hide a fetched list.
     assert!(list.published <= Time::now(), "{}", list.published);
@@ -194,29 +183,6 @@ fn a_version_is_judged_by_its_entry_for_the_runtime_and_is_untested_where_the_li
     }
     // Versions are matched exactly.
     assert!(!verdict("line", "9.4.2", "test-1.0").named);
-}
-
-#[test]
-fn a_newer_ya_line_is_one_of_a_higher_version_by_number() {
-    for (newest, ours, is) in [
-        ("0.2.0", "0.1.0", true),
-        ("0.1.1", "0.1.0", true),
-        ("1.0.0", "0.99.99", true),
-        ("0.10.0", "0.9.0", true),
-        ("0.1.0", "0.1.0", false),
-        ("0.0.9", "0.1.0", false),
-        ("0.9.0", "0.10.0", false),
-        // A build's own version may carry more after its number.
-        ("0.2.0", "0.1.0-rc.1", true),
-        ("0.1.0", "0.1.0+1a2b3c", false),
-        // What does not read as a version is newer than nothing.
-        ("", "0.1.0", false),
-        ("0.2", "0.1.0", false),
-        ("v0.2.0", "0.1.0", false),
-        ("0.2.0", "", false),
-    ] {
-        assert_eq!(newer(newest, ours), is, "{newest} against {ours}");
-    }
 }
 
 #[test]

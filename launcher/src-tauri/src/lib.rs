@@ -159,6 +159,14 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Closes the window and ends the program, as the window asks after an update once the window of
+/// the new version was opened (`ya-line update relaunch`). The status subscriptions end as at any
+/// exit.
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 /// The words of the save dialog, in the window's language.
 #[derive(Debug, Clone, Deserialize)]
 struct SaveLabels {
@@ -240,7 +248,8 @@ pub fn start() {
             subscribe_status,
             unsubscribe,
             copy_text,
-            save_text
+            save_text,
+            quit
         ])
         .build(tauri::generate_context!())
         .expect("the Launcher window could not start");

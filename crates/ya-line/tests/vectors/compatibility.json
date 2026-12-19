@@ -49,26 +49,12 @@
           }
         }
       ]
-    },
-    "ya-line": {
-      "version": "0.2.0",
-      "download": "https://ya-line.example/download"
     }
   },
   "cases": [
     {
       "name": "a list with every field",
       "changes": [],
-      "schema": true,
-      "ya-line": true
-    },
-    {
-      "name": "a list without the newest ya-line",
-      "changes": [
-        {
-          "remove": "/ya-line"
-        }
-      ],
       "schema": true,
       "ya-line": true
     },
@@ -433,61 +419,6 @@
       ],
       "schema": false,
       "ya-line": "is not an App profile's identifier"
-    },
-    {
-      "name": "a ya-line version of two parts",
-      "changes": [
-        {
-          "set": "/ya-line/version",
-          "to": "1.0"
-        }
-      ],
-      "schema": false,
-      "ya-line": "MAJOR.MINOR.PATCH"
-    },
-    {
-      "name": "a ya-line version with a leading zero",
-      "changes": [
-        {
-          "set": "/ya-line/version",
-          "to": "01.0.0"
-        }
-      ],
-      "schema": false,
-      "ya-line": "MAJOR.MINOR.PATCH"
-    },
-    {
-      "name": "a download page over plain HTTP",
-      "changes": [
-        {
-          "set": "/ya-line/download",
-          "to": "http://ya-line.example/download"
-        }
-      ],
-      "schema": false,
-      "ya-line": "https://"
-    },
-    {
-      "name": "a download page with a space",
-      "changes": [
-        {
-          "set": "/ya-line/download",
-          "to": "https://ya-line.example/down load"
-        }
-      ],
-      "schema": false,
-      "ya-line": "https://"
-    },
-    {
-      "name": "a download page with a control character",
-      "changes": [
-        {
-          "set": "/ya-line/download",
-          "to": "https://ya-line.example/\u0007"
-        }
-      ],
-      "schema": false,
-      "ya-line": "https://"
     }
   ]
 }

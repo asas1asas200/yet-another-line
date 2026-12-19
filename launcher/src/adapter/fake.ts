@@ -62,6 +62,8 @@ export class FakeAdapter implements Adapter {
   readonly copied: string[] = []
   /** What each save dialog was given, in turn, and what it did. */
   readonly saves: { text: string; labels: SaveLabels; outcome: SaveOutcome }[] = []
+  /** How many times the window asked to close and end its program. */
+  quits = 0
   private readonly subscribers = new Map<(line: string) => void, () => void>()
   private readonly answered = new Map<string, number>()
   private readonly holds = new Map<string, { waiting: (() => void)[]; released: boolean }>()
@@ -116,6 +118,10 @@ export class FakeAdapter implements Adapter {
     this.saves.push({ text, labels, outcome })
     if (outcome === 'failed') throw new Error('permission denied')
     return outcome === 'saved'
+  }
+
+  async quit(): Promise<void> {
+    this.quits += 1
   }
 
   /** Sends a line to every status subscriber. */

@@ -41,4 +41,8 @@ export class TauriAdapter implements Adapter {
   saveText(text: string, labels: SaveLabels): Promise<boolean> {
     return invoke<boolean>('save_text', { text, labels })
   }
+
+  async quit(): Promise<void> {
+    await invoke('quit')
+  }
 }

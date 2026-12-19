@@ -218,9 +218,45 @@ registry! {
     COMPATIBILITY_FETCH_FAILED: "compatibility/fetch-failed" =>
         "The Compatibility list could not be fetched.",
         "Check the network connection and any proxy settings, then try again; meanwhile ya-line goes by the list it has.";
-    COMPATIBILITY_OPEN_FAILED: "compatibility/open-failed" =>
-        "The download page could not be opened.",
-        "Open the page the reason names in your web browser yourself; when it names none, fetch a newer Compatibility list with `ya-line compatibility fetch`.";
+    UPDATE_NO_ADDRESS: "update/no-address" =>
+        "This build of ya-line has no release page to look for newer versions on.",
+        "Use a release of ya-line, which looks on the project's release page; this build is updated by hand.";
+    UPDATE_CHECK_FAILED: "update/check-failed" =>
+        "ya-line could not look for a newer version.",
+        "Check the network connection and any proxy settings, then try again.";
+    UPDATE_UNUSABLE: "update/unusable" =>
+        "What the release page gave is not a release this ya-line can trust or use.",
+        "Try again later. If it happens again, report it with the reason; meanwhile ya-line stays as it is.";
+    UPDATE_OPEN_FAILED: "update/open-failed" =>
+        "The release page could not be opened.",
+        "Open the page the reason names in your web browser yourself.";
+    UPDATE_NOT_AN_APPIMAGE: "update/not-an-appimage" =>
+        "ya-line can replace only the AppImage it runs from, and this ya-line does not run from one.",
+        "Run the update from the AppImage, or download the new version from the release page yourself (`ya-line update open-page`).";
+    UPDATE_UNWRITABLE: "update/unwritable" =>
+        "The folder the AppImage is in cannot be written, so the AppImage cannot be replaced.",
+        "Move the AppImage to a folder of your own, such as ~/Applications, start it from there and update again; or download the new version yourself.";
+    UPDATE_NO_ASSET: "update/no-asset" =>
+        "The new release holds no AppImage of the kind the settings choose.",
+        "Choose the other kind in the General settings, or download the new version from the release page yourself.";
+    UPDATE_DOWNLOAD_FAILED: "update/download-failed" =>
+        "The new version could not be downloaded.",
+        "Check the network connection and any proxy settings, then try again; the download resumes where it stopped.";
+    UPDATE_CHECKSUM_MISMATCH: "update/checksum-mismatch" =>
+        "The downloaded AppImage is not the one the release names, so it was discarded.",
+        "Try again. If it happens again, something between you and the server changes the file: report it.";
+    UPDATE_PROBE_FAILED: "update/probe-failed" =>
+        "The new version did not start on this computer, so it was not put in place.",
+        "Report it with the reason; the version you have stays as it is.";
+    UPDATE_REPLACE_FAILED: "update/replace-failed" =>
+        "The AppImage could not be replaced.",
+        "Check that the disk is not full and the folder the reason names is writable, then try again; the version you have stays as it is.";
+    UPDATE_RELAUNCH_FAILED: "update/relaunch-failed" =>
+        "The new version could not be started.",
+        "Close ya-line and start it again from the application menu; the new version starts then.";
+    UPDATE_RELEASE_FILE_FAILED: "update/release-file-failed" =>
+        "The release file could not be written.",
+        "Name a private release key this build trusts and AppImages that can be read, as the reason says.";
     HANDOFF_REFUSED: "handoff/refused" =>
         "The link was not opened: only web links (http and https) are handed to your browser.",
         "Open it yourself if you trust it; ya-line hands nothing else to the Host.";

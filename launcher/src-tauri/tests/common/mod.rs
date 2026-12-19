@@ -81,11 +81,28 @@ pub fn built(file: &str) -> PathBuf {
 
 /// Keeps the installation guide done in `root`, so that the window opens on its main view: for the
 /// tests of the main view, which the guide takes the place of on a first install
-/// (`docs/launcher.md`).
+/// (`docs/launcher.md`). The looks for a newer ya-line that the window makes as it opens are
+/// switched off too ([`quiet_updates`]).
 pub fn guide_done(bench: &Bench, ya_line: &Path, root: &Path) {
     let set = bench
         .command(ya_line)
         .args(["config", "set", "guide.step", "done"])
+        .env("YA_LINE_ROOT", root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("ya-line config set runs");
+    assert!(set.status.success(), "{set:?}");
+    quiet_updates(bench, ya_line, root);
+}
+
+/// Switches off, in `root`, the looks for a newer ya-line that the window makes as it opens while
+/// the application does not run and that a Supervisor makes daily (`update.check`,
+/// `docs/update.md`): each would be a request to the Bench's server, which a test of the window is
+/// not about.
+pub fn quiet_updates(bench: &Bench, ya_line: &Path, root: &Path) {
+    let set = bench
+        .command(ya_line)
+        .args(["config", "set", "update.check", "false"])
         .env("YA_LINE_ROOT", root)
         .stdin(std::process::Stdio::null())
         .output()
@@ -190,6 +207,7 @@ pub fn serve_stand_in(bench: &Bench, ya_line: &Path) -> PathBuf {
         .output()
         .expect("ya-line notice runs");
     assert!(acknowledged.status.success(), "{acknowledged:?}");
+    quiet_updates(bench, ya_line, &root);
     root
 }
 

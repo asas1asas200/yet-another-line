@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ya-line's Compatibility list, schema 1",
-  "description": "Which versions of the applications ya-line runs work with which Runtimes, the Runtime ya-line recommends, and the newest ya-line. docs/compatibility.md explains each field. ya-line also refuses a list whose Runtimes repeat an identifier, whose recommended Runtime or version statuses name a Runtime it does not list, that names a version of one application twice, or whose publication time is no date; and it reads a list with fields this schema does not name, which a later list of the same schema may add.",
+  "description": "Which versions of the applications ya-line runs work with which Runtimes, and the Runtime ya-line recommends. docs/compatibility.md explains each field. ya-line also refuses a list whose Runtimes repeat an identifier, whose recommended Runtime or version statuses name a Runtime it does not list, that names a version of one application twice, or whose publication time is no date; and it reads a list with fields this schema does not name, which a later list of the same schema may add.",
   "type": "object",
   "required": ["schema", "published", "recommended", "runtimes", "applications"],
   "additionalProperties": false,
@@ -32,23 +32,6 @@
       "additionalProperties": {
         "type": "array",
         "items": { "$ref": "#/definitions/version" }
-      }
-    },
-    "ya-line": {
-      "description": "The newest ya-line and where to download it.",
-      "type": "object",
-      "required": ["version", "download"],
-      "additionalProperties": false,
-      "properties": {
-        "version": {
-          "description": "Its version, MAJOR.MINOR.PATCH.",
-          "type": "string",
-          "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$"
-        },
-        "download": {
-          "description": "The page a user downloads it from.",
-          "$ref": "#/definitions/https"
-        }
       }
     }
   },
