@@ -34,8 +34,9 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 
 - Session: each suite below starts a Session on the desktop's Bench and stops it. The Session
   suite (`crates/ya-line/tests/session.rs`: show, Adoption, the stop levels, the control socket)
-  is the Supervisor's logic, which does not depend on the desktop: it runs on i3 and sway in the
-  whole check, and no longer on each desktop, where it passed on 2026-12-18.
+  is the Supervisor's logic, which does not depend on the desktop: it runs whole on i3 in the
+  whole check, and on sway the steps sway or XWayland can change (ticket 55); no longer on each
+  desktop, where it passed on 2026-12-18.
 - Tray (`crates/ya-line/tests/tray.rs`): `ya-line status` says `tray=xembed`, and the Stand-in's
   icon is embedded in a window of the tray's; the Tray bridge stays out of the way (ADR 0007).
 - Native notifications (`crates/ya-line/tests/notifications.rs`): Popups mode sends none; native

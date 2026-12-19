@@ -22,9 +22,29 @@ quick file leaves out, and runs nothing.
 Most of the whole check is ya-line's test files, and most of those are the tests that start real
 Wine: 60 to 350 seconds each, where a test that does not takes under 4. Such a test is written only
 for what no cheaper test proves; a property a unit test proves is not proven again through Wine for
-every step, option, kind of Bench or distribution (journal D253). Before ticket 53 (c402368) the
-test files took 10,812 test-seconds over 194 tests; after it 8,254 over 182, derived from the run of
-the files it changed.
+every step, option, kind of Bench or distribution (journal D253). A scenario that runs in an X11 and
+a sway Bench runs on sway only the steps whose outcome sway or XWayland can change, the X11 Bench
+proving the rest (ticket 55). Before ticket 53 (c402368) the test files took 10,812 test-seconds
+over 194 tests; after it 8,254 over 182, derived from the run of the files it changed.
+
+Ticket 55's first two pieces (2026-12-19) started more tests from the prepared Environment (below)
+and cut the sway Bench's Session and notifications to their compositor's steps. The six files they
+changed, each alone in the check container with the templates made, before and after, in seconds:
+
+| Test file | Before | After | What changed |
+|---|---|---|---|
+| `session` | 200 | 175 | the sway Bench's steps alone, from the prepared Environment; the Supervisor of another version from it |
+| `reset` | 197 | 142 | Reinstall, the refusals and the Wipe up to it from the prepared Environment |
+| `prepared` | 146 | 151 | a pair in an X11 Bench of 192 DPI added |
+| `notifications` | 134 | 136 | the sway Bench's steps alone |
+| `scale` | 128 | 45 | both tests from the prepared Environment |
+| `compatibility` | 88 | 43 | the version test from the prepared Environment |
+| All six | 893 | 692 | |
+
+A file's tests run side by side, so a file takes as long as its longest test: the X11 tests of
+`session` and `notifications`, which run the whole scenario, set theirs now. Their sway tests, each
+alone, took 179 and 139 seconds before and 16 and 56 after: Benches the whole check no longer runs
+beside its other files.
 
 ## The quick check
 
@@ -116,16 +136,22 @@ the fonts, the handler of links in Wine's browser list, the Shared folders and t
 new Bench. That takes seconds where an install takes about a minute. ya-line has no second way into
 its Provisioning for the tests, and `tests/prepared.rs` holds a copy made ready equal to an
 Environment installed in a Bench of the same kind, X11 and sway: its Provisioning made no Prefix and
-ran no installer; a further Provisioning finds every step satisfied in both; `ya-line status` and
-`ya-line doctor` say the same of both, but for what is each Bench's own, the Environment's paths and
-the X display; both hold the same files, but the font links and caches named after paths; and
-nothing in the copy, no file's bytes and no link's target, names the Bench the template was made
-in.
+ran no installer; a further Provisioning finds every step satisfied in both; both Prefixes have the
+same DPI; `ya-line status` and `ya-line doctor` say the same of both, but for what is each Bench's
+own, the Environment's paths and the X display; both hold the same files, but the font links and
+caches named after paths; and nothing in the copy, no file's bytes and no link's target, names the
+Bench the template was made in. It holds so in an X11 Bench whose X server declares 192 DPI too,
+where `scale`'s X11 test starts: the template is made at the X server's default, and the copy's
+Provisioning gives the Prefix the Bench's DPI, as it does any Environment's.
 
 These start from it: `tray`, `tray_double_click`, `notifications`, `shadows`, `compositor`,
 `input`, `open_folder`, `viewer`, `stop`, `minimized`, `handoff`, `zone`, `runtime_update`,
-`desktop`, `focus` and `locale`. The tests of Provisioning and of an installation cut short, of Session recovery and of the
-Runtime, those that read what a first install leaves (the installer's and the fonts' downloads,
+`desktop`, `focus` and `locale`; and since ticket 55 `scale`, in `session` the Supervisor of
+another version and the sway Bench's Session, in `compatibility` the version read as each Session
+starts and ends, and in `reset` Reinstall, the levels' refusals and the Wipe up to it. The tests of
+Provisioning and of an installation cut short, of Session recovery and of the Runtime (`session`'s
+X11 Session begins with an interrupted Provisioning), those that read what a first install leaves
+(the installer's and the fonts' downloads, and the installer kept from them, which Repair runs,
 `stamp=fresh`, the provisioning log, and the Diagnostic report, which quotes it),
 `scripts/check-line` and the Fresh-install runs install from nothing.
 
