@@ -147,7 +147,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `hide` | hides the main window | |
 | `close` | closes the main window, as its close button does (it hides) | |
 | `login-first on` / `login-first off` | from the next start on, or no more, the Stand-in opens a first window and closes it before it makes its main window, as an application that shows a login window first does | |
-| `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for | |
+| `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for; maximized, it covers its monitor's work area, as LINE's does, not the whole monitor | |
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
@@ -197,14 +197,15 @@ thread carries no pointers, so another program that posts its message only wakes
 the main window minimized, shown or not), `second` (`none`, `shown` or `hidden`), `popups`,
 `shadows` (how many Shadow windows Windows considers visible), `tray` (`idle`, `unread` or `other`),
 `tray_icon` (whether the icon is in the shell's tray), `tray_clicks` (clicks that reached the icon
-through the tray), `tray_double_clicks` (double clicks that did), `menu` (whether the tray menu is
-open), `menu_last` (the last item chosen), `more_menu` (whether the More menu shows), `file_dialog`
-(whether it is open), `chosen` (the last file chosen), `text`, `title`, `links` and `helper`
-(`waiting` until the helper's exchange ends, then `authenticated` when the answer is yes for the
-launcher's file and no for the other, `refused:STATUS` with the first answer's status in
-hexadecimal, `lenient` when the other file is taken for the client's image too, or `failed:STEP`
-when the exchange itself did not happen, as `failed:connect` for a helper that does not connect
-within 15 seconds), `viewer` (what the last viewer started wrote, `msvcp140_2=loaded` or
+through the tray), `tray_double_clicks` (double clicks that did), `right_clicks` and `wheel_turns`
+(presses of the right button and turns of the wheel that reached the main window), `menu` (whether
+the tray menu is open), `menu_last` (the last item chosen), `more_menu` (whether the More menu
+shows), `file_dialog` (whether it is open), `chosen` (the last file chosen), `text`, `title`,
+`links` and `helper` (`waiting` until the helper's exchange ends, then `authenticated` when the
+answer is yes for the launcher's file and no for the other, `refused:STATUS` with the first answer's
+status in hexadecimal, `lenient` when the other file is taken for the client's image too, or
+`failed:STEP` when the exchange itself did not happen, as `failed:connect` for a helper that does
+not connect within 15 seconds), `viewer` (what the last viewer started wrote, `msvcp140_2=loaded` or
 `msvcp140_2=missing`, empty until it wrote it), `call_program` (what the last call program started
 wrote, its words apart by spaces without their times, as `open close confirmed ended`; empty until
 it wrote one), and the locale it runs with, as Windows reports it (ticket 38): `locale`, the user's

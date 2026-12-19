@@ -35,9 +35,9 @@ use windows_sys::Win32::Globalization::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_WINDOW, DEFAULT_GUI_FONT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetStockObject, GetSysColor,
-    GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, PAINTSTRUCT, ReleaseDC, SetBkColor, SetBkMode,
-    SetTextColor, TRANSPARENT,
+    EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetMonitorInfoW, GetStockObject,
+    GetSysColor, GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
@@ -57,20 +57,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EndMenu, EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
     GetCursorPos, GetDlgItem, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
-    IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MSG,
-    MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
-    RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
+    IsIconic, IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING,
+    MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor, SetDlgItemTextW,
     SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ENDSESSION, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL,
-    WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SIZE,
-    WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_DISABLED,
-    WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
-    WS_THICKFRAME, WS_VISIBLE,
+    WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
+    WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -150,6 +150,10 @@ struct State {
     tray_added: bool,
     tray_clicks: u32,
     tray_double_clicks: u32,
+    /// The presses of the right button that reached the main window.
+    right_clicks: u32,
+    /// The turns of the wheel that reached the main window.
+    wheel_turns: u32,
     /// Whether only a double click on its tray icon shows it, as LINE's does
     /// (`YA_LINE_STANDIN_TRAY=double-click`); a single click then does nothing.
     tray_double_click_only: bool,
@@ -203,6 +207,8 @@ impl State {
             tray_added: false,
             tray_clicks: 0,
             tray_double_clicks: 0,
+            right_clicks: 0,
+            wheel_turns: 0,
             tray_double_click_only: std::env::var("YA_LINE_STANDIN_TRAY").as_deref()
                 == Ok("double-click"),
             links: 0,
@@ -492,6 +498,30 @@ unsafe extern "system" fn main_proc(
             // Without a caption, the whole window is its client area (`frameless`): no frame
             // shows, as LINE draws its own.
             WM_NCCALCSIZE if wparam != 0 && !has_caption(window) => 0,
+            // Maximized without a caption, it covers its monitor's work area, as LINE's main window
+            // does, not the whole monitor, as Windows gives a popup: Wine puts a window that covers
+            // its monitor in full screen.
+            WM_GETMINMAXINFO if !has_caption(window) => {
+                let info = &mut *(lparam as *mut MINMAXINFO);
+                let mut monitor: MONITORINFO = std::mem::zeroed();
+                monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(
+                    MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                    &mut monitor,
+                ) != 0
+                {
+                    let (work, whole) = (monitor.rcWork, monitor.rcMonitor);
+                    info.ptMaxPosition = POINT {
+                        x: work.left - whole.left,
+                        y: work.top - whole.top,
+                    };
+                    info.ptMaxSize = POINT {
+                        x: work.right - work.left,
+                        y: work.bottom - work.top,
+                    };
+                }
+                0
+            }
             WM_CREATE => {
                 let create = &*(lparam as *const CREATESTRUCTW);
                 create_controls(window, create.hInstance);
@@ -529,6 +559,16 @@ unsafe extern "system" fn main_proc(
             WM_CLOSE => {
                 // Closing hides the Stand-in to its tray icon, as LINE does.
                 ShowWindow(window, SW_HIDE);
+                0
+            }
+            // Counted, for a test to tell whether the right button and the wheel reach the window
+            // at its edge, where the Resize zones lie (ticket 65).
+            WM_RBUTTONDOWN => {
+                with(|s| s.right_clicks += 1);
+                DefWindowProcW(window, message, wparam, lparam)
+            }
+            WM_MOUSEWHEEL => {
+                with(|s| s.wheel_turns += 1);
                 0
             }
             WM_WINDOWPOSCHANGED => {
@@ -2100,6 +2140,7 @@ fn state() -> Answer {
         version,
         links,
         (tray_clicks, tray_double_clicks),
+        (right_clicks, wheel_turns),
         menu_open,
         menu_last,
         file_dialog_open,
@@ -2109,6 +2150,7 @@ fn state() -> Answer {
             s.version.clone(),
             s.links,
             (s.tray_clicks, s.tray_double_clicks),
+            (s.right_clicks, s.wheel_turns),
             s.menu_open,
             s.menu_last.clone(),
             s.file_dialog_open,
@@ -2137,6 +2179,8 @@ fn state() -> Answer {
         .flag("tray_icon", tray_added)
         .number("tray_clicks", tray_clicks)
         .number("tray_double_clicks", tray_double_clicks)
+        .number("right_clicks", right_clicks)
+        .number("wheel_turns", wheel_turns)
         .flag("menu", menu_open)
         .text("menu_last", &menu_last)
         .flag("more_menu", is_visible(more_menu))
