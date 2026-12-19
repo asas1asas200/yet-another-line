@@ -379,4 +379,5 @@ lives in [CONTEXT.md](CONTEXT.md), the project's vocabulary, [docs/adr/](docs/ad
 MIT, in [LICENSE](LICENSE). The patches ya-line makes to Wine,
 [packaging/runtime/patches/](packaging/runtime/patches/), are under Wine's licence, the LGPL 2.1 or
 later. The AppImage carries other components under their own licences, which its About settings
-list.
+list; each release offers the source of those whose licences ask for it, such as the LGPL's, beside
+its AppImages, as `ya-line-sources.tar`.

@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Gathers the source of every component under a copyleft licence that a release's AppImages
+carry, into one archive the release page offers beside them (docs/appimage.md, "The source of what
+it carries"; scripts/publish-release).
+
+    scripts/build-sources OUT.tar APPIMAGE...
+
+Each AppImage lists what it carries, each component with its version and licence
+(usr/share/ya-line/components.tsv). Of those, the ones under a licence that asks for its source to
+go with the binaries, the GPL, the LGPL, the MPL and their kind, are gathered:
+
+- each Ubuntu package (group `library`): its source package at the exact version the image lists,
+  from Launchpad, which keeps every version Ubuntu published, into `ubuntu/`;
+- Wine (group `runtime`): its release from WineHQ, ya-line's patches of it, as this checkout's last
+  commit has them, and the release of the build the full variant carries, into `wine/`;
+- the AppImage runtime (group `image`), MIT itself, but with libfuse linked in, which is under the
+  LGPL: its source at its release, and the libfuse release its build builds in, into
+  `appimage-runtime/`;
+- crates and npm packages (groups `ya-line`, `window`, `frontend`): as their registries keep them,
+  into `crates/` and `npm/`.
+
+README.md at the archive's top lists each component as the images list it, its licence and the
+files of its source. ya-line's own source, the scripts that build its overlays of Wine included, is
+the release's source code archive, which GitHub makes of its tag. Needs the network; what it
+downloads, and what Launchpad answered, is kept in target/sources-cache for the next run.
+"""
+
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CACHE = ROOT / "target" / "appimage-cache"
+KEPT = ROOT / "target" / "sources-cache"
+LAUNCHPAD = "https://api.launchpad.net/1.0/ubuntu/+archive/primary"
+# The licences whose terms ask for the source to go with the binaries.
+COPYLEFT = re.compile(r"(?<![A-Za-z])(A?GPL|LGPL|MPL|EUPL|CDDL|EPL)(?![A-Za-z])")
+AGENT = {"User-Agent": "ya-line-build-sources"}
+# Components under a licence of their own that is not copyleft, with a copyleft library linked in,
+# which their licence field names only by the library's name.
+LINKED_IN = {("image", "AppImage runtime"): ("libfuse", "LGPL-2.1")}
+
+
+def fail(message):
+    sys.exit(f"build-sources: {message}")
+
+
+def fetch(url, tries=4):
+    """The body at `url`, retried a few times as a busy server may need."""
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120) as r:
+                return r.read()
+        except Exception as e:  # noqa: BLE001 - every failure is retried, then reported
+            if attempt == tries - 1:
+                fail(f"{url}: {e}")
+            time.sleep(2 * (attempt + 1))
+    return b""
+
+
+def download(url, into, sha256=None, name=None):
+    """Puts the file at `url` into the folder `into`, under `name` or its own, from the cache or
+    downloaded into it; checks its checksum when one is given. Gives its name."""
+    name = name or urllib.parse.unquote(url.rsplit("/", 1)[-1])
+    kept = KEPT / into.name / name
+    if not kept.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(kept.name + ".part")
+        part.write_bytes(fetch(url))
+        part.rename(kept)
+    if sha256 and hashlib.sha256(kept.read_bytes()).hexdigest() != sha256:
+        fail(f"{url} does not have the checksum {sha256}")
+    into.mkdir(parents=True, exist_ok=True)
+    shutil.copy(kept, into / name)
+    return name
+
+
+def components(images):
+    """Every line of the images' lists, once: (group, name, version, licence, source)."""
+    seen = {}
+    for image in images:
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(
+                [str(pathlib.Path(image).resolve()), "--appimage-extract",
+                 "usr/share/ya-line/components.tsv"],
+                cwd=work, check=True, stdout=subprocess.DEVNULL)
+            listed = pathlib.Path(work, "squashfs-root/usr/share/ya-line/components.tsv")
+            if not listed.exists():
+                fail(f"{image} lists no components")
+            for line in listed.read_text().splitlines():
+                fields = line.split("\t") + [""]
+                group, name, version, licence, source = fields[:5]
+                seen.setdefault((group, name, version), (group, name, version, licence, source))
+    return list(seen.values())
+
+
+ANSWERS = KEPT / "launchpad.json"
+
+
+def launchpad(params):
+    """Launchpad's entries for a query, as it answered it once: a published version stays so."""
+    answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
+    query = urllib.parse.urlencode(params)
+    if query not in answers:
+        answers[query] = json.loads(fetch(f"{LAUNCHPAD}?{query}"))["entries"]
+        ANSWERS.parent.mkdir(parents=True, exist_ok=True)
+        ANSWERS.write_text(json.dumps(answers))
+    return answers[query]
+
+
+def launchpad_files(link):
+    """The addresses of a published source package's files, as Launchpad answered them once."""
+    answers = json.loads(ANSWERS.read_text()) if ANSWERS.exists() else {}
+    key = f"files:{link}"
+    if key not in answers:
+        answers[key] = json.loads(fetch(f"{link}?ws.op=sourceFileUrls"))
+        ANSWERS.parent.mkdir(parents=True, exist_ok=True)
+        ANSWERS.write_text(json.dumps(answers))
+    return answers[key]
+
+
+def ubuntu_source(name, version, into, fetched):
+    """The source package of the Ubuntu package `name` at `version`: its files, downloaded."""
+    binaries = launchpad({"ws.op": "getPublishedBinaries", "binary_name": name,
+                          "version": version, "exact_match": "true"})
+    if not binaries:
+        fail(f"Launchpad has no Ubuntu package {name} {version}")
+    source = (binaries[0]["source_package_name"], binaries[0]["source_package_version"])
+    if source not in fetched:
+        sources = launchpad({"ws.op": "getPublishedSources", "source_name": source[0],
+                             "version": source[1], "exact_match": "true"})
+        if not sources:
+            fail(f"Launchpad has no source package {source[0]} {source[1]}")
+        urls = launchpad_files(sources[0]["self_link"])
+        fetched[source] = [download(url, into) for url in urls]
+    return source, fetched[source]
+
+
+def wine_sources(source, into):
+    """Wine's release, ya-line's patches of it and the carried build's release, by the source field."""
+    files = []
+    for url in re.findall(r"https://dl\.winehq\.org/\S+?\.tar\.(?:xz|gz|bz2)", source):
+        cached = next(CACHE.rglob(url.rsplit("/", 1)[-1]), None) if CACHE.exists() else None
+        if cached:
+            into.mkdir(parents=True, exist_ok=True)
+            shutil.copy(cached, into / cached.name)
+            files.append(cached.name)
+        else:
+            files.append(download(url, into))
+    for patches in re.findall(r"packaging/runtime/patches/[\w.]+", source):
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", patches],
+                                check=True, capture_output=True, text=True).stdout.split()
+        if not listed:
+            fail(f"{patches} is not in this checkout")
+        for path in listed:
+            data = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{path}"],
+                                  check=True, capture_output=True).stdout
+            target = into / "patches" / pathlib.Path(path).relative_to("packaging/runtime/patches")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            files.append(str(target.relative_to(into)))
+    for owner, repo, tag in re.findall(r"https://github\.com/([^/\s]+)/([^/\s]+)/releases/tag/(\S+)",
+                                       source):
+        files.append(download(f"https://github.com/{owner}/{repo}/archive/refs/tags/{tag}.tar.gz",
+                              into, name=f"{repo}-{tag}.tar.gz"))
+    return files
+
+
+def appimage_runtime(version, into):
+    """The AppImage runtime's source at its release, and the libfuse release its build builds in."""
+    named = download(f"https://github.com/AppImage/type2-runtime/archive/refs/tags/{version}.tar.gz",
+                     into, name=f"type2-runtime-{version}.tar.gz")
+    files = [named]
+    with tarfile.open(into / named) as tar:
+        member = next((m for m in tar.getmembers()
+                       if m.name.endswith("scripts/common/install-dependencies.sh")), None)
+        script = tar.extractfile(member).read().decode() if member else ""
+    for url in re.findall(r"https://github\.com/libfuse/libfuse/releases/download/\S+\.tar\.xz", script):
+        name = url.rsplit("/", 1)[-1]
+        sha = re.search(rf"([0-9a-f]{{64}})\s+{re.escape(name)}", script)
+        files.append(download(url, into, sha.group(1) if sha else None))
+    if len(files) < 2:
+        fail(f"the AppImage runtime {version} builds in no libfuse release this script can find")
+    return files
+
+
+def main():
+    if len(sys.argv) < 3:
+        fail("usage: scripts/build-sources OUT.tar APPIMAGE...")
+    out, images = pathlib.Path(sys.argv[1]), sys.argv[2:]
+    rows = []
+    with tempfile.TemporaryDirectory() as work:
+        top = pathlib.Path(work) / "ya-line-sources"
+        fetched = {}
+        for group, name, version, licence, source in sorted(components(images)):
+            if not COPYLEFT.search(licence) and (group, name) not in LINKED_IN:
+                continue
+            if group == "library":
+                (src, src_version), files = ubuntu_source(name, version, top / "ubuntu", fetched)
+                where = [f"ubuntu/{f}" for f in files]
+                note = f"source package {src} {src_version}"
+            elif group == "runtime":
+                where = [f"wine/{f}" for f in wine_sources(source, top / "wine")]
+                note = source
+            elif group == "image" and name == "AppImage runtime":
+                where = [f"appimage-runtime/{f}" for f in appimage_runtime(version, top / "appimage-runtime")]
+                library, terms = LINKED_IN[(group, name)]
+                note = (f"its release's source, and that of {library}, which it links in under the "
+                        f"{terms}, at the release its build builds in")
+            elif group in ("ya-line", "window"):
+                crate = download(f"https://static.crates.io/crates/{name}/{name}-{version}.crate",
+                                 top / "crates")
+                where, note = [f"crates/{crate}"], "as crates.io keeps it"
+            elif group == "frontend":
+                base = name.rsplit("/", 1)[-1]
+                package = download(f"https://registry.npmjs.org/{name}/-/{base}-{version}.tgz",
+                                   top / "npm")
+                where, note = [f"npm/{package}"], "as the npm registry keeps it"
+            else:
+                fail(f"no way to gather the source of {group} {name} {version} ({licence})")
+            rows.append((group, name, version, licence, note, where))
+        lines = [
+            "# The source of ya-line's copyleft components",
+            "",
+            "The source of each component under a licence that asks for its source to go with the",
+            "binaries (the GPL, the LGPL, the MPL and their kind) that this release's AppImages carry,",
+            "as each AppImage lists them in `usr/share/ya-line/components.tsv`, which `ya-line about`",
+            "and the About settings show. ya-line's own source, the scripts that build its overlays of",
+            "Wine included, is the release's source code archive.",
+            "",
+            "| Group | Component | Version | Licence | Source | Files |",
+            "|---|---|---|---|---|---|",
+        ]
+        for group, name, version, licence, note, where in rows:
+            cells = [group, name, version, licence, note, ", ".join(f"`{w}`" for w in where)]
+            lines.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+        (top / "README.md").write_text("\n".join(lines) + "\n")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        paths = sorted(p for p in top.rglob("*") if p.is_file())
+        with tarfile.open(out, "w", format=tarfile.PAX_FORMAT) as tar:
+            for path in paths:
+                info = tar.gettarinfo(path, arcname=str(path.relative_to(top.parent)))
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                info.mtime = 0
+                info.mode = 0o644
+                with path.open("rb") as f:
+                    tar.addfile(info, f)
+    size = out.stat().st_size
+    print(f"{out}: {len(rows)} components, {len(paths)} files, {size / 1e6:.0f} MB")
+
+
+if __name__ == "__main__":
+    main()

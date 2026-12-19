@@ -18,6 +18,7 @@ always downloads the newest:
 | `ya-line-x86_64.AppImage` | The plain AppImage, which downloads the Runtime as it installs. |
 | `ya-line-full-x86_64.AppImage` | The full AppImage, which carries the Runtime. |
 | `ya-line-release.txt` | The release file: the version and each AppImage's size and SHA-256, signed (below). |
+| `ya-line-sources.tar` | The source of the components the AppImages carry under a licence that asks for it, such as the LGPL (`docs/appimage.md`). |
 | `SHA256SUMS` | The SHA-256 of each file, for a person who checks a download by hand. |
 
 A release candidate, tagged `vMAJOR.MINOR.PATCH-rc.N`, is marked a pre-release on the page. ya-line
@@ -134,9 +135,10 @@ will take the same steps with the key from a secret:
    on its default branch. Its first part builds the release's AppImages into `target/appimage`.
 4. `scripts/publish-release VERSION` takes those AppImages, which must be of the checkout's last
    commit and report those addresses, names them as a release does, signs the release file
-   (`ya-line release-file`), and makes the draft release `vVERSION` with them and `SHA256SUMS`,
-   its notes the changelog's section; `--dry-run` stops before the upload. A version with a `-`,
-   such as `1.1.0-rc.1`, is marked a pre-release.
+   (`ya-line release-file`), gathers the source of the copyleft components they carry into
+   `ya-line-sources.tar` (`scripts/build-sources`, `docs/appimage.md`), and makes the draft release
+   `vVERSION` with them and `SHA256SUMS`, its notes the changelog's section; `--dry-run` stops
+   before the upload. A version with a `-`, such as `1.1.0-rc.1`, is marked a pre-release.
 5. `scripts/publish-release VERSION --publish` publishes the draft once the newest release check of
    its commit passed in every part. The files published are the files checked.
 

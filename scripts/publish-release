@@ -27,10 +27,12 @@
 # 2. Without an option, the AppImages in target/appimage must be of this commit and these addresses:
 #    the files published are the files the release check checked. They are named as a release names
 #    them (without the version), their release file is signed with the release key
-#    (`ya-line release-file`, built from this checkout, which refuses a key it does not trust), and
-#    with SHA256SUMS they go to target/release/vVERSION and into the draft release vVERSION of this
-#    commit, its notes CHANGELOG.md's section. A release candidate is marked a pre-release, which
-#    ya-line never offers.
+#    (`ya-line release-file`, built from this checkout, which refuses a key it does not trust); the
+#    source of every component under a copyleft licence they carry is gathered into
+#    ya-line-sources.tar (scripts/build-sources), and with SHA256SUMS they go to
+#    target/release/vVERSION and into the draft release vVERSION of this commit, its notes
+#    CHANGELOG.md's section. A release candidate is marked a pre-release, which ya-line never
+#    offers.
 # 3. --publish publishes the draft once the newest release check of its commit passed in every
 #    part. A release becomes the latest, which every copy of ya-line in use offers within a day.
 #
@@ -152,8 +154,10 @@ cp "$plain" "$out/ya-line-x86_64.AppImage"
 cp "$full" "$out/ya-line-full-x86_64.AppImage"
 cargo run -q --locked -p ya-line -- release-file --key "$signing" \
     "$out/ya-line-x86_64.AppImage" "$out/ya-line-full-x86_64.AppImage" >"$out/ya-line-release.txt"
+# The source of what they carry under a copyleft licence, offered from the same place as they are.
+scripts/build-sources "$out/ya-line-sources.tar" "$plain" "$full"
 (cd "$out" && sha256sum ya-line-x86_64.AppImage ya-line-full-x86_64.AppImage \
-    ya-line-release.txt >SHA256SUMS)
+    ya-line-release.txt ya-line-sources.tar >SHA256SUMS)
 printf '%s\n' "$notes" >"$out/notes.md"
 echo "Release $TAG of $commit in $out:"
 ls -l "$out"
@@ -165,6 +169,7 @@ fi
 flags=(--draft --target "$(git rev-parse HEAD)" --title "ya-line $VERSION" --notes-file "$out/notes.md")
 [ "$prerelease" = no ] || flags+=(--prerelease)
 gh release create "$TAG" "${flags[@]}" "$out/ya-line-x86_64.AppImage" \
-    "$out/ya-line-full-x86_64.AppImage" "$out/ya-line-release.txt" "$out/SHA256SUMS"
+    "$out/ya-line-full-x86_64.AppImage" "$out/ya-line-release.txt" "$out/ya-line-sources.tar" \
+    "$out/SHA256SUMS"
 echo "Draft $TAG made. Once the release check of $commit passed in every part:"
 echo "  scripts/publish-release $VERSION --publish"

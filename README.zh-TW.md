@@ -299,4 +299,4 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 
 ## 授權
 
-MIT，見 [LICENSE](LICENSE)。ya-line 對 Wine 的修改（[packaging/runtime/patches/](packaging/runtime/patches/)）採用 Wine 的授權：LGPL 2.1 或更新版本。AppImage 內附的其他元件各自採用自己的授權，列在 ya-line 的「關於」設定中。
+MIT，見 [LICENSE](LICENSE)。ya-line 對 Wine 的修改（[packaging/runtime/patches/](packaging/runtime/patches/)）採用 Wine 的授權：LGPL 2.1 或更新版本。AppImage 內附的其他元件各自採用自己的授權，列在 ya-line 的「關於」設定中；其中授權要求附上原始碼的元件（例如採用 LGPL 的元件），每次發佈都會在 AppImage 旁邊附上它們的原始碼，檔名是 `ya-line-sources.tar`。
