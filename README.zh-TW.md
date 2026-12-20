@@ -22,6 +22,8 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 
 ## 功能
 
+#### 安裝與維持運作
+
 <table>
 <tr>
 <td width="25%" align="center" valign="top">
@@ -32,56 +34,12 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 <td width="25%" align="center" valign="top">
 <h3>🧭</h3>
 <strong>安裝導覽</strong><br>
-<sub>只問三件事，接著按「下一步」，就從 LINE 的伺服器裝好 LINE。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🔔</h3>
-<strong>桌面通知</strong><br>
-<sub>只說有新內容送達，不顯示是誰傳的或內容是什麼。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🧩</h3>
-<strong>系統匣</strong><br>
-<sub>放在面板本身的系統匣，或透過系統匣橋接放進 waybar。</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>🗂️</h3>
-<strong>交給您的應用程式</strong><br>
-<sub>連結、檔案和「開啟資料夾」都由您自己的程式開啟。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>⌨️</h3>
-<strong>中文、日文、韓文輸入</strong><br>
-<sub>fcitx5，或透過 XIM 的 ibus，不必另外設定。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>📞</h3>
-<strong>通話</strong><br>
-<sub>使用 ya-line 建議的執行環境，內含通話需要的修正。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🎬</h3>
-<strong>影片訊息</strong><br>
-<sub>可以播放和傳送，需要 GStreamer 的 libav、ugly 和 bad 外掛。</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>😀</h3>
-<strong>彩色表情符號</strong><br>
-<sub>在建議的執行環境上，使用 Twemoji Mozilla。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>↔️</h3>
-<strong>從邊緣改變大小</strong><br>
-<sub>每個邊都能單獨設定；上方保留給移動視窗。</sub>
+<sub>Doctor 先檢查電腦，再按「下一步」，就從 LINE 的伺服器裝好 LINE。</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🔄</h3>
 <strong>自我更新</strong><br>
-<sub>您同意時才更新，前一版保留在旁邊。</sub>
+<sub>您同意時才更新，並以兩個簽章驗證，前一版保留在旁邊。</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🛡️</h3>
@@ -90,6 +48,89 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 </td>
 </tr>
 </table>
+
+#### 聊天與檔案
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📥</h3>
+<strong>拖放檔案</strong><br>
+<sub>從檔案管理員直接拖進聊天，任何資料夾都可以。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>📋</h3>
+<strong>貼上檔案</strong><br>
+<sub>在檔案管理員複製檔案，再貼到聊天裡。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>您的檔案選擇視窗</strong><br>
+<sub>LINE 開啟與儲存檔案時，用的是桌面自己的對話框。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔗</h3>
+<strong>交給您的應用程式</strong><br>
+<sub>連結、檔案和「開啟資料夾」都由您自己的程式開啟。</sub>
+</td>
+</tr>
+</table>
+
+#### 通話與媒體
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>通話</strong><br>
+<sub>雙方都聽得到聲音，使用 ya-line 建議的執行環境。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>✂️</h3>
+<strong>螢幕截圖</strong><br>
+<sub>LINE 的截圖工具看得到畫面，在 Wayland 上也一樣，透過桌面的 portal。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>影片訊息</strong><br>
+<sub>可以播放和傳送，需要 GStreamer 的 libav、ugly 和 bad 外掛。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>彩色表情符號</strong><br>
+<sub>在建議的執行環境上，使用 Twemoji Mozilla。</sub>
+</td>
+</tr>
+</table>
+
+#### 融入您的桌面
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>系統匣</strong><br>
+<sub>放在面板本身的系統匣，或透過系統匣橋接放進 waybar。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>桌面通知</strong><br>
+<sub>只說有新內容送達，不顯示是誰傳的或內容是什麼。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>中文、日文、韓文輸入</strong><br>
+<sub>fcitx5，或透過 XIM 的 ibus，不必另外設定。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>從邊緣改變大小</strong><br>
+<sub>每個邊都能單獨設定；上方保留給移動視窗。</sub>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>🙈 從不讀取您的訊息 · 🕵️ 發出的請求不會辨識出任何人 · 🧾 報告只會到您自己送去的地方</sub></p>
 
 <p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway，更多請見<a href="#桌面環境">桌面環境</a></sub></p>
 
@@ -128,7 +169,7 @@ ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或
 - 64 位元 x86 電腦，以及 glibc 2.35 或更新版本的發行版，例如 Ubuntu 22.04 或 Fedora 36 以後的版本。
 - X11 的桌面工作階段，或有 XWayland 的 Wayland 工作階段：請見[桌面環境](#桌面環境)。
 - 一般桌面安裝都有的東西：AppImage 用來掛載自己的 FUSE、Wine 需要的 X11、FreeType 與 GnuTLS 函式庫、工作階段匯流排（session bus），以及開啟連結用的 `xdg-open`。
-- LINE 的部分功能還需要：顯示圖示的系統匣；顯示桌面通知的通知服務；通話用的聲音伺服器；輸入中文、日文或韓文用的 fcitx5，或啟用 XIM 伺服器的 ibus；以及播放影片訊息用的 GStreamer libav 外掛（Debian 與 Ubuntu 為 `gstreamer1.0-libav`，Arch Linux 為 `gst-libav`）。
+- LINE 的部分功能還需要：顯示圖示的系統匣；顯示桌面通知的通知服務；通話用的聲音伺服器；輸入中文、日文或韓文用的 fcitx5，或啟用 XIM 伺服器的 ibus；讓 LINE 的對話框使用桌面的檔案選擇視窗、在 Wayland 上讓截圖工具看得到畫面的桌面 portal（xdg-desktop-portal 與桌面自己的後端）；以及播放影片訊息用的 GStreamer libav 外掛（Debian 與 Ubuntu 為 `gstreamer1.0-libav`，Arch Linux 為 `gst-libav`）。
 - 下載需要的磁碟空間與網路連線：執行環境，也就是 ya-line 用來執行 LINE 的 Wine 組建（約 98 MB，完整版 AppImage 已內含）；LINE 的安裝程式（約 78 MB）；您的電腦缺少字型的 LINE 語言所需的字型；以及 LINE 自行下載的通話與媒體外掛（約 255 MB）。
 
 在安裝任何東西之前，ya-line 的 Doctor 會檢查電腦，說明缺少什麼，並提供在您的發行版上安裝它的指令：就在安裝導覽的「您的電腦」頁面，或執行 `ya-line doctor`（[docs/doctor.md](docs/doctor.md) 列出所有檢查項目）。
@@ -148,6 +189,8 @@ ya-line 視窗會以安裝導覽開啟，介面可以是英文、繁體中文或
 - **通知**預設是 LINE 自己的彈出視窗。在「通知」設定中可以改用桌面通知，或兩者並用。桌面通知只說有新內容送達，不會說是誰或是什麼，點一下就會顯示 LINE。
 - **連結、檔案與資料夾**都在您的桌面上開啟：網頁連結在瀏覽器開啟；LINE 開啟的檔案，例如收到的文件或影片，以該類型的應用程式開啟；LINE 要開啟資料夾時，則在您的檔案管理員開啟。
 - **共用資料夾**：LINE 的「桌面」「文件」「下載」「圖片」「影片」就是您自己的資料夾，所以 LINE 存到它的「下載」的檔案就在您的「下載」裡，您也可以從自己的資料夾附加檔案。「檔案」設定可以停止共用其中一個，或把另一個資料夾以磁碟機的形式共用。它們讓 LINE 的對話框保持整齊，但並非安全防護。
+- **把檔案放進聊天**：從檔案管理員把檔案拖進聊天，或在那裡複製後貼到聊天裡，任何資料夾都可以。LINE 選擇與儲存檔案的對話框是您桌面的檔案選擇視窗，透過桌面的 portal 開啟；「檔案」設定也可以改回 Wine 自己的對話框。
+- **LINE 的截圖工具**看得到您的畫面。在 Wayland 上，它透過桌面的截圖 portal 取得畫面，桌面可能會先問您要不要分享：GNOME 42 每次都會問。
 - **設定**：ya-line 視窗右上角的齒輪。「一般」包含視窗的語言、登入時啟動、相容性清單、ya-line 本身的更新，以及 ya-line 如何處理 LINE 的系統匣圖示與視窗；「通知」是新訊息的提示方式；「輸入」「顯示」「檔案」是輸入法、縮放比例、字型與共用資料夾；「執行環境」是執行環境與它的更新；「維護」是修復與診斷報告；「關於」是版本與授權（[docs/launcher.md](docs/launcher.md)）。
 - **更新**：LINE 會自行更新，和在 Windows 上一樣。ya-line 保有一份相容性清單，記錄已知可以運作的 LINE 版本，除非在「一般」中關閉，每天會向專案取得一次，請求中不含任何可辨識身分的資訊；您的 LINE 已知無法運作時，它會提出警告並說明該怎麼做。有建議的新執行環境時，「執行環境」設定會連同大小一起提供更新，也可以不必下載就退回前一個。ya-line 也用同樣的方式查詢自己有沒有新版，有的話會在 ya-line 視窗中通知您；只有在您按下「更新」時，才會直接取代原本的 AppImage，並把前一版保留在旁邊（[docs/update.md](docs/update.md)）。
 
@@ -212,7 +255,7 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 
 - **已驗證**：測試在該桌面環境通過；**尚未驗證**：還沒在該桌面環境測試。
 - **工作階段**：ya-line 能啟動、顯示與停止 LINE。**系統匣**：「原生系統匣」表示圖示放在桌面自己的系統匣；「經 ya-line 橋接」表示透過 ya-line 的系統匣橋接，顯示在 StatusNotifierItem 主機上；「無」表示完全沒有系統匣，要從選單項目或 ya-line 視窗叫出 LINE。**桌面通知**：能以桌面通知提示新訊息。**隱藏陰影框**：LINE 畫在視窗四周、會擋住下方視窗點擊的陰影框會被隱藏。**彈出視窗不搶焦點**：LINE 的彈出視窗出現時，您輸入的文字仍會送到您的視窗。
-- 搭配真正的 LINE，i3 與 sway 已經人工檢查過；GNOME、KDE Plasma 與 Xfce 還沒有。
+- 搭配真正的 LINE 人工檢查過的：i3 與 sway；Xfce 上的檔案對話框與截圖工具；GNOME 上的截圖工具。KDE Plasma 還沒有。
 
 </details>
 

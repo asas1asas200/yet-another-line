@@ -22,6 +22,8 @@ ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デス�
 
 ## 特長
 
+#### インストールと保守
+
 <table>
 <tr>
 <td width="25%" align="center" valign="top">
@@ -32,56 +34,12 @@ ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デス�
 <td width="25%" align="center" valign="top">
 <h3>🧭</h3>
 <strong>インストールガイド</strong><br>
-<sub>質問は 3 つ。あとは「次へ」で LINE のサーバーから LINE をインストール。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🔔</h3>
-<strong>デスクトップ通知</strong><br>
-<sub>何かが届いたことだけを伝え、送り主や内容は出しません。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🧩</h3>
-<strong>トレイ</strong><br>
-<sub>パネルのトレイに、または トレイ ブリッジで waybar に。</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>🗂️</h3>
-<strong>お使いのアプリで開く</strong><br>
-<sub>リンク、ファイル、「フォルダーを開く」をお使いのアプリで。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>⌨️</h3>
-<strong>日本語・中国語・韓国語の入力</strong><br>
-<sub>fcitx5、または XIM 経由の ibus。設定は不要。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>📞</h3>
-<strong>通話</strong><br>
-<sub>推奨ランタイムに、通話に必要な修正が入っています。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🎬</h3>
-<strong>動画メッセージ</strong><br>
-<sub>再生も送信も。GStreamer の libav・ugly・bad プラグインを使います。</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>😀</h3>
-<strong>カラー絵文字</strong><br>
-<sub>推奨ランタイムで Twemoji Mozilla を使います。</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>↔️</h3>
-<strong>端からサイズ変更</strong><br>
-<sub>辺ごとに設定でき、上端はウィンドウの移動用に残します。</sub>
+<sub>Doctor がコンピューターを確認し、あとは「次へ」で LINE のサーバーから LINE をインストール。</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🔄</h3>
 <strong>自分で更新</strong><br>
-<sub>同意したときだけ。前の版は隣に残ります。</sub>
+<sub>同意したときだけ。2 つの署名で確かめ、前の版は隣に残します。</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🛡️</h3>
@@ -90,6 +48,89 @@ ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デス�
 </td>
 </tr>
 </table>
+
+#### チャットとファイル
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📥</h3>
+<strong>ドラッグ＆ドロップ</strong><br>
+<sub>ファイル マネージャーからチャットへ直接。どのフォルダーからでも。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>📋</h3>
+<strong>ファイルを貼り付け</strong><br>
+<sub>ファイル マネージャーでコピーして、チャットに貼り付け。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>デスクトップのファイル選択</strong><br>
+<sub>LINE の「開く」「保存」のダイアログが、デスクトップ自身のものに。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔗</h3>
+<strong>お使いのアプリで開く</strong><br>
+<sub>リンク、ファイル、「フォルダーを開く」をお使いのアプリで。</sub>
+</td>
+</tr>
+</table>
+
+#### 通話とメディア
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>通話</strong><br>
+<sub>双方向に音声が届きます。ya-line の推奨ランタイムで。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>✂️</h3>
+<strong>スクリーンショット</strong><br>
+<sub>LINE のスクリーンショット機能に画面が映ります。Wayland でも、デスクトップのポータル経由で。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>動画メッセージ</strong><br>
+<sub>再生も送信も。GStreamer の libav・ugly・bad プラグインを使います。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>カラー絵文字</strong><br>
+<sub>推奨ランタイムで Twemoji Mozilla を使います。</sub>
+</td>
+</tr>
+</table>
+
+#### デスクトップとの連携
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>トレイ</strong><br>
+<sub>パネルのトレイに、または トレイ ブリッジで waybar に。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>デスクトップ通知</strong><br>
+<sub>何かが届いたことだけを伝え、送り主や内容は出しません。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>日本語・中国語・韓国語の入力</strong><br>
+<sub>fcitx5、または XIM 経由の ibus。設定は不要。</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>端からサイズ変更</strong><br>
+<sub>辺ごとに設定でき、上端はウィンドウの移動用に残します。</sub>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>🙈 メッセージを読みません · 🕵️ 送る要求は誰も特定しません · 🧾 レポートはあなたが送る先にだけ</sub></p>
 
 <p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway など。詳しくは<a href="#デスクトップ">デスクトップ</a></sub></p>
 
@@ -128,7 +169,7 @@ ya-line ウィンドウがインストールガイドを開きます。表示は
 - 64 ビットの x86 コンピューターと、glibc 2.35 以降のディストリビューション（Ubuntu 22.04 や Fedora 36 以降など）。
 - X11 のデスクトップ セッション、または XWayland のある Wayland セッション。[デスクトップ](#デスクトップ)を参照してください。
 - 通常のデスクトップのインストールに含まれるもの：AppImage が自身をマウントするのに使う FUSE、Wine に必要な X11、FreeType、GnuTLS のライブラリ、セッションバス、リンクを開くための `xdg-open`。
-- LINE の一部の機能に必要なもの：アイコンを表示するトレイ、デスクトップ通知のための通知サービス、通話のためのサウンドサーバー、日本語・中国語・韓国語を入力するための fcitx5 または XIM サーバーを有効にした ibus、動画メッセージを再生するための GStreamer の libav プラグイン（Debian と Ubuntu では `gstreamer1.0-libav`、Arch Linux では `gst-libav`）。
+- LINE の一部の機能に必要なもの：アイコンを表示するトレイ、デスクトップ通知のための通知サービス、通話のためのサウンドサーバー、日本語・中国語・韓国語を入力するための fcitx5 または XIM サーバーを有効にした ibus、LINE のダイアログでデスクトップのファイル選択画面を使い、Wayland でスクリーンショット機能に画面を映すためのデスクトップのポータル（xdg-desktop-portal とデスクトップ自身のバックエンド）、動画メッセージを再生するための GStreamer の libav プラグイン（Debian と Ubuntu では `gstreamer1.0-libav`、Arch Linux では `gst-libav`）。
 - ダウンロードのためのディスク容量とネットワーク接続：ランタイム、つまり ya-line が LINE を動かす Wine のビルド（約 98 MB、フル版の AppImage は内蔵）、LINE のインストーラー（約 78 MB）、コンピューターにフォントがない LINE の言語のフォント、そして LINE が自分でダウンロードする通話とメディアのプラグイン（約 255 MB）。
 
 ya-line の Doctor は、何かをインストールする前にコンピューターを確認し、足りないものと、お使いのディストリビューションでそれをインストールするコマンドを示します。インストールガイドの「お使いのコンピューター」ページか、`ya-line doctor` で確認できます（すべての確認項目は [docs/doctor.md](docs/doctor.md) にあります）。
@@ -148,6 +189,8 @@ ya-line の Doctor は、何かをインストールする前にコンピュー�
 - **通知**は、LINE 自身のポップアップです。「通知」の設定で、代わりにデスクトップ通知にすることも、両方にすることもできます。デスクトップ通知は何かが届いたことだけを伝え、誰からか、何かは伝えません。クリックすると LINE が表示されます。
 - **リンク、ファイル、フォルダー**はデスクトップで開きます。Web のリンクはブラウザーで、LINE が開くファイル（受け取った文書や動画など）はその種類のアプリケーションで開きます。LINE がフォルダーを開くときは、ファイル マネージャーで開きます。
 - **共有フォルダー**：LINE の「デスクトップ」「ドキュメント」「ダウンロード」「ピクチャ」「ビデオ」は、あなた自身のフォルダーです。LINE が自分の「ダウンロード」に保存したファイルはあなたの「ダウンロード」にあり、ファイルを添付するときもあなたのフォルダーから選べます。「ファイル」の設定で、どれかの共有をやめたり、別のフォルダーをドライブとして共有したりできます。共有フォルダーは LINE のダイアログを整理するためのもので、保護ではありません。
+- **チャットへのファイル**：ファイル マネージャーからファイルをチャットにドラッグするか、そこでコピーしてチャットに貼り付けます。どのフォルダーからでもかまいません。LINE のファイルを選ぶ・保存するダイアログは、デスクトップのポータルを通したデスクトップ自身のファイル選択画面です。「ファイル」の設定で Wine のダイアログに戻すこともできます。
+- **LINE のスクリーンショット機能**には画面が映ります。Wayland では、デスクトップのスクリーンショット用ポータルを通して画面を取得します。その前に共有してよいか聞かれることがあり、GNOME 42 では毎回聞かれます。
 - **設定**：ya-line ウィンドウの歯車から開きます。「一般」にはウィンドウの言語、ログイン時の起動、互換性リスト、ya-line 自身の更新、LINE のトレイ アイコンとウィンドウの扱い、「通知」には新着メッセージの知らせ方、「入力」「表示」「ファイル」には入力メソッド、表示倍率、フォント、共有フォルダー、「ランタイム」にはランタイムとその更新、「メンテナンス」には修復と診断レポート、「情報」にはバージョンとライセンスがあります（[docs/launcher.md](docs/launcher.md)）。
 - **更新**：LINE は Windows と同じように自分で更新します。ya-line は動作が確認された LINE のバージョンを記した互換性リストを持ち、「一般」でオフにしない限り 1 日に 1 回プロジェクトから取得します。その要求には誰かを特定できる情報は含まれません。お使いの LINE が動かないとわかっているときは警告し、どうすればよいかを示します。新しいランタイムが推奨されると、「ランタイム」の設定がそのサイズとともに更新を案内し、ダウンロードせずに前のランタイムに戻すこともできます。ya-line 自身の新しいリリースも同じように確認し、ya-line ウィンドウで知らせます。「更新」を押したときだけ AppImage をその場で置き換え、前の版を隣に残します（[docs/update.md](docs/update.md)）。
 
@@ -212,7 +255,7 @@ ya-line は LINE を X11 で、Wayland では XWayland 経由で動かします�
 
 - **確認済み**：そのデスクトップでテストに合格しました。**未確認**：そのデスクトップではまだテストしていません。
 - **セッション**：ya-line が LINE を起動、表示、停止できます。**トレイ**：「デスクトップのトレイ」はデスクトップ自身のトレイに、「ya-line のブリッジ経由」は ya-line のトレイ ブリッジを通して StatusNotifierItem のホストにアイコンが表示されることを示します。「なし」はトレイがまったくないことを示し、LINE はメニューの項目か ya-line ウィンドウから表示します。**デスクトップ通知**：デスクトップ通知で知らせられます。**影の枠を隠す**：LINE がウィンドウの周りに描き、下のウィンドウへのクリックを妨げる影の枠が隠されます。**ポップアップがフォーカスを奪わない**：LINE のポップアップが出ている間も、入力した文字はあなたのウィンドウに届きます。
-- 実際の LINE では、i3 と sway は手作業で確認しました。GNOME、KDE Plasma、Xfce はまだです。
+- 実際の LINE で手作業で確認したもの：i3 と sway。Xfce ではファイルダイアログとスクリーンショット機能、GNOME ではスクリーンショット機能。KDE Plasma はまだです。
 
 </details>
 

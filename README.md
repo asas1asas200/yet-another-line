@@ -29,6 +29,8 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 
 ## Features
 
+#### Install it, and keep it working
+
 <table>
 <tr>
 <td width="25%" align="center" valign="top">
@@ -39,56 +41,12 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 <td width="25%" align="center" valign="top">
 <h3>🧭</h3>
 <strong>Guided install</strong><br>
-<sub>Three questions, then Next installs LINE from LINE's servers.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🔔</h3>
-<strong>Desktop notifications</strong><br>
-<sub>They say something arrived, never who sent it or what.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🧩</h3>
-<strong>Your tray</strong><br>
-<sub>In the panel's own tray, or in waybar through the Tray bridge.</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>🗂️</h3>
-<strong>Your own applications</strong><br>
-<sub>Links, files and Open folder open in your own programs.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>⌨️</h3>
-<strong>Chinese, Japanese, Korean input</strong><br>
-<sub>fcitx5, or ibus through XIM, with nothing to set.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>📞</h3>
-<strong>Calls</strong><br>
-<sub>On the Runtime ya-line recommends, which carries the fix they need.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>🎬</h3>
-<strong>Video messages</strong><br>
-<sub>Played and sent, with GStreamer's libav, ugly and bad plugins.</sub>
-</td>
-</tr>
-<tr>
-<td width="25%" align="center" valign="top">
-<h3>😀</h3>
-<strong>Emoji in colour</strong><br>
-<sub>On the recommended Runtime, with Twemoji Mozilla.</sub>
-</td>
-<td width="25%" align="center" valign="top">
-<h3>↔️</h3>
-<strong>Resize from the edges</strong><br>
-<sub>Each side a setting; the top stays for moving the window.</sub>
+<sub>Doctor checks the computer, then Next installs LINE from LINE's servers.</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🔄</h3>
 <strong>Updates itself</strong><br>
-<sub>When you ask, keeping the version before beside it.</sub>
+<sub>When you ask, checked with two signatures, the version before kept.</sub>
 </td>
 <td width="25%" align="center" valign="top">
 <h3>🛡️</h3>
@@ -97,6 +55,89 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 </td>
 </tr>
 </table>
+
+#### Chats and files
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📥</h3>
+<strong>Drag files in</strong><br>
+<sub>From your file manager straight into a chat, from any folder.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>📋</h3>
+<strong>Paste copied files</strong><br>
+<sub>Copy files in your file manager, then paste them into a chat.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🗂️</h3>
+<strong>Your file chooser</strong><br>
+<sub>LINE's Open and Save dialogs are your desktop's own.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔗</h3>
+<strong>Your own applications</strong><br>
+<sub>Links, files and Open folder open in your own programs.</sub>
+</td>
+</tr>
+</table>
+
+#### Calls and media
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>📞</h3>
+<strong>Calls</strong><br>
+<sub>With sound both ways, on the Runtime ya-line recommends.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>✂️</h3>
+<strong>Screen capture</strong><br>
+<sub>LINE's capture tool sees the screen, on Wayland too, through the desktop's portal.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🎬</h3>
+<strong>Video messages</strong><br>
+<sub>Played and sent, with GStreamer's libav, ugly and bad plugins.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>😀</h3>
+<strong>Emoji in colour</strong><br>
+<sub>On the recommended Runtime, with Twemoji Mozilla.</sub>
+</td>
+</tr>
+</table>
+
+#### On your desktop
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+<h3>🧩</h3>
+<strong>Your tray</strong><br>
+<sub>In the panel's own tray, or in waybar through the Tray bridge.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>🔔</h3>
+<strong>Desktop notifications</strong><br>
+<sub>They say something arrived, never who sent it or what.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>⌨️</h3>
+<strong>Chinese, Japanese, Korean input</strong><br>
+<sub>fcitx5, or ibus through XIM, with nothing to set.</sub>
+</td>
+<td width="25%" align="center" valign="top">
+<h3>↔️</h3>
+<strong>Resize from the edges</strong><br>
+<sub>Each side a setting; the top stays for moving the window.</sub>
+</td>
+</tr>
+</table>
+
+<p align="center"><sub>🙈 Never reads your messages · 🕵️ Its requests identify nobody · 🧾 Its report goes only where you send it</sub></p>
 
 <p align="center"><sub>🖥️ GNOME · KDE Plasma · Xfce · i3 · sway, and more in <a href="#desktops">Desktops</a></sub></p>
 
@@ -150,8 +191,10 @@ When it is done, Start LINE and log in as on Windows.
   FreeType and GnuTLS libraries Wine needs, a session bus, and `xdg-open` for links.
 - For some of LINE's features: a tray for its icon; a notification service for desktop
   notifications; a sound server for calls; fcitx5, or ibus with its XIM server, to type Chinese,
-  Japanese or Korean; and GStreamer's libav plugin to play video messages (`gstreamer1.0-libav` on
-  Debian and Ubuntu, `gst-libav` on Arch Linux).
+  Japanese or Korean; the desktop's portal, xdg-desktop-portal with the desktop's own backend, for
+  the desktop's file chooser in LINE's dialogs and, on Wayland, for LINE's capture tool; and
+  GStreamer's libav plugin to play video messages (`gstreamer1.0-libav` on Debian and Ubuntu,
+  `gst-libav` on Arch Linux).
 - Disk space and a network connection for the downloads: the Runtime, the build of Wine ya-line
   runs LINE with (about 98 MB, which the full AppImage carries), LINE's installer (about 78 MB), a
   font for any language of LINE's your computer has none for, and LINE's call and media plug-ins
@@ -189,6 +232,11 @@ guide, or with `ya-line doctor` ([docs/doctor.md](docs/doctor.md) lists every ch
   folders, so a file LINE saves in its Downloads is in yours, and you attach files from yours. The
   Files settings stop sharing one, or share another folder as a drive. They keep LINE's dialogs
   tidy; they are no security boundary.
+- **Files into a chat.** Drag files from your file manager into a chat, or copy them there and paste
+  them into the chat, from any folder. LINE's dialogs to choose and save files are your desktop's
+  own file chooser, through its portal; the Files settings can keep Wine's own instead.
+- **LINE's capture tool** sees your screen. On Wayland it takes the screen through the desktop's
+  screenshot portal, which may ask you first whether to share it: GNOME 42 asks each time.
 - **Settings**: the gear of the Launcher window. General holds the window's language, start on
   login, the Compatibility list, ya-line's own updates, and how ya-line treats LINE's tray icon and
   windows; Notifications how new messages announce themselves; Input, Display and Files the input
@@ -273,7 +321,8 @@ desktop's own Bench, with ya-line's Stand-in, its own test program, in LINE's pl
   notifications**: desktop notifications. **Shadow windows hidden**: the frames LINE draws around
   its windows, which would catch clicks meant for the windows beneath, are hidden. **Popups take no
   focus**: what you type goes on reaching your window while LINE's popups come.
-- With LINE itself, i3 and sway were checked by hand; GNOME, KDE Plasma and Xfce were not yet.
+- Checked by hand with LINE itself: i3 and sway; on Xfce, LINE's file dialogs and its capture tool;
+  on GNOME, its capture tool. KDE Plasma not yet.
 
 </details>
 
