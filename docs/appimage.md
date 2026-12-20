@@ -58,7 +58,7 @@ The build runs in two containers.
    Runtime's archive in `usr/share/ya-line/runtimes/`, checked against the manifest's SHA-256 again,
    the list of what each AppDir carries is made with its licence texts (below), and for each variant
    `ya-line-package appdir` checks the AppDir, appimagetool makes the image, and the image must
-   report the version of the commit it was built from (`ya-line 1.0.0+` and the commit's first 12
+   report the version of the commit it was built from (`ya-line 1.0.1+` and the commit's first 12
    hexadecimal digits) and, in `ya-line about`, components of every group of its list, the full
    variant's Runtime too. The build fails at the first step that fails. `ya-line` and `AppRun` go
    into the AppDir after linuxdeploy has run: it sets a library path in every program it finds,
