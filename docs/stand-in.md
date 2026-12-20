@@ -179,6 +179,10 @@ thread carries no pointers, so another program that posts its message only wakes
 | `file-dialog-choose PATH` | types PATH (a Windows path) into the open dialog and confirms; answers once the dialog has closed with the choice, or fails when the dialog refuses the path, after closing its message box | `chosen` |
 | `file-dialog-cancel` | cancels the open dialog, closing its message box first if it shows one; answers once the dialog has closed | |
 | `file-dialog-places` | | `places`: the places the open dialog's "Look in" box lists, by their names |
+| `item-dialog open\|save\|folder[\|OPTION...]` | opens the Common Item Dialog (`IFileOpenDialog`, `IFileSaveDialog`) modal to the main window, as Qt opens LINE's, after answering; the options, each after a `\|`: `multiple`, `folder=PATH` (a Windows path to start in), `name=NAME`, `title=TITLE`, `ok=LABEL`, `type=NAME:PATTERNS` (each file type in its order), `index=N` (the type shown first, from 1) and `refuse-first` (the first `OnFileOk` refuses the choice) | |
+| `item-dialog-result` | | `dialog`: `open`, whether it shows, and `result`, how the last one ended: `hr` (what `Show` gave, `0x800704c7` when cancelled), `paths` (what `GetResults` or `GetResult` gave), `type_index`, `folder`, `file_ok_calls` and `file_ok_paths` (what `GetResults` gave when `OnFileOk` came, as Qt keeps it); and `wines_dialog`, whether a dialog of Wine's shows |
+| `item-dialog-cancel` | cancels Wine's own item dialog, as its Cancel button does | |
+| `write-file PATH` | writes a file at PATH, a Windows path, as an application writes the file a save dialog named | |
 | `folders` | | `folders`: `drives`, the drive letters Windows lists (`["C:"]`), and `known`, the Windows paths of Desktop, Documents, Downloads, Pictures and Videos |
 | `save-download NAME` | writes a file named NAME into the Downloads folder, as an application saves a file it received | `path`, its Windows path |
 | `save-marked PATH` | writes a file at PATH, a Windows path, then its zone information, `[ZoneTransfer]` and `ZoneId=3`, to `PATH:Zone.Identifier` through CreateFileW, as LINE marks a file it saves; Wine makes that a file of its own beside it (ticket 46) | `path`, its Windows path |
@@ -203,6 +207,8 @@ tray), `tray_clicks` (clicks that reached the icon through the tray), `tray_doub
 clicks that did), `right_clicks` and `wheel_turns` (presses of the right button and turns of the
 wheel that reached the main window), `menu` (whether the tray menu is open), `menu_last` (the last
 item chosen), `more_menu` (whether the More menu shows), `file_dialog` (whether it is open),
+`main_enabled` (whether the main window takes input: not while a modal dialog shows), `x_window`
+(the main window's X window, as Wine's X11 driver names it on the window),
 `chosen` (the last file chosen), `text`, `title`, `links` and `helper` (`waiting` until the helper's
 exchange ends, then `authenticated` when the answer is yes for the launcher's file and no for the
 other, `refused:STATUS` with the first answer's status in hexadecimal, `lenient` when the other file

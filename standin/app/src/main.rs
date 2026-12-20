@@ -12,6 +12,7 @@ mod draw;
 mod folders;
 mod fonts;
 mod helper;
+mod item_dialog;
 mod viewer;
 
 use std::cell::RefCell;
@@ -49,7 +50,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Controls::{cmb13, edt1};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus, VK_ESCAPE};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW, ShellExecuteW,
@@ -58,7 +59,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BN_CLICKED, BS_PUSHBUTTON, CREATESTRUCTW, CW_USEDEFAULT, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
     EndMenu, EnumThreadWindows, FindWindowW, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect,
-    GetCursorPos, GetDlgItem, GetMessageW, GetWindow, GetWindowLongW, GetWindowRect,
+    GetCursorPos, GetDlgItem, GetMessageW, GetPropW, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
     IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR,
     MF_STRING, MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
@@ -104,6 +105,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// Opens the tray menu or the file dialog after a control command was answered.
 const WM_OPEN_MENU: u32 = WM_APP + 3;
 const WM_OPEN_FILE_DIALOG: u32 = WM_APP + 4;
+/// Opens the item dialog a test asked for, after its command was answered (ticket 72).
+const WM_ITEM_DIALOG: u32 = WM_APP + 5;
 /// Retries adding the tray icon while the shell's tray is not there yet.
 const TIMER_TRAY: usize = 1;
 /// The main window's timer that watches for what an answer waits for: a menu or a dialog that
@@ -715,6 +718,10 @@ unsafe extern "system" fn main_proc(
             }
             WM_OPEN_FILE_DIALOG => {
                 open_file_dialog(window);
+                0
+            }
+            WM_ITEM_DIALOG => {
+                item_dialog::run(window);
                 0
             }
             WM_TIMER if wparam == TIMER_TRAY => {
@@ -1720,6 +1727,7 @@ enum After {
     Nothing,
     OpenMenu,
     OpenFileDialog,
+    OpenItemDialog,
     Exit,
 }
 
@@ -1747,6 +1755,9 @@ fn handle(main: HWND, request: Request) {
             }
             After::OpenFileDialog => {
                 PostMessageW(main, WM_OPEN_FILE_DIALOG, 0, 0);
+            }
+            After::OpenItemDialog => {
+                PostMessageW(main, WM_ITEM_DIALOG, 0, 0);
             }
             After::Exit => {
                 // Whatever modal loop runs, the process ends within three seconds.
@@ -2092,6 +2103,30 @@ fn run(
             start_watch();
             Ok((Answer::new(), After::OpenFileDialog))
         }
+        "item-dialog" => {
+            item_dialog::ask(item_dialog::Ask::parse(argument)?)?;
+            Ok((Answer::new(), After::OpenItemDialog))
+        }
+        "item-dialog-result" => done(
+            Answer::new()
+                .raw("dialog", &item_dialog::state_json())
+                .flag("wines_dialog", file_dialog().is_some()),
+        ),
+        "write-file" => {
+            // As an application writes the file a save dialog named.
+            std::fs::write(argument, "written by the Stand-in\n")
+                .map_err(|e| format!("{argument} could not be written: {e}"))?;
+            done(Answer::new())
+        }
+        "item-dialog-cancel" => {
+            // Wine's own item dialog: a dialog window the main window owns, as GetOpenFileName's.
+            let Some(dialog) = file_dialog() else {
+                return Err("no dialog of Wine's is open".into());
+            };
+            // SAFETY: the dialog belongs to this thread.
+            unsafe { PostMessageW(dialog, WM_COMMAND, IDCANCEL as WPARAM, 0) };
+            done(Answer::new())
+        }
         "file-dialog-choose" | "file-dialog-cancel" => {
             if !with(|s| s.file_dialog_open) || file_dialog().is_none() {
                 return Err("the file dialog is not open".into());
@@ -2297,6 +2332,11 @@ fn state() -> Answer {
         .text("menu_last", &menu_last)
         .flag("more_menu", is_visible(more_menu))
         .flag("file_dialog", file_dialog_open)
+        // SAFETY: reading the main window's state and a property Wine's X11 driver sets on it.
+        .flag("main_enabled", unsafe { IsWindowEnabled(main) } != 0)
+        .number("x_window", unsafe {
+            GetPropW(main, wide("__wine_x11_whole_window").as_ptr()) as usize
+        })
         .text("chosen", &chosen)
         .text("text", &text_of(edit))
         .text("title", &text_of(main))
