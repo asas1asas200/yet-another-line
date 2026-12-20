@@ -1,9 +1,11 @@
 //! A fake desktop portal on the session bus (`org.freedesktop.portal.Desktop`) with a file chooser
-//! (`org.freedesktop.portal.FileChooser`, version 4), as xdg-desktop-portal serves it: it records
+//! (`org.freedesktop.portal.FileChooser`, version 4) and screenshots
+//! (`org.freedesktop.portal.Screenshot`, version 2), as xdg-desktop-portal serves them: it records
 //! every request, with its parent window, its title and its options, and answers it as the test
-//! says, with files or cancelled, at once or when told, through the request's object as the portal
-//! does (`org.freedesktop.portal.Request.Response`); it shows nothing. A Bench carries it only when
-//! asked ([`crate::Options::with`]), so that elsewhere an application's dialogs are Wine's own.
+//! says, with files, with a picture or cancelled, at once or when told, through the request's
+//! object as the portal does (`org.freedesktop.portal.Request.Response`); it shows nothing. A Bench
+//! carries it only when asked ([`crate::Options::with`]), so that elsewhere an application's
+//! dialogs are Wine's own and its copies of the screen read what the X server shows.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -36,6 +38,11 @@ pub enum Choice {
         uris: Vec<String>,
         /// The name of the file type chosen.
         filter: Option<String>,
+    },
+    /// A picture of the screen taken: the `file://` address of the PNG file it is in.
+    Picture {
+        /// The address, as the portal gives it.
+        uri: String,
     },
     /// Cancelled by the user.
     Cancel,
@@ -143,6 +150,10 @@ fn respond(held: &Held, choice: &Choice) {
             }
             0
         }
+        Choice::Picture { uri } => {
+            results.insert("uri", Value::from(uri.clone()));
+            0
+        }
         Choice::Cancel => 1,
     };
     let _ = held.connection.emit_signal(
@@ -152,6 +163,42 @@ fn respond(held: &Held, choice: &Choice) {
         "Response",
         &(code, results),
     );
+}
+
+/// The request's sender, its token and the object its answer comes from, as the portal names it.
+fn request_object(
+    header: &Header<'_>,
+    options: &HashMap<String, OwnedValue>,
+) -> zbus::fdo::Result<(String, String, String)> {
+    let sender = header
+        .sender()
+        .map(|s| s.to_string())
+        .ok_or_else(|| zbus::fdo::Error::Failed("a request with no sender".into()))?;
+    let token = options
+        .get("handle_token")
+        .and_then(|v| text(v))
+        .unwrap_or_else(|| "t".into());
+    let path = format!(
+        "/org/freedesktop/portal/desktop/request/{}/{token}",
+        sender.trim_start_matches(':').replace('.', "_")
+    );
+    Ok((sender, token, path))
+}
+
+/// Answers a request as the test said, a moment later, or holds it until told; its object path.
+fn answer_or_hold(state: &Mutex<State>, held: Held) -> zbus::fdo::Result<OwnedObjectPath> {
+    let path = held.path.clone();
+    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+    match state.next.clone() {
+        Some(choice) => {
+            std::thread::spawn(move || {
+                std::thread::sleep(ANSWER_DELAY);
+                respond(&held, &choice);
+            });
+        }
+        None => state.held.push(held),
+    }
+    OwnedObjectPath::try_from(path).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))
 }
 
 impl Service {
@@ -165,18 +212,8 @@ impl Service {
         title: &str,
         options: &HashMap<String, OwnedValue>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let sender = header
-            .sender()
-            .map(|s| s.to_string())
-            .ok_or_else(|| zbus::fdo::Error::Failed("a request with no sender".into()))?;
+        let (sender, token, path) = request_object(header, options)?;
         let get = |key: &str| options.get(key).map(|v| &**v);
-        let token = get("handle_token")
-            .and_then(text)
-            .unwrap_or_else(|| "t".into());
-        let path = format!(
-            "/org/freedesktop/portal/desktop/request/{}/{token}",
-            sender.trim_start_matches(':').replace('.', "_")
-        );
         let filters: Vec<_> = match get("filters") {
             Some(Value::Array(list)) => list.iter().filter_map(filter).collect(),
             _ => Vec::new(),
@@ -199,20 +236,10 @@ impl Service {
         let held = Held {
             connection: Connection::from(connection.clone()),
             sender,
-            path: path.clone(),
+            path,
             filters,
         };
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        match state.next.clone() {
-            Some(choice) => {
-                std::thread::spawn(move || {
-                    std::thread::sleep(ANSWER_DELAY);
-                    respond(&held, &choice);
-                });
-            }
-            None => state.held.push(held),
-        }
-        OwnedObjectPath::try_from(path).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))
+        answer_or_hold(&self.state, held)
     }
 }
 
@@ -261,6 +288,46 @@ impl Service {
     }
 }
 
+/// The portal's screenshots, served at the same object as its file chooser.
+struct Screenshots {
+    recorder: Recorder,
+    state: Arc<Mutex<State>>,
+}
+
+#[interface(name = "org.freedesktop.portal.Screenshot")]
+impl Screenshots {
+    async fn screenshot(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        parent_window: String,
+        options: HashMap<String, OwnedValue>,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let (sender, token, path) = request_object(&header, &options)?;
+        let get = |key: &str| options.get(key).map(|v| &**v);
+        self.recorder.record(&json!({
+            "method": "Screenshot",
+            "parent_window": parent_window,
+            "handle_token": token,
+            "interactive": get("interactive").and_then(flag),
+            "modal": get("modal").and_then(flag),
+            "options": options.keys().collect::<Vec<_>>(),
+        }));
+        let held = Held {
+            connection: Connection::from(connection.clone()),
+            sender,
+            path,
+            filters: Vec::new(),
+        };
+        answer_or_hold(&self.state, held)
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        2
+    }
+}
+
 /// The running fake.
 #[derive(Debug)]
 pub struct Portal {
@@ -286,6 +353,13 @@ impl Portal {
             .serve_at(
                 PATH,
                 Service {
+                    recorder: recorder.clone(),
+                    state: state.clone(),
+                },
+            )?
+            .serve_at(
+                PATH,
+                Screenshots {
                     recorder,
                     state: state.clone(),
                 },

@@ -143,9 +143,9 @@ pub enum Fake {
     /// A file manager on the session bus (`org.freedesktop.FileManager1`) that records the folders
     /// and items it is asked to show.
     FileManager,
-    /// A desktop portal on the session bus with a file chooser (`org.freedesktop.portal.Desktop`)
-    /// that records the dialogs it is asked for and answers as the test says
-    /// ([`fakes::portal::Portal`]); only when asked ([`Options::with`]).
+    /// A desktop portal on the session bus with a file chooser and screenshots
+    /// (`org.freedesktop.portal.Desktop`) that records the dialogs and the pictures it is asked for
+    /// and answers as the test says ([`fakes::portal::Portal`]); only when asked ([`Options::with`]).
     Portal,
 }
 
