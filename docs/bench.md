@@ -26,7 +26,9 @@ Bench needs its desktop as a desktop installation brings it, so it runs in a des
 
 Each Bench carries fakes that record what they receive; each can be switched off. A GNOME Bench
 carries only `opener`, `http` and `file-manager`: its desktop has the real notification service and
-tray, and it refuses the fakes of those (`Kind::desktop_services`).
+tray, and it refuses the fakes of those (`Kind::desktop_services`). The `portal` is carried only
+when asked, `--with portal` from a shell, `.with(Fake::Portal)` from a test, so that elsewhere an
+application's file dialogs stay Wine's own.
 
 | Fake | Stands in for | Recording |
 |---|---|---|
@@ -35,6 +37,7 @@ tray, and it refuses the fakes of those (`Kind::desktop_services`).
 | `xembed` | an XEmbed tray (`_NET_SYSTEM_TRAY_S0`) | docked and undocked icon windows; it can be stopped and started again, or, once stopped, started taking the selection from the tray that holds it |
 | `opener` | the Host's `xdg-open` | arguments and the full environment of each call |
 | `file-manager` | the Host's file manager on the session bus (`org.freedesktop.FileManager1`), as Nautilus, Dolphin, Nemo and Thunar serve it; it shows nothing | each `ShowFolders`, `ShowItems` and `ShowItemProperties` call: the method, its URIs and its startup id |
+| `portal` | the desktop's portal on the session bus (`org.freedesktop.portal.Desktop`) with its file chooser (`org.freedesktop.portal.FileChooser`, version 4); it shows nothing, and answers each `OpenFile` and `SaveFile` through the request's object as the portal does (`Response`), with files or cancelled, at once or when a test says (`Portal::answer_with`, `Portal::answer`) | each request: the method, the parent window, the title, its options (`multiple`, `directory`, `modal`, `accept_label`, the file types and the one shown first, `current_name`, `current_folder`) and their names |
 | `http` | every download server | each request with its headers; it serves byte ranges and can be told to fail, redirect, cut a transfer, ignore ranges or send slowly enough that a download can be watched |
 
 Recordings live in the Bench's `rec` directory as JSON lines; `bench::fakes::sni::pictures` decodes

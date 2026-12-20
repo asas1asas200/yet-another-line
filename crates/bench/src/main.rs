@@ -1,7 +1,7 @@
 //! `ya-line-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--without FAKE,...] [-- COMMAND ARGS...]
+//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [-- COMMAND ARGS...]
 //! ya-line-bench windows
 //! ya-line-bench drop WINDOW X Y URI...
 //! ```
@@ -38,7 +38,7 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 const USAGE: &str =
     "usage: ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
-[--without FAKE,...] [-- COMMAND ARGS...]
+[--with FAKE,...] [--without FAKE,...] [-- COMMAND ARGS...]
        ya-line-bench windows
        ya-line-bench drop WINDOW X Y URI...
 fakes: notifications, sni, xembed, opener, http";
@@ -84,6 +84,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut vnc = false;
     let mut vnc_on = None;
     let mut without = Vec::new();
+    let mut with = Vec::new();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--kind" => {
@@ -106,10 +107,18 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
                     without.push(Fake::from_name(name).ok_or(format!("unknown fake {name}"))?);
                 }
             }
+            "--with" => {
+                for name in it.next().ok_or("--with needs a value")?.split(',') {
+                    with.push(Fake::from_name(name).ok_or(format!("unknown fake {name}"))?);
+                }
+            }
             other => return Err(format!("unknown option {other}")),
         }
     }
     let mut options = Options::new(kind.ok_or("--kind is required")?);
+    for fake in with {
+        options = options.with(fake);
+    }
     for fake in without {
         options = options.without(fake);
     }

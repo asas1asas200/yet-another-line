@@ -36,6 +36,7 @@ use fakes::file_manager::FileManager;
 use fakes::http::{HttpServer, Trouble};
 use fakes::notifications::Notifications;
 use fakes::opener::Opened;
+use fakes::portal::Portal;
 use fakes::sni::SniHost;
 use fakes::xembed::XEmbedTray;
 use record::Recorder;
@@ -142,10 +143,14 @@ pub enum Fake {
     /// A file manager on the session bus (`org.freedesktop.FileManager1`) that records the folders
     /// and items it is asked to show.
     FileManager,
+    /// A desktop portal on the session bus with a file chooser (`org.freedesktop.portal.Desktop`)
+    /// that records the dialogs it is asked for and answers as the test says
+    /// ([`fakes::portal::Portal`]); only when asked ([`Options::with`]).
+    Portal,
 }
 
 impl Fake {
-    /// Every fake.
+    /// Every fake a Bench carries unless told otherwise; the portal only when asked.
     pub const ALL: [Fake; 6] = [
         Fake::Notifications,
         Fake::Sni,
@@ -164,12 +169,16 @@ impl Fake {
             Fake::Opener => "opener",
             Fake::Http => "http",
             Fake::FileManager => "file-manager",
+            Fake::Portal => "portal",
         }
     }
 
     /// The fake with that name.
     pub fn from_name(name: &str) -> Option<Fake> {
-        Fake::ALL.into_iter().find(|f| f.name() == name)
+        Fake::ALL
+            .into_iter()
+            .chain([Fake::Portal])
+            .find(|f| f.name() == name)
     }
 }
 
@@ -236,6 +245,15 @@ impl Options {
     pub fn compositor(mut self, lines: &[&str]) -> Self {
         self.compositor
             .extend(lines.iter().map(|line| (*line).to_owned()));
+        self
+    }
+
+    /// With one fake more, such as the portal, which a Bench carries only when asked.
+    #[must_use]
+    pub fn with(mut self, fake: Fake) -> Self {
+        if !self.fakes.contains(&fake) {
+            self.fakes.push(fake);
+        }
         self
     }
 
@@ -337,6 +355,7 @@ pub struct Bench {
     xembed: Option<XEmbedTray>,
     http: Option<HttpServer>,
     file_manager: Option<FileManager>,
+    portal: Option<Portal>,
     /// Held while the Bench lives; a Bench whose lock is free was left by a process that ended.
     lock: Option<fs::File>,
     stopped: bool,
@@ -581,6 +600,7 @@ impl Bench {
             xembed: None,
             http: None,
             file_manager: None,
+            portal: None,
             lock: None,
             stopped: false,
         };
@@ -1315,6 +1335,7 @@ impl Bench {
                 Fake::FileManager => {
                     self.file_manager = Some(FileManager::start(&self.bus, recorder()?)?);
                 }
+                Fake::Portal => self.portal = Some(Portal::start(&self.bus, recorder()?)?),
             }
         }
         Ok(())
@@ -1495,6 +1516,11 @@ impl Bench {
         if let Some(http) = &self.http {
             http.trouble(path, trouble);
         }
+    }
+
+    /// The fake portal, when the Bench carries it.
+    pub fn portal(&self) -> Option<&Portal> {
+        self.portal.as_ref()
     }
 
     /// Lets the HTTP server behave again for one path.
