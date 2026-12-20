@@ -23,9 +23,8 @@ The first version, v1.
   corner, for windows a tiling window manager tiles, for a window maximized after a panel or a dock
   changed, and for LINE's capture tool, which sees the screen on a Wayland desktop too, through the
   desktop's screenshot portal, and whose region and buttons lie under the pointer. It moves to a
-  newer one only when the user
-  agrees, and goes back without a download. The system's Wine, or a Wine at a path, can be selected
-  instead.
+  newer one only when the user agrees, and goes back without a download. The system's Wine, or a
+  Wine at a path, can be selected instead.
 - The Compatibility list, fetched once a day with a request that identifies nobody, which warns
   when the installed LINE is known not to work and says what to do.
 - Updates of ya-line itself: it looks on the project's release page for a newer release once a day
