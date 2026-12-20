@@ -10,8 +10,8 @@ How to build ya-line, check a change, and add to it. For using it, see `README.m
   touches. `docs/research/wine11-integration.md` holds what Wine provides for the tray,
   notifications, input methods, scaling and helper processes. `docs/ui-guidelines.md` governs the
   Launcher window.
-- The maintainer keeps the issues and the specs outside the repository until it is public, when
-  GitHub Issues take their place (`docs/agents/issue-tracker.md`).
+- Reports and requests go to GitHub Issues. The maintainer keeps the working tickets and specs
+  outside the repository (`docs/agents/issue-tracker.md`).
 
 The rules every change follows:
 
@@ -25,8 +25,8 @@ The rules every change follows:
 - Develop and test against the Stand-in. Real LINE is used only where a ticket says so.
 - GUI and Wine tests run in a Bench, never on the desktop you work in. Stop only the processes you
   started, by process id.
-- Checks run locally. No workflow file goes under `.github/workflows/` until the repository is
-  public.
+- Checks run locally. No workflow file goes under `.github/workflows/` until the maintainer
+  decides how continuous integration runs.
 - Commits read `component: why`, one logical change each.
 - A contribution is made under the licence of what it changes: the MIT licence of the project
   (`LICENSE`), or, for the patches to Wine in `packaging/runtime/patches/`, Wine's licence, the LGPL

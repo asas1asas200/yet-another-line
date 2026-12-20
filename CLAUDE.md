@@ -29,8 +29,8 @@ Wine.
   with the Stand-in.
 - **Run GUI and Wine tests in a Bench**, not on the desktop session you were started from. Stop only
   processes you started, by process id.
-- **Checks run locally.** Workflow files under `.github/workflows/` wait until the repository is
-  public.
+- **Checks run locally.** The repository has no workflow under `.github/workflows/`; none is added
+  until the maintainer decides how continuous integration runs.
 
 ## Verifying
 

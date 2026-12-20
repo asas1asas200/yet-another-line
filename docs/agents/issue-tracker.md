@@ -3,8 +3,8 @@
 Issues and specs for this repo live as markdown files in `.scratch/`, on the maintainer's machine.
 Git ignores the folder: it is a working tool, notes of working sessions among it, and the repository
 is for readers. What a ticket finds that readers need goes into `docs/`, an ADR, a patch's header or
-a test's comment, said there in full: nothing committed names a ticket or its number. The tracker
-moves to GitHub Issues when the repository becomes public.
+a test's comment, said there in full: nothing committed names a ticket or its number. Reports and
+requests from users arrive on GitHub Issues; the tickets here are the maintainer's.
 
 ## Conventions
 

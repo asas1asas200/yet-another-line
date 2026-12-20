@@ -2,9 +2,9 @@
 
 ## Reporting a vulnerability
 
-Report a vulnerability in ya-line privately, never in a public issue. Once the repository is
-public, use GitHub's private vulnerability reporting: Report a vulnerability, on the repository's
-Security tab. Say what an attacker can do, and how: the steps, ya-line's version (`ya-line about`),
+Report a vulnerability in ya-line privately, never in a public issue: use GitHub's private
+vulnerability reporting, Report a vulnerability, on the repository's Security tab. Say what an
+attacker can do, and how: the steps, ya-line's version (`ya-line about`),
 and the Diagnostic report (`ya-line report`) when it helps; read the report first, as you would for
 any bug report.
 
