@@ -3,8 +3,6 @@ target/
 /dist/
 node_modules/
 
-# Notes of working sessions stay out of the repository (CLAUDE.md): the issues and the spec are
-# what readers follow.
-/.scratch/*/journal.md
-/.scratch/*/morning-report.md
-/.scratch/*/runbook.md
+# The issue tracker, its notes of working sessions among them, stays on the maintainer's machine
+# (docs/agents/issue-tracker.md): what readers follow is in docs/, the ADRs and the patches.
+/.scratch/

@@ -397,8 +397,7 @@ Then delete the AppImage, and the one before it that an update keeps beside it,
 
 How to build ya-line, run its checks and add to it: [CONTRIBUTING.md](CONTRIBUTING.md). The design
 lives in [CONTEXT.md](CONTEXT.md), the project's vocabulary, [docs/adr/](docs/adr/), its decisions,
-[docs/research/](docs/research/), sourced background on Wine and desktop integration, and
-`.scratch/v1/`, the v1 spec and its tickets.
+and [docs/research/](docs/research/), sourced background on Wine and desktop integration.
 
 ## Licence
 

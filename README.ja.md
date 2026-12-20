@@ -310,7 +310,7 @@ Windows と同じようには動かないことと、それぞれの対処法は
 
 ## 開発への参加
 
-ya-line のビルド、チェックの実行、開発への参加のしかたは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。設計は [CONTEXT.md](CONTEXT.md)（プロジェクトの用語集）、[docs/adr/](docs/adr/)（設計上の決定）、[docs/research/](docs/research/)（Wine とデスクトップ統合についての出典つきの調査）、`.scratch/v1/`（v1 の仕様とチケット）にまとめられています。
+ya-line のビルド、チェックの実行、開発への参加のしかたは [CONTRIBUTING.md](CONTRIBUTING.md) にあります。設計は [CONTEXT.md](CONTEXT.md)（プロジェクトの用語集）、[docs/adr/](docs/adr/)（設計上の決定）、[docs/research/](docs/research/)（Wine とデスクトップ統合についての出典つきの調査）にまとめられています。
 
 ## ライセンス
 

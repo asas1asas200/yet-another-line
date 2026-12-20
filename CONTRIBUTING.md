@@ -10,7 +10,8 @@ How to build ya-line, check a change, and add to it. For using it, see `README.m
   touches. `docs/research/wine11-integration.md` holds what Wine provides for the tray,
   notifications, input methods, scaling and helper processes. `docs/ui-guidelines.md` governs the
   Launcher window.
-- Issues and the v1 spec are Markdown files under `.scratch/` (`docs/agents/issue-tracker.md`).
+- The maintainer keeps the issues and the specs outside the repository until it is public, when
+  GitHub Issues take their place (`docs/agents/issue-tracker.md`).
 
 The rules every change follows:
 

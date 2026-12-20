@@ -310,7 +310,7 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 
 ## 參與貢獻
 
-如何建置 ya-line、執行檢查與參與開發，請見 [CONTRIBUTING.md](CONTRIBUTING.md)。設計記錄在 [CONTEXT.md](CONTEXT.md)（專案用語）、[docs/adr/](docs/adr/)（設計決策）、[docs/research/](docs/research/)（Wine 與桌面整合的背景研究，附出處），以及 `.scratch/v1/`（v1 規格與工作項目）。
+如何建置 ya-line、執行檢查與參與開發，請見 [CONTRIBUTING.md](CONTRIBUTING.md)。設計記錄在 [CONTEXT.md](CONTEXT.md)（專案用語）、[docs/adr/](docs/adr/)（設計決策）、以及 [docs/research/](docs/research/)（Wine 與桌面整合的背景研究，附出處）。
 
 ## 授權
 

@@ -47,7 +47,8 @@ Wine.
 
 ### Issue tracker
 
-Issues and specs live as markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as markdown files under `.scratch/`, on the maintainer's machine: git ignores it,
+and nothing committed names a ticket. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

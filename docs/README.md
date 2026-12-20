@@ -89,7 +89,8 @@ For coding agents ([`agents/`](agents/)):
 - [Working in a Claude cloud session](agents/cloud-session.md): what the machine of such a session
   has, and how to work on it.
 - [Domain docs](agents/domain.md): how the engineering skills read this repository's documentation.
-- [Issue tracker](agents/issue-tracker.md): issues and specs as Markdown files under `.scratch/`.
+- [Issue tracker](agents/issue-tracker.md): issues and specs as Markdown files under `.scratch/`, kept
+  outside the repository.
 - [Triage labels](agents/triage-labels.md): the five triage roles and the labels they map to.
 
 The READMEs' banner and the drawing of how ya-line works are in [`images/`](images/). The
