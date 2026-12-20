@@ -168,7 +168,18 @@ unpacked = 845216171
 root = "wine-11.21-amd64-wow64"
 overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"
 overlay_source_sha256 = "5a40f593432d81fd3a1646db503f21ce42b8894d6d80c34c3a48b886edc54e3d"
-capabilities = ["calls", "colour-emoji", "video-messages", "monitor-layouts", "tiled-windows"]
+capabilities = [
+    "calls",
+    "colour-emoji",
+    "video-messages",
+    "monitor-layouts",
+    "tiled-windows",
+    "dropped-files",
+    "work-area",
+    "pasted-files",
+    "file-chooser",
+    "screen-capture",
+]
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-unix/ntdll.so"

@@ -1254,7 +1254,12 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
             && text.contains("emoji show in one colour")
             && text.contains("videos are sent as files")
             && text.contains("clicks miss")
-            && text.contains("windows grow over the screen"),
+            && text.contains("windows grow over the screen")
+            && text.contains("dragged in from outside the shared folders")
+            && text.contains("does not stay maximized")
+            && text.contains("cannot be pasted")
+            && text.contains("file dialogs are Wine's own")
+            && text.contains("capture tool sees no screen"),
         "{text}"
     );
     let status = f.ya_line(&["status"]);
@@ -1264,7 +1269,8 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
     let mut manifest = fs::read_to_string(&f.manifest).unwrap();
     manifest.push_str(
         "capabilities = [\"calls\", \"colour-emoji\", \"video-messages\", \"monitor-layouts\", \
-         \"tiled-windows\"]\n",
+         \"tiled-windows\", \"dropped-files\", \"work-area\", \"pasted-files\", \"file-chooser\", \
+         \"screen-capture\"]\n",
     );
     fs::write(&f.manifest, manifest).unwrap();
     let (result, _, capabilities) = runtime_fixes(&f);
@@ -1272,7 +1278,8 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
         (result.as_str(), capabilities.as_str()),
         (
             "passed",
-            "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows"
+            "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows,dropped-files,work-area,\
+             pasted-files,file-chooser,screen-capture"
         )
     );
     let listed = f.ya_line(&["runtime", "list"]);
@@ -1283,7 +1290,8 @@ fn doctor_status_and_runtime_use_say_what_a_runtime_lacks_of_ya_lines_fixes() {
         .expect("the Managed runtime");
     assert_eq!(
         get(managed, "capabilities"),
-        "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows"
+        "calls,colour-emoji,video-messages,monitor-layouts,tiled-windows,dropped-files,work-area,\
+             pasted-files,file-chooser,screen-capture"
     );
 
     // A Wine at a path: ya-line cannot tell, and says so when it is selected, naming no path.

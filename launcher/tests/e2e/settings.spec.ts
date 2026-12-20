@@ -2413,44 +2413,59 @@ for (const lang of LANGUAGES) {
       })
       await openRuntime(page)
       const lacks = page.getByTestId('runtime-lacks')
-      const calls = t('settings.runtime.symptoms.calls')
-      const colour = t('settings.runtime.symptoms.colourEmoji')
-      const videos = t('settings.runtime.symptoms.videoMessages')
-      const monitors = t('settings.runtime.symptoms.monitorLayouts')
-      const tiles = t('settings.runtime.symptoms.tiledWindows')
-      await expect(lacks).toHaveText(
-        t('settings.runtime.lacks.five', { 0: calls, 1: colour, 2: videos, 3: monitors, 4: tiles }),
+      // Each fix's symptom, in the order the window lists them, and a list of some in the
+      // window's language, joined by its separators.
+      const symptom = Object.fromEntries(
+        [
+          ['calls', 'calls'],
+          ['colour-emoji', 'colourEmoji'],
+          ['video-messages', 'videoMessages'],
+          ['monitor-layouts', 'monitorLayouts'],
+          ['tiled-windows', 'tiledWindows'],
+          ['dropped-files', 'droppedFiles'],
+          ['work-area', 'workArea'],
+          ['pasted-files', 'pastedFiles'],
+          ['file-chooser', 'fileChooser'],
+          ['screen-capture', 'screenCapture'],
+        ].map(([name, key]) => [name, t(`settings.runtime.symptoms.${key}`)]),
       )
+      const every = Object.keys(symptom)
+      const listed = (names: string[]): string =>
+        names
+          .slice(0, -1)
+          .map((name) => symptom[name])
+          .join(t('settings.runtime.lacks.separator')) +
+        t('settings.runtime.lacks.lastSeparator') +
+        symptom[names[names.length - 1]]
+      const lacking = (...names: string[]): string =>
+        t('settings.runtime.lacks.many', { list: listed(names) })
+      await expect(lacks).toHaveText(lacking(...every))
       await expect(page.getByTestId('runtime-other-lacks')).toHaveText(
-        t('settings.runtime.otherLacks'),
+        t('settings.runtime.otherLacks', { list: listed(every) }),
       )
       await pushStatus(page, on('managed', 'calls'))
-      await expect(lacks).toHaveText(
-        t('settings.runtime.lacks.four', { 0: colour, 1: videos, 2: monitors, 3: tiles }),
-      )
+      await expect(lacks).toHaveText(lacking(...every.slice(1)))
       await pushStatus(page, on('managed', 'calls,colour-emoji'))
-      await expect(lacks).toHaveText(
-        t('settings.runtime.lacks.three', { 0: videos, 1: monitors, 2: tiles }),
-      )
+      await expect(lacks).toHaveText(lacking(...every.slice(2)))
       // The third revision of ya-line's Runtime, before the X11 driver's fixes.
       await pushStatus(page, on('managed', 'calls,colour-emoji,video-messages'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.two', { 0: monitors, 1: tiles }))
-      await pushStatus(
-        page,
-        on('managed', 'colour-emoji,video-messages,monitor-layouts,tiled-windows'),
-      )
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: calls }))
-      // ya-line's recommended Runtime has every fix: nothing is said.
+      await expect(lacks).toHaveText(lacking(...every.slice(3)))
+      // A Runtime with the first five fixes alone lacks the files, the dialogs and the capture.
       await pushStatus(
         page,
         on('managed', 'calls,colour-emoji,video-messages,monitor-layouts,tiled-windows'),
       )
+      await expect(lacks).toHaveText(lacking(...every.slice(5)))
+      await pushStatus(page, on('managed', every.slice(1).join(',')))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.one', { 0: symptom.calls }))
+      // ya-line's recommended Runtime has every fix: nothing is said.
+      await pushStatus(page, on('managed', every.join(',')))
       await expect(lacks).toHaveCount(0)
       // The system's Wine, or one at a path: ya-line cannot tell.
       await pushStatus(page, on('system', 'unknown'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown', { list: listed(every) }))
       await pushStatus(page, on('path', 'unknown'))
-      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown'))
+      await expect(lacks).toHaveText(t('settings.runtime.lacks.unknown', { list: listed(every) }))
       // A selection that cannot be read says nothing of fixes: ya-line reports no source then.
       await pushStatus(
         page,

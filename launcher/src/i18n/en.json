@@ -775,20 +775,24 @@
       "unlisted": "The Compatibility list does not know this Runtime, so whether the application works on it cannot be told.",
       "lacks": {
         "one": "This Runtime lacks one of ya-line's fixes for the application: {0}.",
-        "two": "This Runtime lacks ya-line's fixes for the application: {0}, and {1}.",
-        "three": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, and {2}.",
-        "four": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, {2}, and {3}.",
-        "five": "This Runtime lacks ya-line's fixes for the application: {0}, {1}, {2}, {3}, and {4}.",
-        "unknown": "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them, calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop and windows grow over the screen once a tiling window manager has tiled them."
+        "many": "This Runtime lacks ya-line's fixes for the application: {list}.",
+        "separator": ", ",
+        "lastSeparator": ", and ",
+        "unknown": "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without them, {list}."
       },
       "symptoms": {
         "calls": "calls do not start",
         "colourEmoji": "emoji show in one colour",
         "videoMessages": "videos are sent as files",
         "monitorLayouts": "clicks miss when the screens do not begin at the top-left corner of the desktop",
-        "tiledWindows": "windows grow over the screen once a tiling window manager has tiled them"
+        "tiledWindows": "windows grow over the screen once a tiling window manager has tiled them",
+        "droppedFiles": "files dragged in from outside the shared folders are not sent",
+        "workArea": "a maximized window does not stay maximized once a panel or a dock has changed",
+        "pastedFiles": "files copied in a file manager cannot be pasted into a chat",
+        "fileChooser": "the file dialogs are Wine's own, not the desktop's",
+        "screenCapture": "the capture tool sees no screen on Wayland, and what it draws lies off the pointer"
       },
-      "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, calls do not start, emoji show in one colour, videos are sent as files, clicks miss when the screens do not begin at the top-left corner of the desktop and windows grow over the screen once a tiling window manager has tiled them. The recommended Runtime has them.",
+      "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, {list}. The recommended Runtime has them.",
       "offer": "The Compatibility list recommends Wine {version}. Nothing is downloaded until you update.",
       "update": "Update ({size})",
       "updating": "Updating…",

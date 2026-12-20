@@ -102,7 +102,7 @@ from the project names its own, with the same fields, and ya-line goes by it:
 | `runtime.overlay_source` | For a Runtime ya-line patches (below): the Wine release's source its overlay is built from. HTTPS only. |
 | `runtime.overlay_source_sha256` | That source's SHA-256. |
 | `[[runtime.overlay]]` | Each file of the overlay: its `path` inside the Runtime, its `sha256` and its `size`. A path that is absolute, empty or climbs with `..` is refused, as is a file named twice. |
-| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls`, `colour-emoji`, `video-messages`, `monitor-layouts` and `tiled-windows`, each once; none when absent. |
+| `runtime.capabilities` | What the Runtime does for the application that a plain Wine of its release does not (below): a list of `calls`, `colour-emoji`, `video-messages`, `monitor-layouts`, `tiled-windows`, `dropped-files`, `work-area`, `pasted-files`, `file-chooser` and `screen-capture`, each once; none when absent. |
 
 The overlay's fields are the built-in manifest's alone (or those of the file
 `YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
@@ -112,7 +112,7 @@ its capabilities; one the built-in manifest does not name has capabilities ya-li
 
 ## What ya-line's Runtime fixes
 
-Wine 11.21 lacks five things the application needs, and the overlay of ya-line's recommended
+Wine 11.21 lacks ten things the application needs, and the overlay of ya-line's recommended
 Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 
 | Capability | Without it | The fix |
@@ -122,10 +122,15 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 | `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture, and `Windows.Storage.StorageFolder` and `Windows.Graphics.Imaging.BitmapEncoder`, with which it saves it; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
 | `monitor-layouts` | Clicks miss when the screens do not begin at the top-left corner of the desktop, as sway's screens need not: a click reaches another window than the one under the pointer, or another part of it, and windows can open where no screen shows them (ticket 68). | Wine's `winex11.so` converts between the X screen's coordinates and the virtual screen's by where the screens are, which every process of the application learns again when they change, where Wine 11.21 takes the virtual screen to begin at the X screen's origin. Doctor's `host/origin-output` passes on a Runtime with it. |
 | `tiled-windows` | Windows grow over the screen once a tiling window manager has tiled them: sway tells every window it tiles that it is maximized, Wine maximizes a window that draws its own frame for that, and the application sizes what it draws to the whole monitor; LINE's login window, floated, grew to 2120 by 1428 and kept that size against every resize (ticket 69). A window without a caption, maximized, covers its monitor, which Wine puts in full screen (ticket 48). | Wine's `winex11.so` maximizes such a window for the window manager only where a maximized window goes, the monitor's work area; anywhere else the window takes the window manager's place and size without being maximized, and one its application maximized is restored. |
+| `dropped-files` | Files dragged in from outside the shared folders are not sent: Wine names a file that no drive reaches `\\?\unix\` and its path, and LINE then offers to send no file, "Send (0)" (ticket 70). | Wine's `winex11.so` names such a file on drive C:, through a link to its folder from `C:\windows\temp\dropped` (the seventh patch). |
+| `work-area` | A maximized window does not stay maximized once a panel or a dock has changed: Wine reads the work areas as a process starts and when the outputs change, and LINE's maximize goes over the old one, which the window manager does not keep (ticket 73). | Wine's `winex11.so` follows the work areas the window manager publishes, and tells every window, as Windows does when its taskbar moves (the eighth patch). |
+| `pasted-files` | Files copied in a file manager cannot be pasted into a chat: LINE takes pasted files for their names as text or for a picture, and sends only files dropped on it (ticket 74). | Wine's `winex11.so` drops the files where Ctrl+V would paste them (the tenth patch). |
+| `file-chooser` | The file dialogs are Wine's own, not the desktop's: LINE opens the Common Item Dialog, which Wine draws itself (ticket 72). | Wine's `comdlg32.dll` and `comdlg32.so` show the desktop's own file chooser through its file chooser portal, where the desktop has one (the eleventh patch); `folders.dialogs` at `wine` keeps Wine's. |
+| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it (ticket 71). | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has those and `video-messages`,
-`kron4ek-11.21-wow64-ya-line4` has all five, and the plain build none. The classes
+`kron4ek-11.21-wow64-ya-line4` has all ten, and the plain build none. The classes
 answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3` it read the file,
 the clip, its duration and the picture, then asked for `BitmapDecoder`, and, given the decoder, for
 `StorageFolder`, most likely to save the picture; `ya-line3` serves both since it was amended
@@ -140,7 +145,7 @@ class 44 would have the fix without ya-line knowing.
 What ya-line says of it:
 
 - `ya-line runtime` and `ya-line runtime use` give each Runtime's `capabilities`
-  (`calls,colour-emoji,video-messages,monitor-layouts,tiled-windows`, `none`, or `unknown`), and
+  (`calls,colour-emoji,video-messages,monitor-layouts,tiled-windows,dropped-files,work-area,pasted-files,file-chooser,screen-capture`, `none`, or `unknown`), and
   `ya-line status` the selected
   one's (`runtime.capabilities`).
 - `ya-line runtime use` says in one sentence what the application misses on a Runtime that lacks a

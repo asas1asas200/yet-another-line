@@ -530,6 +530,15 @@ fn symptom(capability: Capability) -> &'static str {
         Capability::TiledWindows => {
             "windows grow over the screen once a tiling window manager has tiled them"
         }
+        Capability::DroppedFiles => "files dragged in from outside the shared folders are not sent",
+        Capability::WorkArea => {
+            "a maximized window does not stay maximized once a panel or a dock has changed"
+        }
+        Capability::PastedFiles => "files copied in a file manager cannot be pasted into a chat",
+        Capability::FileChooser => "the file dialogs are Wine's own, not the desktop's",
+        Capability::ScreenCapture => {
+            "the capture tool sees no screen on Wayland, and what it draws lies off the pointer"
+        }
     }
 }
 
@@ -1647,42 +1656,57 @@ mod tests {
 
     #[test]
     fn what_a_runtime_lacks_is_said_in_one_sentence_and_nothing_for_one_with_every_fix() {
+        // Each fix's symptom, in the order of Capability::ALL.
+        const SYMPTOMS: [&str; 10] = [
+            "calls do not start",
+            "emoji show in one colour",
+            "videos are sent as files",
+            "clicks miss when the screens do not begin at the top-left corner of the desktop",
+            "windows grow over the screen once a tiling window manager has tiled them",
+            "files dragged in from outside the shared folders are not sent",
+            "a maximized window does not stay maximized once a panel or a dock has changed",
+            "files copied in a file manager cannot be pasted into a chat",
+            "the file dialogs are Wine's own, not the desktop's",
+            "the capture tool sees no screen on Wayland, and what it draws lies off the pointer",
+        ];
+        let listed = |from: usize| {
+            let (last, first) = SYMPTOMS[from..].split_last().unwrap();
+            format!("{}, and {last}", first.join(", "))
+        };
         let all: BTreeSet<Capability> = Capability::ALL.into();
         assert_eq!(lacking(Some(&all)), None);
         assert_eq!(
-            lacking(Some(&BTreeSet::new())).as_deref(),
-            Some(
-                "This Runtime lacks ya-line's fixes for the application: calls do not start, emoji \
-                 show in one colour, videos are sent as files, clicks miss when the screens do not \
-                 begin at the top-left corner of the desktop, and windows grow over the screen once a \
-                 tiling window manager has tiled them."
-            )
+            lacking(Some(&BTreeSet::new())),
+            Some(format!(
+                "This Runtime lacks ya-line's fixes for the application: {}.",
+                listed(0)
+            ))
         );
         assert_eq!(
-            lacking(Some(&[Capability::Calls].into())).as_deref(),
-            Some(
-                "This Runtime lacks ya-line's fixes for the application: emoji show in one colour, \
-                 videos are sent as files, clicks miss when the screens do not begin at the \
-                 top-left corner of the desktop, and windows grow over the screen once a tiling window \
-                 manager has tiled them."
-            )
+            lacking(Some(&[Capability::Calls].into())),
+            Some(format!(
+                "This Runtime lacks ya-line's fixes for the application: {}.",
+                listed(1)
+            ))
         );
         // The third revision of ya-line's Runtime, before the X11 driver's fixes.
+        let third: BTreeSet<Capability> = Capability::ALL[..3].iter().copied().collect();
         assert_eq!(
-            lacking(Some(
-                &[
-                    Capability::Calls,
-                    Capability::ColourEmoji,
-                    Capability::VideoMessages
-                ]
-                .into()
+            lacking(Some(&third)),
+            Some(format!(
+                "This Runtime lacks ya-line's fixes for the application: {}.",
+                listed(3)
             ))
-            .as_deref(),
-            Some(
-                "This Runtime lacks ya-line's fixes for the application: clicks miss when the \
-                 screens do not begin at the top-left corner of the desktop, and windows grow over the \
-                 screen once a tiling window manager has tiled them."
-            )
+        );
+        // A Runtime with the first five fixes alone lacks the files, the work area, the dialogs and
+        // the capture.
+        let five: BTreeSet<Capability> = Capability::ALL[..5].iter().copied().collect();
+        assert_eq!(
+            lacking(Some(&five)),
+            Some(format!(
+                "This Runtime lacks ya-line's fixes for the application: {}.",
+                listed(5)
+            ))
         );
         let all_but_calls: BTreeSet<Capability> = Capability::ALL
             .into_iter()
@@ -1693,13 +1717,12 @@ mod tests {
             Some("This Runtime lacks ya-line's fixes for the application: calls do not start.")
         );
         assert_eq!(
-            lacking(None).as_deref(),
-            Some(
-                "ya-line cannot tell whether this Wine has ya-line's fixes for the application: without \
-                 them calls do not start, emoji show in one colour, videos are sent as files, clicks \
-                 miss when the screens do not begin at the top-left corner of the desktop, and windows \
-                 grow over the screen once a tiling window manager has tiled them."
-            )
+            lacking(None),
+            Some(format!(
+                "ya-line cannot tell whether this Wine has ya-line's fixes for the application: \
+                 without them {}.",
+                listed(0)
+            ))
         );
     }
 }

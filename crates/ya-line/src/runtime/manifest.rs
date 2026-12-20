@@ -73,16 +73,38 @@ pub enum Capability {
     /// maximize a window that draws its own frame for the maximized state such a window manager
     /// gives the windows it tiles (ticket 69).
     TiledWindows,
+    /// A file dragged in from the file manager is sent from any folder: Wine names a dropped file
+    /// that no drive reaches through a link on drive C:, where the application offers to send no
+    /// file for Wine's `\\?\unix\` name (ticket 70).
+    DroppedFiles,
+    /// A window the application maximized stays maximized after a panel or a dock came or changed:
+    /// Wine follows the work areas the window manager publishes (ticket 73).
+    WorkArea,
+    /// Files copied in the file manager are sent when pasted into a chat: Wine drops them where
+    /// Ctrl+V would paste them, as the application sends dropped files and never pasted ones
+    /// (ticket 74).
+    PastedFiles,
+    /// The application's file dialogs are the desktop's own file chooser, through its portal,
+    /// where the desktop has one (ticket 72).
+    FileChooser,
+    /// The capture tool sees the screen on a Wayland desktop, through the desktop's screenshot
+    /// portal, and what it draws lies under the pointer (ticket 71).
+    ScreenCapture,
 }
 
 impl Capability {
     /// Every capability, in the order records list them.
-    pub const ALL: [Capability; 5] = [
+    pub const ALL: [Capability; 10] = [
         Capability::Calls,
         Capability::ColourEmoji,
         Capability::VideoMessages,
         Capability::MonitorLayouts,
         Capability::TiledWindows,
+        Capability::DroppedFiles,
+        Capability::WorkArea,
+        Capability::PastedFiles,
+        Capability::FileChooser,
+        Capability::ScreenCapture,
     ];
 
     /// Its name in the manifest and in records.
@@ -93,6 +115,11 @@ impl Capability {
             Capability::VideoMessages => "video-messages",
             Capability::MonitorLayouts => "monitor-layouts",
             Capability::TiledWindows => "tiled-windows",
+            Capability::DroppedFiles => "dropped-files",
+            Capability::WorkArea => "work-area",
+            Capability::PastedFiles => "pasted-files",
+            Capability::FileChooser => "file-chooser",
+            Capability::ScreenCapture => "screen-capture",
         }
     }
 

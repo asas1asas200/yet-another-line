@@ -45,16 +45,25 @@ const FIXES: [capability: string, symptom: string][] = [
   ['video-messages', 'settings.runtime.symptoms.videoMessages'],
   ['monitor-layouts', 'settings.runtime.symptoms.monitorLayouts'],
   ['tiled-windows', 'settings.runtime.symptoms.tiledWindows'],
+  ['dropped-files', 'settings.runtime.symptoms.droppedFiles'],
+  ['work-area', 'settings.runtime.symptoms.workArea'],
+  ['pasted-files', 'settings.runtime.symptoms.pastedFiles'],
+  ['file-chooser', 'settings.runtime.symptoms.fileChooser'],
+  ['screen-capture', 'settings.runtime.symptoms.screenCapture'],
 ]
 
-/** The sentence for each number of fixes a Runtime lacks, from one to all of them. */
-const LACKS = [
-  'settings.runtime.lacks.one',
-  'settings.runtime.lacks.two',
-  'settings.runtime.lacks.three',
-  'settings.runtime.lacks.four',
-  'settings.runtime.lacks.five',
-]
+/** What is missed, as one list in the window's language, joined by that language's separators. */
+function listed(symptoms: string[]): string {
+  if (symptoms.length < 2) return symptoms.join('')
+  return (
+    symptoms.slice(0, -1).join(t('settings.runtime.lacks.separator')) +
+    t('settings.runtime.lacks.lastSeparator') +
+    symptoms[symptoms.length - 1]
+  )
+}
+
+/** What a Wine without any of ya-line's fixes misses: every symptom. */
+const everySymptom = computed(() => listed(FIXES.map(([, symptom]) => t(symptom))))
 
 /**
  * What the application misses on the selected Runtime, as the status names its capabilities
@@ -64,12 +73,15 @@ const LACKS = [
 const lacks = computed(() => {
   const named = status.value['runtime.capabilities']
   if (!status.value['runtime.source'] || named === undefined || named === '') return ''
-  if (named === 'unknown') return t('settings.runtime.lacks.unknown')
+  if (named === 'unknown') return t('settings.runtime.lacks.unknown', { list: everySymptom.value })
   const has = new Set(named === 'none' ? [] : named.split(','))
   const missed = FIXES.filter(([capability]) => !has.has(capability)).map(([, symptom]) =>
     t(symptom),
   )
-  return missed.length > 0 ? t(LACKS[missed.length - 1], missed) : ''
+  if (missed.length === 0) return ''
+  return missed.length === 1
+    ? t('settings.runtime.lacks.one', missed)
+    : t('settings.runtime.lacks.many', { list: listed(missed) })
 })
 
 /**
@@ -352,7 +364,7 @@ onMounted(() => {
       </v-tooltip>
     </div>
     <p class="text-body-medium mt-2" data-testid="runtime-other-lacks">
-      {{ t('settings.runtime.otherLacks') }}
+      {{ t('settings.runtime.otherLacks', { list: everySymptom }) }}
     </p>
     <p v-if="runtimes.state.restart" class="text-body-medium mt-4" data-testid="runtime-restart">
       {{ t('settings.restart') }}
