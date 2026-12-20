@@ -11,6 +11,8 @@
 //! - The Stand-in's file dialog lists Desktop, Documents and C:, no `/` and no Z:, and refuses a
 //!   path on Z: and one by Wine's `\\?\unix\` names; a Z: path does not open, while a
 //!   `\\?\unix\` one still does for the program itself: tidiness, not a security boundary.
+//!   Its item dialog, as Qt opens LINE's, is Wine's own where no desktop portal answers (ticket
+//!   72, `tests/file_chooser.rs` for the desktop's own).
 //! - Unshared, Downloads becomes a folder of the Prefix's own and the Host's folder keeps its file.
 //! - `ya-line folders share` shares a folder as the first letter the Prefix does not take (a drive
 //!   Wine made, as for a removable medium, is passed over and left alone); it shows as that drive
@@ -340,6 +342,19 @@ fn shared_folders_in_an_x11_bench() {
     let typed = f.try_ask(&format!("file-dialog-choose {}", unix_name(&outside)));
     assert_eq!(typed["ok"], false, "{typed}");
     f.ask("file-dialog-cancel");
+    // The item dialog, as Qt opens LINE's, with no desktop portal on the bus: Wine's own, as the
+    // recommended Runtime's common dialogs open when the desktop offers no file chooser (ticket
+    // 72); cancelled, it says so.
+    f.ask("item-dialog open");
+    eventually("Wine's own item dialog", || {
+        (f.ask("item-dialog-result")["wines_dialog"] == true).then_some(())
+    });
+    f.ask("item-dialog-cancel");
+    let ended = eventually("the item dialog to end", || {
+        let dialog = f.ask("item-dialog-result")["dialog"].clone();
+        (dialog["open"] == false).then(|| dialog["result"].clone())
+    });
+    assert_eq!(ended["hr"], "0x800704c7", "{ended}");
 
     // Dragged from a shared folder: the path the Stand-in gets is on drive C: and opens. Wine turns
     // a dropped file's path into a Windows one through drives only, and the shared folders are

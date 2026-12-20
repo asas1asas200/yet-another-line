@@ -68,6 +68,12 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   its session. GNOME's window manager now and then takes no notice of a pager's request to maximize
   or restore a window; the test asks again until its state shows the change.
 
+The desktop's own file chooser (`crates/ya-line/tests/file_chooser.rs`, ticket 72, passed on
+2026-12-20 on GNOME, Xfce and KDE Plasma): the Stand-in's item dialog, as Qt opens LINE's, shows the
+desktop's own dialog, from the desktop's own portal (GNOME's, GTK's on Xfce, KDE Plasma's), over the
+main window (`WM_TRANSIENT_FOR`); the path typed into it is the file the Stand-in gets, and the main
+window is active again once it closed.
+
 Popups take no focus (`crates/ya-line/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
 managers ya-line gives no rules: a window of the test's own, made active as a pager asks
 (`_NET_ACTIVE_WINDOW`), gets every key typed while the Stand-in raises six Popups, three of which

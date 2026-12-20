@@ -48,7 +48,7 @@ case "$desktop" in
 esac
 files=("$@")
 if [ ${#files[@]} -eq 0 ]; then
-    files=(tray tray_double_click notifications shadows focus resize_zones x11_driver)
+    files=(tray tray_double_click notifications shadows focus resize_zones x11_driver file_chooser)
 fi
 
 if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then

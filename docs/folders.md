@@ -172,7 +172,22 @@ user has the five user directories, Downloads under a name of its own (`Téléch
   Documents among its places, and no `/` and no Z:; a shared drive appears there too. Downloads,
   Pictures and Videos are inside the user's folder, not places. A path on Z: and one by Wine's
   `\\?\unix\` names are refused by the dialog; a Z: path does not open, and a `\\?\unix\` one opens
-  when the program itself asks for it.
+  when the program itself asks for it. Its item dialog, as Qt opens LINE's, is Wine's own where no
+  desktop portal answers.
+- With a desktop portal (`tests/file_chooser.rs`): in X11 and sway Benches with the Bench's fake
+  portal, the Stand-in's item dialog asks it with the main window as the parent, its title, several
+  files, its file types as globs that match whatever the case, the type shown first and the folder
+  to start in, the Host's folder Downloads leads to; while it waits the main window takes no input
+  and the Stand-in answers; the files chosen, in the shared Downloads, outside the shared folders
+  and on drive C:, arrive named on drive C: and open, and the application heard of them while the
+  dialog still had them (`OnFileOk`), as Qt keeps them then; cancelled, saved, a folder, a choice
+  the application refused once, and `folders.dialogs` at `wine` each do as above. In GNOME's, Xfce's
+  and KDE Plasma's own Benches, the desktop's own portal shows its dialog over the main window, the
+  path typed into it is the file the Stand-in gets, and the main window is active again after.
+- With the test account (2026-12-20): LINE's attach button opened GTK's file chooser on Xfce and on
+  sway, over LINE's window; two files chosen there were sent; Save as saved a file into the Host's
+  Downloads under the name typed; cancelled, LINE's chat window was the active one again, and on
+  sway the keys typed next reached LINE.
 - Files dragged onto the Stand-in, from a shared folder and from outside the shared folders, both
   arrive named on drive C:, through `C:\windows\temp\dropped`, and open. Three files copied as a
   file manager copies them, from a shared folder and from two folders outside them, and pasted
