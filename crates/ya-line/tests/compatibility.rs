@@ -22,7 +22,7 @@ use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::{Fixture, LONG, get};
 use common::stand_in::{SOON, eventually, finish};
-use common::update::{image, latest_path, release_file, test_pair};
+use common::update::{image, latest_path, release_file, test_signers};
 use common::{Run, ya_line_binary};
 use serde_json::{Value, json};
 use ya_line::compatibility::{List, Time};
@@ -548,7 +548,7 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
         release_file(
             "99.0.0",
             &[("ya-line-x86_64.AppImage", &image("99.0.0"))],
-            &test_pair(),
+            &test_signers(),
         ),
     )
     .expect("the release file is served");

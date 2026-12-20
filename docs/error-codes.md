@@ -406,7 +406,7 @@ The new version could not be started.
 
 The release file could not be written.
 
-**What to do:** Name a private release key this build trusts and AppImages that can be read, as the reason says.
+**What to do:** Name private release keys this build trusts, one of each algorithm, and AppImages that can be read, as the reason says.
 
 ## handoff
 

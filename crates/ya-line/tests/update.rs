@@ -20,7 +20,7 @@ use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::{LONG, get};
 use common::stand_in::{eventually, finish};
-use common::update::{asset_path, image, latest_path, release_file, stranger, test_pair};
+use common::update::{asset_path, image, latest_path, release_file, strangers, test_signers};
 use common::{Run, ya_line_binary};
 use serde_json::Value;
 use ya_line::records::Record;
@@ -193,7 +193,7 @@ fn a_look_believes_only_a_release_file_signed_with_a_trusted_key_that_names_a_re
     lead(&release_file(
         "99.0.0",
         &[(PLAIN, &image("99.0.0"))],
-        &test_pair(),
+        &test_signers(),
     ));
     let run = s.ya_line(&["update", "check"]);
     assert_eq!(run.status, 0, "{}", run.stdout);
@@ -217,23 +217,40 @@ fn a_look_believes_only_a_release_file_signed_with_a_trusted_key_that_names_a_re
     assert_eq!(get(status, "ya-line.newest"), "99.0.0");
     assert_eq!(get(status, "ya-line.newer"), "yes");
 
-    // A file no trusted key signed, one changed after it was signed, and one that names a release
-    // candidate are not believed, and the release found before stays the newest.
-    let strange = release_file("100.0.0", &[(PLAIN, &image("100.0.0"))], &stranger());
-    let changed = release_file("98.0.0", &[(PLAIN, &image("98.0.0"))], &test_pair()).replacen(
+    // A file no trusted key signed, one the test keys of one algorithm alone signed, one changed
+    // after it was signed, and one that names a release candidate are not believed, and the release
+    // found before stays the newest.
+    let strange = release_file("100.0.0", &[(PLAIN, &image("100.0.0"))], &strangers());
+    // Signed with the test keys of one algorithm alone, either.
+    let [test_ed25519, test_ml_dsa] = test_signers();
+    let ed25519_alone = release_file("100.0.0", &[(PLAIN, &image("100.0.0"))], &[test_ed25519]);
+    let ml_dsa_alone = release_file("100.0.0", &[(PLAIN, &image("100.0.0"))], &[test_ml_dsa]);
+    let changed = release_file("98.0.0", &[(PLAIN, &image("98.0.0"))], &test_signers()).replacen(
         "version 98.0.0",
         "version 100.0.0",
         1,
     );
-    let candidate = release_file("100.0.0-rc.1", &[(PLAIN, &image("100.0.0"))], &test_pair());
+    let candidate = release_file(
+        "100.0.0-rc.1",
+        &[(PLAIN, &image("100.0.0"))],
+        &test_signers(),
+    );
     for (text, why) in [
         (
             &strange,
-            "no signature on it is of a key this ya-line trusts",
+            "no ed25519 signature on it is of a key this ya-line trusts",
+        ),
+        (
+            &ed25519_alone,
+            "no ml-dsa-65 signature on it is of a key this ya-line trusts",
+        ),
+        (
+            &ml_dsa_alone,
+            "no ed25519 signature on it is of a key this ya-line trusts",
         ),
         (
             &changed,
-            "no signature on it is of a key this ya-line trusts",
+            "no ed25519 signature on it is of a key this ya-line trusts",
         ),
         (&candidate, "a pre-release"),
         (&"<html>Not Found</html>".to_owned(), "not a release file"),
@@ -251,7 +268,7 @@ fn a_look_believes_only_a_release_file_signed_with_a_trusted_key_that_names_a_re
     lead(&release_file(
         env!("CARGO_PKG_VERSION"),
         &[(PLAIN, &image(env!("CARGO_PKG_VERSION")))],
-        &test_pair(),
+        &test_signers(),
     ));
     let run = s.ya_line(&["update", "check"]);
     assert_eq!(run.status, 0, "{}", run.stdout);
@@ -267,7 +284,7 @@ fn the_look_as_the_launcher_window_opens_follows_the_setting_and_one_asked_for_d
     s.serve_latest(&release_file(
         "99.0.0",
         &[(PLAIN, &image("99.0.0"))],
-        &test_pair(),
+        &test_signers(),
     ));
     let set = s.ya_line(&["config", "set", "update.check", "false"]);
     assert_eq!(set.status, 0, "{}", set.stdout);
@@ -302,7 +319,7 @@ fn the_page_of_the_newest_release_opens_in_the_browser() {
     s.serve_latest(&release_file(
         "99.0.0",
         &[(PLAIN, &image("99.0.0"))],
-        &test_pair(),
+        &test_signers(),
     ));
     assert_eq!(s.ya_line(&["update", "check"]).status, 0);
     let run = s.ya_line(&["update", "open-page"]);
@@ -325,7 +342,7 @@ fn an_update_replaces_the_appimage_it_runs_from_and_keeps_the_one_it_replaced() 
     s.serve_latest(&release_file(
         "99.0.0",
         &[(PLAIN, &new), (FULL, &image("99.0.0-full"))],
-        &test_pair(),
+        &test_signers(),
     ));
     s.serve(&asset_path("99.0.0", PLAIN), &new);
     let old = b"#!/bin/sh\necho 'ya-line 0.0.1+000000000000'\n";
@@ -391,7 +408,7 @@ fn an_update_replaces_the_appimage_it_runs_from_and_keeps_the_one_it_replaced() 
     s.serve_latest(&release_file(
         env!("CARGO_PKG_VERSION"),
         &[(PLAIN, &image(env!("CARGO_PKG_VERSION")))],
-        &test_pair(),
+        &test_signers(),
     ));
     let none = s.run_from_appimage(&appimage, &["update", "install"]);
     assert_eq!(none.status, 0, "{}", none.stdout);
@@ -441,7 +458,7 @@ fn an_update_that_cannot_be_checked_or_put_in_place_leaves_the_appimage_as_it_is
 
     // The release holds a file other than the one its file names.
     let new = image("99.0.0");
-    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &new)], &test_pair()));
+    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &new)], &test_signers()));
     s.serve(&asset_path("99.0.0", PLAIN), &image("66.6.6"));
     refused(
         &["update", "install"],
@@ -451,7 +468,11 @@ fn an_update_that_cannot_be_checked_or_put_in_place_leaves_the_appimage_as_it_is
 
     // The new file does not start, or says it is another version.
     let broken = b"#!/bin/sh\necho 'fuse: device not found' >&2\nexit 127\n".to_vec();
-    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &broken)], &test_pair()));
+    s.serve_latest(&release_file(
+        "99.0.0",
+        &[(PLAIN, &broken)],
+        &test_signers(),
+    ));
     s.serve(&asset_path("99.0.0", PLAIN), &broken);
     refused(
         &["update", "install"],
@@ -459,7 +480,7 @@ fn an_update_that_cannot_be_checked_or_put_in_place_leaves_the_appimage_as_it_is
         "fuse: device not found",
     );
     let other = image("98.0.0");
-    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &other)], &test_pair()));
+    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &other)], &test_signers()));
     s.serve(&asset_path("99.0.0", PLAIN), &other);
     refused(
         &["update", "install"],
@@ -476,7 +497,7 @@ fn an_update_that_cannot_be_checked_or_put_in_place_leaves_the_appimage_as_it_is
 
     // A folder the user cannot write; a superuser writes any, so the test cannot tell.
     if !rustix::process::geteuid().is_root() {
-        s.serve_latest(&release_file("99.0.0", &[(PLAIN, &new)], &test_pair()));
+        s.serve_latest(&release_file("99.0.0", &[(PLAIN, &new)], &test_signers()));
         s.serve(&asset_path("99.0.0", PLAIN), &new);
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("read-only");
         let run = s.run_from_appimage(&appimage, &["update", "install"]);

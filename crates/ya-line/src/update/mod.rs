@@ -11,12 +11,12 @@
 //! client name that is the same for every copy and version of ya-line ([`CLIENT`]). It follows the
 //! release page's redirects to where the file is stored, HTTPS to HTTPS only.
 //!
-//! A release file is believed only when it is signed with a key this build trusts: one of the
-//! project's release keys (`release-keys.txt`), or, for a file that a mirror on this machine serves
-//! as the tests' local server does, the test key ([`TEST_KEY`]), which nothing published is signed
-//! with. The release it names is kept in the cache; the status reports its version
-//! (`ya-line.newest`) and whether it is newer than the ya-line that reports the status
-//! (`ya-line.newer`).
+//! A release file is believed only when it is signed with keys this build trusts, one for each
+//! algorithm it requires, Ed25519 and ML-DSA-65: the project's release keys (`release-keys.txt`),
+//! or, for a file that a mirror on this machine serves as the tests' local server does, the test
+//! keys ([`test_keys`]), which nothing published is signed with. The release it names is kept in
+//! the cache; the status reports its version (`ya-line.newest`) and whether it is newer than the
+//! ya-line that reports the status (`ya-line.newer`).
 
 use std::fs;
 use std::io::{Read, Write};
@@ -41,7 +41,7 @@ pub mod install;
 pub mod release;
 pub mod version;
 
-use release::{Key, Release};
+use release::{Algorithm, Key, Release};
 use version::Version;
 
 /// The record kind of `ya-line update`.
@@ -61,19 +61,16 @@ pub const VARIANTS: &[&str] = &["same", "plain", "full"];
 /// The client name the requests carry: the same for every copy and version of ya-line.
 pub const CLIENT: &str = crate::compatibility::fetch::CLIENT;
 
-/// The public key of the test key, whose private key the tests hold. A release file signed with it
-/// is believed only when a mirror on this machine served it, as the tests' local server does: one
-/// who can name such a mirror to ya-line runs programs as the user already.
-pub const TEST_KEY: Key = [
-    0x5a, 0x04, 0x0f, 0x33, 0x88, 0x72, 0xae, 0xe1, 0x5d, 0x51, 0xae, 0xd0, 0x5e, 0x21, 0xa9, 0x84,
-    0x85, 0xe2, 0x38, 0x51, 0xbf, 0x3d, 0xe7, 0xbe, 0x6f, 0x78, 0x35, 0x39, 0x3d, 0x1f, 0xd2, 0x10,
-];
+/// The test keys, one of each algorithm, whose private halves the tests hold. A release file signed
+/// with them is believed only when a mirror on this machine served it, as the tests' local server
+/// does: one who can name such a mirror to ya-line runs programs as the user already.
+const TEST_KEYS: &str = include_str!("test-keys.txt");
 
 /// Where the build looks for releases: the project's release page, `https://github.com/OWNER/REPO/
 /// releases` (`YA_LINE_RELEASES_URL`, read by `build.rs`); empty when it was given none.
 const ADDRESS: &str = env!("YA_LINE_RELEASES_URL");
 
-/// The project's release keys, one in hexadecimal on each line.
+/// The project's release keys, one on each line with its algorithm.
 const RELEASE_KEYS: &str = include_str!("release-keys.txt");
 
 /// How long a look may take in all.
@@ -95,17 +92,22 @@ pub fn release_keys() -> Vec<Key> {
     release::keys(RELEASE_KEYS).expect("release-keys.txt is checked by its test")
 }
 
+/// The test keys ([`TEST_KEYS`]).
+pub fn test_keys() -> Vec<Key> {
+    release::keys(TEST_KEYS).expect("test-keys.txt is checked by its test")
+}
+
 /// The mirror on this machine that `YA_LINE_DOWNLOAD_MIRROR` names, if it names one there.
 fn local_mirror() -> Option<String> {
     crate::installer::mirror_for_installers(http::mirror())
 }
 
-/// The keys a release file is believed with: the release keys, and the test key when a mirror on
+/// The keys a release file is believed with: the release keys, and the test keys when a mirror on
 /// this machine serves the file.
 fn trusted(local: bool) -> Vec<Key> {
     let mut keys = release_keys();
     if local {
-        keys.push(TEST_KEY);
+        keys.extend(test_keys());
     }
     keys
 }
@@ -635,27 +637,44 @@ impl Daily {
 }
 
 /// `ya-line release-file`, for the tools that publish a release: writes the release file of this
-/// version of ya-line and the AppImages at `images` to standard output, signed with the private key
-/// read from `key` (`-` for standard input), which must be one this build trusts. Nothing else is
-/// written to standard output.
-pub fn write_release_file(images: &[PathBuf], key: &Path) -> Result<String, Failure> {
+/// version of ya-line and the AppImages at `images` to standard output, signed with the private keys
+/// read from `keys` (`-` for standard input, once), each one this build trusts and together one of
+/// each algorithm it requires. Nothing else is written to standard output.
+pub fn write_release_file(images: &[PathBuf], keys: &[PathBuf]) -> Result<String, Failure> {
     let failed = |reason: String| Failure::new(codes::UPDATE_RELEASE_FILE_FAILED, reason);
-    let pem = if key == Path::new("-") {
-        let mut text = String::new();
-        std::io::stdin()
-            .read_to_string(&mut text)
-            .map_err(|e| failed(format!("the key could not be read: {e}")))?;
-        text
-    } else {
-        fs::read_to_string(key).map_err(|e| failed(format!("{}: {e}", key.display())))?
-    };
-    let pair = release::key_pair(&pem).map_err(failed)?;
-    if !release_keys().contains(&release::public(&pair)) {
-        return Err(failed(format!(
-            "the key's public half, {}, is not in release-keys.txt: copies of this build would not \
-             believe the file",
-            release::hex(&release::public(&pair))
-        )));
+    let trusted = release_keys();
+    let mut signers = Vec::new();
+    for key in keys {
+        let pem = if key == Path::new("-") {
+            let mut text = String::new();
+            std::io::stdin()
+                .read_to_string(&mut text)
+                .map_err(|e| failed(format!("the key could not be read: {e}")))?;
+            text
+        } else {
+            fs::read_to_string(key).map_err(|e| failed(format!("{}: {e}", key.display())))?
+        };
+        let signer =
+            release::signer(&pem).map_err(|e| failed(format!("{}: {e}", key.display())))?;
+        let public = signer.public();
+        if !trusted.contains(&public) {
+            return Err(failed(format!(
+                "{}: the key's public half, {}…, is not in release-keys.txt: copies of this build \
+                 would not believe the file",
+                key.display(),
+                &public.line()[..40]
+            )));
+        }
+        signers.push(signer);
+    }
+    for algorithm in Algorithm::REQUIRED {
+        if !signers.iter().any(|s| s.algorithm() == algorithm) {
+            return Err(failed(format!(
+                "no {} key was named: copies of this build believe a release file only with a \
+                 signature of each algorithm",
+                algorithm.name()
+            )));
+        }
     }
     let mut assets = Vec::new();
     for image in images {
@@ -678,37 +697,55 @@ pub fn write_release_file(images: &[PathBuf], key: &Path) -> Result<String, Fail
         assets.push(release::Asset { name, size, sha256 });
     }
     let body = release::body(&Version::this(), &assets);
-    let text = release::signed(&body, &[&pair]);
+    let text = release::signed(&body, &signers.iter().collect::<Vec<_>>());
     // What was written must read as every copy will read it.
-    release::read(text.as_bytes(), &release_keys()).map_err(failed)?;
+    release::read(text.as_bytes(), &trusted).map_err(failed)?;
     Ok(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use release::Signer;
+    use sha2::Digest;
 
-    /// The seed of the test key: the SHA-256 of a sentence that says what it is for.
-    fn test_pair() -> Ed25519KeyPair {
-        use sha2::Digest;
-        let seed = sha2::Sha256::digest(
-            "ya-line test release key: trusted only through a mirror on this machine",
-        );
-        Ed25519KeyPair::from_seed_unchecked(&seed).unwrap()
+    /// The test signers, as the tests make them: each from the SHA-256 of a sentence that says what
+    /// it is for.
+    fn test_signers() -> [Signer; 2] {
+        let seed = |sentence: &str| -> [u8; 32] { sha2::Sha256::digest(sentence).into() };
+        [
+            Signer::ed25519_from_seed(&seed(
+                "ya-line test release key: trusted only through a mirror on this machine",
+            )),
+            Signer::ml_dsa_65_from_seed(&seed(
+                "ya-line test release key, ML-DSA-65: trusted only through a mirror on this machine",
+            )),
+        ]
     }
 
     #[test]
-    fn the_test_key_is_the_public_half_of_the_tests_seed() {
-        assert_eq!(test_pair().public_key().as_ref(), TEST_KEY);
+    fn the_test_keys_are_the_public_halves_of_the_tests_seeds() {
+        // test-keys.txt was written by OpenSSL from the same seeds: the ML-DSA-65 key made here
+        // from its seed is the one OpenSSL made.
+        let made: Vec<Key> = test_signers().iter().map(Signer::public).collect();
+        assert_eq!(test_keys(), made);
     }
 
     #[test]
-    fn the_release_keys_read_and_never_include_the_test_key() {
+    fn the_release_keys_read_name_each_algorithm_and_never_include_a_test_key() {
         let keys = release_keys();
-        assert!(!keys.contains(&TEST_KEY));
-        assert!(trusted(false).iter().all(|k| *k != TEST_KEY));
-        assert!(trusted(true).contains(&TEST_KEY));
+        for algorithm in Algorithm::REQUIRED {
+            assert!(
+                keys.iter().any(|k| k.algorithm == algorithm),
+                "release-keys.txt names no {} key",
+                algorithm.name()
+            );
+        }
+        for test in test_keys() {
+            assert!(!keys.contains(&test));
+            assert!(!trusted(false).contains(&test));
+            assert!(trusted(true).contains(&test));
+        }
     }
 
     #[test]

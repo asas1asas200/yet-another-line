@@ -383,7 +383,7 @@
       },
       "update/release-file-failed": {
         "message": "The release file could not be written.",
-        "remedy": "Name a private release key this build trusts and AppImages that can be read, as the details say."
+        "remedy": "Name private release keys this build trusts, one of each algorithm, and AppImages that can be read, as the details say."
       },
       "handoff/refused": {
         "message": "The link was not opened: only web links (http and https) are handed to your browser.",

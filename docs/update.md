@@ -34,7 +34,8 @@ ya-line release 1
 version 1.0.1
 asset ya-line-x86_64.AppImage 83278328 9f2c…
 asset ya-line-full-x86_64.AppImage 312345678 ab12…
-signature 3f9a…
+signature ed25519 3f9a…
+signature ml-dsa-65 c0de…
 ```
 
 The first line names the format. Each line after it is a key, one space and its value. `version` is
@@ -43,19 +44,35 @@ SHA-256 in lowercase hexadecimal. A key ya-line does not know is passed over, so
 release can say more and still be read by every copy in use; a change that copies in use could not
 read takes a new format, in a file of its own name.
 
-The `signature` lines come last, each an Ed25519 signature, in hexadecimal, of every byte before the
-first of them. ya-line believes nothing in the file until one of them is the signature of a key it
-trusts: the project's release keys, `crates/ya-line/src/update/release-keys.txt`, which every build
-carries. More than one signature lets a release be signed with a key and its successor while copies
-that trust either are in use. A key whose private half is lost signs nothing more: copies that trust
-only that key can no longer be updated by themselves, and their users download the next release by
-hand. The private key is kept off the repository, with a copy kept offline.
+The `signature` lines come last, each the name of an algorithm and a signature, in hexadecimal, of
+every byte before the first of them. ya-line believes nothing in the file until it carries, for each
+of the two algorithms it requires, the signature of a key it trusts: Ed25519, and ML-DSA-65 (FIPS
+204, with an empty context, as OpenSSL signs). The keys are the project's release keys,
+`crates/ya-line/src/update/release-keys.txt`, which every build carries, each named with its
+algorithm. One forging a release must break both: Ed25519 holds against every computer known, and
+ML-DSA-65 against a quantum computer that could one day break Ed25519 (NIST IR 8547 deprecates
+Ed25519 after 2030), and either holds if the other's implementation fails. A signature of an
+algorithm a copy does not know is passed over, so that a later release can add one. More than one
+signature of an algorithm lets a release be signed with a key and its successor while copies that
+trust either are in use. A key whose private half is lost signs nothing more: copies that trust only
+that key can no longer be updated by themselves, and their users download the next release by hand.
+The private keys are kept off the repository, with a copy kept offline.
 
-For its tests, every build, a release's too, also trusts the test key, whose private half the tests
-hold (`crates/ya-line/tests/common/update.rs`), and only for a release file that a mirror on this
-machine serves (`YA_LINE_DOWNLOAD_MIRROR`), as the Bench's local server and
-`scripts/check-appimage-update` do: one who can name such a mirror to ya-line runs programs as the
-user already.
+ring verifies the Ed25519 signatures, as it does for TLS. RustCrypto's `ml-dsa` crate verifies the
+ML-DSA-65 ones: written in Rust alone, as the static build needs, widely used, and with one advisory
+(RUSTSEC-2025-0144, a timing difference in signing, fixed before 0.1.0), none in verifying. It has
+not been audited on its own. Its tests check it against OpenSSL's ML-DSA: from a seed it makes the
+key OpenSSL makes from that seed, and it believes a signature OpenSSL made; OpenSSL believed the
+signatures it made with the release keys (2026-12-20). The Ed25519 signature it is required beside
+stands should it fail. `fips204`, the other crate in Rust alone, had a verification advisory days
+before it was chosen (RUSTSEC-2026-0682), and AWS-LC's, which is validated, would bring a C library
+built with CMake into the static build beside ring.
+
+For its tests, every build, a release's too, also trusts the test keys, one of each algorithm, whose
+private halves the tests hold (`crates/ya-line/src/update/test-keys.txt`,
+`crates/ya-line/tests/common/update.rs`), and only for a release file that a mirror on this machine
+serves (`YA_LINE_DOWNLOAD_MIRROR`), as the Bench's local server and `scripts/check-appimage-update`
+do: one who can name such a mirror to ya-line runs programs as the user already.
 
 ## Looking for a newer release
 

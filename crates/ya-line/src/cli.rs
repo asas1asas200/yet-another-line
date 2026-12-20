@@ -119,14 +119,15 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<UpdateCommand>,
     },
-    /// Write the release file of this version and the AppImages named, signed with a release key
-    /// this build trusts, to standard output. For the tools that publish a release.
+    /// Write the release file of this version and the AppImages named, signed with release keys
+    /// this build trusts, one of each algorithm, to standard output. For the tools that publish a
+    /// release.
     #[command(hide = true)]
     ReleaseFile {
-        /// The private key, PKCS#8 in PEM as `openssl genpkey -algorithm ed25519` writes it; `-`
-        /// reads it from standard input.
-        #[arg(long)]
-        key: std::path::PathBuf,
+        /// A private key, PKCS#8 in PEM as `openssl genpkey -algorithm ed25519` or `-algorithm
+        /// ML-DSA-65` writes it, once for each key; `-` reads one from standard input.
+        #[arg(long = "key", required = true)]
+        keys: Vec<std::path::PathBuf>,
         /// The AppImages the release holds.
         #[arg(required = true)]
         images: Vec<std::path::PathBuf>,
@@ -428,8 +429,8 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
                 Some(UpdateCommand::Relaunch) => update::relaunch(&paths, out),
             }
         }
-        Command::ReleaseFile { key, images } => {
-            let text = update::write_release_file(&images, &key)?;
+        Command::ReleaseFile { keys, images } => {
+            let text = update::write_release_file(&images, &keys)?;
             out.text(&text);
             Ok(())
         }

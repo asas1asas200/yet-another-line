@@ -31,8 +31,9 @@ The first version, v1.
 - Updates of ya-line itself: it looks on the project's release page for a newer release once a day
   and when the window opens while LINE does not run, with a request that identifies nobody, and
   never offers a release candidate. Update, when the user chooses it, downloads the new release's
-  AppImage of the same kind (or the kind the settings name), checks its signature, checksum and
-  that it starts, and puts it in place of the AppImage ya-line runs from; what runs keeps running.
+  AppImage of the same kind (or the kind the settings name), checks its two signatures (Ed25519 and
+  ML-DSA-65, both required), its checksum and that it starts, and puts it in place of the AppImage
+  ya-line runs from; what runs keeps running.
 - LINE's tray icon in the desktop's tray, or, through the Tray bridge, in a panel that shows only
   StatusNotifierItems.
 - Desktop notifications, in place of LINE's own popups or beside them, which say only that

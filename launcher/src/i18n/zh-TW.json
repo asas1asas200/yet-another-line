@@ -383,7 +383,7 @@
       },
       "update/release-file-failed": {
         "message": "無法寫出發佈說明檔。",
-        "remedy": "請依詳細資訊，指定這個版本信任的發佈私鑰，以及可以讀取的 AppImage。"
+        "remedy": "請依詳細資訊，指定這個版本信任的發佈私鑰（每種演算法各一把），以及可以讀取的 AppImage。"
       },
       "handoff/refused": {
         "message": "沒有開啟這個連結：只有網頁連結（http 和 https）會交給瀏覽器。",

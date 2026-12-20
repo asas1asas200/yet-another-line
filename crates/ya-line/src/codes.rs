@@ -256,7 +256,7 @@ registry! {
         "Close ya-line and start it again from the application menu; the new version starts then.";
     UPDATE_RELEASE_FILE_FAILED: "update/release-file-failed" =>
         "The release file could not be written.",
-        "Name a private release key this build trusts and AppImages that can be read, as the reason says.";
+        "Name private release keys this build trusts, one of each algorithm, and AppImages that can be read, as the reason says.";
     HANDOFF_REFUSED: "handoff/refused" =>
         "The link was not opened: only web links (http and https) are handed to your browser.",
         "Open it yourself if you trust it; ya-line hands nothing else to the Host.";
