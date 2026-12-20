@@ -5523,7 +5523,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "ya-line"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "authenticode",
  "clap",
@@ -5556,7 +5556,7 @@ dependencies = [
 
 [[package]]
 name = "ya-line-bench"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "rustix",
@@ -5571,7 +5571,7 @@ dependencies = [
 
 [[package]]
 name = "ya-line-fresh-install"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rustix",
  "signal-hook",
@@ -5580,7 +5580,7 @@ dependencies = [
 
 [[package]]
 name = "ya-line-launcher"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
  "cc",
