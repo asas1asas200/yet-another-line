@@ -183,8 +183,9 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
-its record names them. `ya-line4` was amended in place twice on 2026-12-20, before it was
-published, for the seventh patch, then for the eighth to the tenth: its `winex11.so` pin changed each time.
+its record names them. `ya-line4` was amended in place three times on 2026-12-20, before it was
+published: for the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed;
+for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -287,6 +288,22 @@ top-level window, named as the seventh patch names dropped files, and goes no fu
 copied files only as pictures or as their names, given what Windows' Explorer copies too, and sends
 the files a drop gives it (ticket 74). With no file on the clipboard, with what a Windows program
 copied, or onto a window that takes no drop there, the key goes on as a paste.
+
+The eleventh patch (`0011`), in Wine's common dialogs, shows the desktop's own file chooser in place
+of Wine's dialog when the application opens the Common Item Dialog (`IFileOpenDialog`,
+`IFileSaveDialog`), as Qt opens LINE's: the dialog asks the desktop's file chooser portal
+(`org.freedesktop.portal.FileChooser`) from comdlg32's new Unix library, which loads D-Bus at run
+time, with what the application asked for (several files, a folder, the file types, the folder to
+start in, the name to save as) and the owner's X window as its parent, over which the desktop's
+dialog then shows. While it shows, the owner takes no input and its messages go on, as under a
+modal dialog, and once it closed the owner is the active window again. The files chosen are named
+as the application takes them: by a drive, else through the profile's link to the shared folder
+that holds them, else through a link to their folder from `C:\windows\temp\dropped`, as dropped
+files are; a folder's link there lasts. Wine's own dialog opens as before when the desktop offers
+no file chooser, for a dialog with controls of the application's own, for a 32-bit application,
+and when `folders.dialogs` is `wine`, which ya-line passes to Wine as `WINE_FILE_DIALOG=builtin`
+(`docs/folders.md`, ticket 72). The overlay is built with D-Bus's headers for it (`--with-dbus`);
+the other files it builds are the same bytes with them.
 
 The `ntdll.so` patch:
 Wine 11.21 does

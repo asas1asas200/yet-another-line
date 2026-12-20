@@ -132,3 +132,10 @@ manager left it waiting for after a restore of its own (ticket 73), and drops th
 manager copied where Ctrl+V would paste them, as LINE pastes copied files only as pictures or
 names and sends the files a drop gives it (ticket 74). Upstream Wine had none of them in 11.23 nor
 in 12.0-rc3.
+
+Amended in place a third time the same day, still unpublished, with an eleventh patch, in Wine's
+common dialogs, whose 64-bit library and new Unix library the overlay now carries: LINE's file
+dialogs are the desktop's own file chooser, through its portal, where the desktop has one, and
+Wine's own elsewhere and when the user says so (`folders.dialogs`, ticket 72). Upstream Wine has no
+such dialog in 12.0-rc3. The overlay's build takes D-Bus's headers for it; the files it built
+before are the same bytes.

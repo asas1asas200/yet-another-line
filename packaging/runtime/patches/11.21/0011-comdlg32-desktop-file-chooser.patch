@@ -1,0 +1,1440 @@
+Show the desktop's own file chooser, through the file chooser portal
+(org.freedesktop.portal.FileChooser), in place of Wine's item dialog, when the desktop offers one.
+
+LINE, a Qt 6 application, opens its file dialogs through the Common Item Dialog (IFileOpenDialog,
+IFileSaveDialog): attaching a file in a chat showed Wine's own dialog, where the desktop has a
+dialog of its own, with its places, its recent files and its look (ya-line's ticket 72).
+
+IFileDialog::Show now asks the portal first, from comdlg32's new Unix library, which loads D-Bus
+(libdbus) at run time: OpenFile, for files or a folder, or SaveFile, with the dialog's title, its
+button's label when the application set one, several files (FOS_ALLOWMULTISELECT), a folder
+(FOS_PICKFOLDERS), the file types and the one shown first, as globs that match whatever the case
+as Windows' patterns do, the folder to start in, the name to save as, and the owner's X window as
+the parent. While the portal's dialog shows, the owner is disabled and the thread's messages are
+dispatched, as a modal dialog's are, and a thread of the dialog's own waits for the answer. The
+files chosen are named as an application takes them: by a drive when one reaches them, else
+through the user's profile's link to the shared folder that holds them, else through a link to
+their folder from C:\windows\temp\dropped, as the seventh patch names dropped files; a folder's link
+lasts, as an application keeps a folder it was given. GetResult and GetResults give them, the file
+type chosen is the dialog's, and the application hears of the choice through OnFileOk while it can
+still refuse it, as Qt keeps the files then; refused, the portal is asked again.
+
+Wine's own dialog opens, as before, when WINE_FILE_DIALOG is builtin, for a dialog with controls of
+the application's own (IFileDialogCustomize), for a 32-bit application, and when the desktop has no
+session bus, no portal or no file chooser behind it, or one too old to pick a folder.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/comdlg32). ya-line builds the 64-bit comdlg32.dll and comdlg32.so from this
+patch, with D-Bus's headers.
+
+--- a/dlls/comdlg32/Makefile.in
++++ b/dlls/comdlg32/Makefile.in
+@@ -1,8 +1,10 @@
+ EXTRADEFS = -D_COMDLG32_
+ MODULE    = comdlg32.dll
++UNIXLIB   = comdlg32.so
+ IMPORTLIB = comdlg32
+ IMPORTS   = uuid shell32 shlwapi comctl32 user32 gdi32 advapi32
+ DELAYIMPORTS = ole32 winspool
++UNIX_CFLAGS  = $(DBUS_CFLAGS)
+ 
+ VER_FILEDESCRIPTION_STR = "Common Dialog Boxes"
+ VER_PRODUCTVERSION      = 6,0,2900,5512
+@@ -22,4 +24,5 @@
+ 	pd32_landscape.svg \
+ 	pd32_nocollate.svg \
+ 	pd32_portrait.svg \
++	portal.c \
+ 	printdlg.c
+--- a/dlls/comdlg32/itemdlg.c
++++ b/dlls/comdlg32/itemdlg.c
+@@ -31,6 +31,8 @@
+ #include "commdlg.h"
+ #include "cdlg.h"
+ #include "filedlgbrowser.h"
++#include "shlobj.h"
++#include "unixlib.h"
+ 
+ #include "wine/debug.h"
+ #include "wine/list.h"
+@@ -147,6 +149,8 @@
+     GUID client_guid;
+ 
+     HANDLE user_actctx;
++
++    BOOL portal_showing;
+ } FileDialogImpl;
+ 
+ /**************************************************************************
+@@ -2524,13 +2528,311 @@
+     return ref;
+ }
+ 
++/**************************************************************************
++ * The desktop's file chooser, through the file chooser portal.
++ *
++ * The dialog is the desktop's own, through org.freedesktop.portal.FileChooser, when the desktop
++ * offers it, and Wine's otherwise. The portal's dialog is another program's: while it shows, the
++ * owner window is disabled and the thread's messages are dispatched, as a modal dialog's are, and
++ * a thread of the dialog's own waits for the portal's answer in the Unix library.
++ */
++
++static INIT_ONCE portal_once = INIT_ONCE_STATIC_INIT;
++static BOOL portal_unix;
++
++static BOOL WINAPI portal_init(INIT_ONCE *once, void *param, void **context)
++{
++    portal_unix = !__wine_init_unix_call();
++    return TRUE;
++}
++
++/* Whether the desktop's file chooser may show this dialog: not when WINE_FILE_DIALOG says
++ * builtin, nor for a dialog with controls of the application's own, which the portal cannot
++ * show. */
++static BOOL portal_allowed(FileDialogImpl *This)
++{
++    WCHAR value[16];
++    DWORD len = GetEnvironmentVariableW(L"WINE_FILE_DIALOG", value, ARRAY_SIZE(value));
++
++    if (len && len < ARRAY_SIZE(value) && !wcsicmp(value, L"builtin"))
++        return FALSE;
++    if (!list_empty(&This->cctrls) || This->hmenu_opendropdown)
++    {
++        TRACE("controls of the application's own: Wine's dialog\n");
++        return FALSE;
++    }
++    InitOnceExecuteOnce(&portal_once, portal_init, NULL, NULL);
++    return portal_unix;
++}
++
++struct portal_call
++{
++    struct portal_choose_params params;
++    NTSTATUS status;
++};
++
++static DWORD CALLBACK portal_thread(void *arg)
++{
++    struct portal_call *call = arg;
++    call->status = UNIX_CALL(portal_choose, &call->params);
++    return 0;
++}
++
++/* Asks the portal and waits for its answer, the owner disabled and the messages dispatched
++ * meanwhile; FALSE when no portal took the request. */
++static BOOL portal_wait(struct portal_call *call, HWND top)
++{
++    BOOL disabled = FALSE, quit = FALSE;
++    WPARAM quit_code = 0;
++    HANDLE thread;
++    MSG msg;
++
++    if (!(thread = CreateThread(NULL, 0, portal_thread, call, 0, NULL)))
++        return FALSE;
++    if (top && IsWindowEnabled(top))
++    {
++        EnableWindow(top, FALSE);
++        disabled = TRUE;
++    }
++    while (MsgWaitForMultipleObjectsEx(1, &thread, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1)
++    {
++        while (PeekMessageW(&msg, 0, 0, 0, PM_REMOVE))
++        {
++            if (msg.message == WM_QUIT)
++            {
++                /* as a modal loop does, the quit goes on once the dialog has ended */
++                quit = TRUE;
++                quit_code = msg.wParam;
++                continue;
++            }
++            TranslateMessage(&msg);
++            DispatchMessageW(&msg);
++        }
++    }
++    CloseHandle(thread);
++    if (disabled)
++    {
++        EnableWindow(top, TRUE);
++        /* As a modal dialog that ends gives the activation back to its owner. The window manager
++         * offered it as the portal's dialog closed, while the owner was still disabled and so
++         * could not take it. */
++        if (!call->status)
++            SetForegroundWindow(top);
++    }
++    if (quit)
++        PostQuitMessage(quit_code);
++    return !call->status;
++}
++
++/* The results of the dialog, from the portal's names: what GetResult and GetResults give. */
++static HRESULT portal_results(FileDialogImpl *This, const WCHAR *names)
++{
++    IShellFolder *desktop;
++    LPITEMIDLIST *pidls;
++    const WCHAR *name;
++    UINT count = 0, i = 0;
++    HRESULT hr = S_OK;
++
++    for (name = names; *name; name += lstrlenW(name) + 1)
++        count++;
++    if (!count)
++        return E_FAIL;
++    if (!(pidls = calloc(count, sizeof(*pidls))))
++        return E_OUTOFMEMORY;
++    for (name = names; *name; name += lstrlenW(name) + 1, i++)
++    {
++        if (!(pidls[i] = SHSimpleIDListFromPath(name)))
++        {
++            hr = E_FAIL;
++            break;
++        }
++    }
++    if (SUCCEEDED(hr) && SUCCEEDED(hr = SHGetDesktopFolder(&desktop)))
++    {
++        if (This->psia_results)
++        {
++            IShellItemArray_Release(This->psia_results);
++            This->psia_results = NULL;
++        }
++        hr = SHCreateShellItemArray(NULL, desktop, count, (PCUITEMID_CHILD_ARRAY)pidls, &This->psia_results);
++        IShellFolder_Release(desktop);
++    }
++    for (i = 0; i < count; i++)
++        ILFree(pidls[i]);
++    free(pidls);
++
++    /* GetFolder gives the folder of what was chosen */
++    if (SUCCEEDED(hr))
++    {
++        WCHAR *folder = StrDupW(names);
++        IShellItem *psi;
++
++        if (folder && PathRemoveFileSpecW(folder) &&
++            SUCCEEDED(SHCreateItemFromParsingName(folder, NULL, &IID_IShellItem, (void **)&psi)))
++        {
++            if (This->psi_folder)
++                IShellItem_Release(This->psi_folder);
++            This->psi_folder = psi;
++        }
++        LocalFree(folder);
++    }
++    return hr;
++}
++
++/* The DOS name of the folder the dialog starts in: the one the application set, else its default
++ * folder unless that is the desktop's namespace root, which names no folder; NULL for none. */
++static WCHAR *portal_start_folder(FileDialogImpl *This)
++{
++    IShellItem *psi = This->psi_setfolder ? This->psi_setfolder : This->psi_defaultfolder;
++    LPITEMIDLIST pidl;
++    WCHAR *path = NULL;
++    BOOL root;
++
++    if (!psi || FAILED(SHGetIDListFromObject((IUnknown *)psi, &pidl)))
++        return NULL;
++    root = ILIsEmpty(pidl);
++    ILFree(pidl);
++    if (root || FAILED(IShellItem_GetDisplayName(psi, SIGDN_FILESYSPATH, &path)))
++        return NULL;
++    return path;
++}
++
++/* Shows the desktop's file chooser in place of Wine's dialog; E_NOTIMPL when the desktop offers
++ * none or this dialog cannot be its, for Wine's to show instead. */
++static HRESULT portal_show(FileDialogImpl *This, HWND owner)
++{
++    struct portal_call call;
++    struct portal_answer_params answer;
++    const WCHAR **filter_names = NULL, **filter_specs = NULL;
++    WCHAR title[64], save[16], profile[MAX_PATH], *folder, *names;
++    HWND top = owner ? GetAncestor(owner, GA_ROOT) : NULL;
++    BOOL first = TRUE;
++    HRESULT hr;
++    UINT i;
++
++    if (!portal_allowed(This))
++        return E_NOTIMPL;
++    if (This->portal_showing)
++        return E_UNEXPECTED;
++
++    memset(&call, 0, sizeof(call));
++    if (This->dlg_type == ITEMDLG_TYPE_SAVE)
++        call.params.flags |= PORTAL_SAVE;
++    else if (This->options & FOS_PICKFOLDERS)
++        call.params.flags |= PORTAL_FOLDER;
++    else if (This->options & FOS_ALLOWMULTISELECT)
++        call.params.flags |= PORTAL_MULTIPLE;
++    if (top)
++        call.params.parent = (UINT_PTR)GetPropW(top, L"__wine_x11_whole_window");
++
++    if (This->custom_title)
++        call.params.title = This->custom_title;
++    else
++    {
++        LoadStringW(COMDLG32_hInstance, IDS_OPEN_FILE, title, ARRAY_SIZE(title));
++        call.params.title = title;
++    }
++    /* a save dialog's label is Wine's own unless the application set another: the portal's own
++     * then, in the desktop's language */
++    LoadStringW(COMDLG32_hInstance, IDS_SAVE, save, ARRAY_SIZE(save));
++    if (This->custom_okbutton && (This->dlg_type != ITEMDLG_TYPE_SAVE || lstrcmpW(This->custom_okbutton, save)))
++        call.params.accept = This->custom_okbutton;
++
++    if (This->filterspec_count)
++    {
++        filter_names = calloc(This->filterspec_count, sizeof(*filter_names));
++        filter_specs = calloc(This->filterspec_count, sizeof(*filter_specs));
++        if (filter_names && filter_specs)
++        {
++            for (i = 0; i < This->filterspec_count; i++)
++            {
++                filter_names[i] = This->filterspecs[i].pszName ? This->filterspecs[i].pszName : L"";
++                filter_specs[i] = This->filterspecs[i].pszSpec ? This->filterspecs[i].pszSpec : L"";
++            }
++            call.params.filter_count = This->filterspec_count;
++            call.params.filter_names = filter_names;
++            call.params.filter_specs = filter_specs;
++            call.params.filter_index = This->filetypeindex;
++        }
++    }
++    folder = portal_start_folder(This);
++    call.params.folder = folder;
++    if (This->dlg_type == ITEMDLG_TYPE_SAVE)
++        call.params.name = This->set_filename;
++    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROFILE, NULL, SHGFP_TYPE_CURRENT, profile)))
++        call.params.profile = profile;
++
++    if (!GetCurrentActCtx(&This->user_actctx))
++        This->user_actctx = INVALID_HANDLE_VALUE;
++    This->portal_showing = TRUE;
++    for (;;)
++    {
++        call.params.result = 0;
++        call.params.answer = 0;
++        if (!portal_wait(&call, top))
++        {
++            /* no portal: Wine's dialog; a portal gone after it showed: no choice */
++            hr = first ? E_NOTIMPL : HRESULT_FROM_WIN32(ERROR_CANCELLED);
++            break;
++        }
++        first = FALSE;
++        if (call.params.result != PORTAL_CHOSEN || !call.params.answer)
++        {
++            TRACE("the portal's dialog was cancelled\n");
++            hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
++            break;
++        }
++        names = malloc(call.params.answer_len * sizeof(WCHAR));
++        answer.answer = call.params.answer;
++        answer.buffer = names;
++        UNIX_CALL(portal_answer, &answer);
++        if (!names)
++        {
++            hr = E_OUTOFMEMORY;
++            break;
++        }
++        hr = portal_results(This, names);
++        TRACE("the portal's dialog chose %s and more: %#lx\n", debugstr_w(names), hr);
++        free(names);
++        if (FAILED(hr))
++            break;
++        if (call.params.filter_index < This->filterspec_count)
++        {
++            This->filetypeindex = call.params.filter_index;
++            set_current_filter(This, This->filterspecs[This->filetypeindex].pszSpec);
++        }
++        /* as Windows' dialog does, the application hears of the choice while it can still refuse
++         * it; Qt keeps what GetResults gives then */
++        if (events_OnFileOk(This) == S_OK)
++        {
++            hr = S_OK;
++            break;
++        }
++        TRACE("the application refused the choice: asking again\n");
++    }
++    This->portal_showing = FALSE;
++    if (This->user_actctx != INVALID_HANDLE_VALUE)
++    {
++        ReleaseActCtx(This->user_actctx);
++        This->user_actctx = INVALID_HANDLE_VALUE;
++    }
++    CoTaskMemFree(folder);
++    free(filter_names);
++    free(filter_specs);
++    return hr;
++}
++
+ static HRESULT WINAPI IFileDialog2_fnShow(IFileDialog2 *iface, HWND hwndOwner)
+ {
+     FileDialogImpl *This = impl_from_IFileDialog2(iface);
++    HRESULT hr;
+     TRACE("%p (%p)\n", iface, hwndOwner);
+ 
+     This->opendropdown_has_selection = FALSE;
+ 
++    if ((hr = portal_show(This, hwndOwner)) != E_NOTIMPL)
++        return hr;
++
+     return create_dialog(This, hwndOwner);
+ }
+ 
+--- /dev/null
++++ b/dlls/comdlg32/portal.c
+@@ -0,0 +1,988 @@
++/*
++ * The desktop's file chooser, through the file chooser portal
++ * (org.freedesktop.portal.FileChooser)
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <ctype.h>
++#include <dirent.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <stddef.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#ifdef SONAME_LIBDBUS_1
++# include <dbus/dbus.h>
++#endif
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "unixlib.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(commdlg);
++
++#ifdef SONAME_LIBDBUS_1
++
++#define DBUS_FUNCS \
++    DO_FUNC(dbus_bus_add_match); \
++    DO_FUNC(dbus_bus_get_private); \
++    DO_FUNC(dbus_bus_get_unique_name); \
++    DO_FUNC(dbus_connection_close); \
++    DO_FUNC(dbus_connection_pop_message); \
++    DO_FUNC(dbus_connection_read_write); \
++    DO_FUNC(dbus_connection_send_with_reply_and_block); \
++    DO_FUNC(dbus_connection_set_exit_on_disconnect); \
++    DO_FUNC(dbus_connection_unref); \
++    DO_FUNC(dbus_error_free); \
++    DO_FUNC(dbus_error_init); \
++    DO_FUNC(dbus_error_is_set); \
++    DO_FUNC(dbus_message_get_path); \
++    DO_FUNC(dbus_message_is_signal); \
++    DO_FUNC(dbus_message_iter_append_basic); \
++    DO_FUNC(dbus_message_iter_append_fixed_array); \
++    DO_FUNC(dbus_message_iter_close_container); \
++    DO_FUNC(dbus_message_iter_get_arg_type); \
++    DO_FUNC(dbus_message_iter_get_basic); \
++    DO_FUNC(dbus_message_iter_init); \
++    DO_FUNC(dbus_message_iter_init_append); \
++    DO_FUNC(dbus_message_iter_next); \
++    DO_FUNC(dbus_message_iter_open_container); \
++    DO_FUNC(dbus_message_iter_recurse); \
++    DO_FUNC(dbus_message_new_method_call); \
++    DO_FUNC(dbus_message_unref); \
++    DO_FUNC(dbus_threads_init_default)
++
++#define DO_FUNC(f) static typeof(f) * p_##f
++DBUS_FUNCS;
++#undef DO_FUNC
++
++static const char portal_name[] = "org.freedesktop.portal.Desktop";
++static const char portal_path[] = "/org/freedesktop/portal/desktop";
++static const char chooser_interface[] = "org.freedesktop.portal.FileChooser";
++static const char request_interface[] = "org.freedesktop.portal.Request";
++
++/* how long the portal may take to answer a call, its start included: past that, Wine's own
++ * dialog opens */
++#define CALL_TIMEOUT 10000
++
++static pthread_once_t dbus_once = PTHREAD_ONCE_INIT;
++static BOOL dbus_loaded;
++
++static void load_dbus(void)
++{
++    void *handle;
++
++    if (!(handle = dlopen( SONAME_LIBDBUS_1, RTLD_NOW )))
++    {
++        WARN( "cannot load %s: %s\n", SONAME_LIBDBUS_1, dlerror() );
++        return;
++    }
++#define DO_FUNC(f) if (!(p_##f = dlsym( handle, #f ))) { WARN( "no %s in %s\n", #f, SONAME_LIBDBUS_1 ); return; }
++    DBUS_FUNCS;
++#undef DO_FUNC
++    p_dbus_threads_init_default();
++    dbus_loaded = TRUE;
++}
++
++/* UTF-8, as D-Bus takes strings, of a string of WCHARs; a lone surrogate becomes U+FFFD */
++static char *utf8( const WCHAR *str )
++{
++    size_t len = str ? wcslen( str ) : 0, i;
++    char *ret, *p;
++
++    if (!str || !(ret = p = malloc( len * 3 + 1 ))) return NULL;
++    for (i = 0; i < len; i++)
++    {
++        unsigned int ch = str[i];
++
++        if (ch >= 0xd800 && ch <= 0xdbff && i + 1 < len && str[i + 1] >= 0xdc00 && str[i + 1] <= 0xdfff)
++        {
++            ch = 0x10000 + ((ch - 0xd800) << 10) + (str[i + 1] - 0xdc00);
++            i++;
++        }
++        else if (ch >= 0xd800 && ch <= 0xdfff) ch = 0xfffd;
++
++        if (ch < 0x80) *p++ = ch;
++        else if (ch < 0x800)
++        {
++            *p++ = 0xc0 | (ch >> 6);
++            *p++ = 0x80 | (ch & 0x3f);
++        }
++        else if (ch < 0x10000)
++        {
++            *p++ = 0xe0 | (ch >> 12);
++            *p++ = 0x80 | ((ch >> 6) & 0x3f);
++            *p++ = 0x80 | (ch & 0x3f);
++        }
++        else
++        {
++            *p++ = 0xf0 | (ch >> 18);
++            *p++ = 0x80 | ((ch >> 12) & 0x3f);
++            *p++ = 0x80 | ((ch >> 6) & 0x3f);
++            *p++ = 0x80 | (ch & 0x3f);
++        }
++    }
++    *p = 0;
++    return ret;
++}
++
++/* A button's label as GTK and Qt mark its access key, with an underscore, from Windows' mark, an
++ * ampersand. */
++static char *access_key_label( const WCHAR *label )
++{
++    size_t len = wcslen( label ), i, j = 0;
++    WCHAR *marked;
++    char *ret;
++
++    if (!(marked = malloc( (2 * len + 1) * sizeof(WCHAR) ))) return NULL;
++    for (i = 0; i < len; i++)
++    {
++        if (label[i] == '&' && label[i + 1] == '&') marked[j++] = label[++i];
++        else if (label[i] == '&') marked[j++] = '_';
++        else if (label[i] == '_')
++        {
++            marked[j++] = '_';
++            marked[j++] = '_';
++        }
++        else marked[j++] = label[i];
++    }
++    marked[j] = 0;
++    ret = utf8( marked );
++    free( marked );
++    return ret;
++}
++
++/* A Windows pattern, which matches names whatever their case, as a glob, which matches them as
++ * they are written: every letter becomes a bracket of both its cases. */
++static char *glob_of( const char *pattern )
++{
++    char *ret, *p;
++
++    if (!strcmp( pattern, "*.*" )) return strdup( "*" );
++    if (!(ret = p = malloc( strlen( pattern ) * 4 + 1 ))) return NULL;
++    for (; *pattern; pattern++)
++    {
++        unsigned char c = *pattern;
++
++        if (c < 0x80 && isalpha( c ))
++        {
++            *p++ = '[';
++            *p++ = tolower( c );
++            *p++ = toupper( c );
++            *p++ = ']';
++        }
++        else if (c == '[')
++        {
++            memcpy( p, "[[]", 3 );
++            p += 3;
++        }
++        else *p++ = c;
++    }
++    *p = 0;
++    return ret;
++}
++
++/* Appends a file type, (sa(us)): its name and its patterns, as globs; FALSE when it has none. */
++static BOOL append_filter( DBusMessageIter *iter, const char *name, const char *spec )
++{
++    DBusMessageIter filter, patterns, pattern;
++    char *specs, *token, *end, *saveptr = NULL;
++    dbus_uint32_t kind = 0;
++    BOOL any = FALSE;
++
++    if (!(specs = strdup( spec ))) return FALSE;
++    for (token = strtok_r( specs, ";", &saveptr ); token; token = strtok_r( NULL, ";", &saveptr ))
++    {
++        while (*token == ' ') token++;
++        if (*token) any = TRUE;
++    }
++    free( specs );
++    if (!any) return FALSE;
++
++    if (!(specs = strdup( spec ))) return FALSE;
++    p_dbus_message_iter_open_container( iter, DBUS_TYPE_STRUCT, NULL, &filter );
++    p_dbus_message_iter_append_basic( &filter, DBUS_TYPE_STRING, &name );
++    p_dbus_message_iter_open_container( &filter, DBUS_TYPE_ARRAY, "(us)", &patterns );
++    for (token = strtok_r( specs, ";", &saveptr ); token; token = strtok_r( NULL, ";", &saveptr ))
++    {
++        char *glob;
++
++        while (*token == ' ') token++;
++        end = token + strlen( token );
++        while (end > token && end[-1] == ' ') *--end = 0;
++        if (!*token || !(glob = glob_of( token ))) continue;
++        p_dbus_message_iter_open_container( &patterns, DBUS_TYPE_STRUCT, NULL, &pattern );
++        p_dbus_message_iter_append_basic( &pattern, DBUS_TYPE_UINT32, &kind );
++        p_dbus_message_iter_append_basic( &pattern, DBUS_TYPE_STRING, &glob );
++        p_dbus_message_iter_close_container( &patterns, &pattern );
++        free( glob );
++    }
++    p_dbus_message_iter_close_container( &filter, &patterns );
++    p_dbus_message_iter_close_container( iter, &filter );
++    free( specs );
++    return TRUE;
++}
++
++/* The start of an option of the portal's request, a{sv}: its key, and its value's variant of
++ * type sig, for the caller to fill and to end with end_option. */
++static void begin_option( DBusMessageIter *options, DBusMessageIter *entry, DBusMessageIter *value,
++                          const char *key, const char *sig )
++{
++    p_dbus_message_iter_open_container( options, DBUS_TYPE_DICT_ENTRY, NULL, entry );
++    p_dbus_message_iter_append_basic( entry, DBUS_TYPE_STRING, &key );
++    p_dbus_message_iter_open_container( entry, DBUS_TYPE_VARIANT, sig, value );
++}
++
++static void end_option( DBusMessageIter *options, DBusMessageIter *entry, DBusMessageIter *value )
++{
++    p_dbus_message_iter_close_container( entry, value );
++    p_dbus_message_iter_close_container( options, entry );
++}
++
++static void string_option( DBusMessageIter *options, const char *key, const char *str )
++{
++    DBusMessageIter entry, value;
++
++    begin_option( options, &entry, &value, key, "s" );
++    p_dbus_message_iter_append_basic( &value, DBUS_TYPE_STRING, &str );
++    end_option( options, &entry, &value );
++}
++
++static void bool_option( DBusMessageIter *options, const char *key, dbus_bool_t flag )
++{
++    DBusMessageIter entry, value;
++
++    begin_option( options, &entry, &value, key, "b" );
++    p_dbus_message_iter_append_basic( &value, DBUS_TYPE_BOOLEAN, &flag );
++    end_option( options, &entry, &value );
++}
++
++/* a byte string ended by a null, ay, as the portal takes a Unix path */
++static void path_option( DBusMessageIter *options, const char *key, const char *path )
++{
++    DBusMessageIter entry, value, bytes;
++    const char *data = path;
++
++    begin_option( options, &entry, &value, key, "ay" );
++    p_dbus_message_iter_open_container( &value, DBUS_TYPE_ARRAY, "y", &bytes );
++    p_dbus_message_iter_append_fixed_array( &bytes, DBUS_TYPE_BYTE, &data, strlen( path ) + 1 );
++    p_dbus_message_iter_close_container( &value, &bytes );
++    end_option( options, &entry, &value );
++}
++
++/* The version of the portal's file chooser, 0 when the desktop has none or the call fails. */
++static dbus_uint32_t chooser_version( DBusConnection *connection )
++{
++    static const char property[] = "version";
++    const char *interface = chooser_interface, *name = property;
++    DBusMessage *call, *reply;
++    DBusMessageIter iter, value;
++    dbus_uint32_t version = 0;
++    DBusError error;
++
++    if (!(call = p_dbus_message_new_method_call( portal_name, portal_path,
++                                                 "org.freedesktop.DBus.Properties", "Get" )))
++        return 0;
++    p_dbus_message_iter_init_append( call, &iter );
++    p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &interface );
++    p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &name );
++    p_dbus_error_init( &error );
++    reply = p_dbus_connection_send_with_reply_and_block( connection, call, CALL_TIMEOUT, &error );
++    p_dbus_message_unref( call );
++    if (!reply)
++    {
++        TRACE( "no file chooser portal: %s: %s\n", error.name, error.message );
++        p_dbus_error_free( &error );
++        return 0;
++    }
++    if (p_dbus_message_iter_init( reply, &iter ) && p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_VARIANT)
++    {
++        p_dbus_message_iter_recurse( &iter, &value );
++        if (p_dbus_message_iter_get_arg_type( &value ) == DBUS_TYPE_UINT32)
++            p_dbus_message_iter_get_basic( &value, &version );
++    }
++    p_dbus_message_unref( reply );
++    return version;
++}
++
++/* the portal's answer */
++struct response
++{
++    dbus_uint32_t code;      /* 0 chosen, 1 cancelled, 2 ended another way */
++    char        **uris;
++    unsigned int  count;
++    char         *filter;    /* the name of the file type chosen */
++};
++
++static void free_response( struct response *response )
++{
++    unsigned int i;
++
++    for (i = 0; i < response->count; i++) free( response->uris[i] );
++    free( response->uris );
++    free( response->filter );
++}
++
++static void read_response( DBusMessage *message, struct response *response )
++{
++    DBusMessageIter iter, results, entry, value, item;
++    const char *key, *str;
++
++    response->code = 2;
++    if (!p_dbus_message_iter_init( message, &iter ) || p_dbus_message_iter_get_arg_type( &iter ) != DBUS_TYPE_UINT32)
++        return;
++    p_dbus_message_iter_get_basic( &iter, &response->code );
++    if (!p_dbus_message_iter_next( &iter ) || p_dbus_message_iter_get_arg_type( &iter ) != DBUS_TYPE_ARRAY)
++        return;
++    for (p_dbus_message_iter_recurse( &iter, &results );
++         p_dbus_message_iter_get_arg_type( &results ) == DBUS_TYPE_DICT_ENTRY;
++         p_dbus_message_iter_next( &results ))
++    {
++        p_dbus_message_iter_recurse( &results, &entry );
++        if (p_dbus_message_iter_get_arg_type( &entry ) != DBUS_TYPE_STRING) continue;
++        p_dbus_message_iter_get_basic( &entry, &key );
++        if (!p_dbus_message_iter_next( &entry ) || p_dbus_message_iter_get_arg_type( &entry ) != DBUS_TYPE_VARIANT)
++            continue;
++        p_dbus_message_iter_recurse( &entry, &value );
++        if (!strcmp( key, "uris" ) && p_dbus_message_iter_get_arg_type( &value ) == DBUS_TYPE_ARRAY)
++        {
++            for (p_dbus_message_iter_recurse( &value, &item );
++                 p_dbus_message_iter_get_arg_type( &item ) == DBUS_TYPE_STRING;
++                 p_dbus_message_iter_next( &item ))
++            {
++                char **uris = realloc( response->uris, (response->count + 1) * sizeof(*uris) );
++
++                if (!uris) break;
++                response->uris = uris;
++                p_dbus_message_iter_get_basic( &item, &str );
++                if ((uris[response->count] = strdup( str ))) response->count++;
++            }
++        }
++        else if (!strcmp( key, "current_filter" ) && p_dbus_message_iter_get_arg_type( &value ) == DBUS_TYPE_STRUCT)
++        {
++            p_dbus_message_iter_recurse( &value, &item );
++            if (p_dbus_message_iter_get_arg_type( &item ) != DBUS_TYPE_STRING) continue;
++            p_dbus_message_iter_get_basic( &item, &str );
++            free( response->filter );
++            response->filter = strdup( str );
++        }
++    }
++}
++
++/* Waits for the portal's answer to the request at path; FALSE when the portal went away first. */
++static BOOL wait_response( DBusConnection *connection, const char *path, struct response *response )
++{
++    DBusMessage *message;
++    DBusMessageIter iter;
++    const char *name, *old_owner, *new_owner;
++
++    for (;;)
++    {
++        if (!p_dbus_connection_read_write( connection, 1000 ))
++        {
++            WARN( "the session bus went away\n" );
++            return FALSE;
++        }
++        while ((message = p_dbus_connection_pop_message( connection )))
++        {
++            if (p_dbus_message_is_signal( message, request_interface, "Response" ) &&
++                p_dbus_message_get_path( message ) && !strcmp( p_dbus_message_get_path( message ), path ))
++            {
++                read_response( message, response );
++                p_dbus_message_unref( message );
++                return TRUE;
++            }
++            if (p_dbus_message_is_signal( message, "org.freedesktop.DBus", "NameOwnerChanged" ) &&
++                p_dbus_message_iter_init( message, &iter ))
++            {
++                name = old_owner = new_owner = NULL;
++                if (p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_STRING)
++                    p_dbus_message_iter_get_basic( &iter, &name );
++                if (p_dbus_message_iter_next( &iter ) && p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_STRING)
++                    p_dbus_message_iter_get_basic( &iter, &old_owner );
++                if (p_dbus_message_iter_next( &iter ) && p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_STRING)
++                    p_dbus_message_iter_get_basic( &iter, &new_owner );
++                if (name && !strcmp( name, portal_name ) && new_owner && !*new_owner)
++                {
++                    WARN( "the portal went away before it answered\n" );
++                    p_dbus_message_unref( message );
++                    return FALSE;
++                }
++            }
++            p_dbus_message_unref( message );
++        }
++    }
++}
++
++#endif /* SONAME_LIBDBUS_1 */
++
++/* The Unix path of a file:// address, NULL for another kind of address. */
++static char *path_of_uri( const char *uri )
++{
++    const char *p;
++    char *path, *q;
++
++    if (strncmp( uri, "file://", 7 )) return NULL;
++    p = uri + 7;
++    if (*p != '/')
++    {
++        if (strncmp( p, "localhost/", 10 )) return NULL;
++        p += 9;
++    }
++    if (!(path = q = malloc( strlen( p ) + 1 ))) return NULL;
++    while (*p)
++    {
++        if (p[0] == '%' && isxdigit( (unsigned char)p[1] ) && isxdigit( (unsigned char)p[2] ))
++        {
++            char hex[3] = { p[1], p[2], 0 };
++
++            *q = strtoul( hex, NULL, 16 );
++            if (!*q)
++            {
++                free( path );
++                return NULL;
++            }
++            q++;
++            p += 3;
++        }
++        else *q++ = *p++;
++    }
++    *q = 0;
++    return path;
++}
++
++/* The path with no link in it, as realpath gives it; for a file that does not exist yet, as a
++ * file to save, its folder's such path and its name. */
++static char *real_path( const char *path )
++{
++    const char *slash = strrchr( path, '/' );
++    char *ret, *parent, *dir;
++
++    if ((ret = realpath( path, NULL ))) return ret;
++    if (errno != ENOENT || !slash || !slash[1]) return NULL;
++    if (!(parent = malloc( slash - path + 2 ))) return NULL;
++    if (slash == path) strcpy( parent, "/" );
++    else
++    {
++        memcpy( parent, path, slash - path );
++        parent[slash - path] = 0;
++    }
++    dir = realpath( parent, NULL );
++    free( parent );
++    if (!dir) return NULL;
++    if ((ret = malloc( strlen( dir ) + strlen( slash ) + 1 )))
++    {
++        strcpy( ret, strcmp( dir, "/" ) ? dir : "" );
++        strcat( ret, slash );
++    }
++    free( dir );
++    return ret;
++}
++
++/* The path of real through one of the links in profile, the user's profile folder, whose links
++ * are the folders shared with the Host, as C:\users\NAME\Downloads is a link to the Host's
++ * Downloads: through the link whose target holds it nearest, NULL when none does. */
++static char *through_profile( const char *real, const char *profile )
++{
++    struct dirent *entry;
++    char *ret = NULL, *link, *target;
++    size_t best = 0, len;
++    struct stat st;
++    DIR *dir;
++
++    if (!(dir = opendir( profile ))) return NULL;
++    while ((entry = readdir( dir )))
++    {
++        if (entry->d_name[0] == '.') continue;
++        if (!(link = malloc( strlen( profile ) + strlen( entry->d_name ) + 2 ))) break;
++        sprintf( link, "%s/%s", profile, entry->d_name );
++        if (!lstat( link, &st ) && S_ISLNK( st.st_mode ) && (target = realpath( link, NULL )))
++        {
++            len = strlen( target );
++            if (len > best && !strncmp( real, target, len ) && (!real[len] || real[len] == '/'))
++            {
++                char *path = malloc( strlen( link ) + strlen( real + len ) + 1 );
++
++                if (path)
++                {
++                    sprintf( path, "%s%s", link, real + len );
++                    free( ret );
++                    ret = path;
++                    best = len;
++                }
++            }
++            free( target );
++        }
++        free( link );
++    }
++    closedir( dir );
++    return ret;
++}
++
++/* Where, inside the prefix, a file that no drive reaches is linked from: a folder of drive C:
++ * that no dialog lists, the one dropped files are linked from. */
++static const char dropped_folder[] = "/drive_c/windows/temp/dropped";
++
++/* the Unix path of the prefix's folder of links, made if missing; NULL when the prefix is not
++ * known */
++static char *dropped_dir(void)
++{
++    const char *prefix = getenv( "WINEPREFIX" ), *home = getenv( "HOME" );
++    char *dir, *p;
++
++    if (prefix && *prefix)
++    {
++        if (!(dir = malloc( strlen( prefix ) + sizeof(dropped_folder) ))) return NULL;
++        strcpy( dir, prefix );
++    }
++    else if (home && *home)
++    {
++        if (!(dir = malloc( strlen( home ) + sizeof("/.wine") + sizeof(dropped_folder) ))) return NULL;
++        strcpy( dir, home );
++        strcat( dir, "/.wine" );
++    }
++    else return NULL;
++    p = dir + strlen( dir );
++    strcat( dir, dropped_folder );
++    while ((p = strchr( p + 1, '/' )))
++    {
++        *p = 0;
++        mkdir( dir, 0777 );
++        *p = '/';
++    }
++    if (mkdir( dir, 0777 ) && errno != EEXIST)
++    {
++        free( dir );
++        return NULL;
++    }
++    return dir;
++}
++
++/* Removes the links that ended processes left in the folder of links, named PID-NUMBER in
++ * hexadecimal; a link named otherwise stays. */
++static void remove_ended_links( const char *dir )
++{
++    struct dirent *entry;
++    unsigned int pid, number;
++    char *path;
++    DIR *folder;
++
++    if (!(folder = opendir( dir ))) return;
++    while ((entry = readdir( folder )))
++    {
++        if (sscanf( entry->d_name, "%x-%x", &pid, &number ) != 2) continue;
++        if (pid == (unsigned int)getpid()) continue;
++        if (!kill( pid, 0 ) || errno != ESRCH) continue;
++        if (!(path = malloc( strlen( dir ) + strlen( entry->d_name ) + 2 ))) break;
++        sprintf( path, "%s/%s", dir, entry->d_name );
++        unlink( path );
++        free( path );
++    }
++    closedir( folder );
++}
++
++/* The path of real through a link to its folder from the folder of links. A file's link is the
++ * process's, named PID-NUMBER and removed once the process has ended, as a dropped file's; a
++ * folder's lasts, named kept-HASH by its folder's path, as an application keeps a folder it was
++ * given to save in. */
++static char *through_link( const char *real, BOOL lasting )
++{
++    static LONG count = 0x7fffffff;  /* above the X11 driver's numbers for dropped files */
++    static BOOL cleaned;
++    const char *slash = strrchr( real, '/' );
++    char *dir, *parent, *link = NULL, *ret = NULL, target[4096];
++    unsigned int hash = 2166136261u, i;
++    const char *c;
++    ssize_t len;
++
++    if (!slash || !slash[1] || !(dir = dropped_dir())) return NULL;
++    if (!cleaned)
++    {
++        remove_ended_links( dir );
++        cleaned = TRUE;
++    }
++    if (!(parent = malloc( slash - real + 2 ))) goto done;
++    if (slash == real) strcpy( parent, "/" );
++    else
++    {
++        memcpy( parent, real, slash - real );
++        parent[slash - real] = 0;
++    }
++    if (!(link = malloc( strlen( dir ) + 32 ))) goto done;
++    for (c = parent; *c; c++) hash = (hash ^ (unsigned char)*c) * 16777619u;
++    for (i = 0; i < 16; i++)
++    {
++        if (lasting) sprintf( link, "%s/kept-%08x", dir, hash + i );
++        else sprintf( link, "%s/%x-%x", dir, (unsigned int)getpid(), (unsigned int)InterlockedIncrement( &count ) );
++        if (!symlink( parent, link )) break;
++        if (errno != EEXIST)
++        {
++            WARN( "cannot link %s from %s: %s\n", debugstr_a(parent), debugstr_a(link), strerror(errno) );
++            goto done;
++        }
++        if (lasting && (len = readlink( link, target, sizeof(target) - 1 )) > 0)
++        {
++            target[len] = 0;
++            if (!strcmp( target, parent )) break;
++        }
++    }
++    if (i == 16) goto done;
++    if ((ret = malloc( strlen( link ) + strlen( slash ) + 1 )))
++    {
++        strcpy( ret, link );
++        strcat( ret, slash );
++    }
++done:
++    free( link );
++    free( parent );
++    free( dir );
++    return ret;
++}
++
++/* The DOS name an application takes for the Unix file at path: by a drive when one reaches it;
++ * else through the link of the user's profile to the shared folder that holds it; else through a
++ * link to its folder from C:\windows\temp\dropped. NULL when none of them names it. */
++static WCHAR *dos_name_of( const char *path, BOOL folder, const char *profile )
++{
++    static const WCHAR unix_prefix[] = {'\\','\\','?','\\','u','n','i','x','\\'};
++    char *real = NULL, *via = NULL;
++    WCHAR *ret = NULL;
++
++    ntdll_get_dos_file_name( path, &ret, FILE_OPEN_IF );
++    if (ret && wcsncmp( ret, unix_prefix, ARRAY_SIZE(unix_prefix) )) return ret;
++    free( ret );
++    ret = NULL;
++    if (!(real = real_path( path ))) return NULL;
++    if (profile && (via = through_profile( real, profile )))
++    {
++        ntdll_get_dos_file_name( via, &ret, FILE_OPEN_IF );
++        if (ret && wcsncmp( ret, unix_prefix, ARRAY_SIZE(unix_prefix) )) goto done;
++        free( ret );
++        ret = NULL;
++        free( via );
++    }
++    if ((via = through_link( real, folder )))
++    {
++        ntdll_get_dos_file_name( via, &ret, FILE_OPEN_IF );
++        if (ret && wcsncmp( ret, unix_prefix, ARRAY_SIZE(unix_prefix) )) goto done;
++        free( ret );
++        ret = NULL;
++    }
++done:
++    if (ret) TRACE( "%s is named %s\n", debugstr_a(path), debugstr_w(ret) );
++    else WARN( "no name for %s\n", debugstr_a(path) );
++    free( via );
++    free( real );
++    return ret;
++}
++
++/* The Unix path of a DOS name with no link in it, NULL when it has none. */
++static char *unix_path_of( const WCHAR *dos )
++{
++    char *unix_name = NULL, *ret;
++
++    if (!dos || ntdll_get_unix_file_name( dos, &unix_name, FILE_OPEN )) return NULL;
++    ret = realpath( unix_name, NULL );
++    free( unix_name );
++    return ret;
++}
++
++/* the answer kept for portal_answer: DOS names, each ended by a null, then a null */
++struct answer
++{
++    UINT  len;
++    WCHAR names[1];
++};
++
++static struct answer *make_answer( WCHAR **names, unsigned int count )
++{
++    struct answer *answer;
++    unsigned int i;
++    UINT len = 1;
++    WCHAR *p;
++
++    for (i = 0; i < count; i++) len += wcslen( names[i] ) + 1;
++    if (!(answer = malloc( offsetof( struct answer, names[len] ) ))) return NULL;
++    answer->len = len;
++    for (i = 0, p = answer->names; i < count; i++)
++    {
++        wcscpy( p, names[i] );
++        p += wcslen( p ) + 1;
++    }
++    *p = 0;
++    return answer;
++}
++
++static NTSTATUS portal_choose( void *args )
++{
++#ifdef SONAME_LIBDBUS_1
++    struct portal_choose_params *params = args;
++    static LONG request_count;
++    DBusConnection *connection;
++    DBusMessage *call = NULL, *reply = NULL;
++    DBusMessageIter iter, options, entry, value, list;
++    struct response response = { 0 };
++    char token[64], *path = NULL, *rule = NULL, *str, *p, parent[32];
++    char *title = NULL, *accept = NULL, *name = NULL, *folder = NULL, *profile = NULL;
++    char **filter_names = NULL;
++    const char *sender, *handle, *arg;
++    dbus_uint32_t version;
++    NTSTATUS status = STATUS_NOT_SUPPORTED;
++    WCHAR **names = NULL;
++    unsigned int i, count = 0;
++    BOOL save = params->flags & PORTAL_SAVE, pick_folder = params->flags & PORTAL_FOLDER;
++    DBusError error;
++
++    pthread_once( &dbus_once, load_dbus );
++    if (!dbus_loaded) return STATUS_NOT_SUPPORTED;
++
++    p_dbus_error_init( &error );
++    if (!(connection = p_dbus_bus_get_private( DBUS_BUS_SESSION, &error )))
++    {
++        TRACE( "no session bus: %s\n", error.message );
++        p_dbus_error_free( &error );
++        return STATUS_NOT_SUPPORTED;
++    }
++    p_dbus_connection_set_exit_on_disconnect( connection, FALSE );
++
++    if (!(version = chooser_version( connection ))) goto done;
++    if (pick_folder && version < 3)
++    {
++        TRACE( "the file chooser portal, version %u, picks no folder\n", version );
++        goto done;
++    }
++
++    /* the request's object is named by the caller's bus name and a token of its own, so that its
++     * answer is listened for before the request is sent */
++    sender = p_dbus_bus_get_unique_name( connection );
++    snprintf( token, sizeof(token), "wine_comdlg32_%x_%x", (unsigned int)getpid(),
++              (unsigned int)InterlockedIncrement( &request_count ) );
++    if (!sender || !(path = malloc( sizeof("/org/freedesktop/portal/desktop/request//") + strlen( sender ) + strlen( token ) )))
++        goto done;
++    sprintf( path, "/org/freedesktop/portal/desktop/request/%s/%s", sender[0] == ':' ? sender + 1 : sender, token );
++    for (p = path + sizeof("/org/freedesktop/portal/desktop/request/") - 1; *p != '/'; p++)
++        if (*p == '.') *p = '_';
++    if (!(rule = malloc( strlen( path ) + 256 ))) goto done;
++    sprintf( rule, "type='signal',interface='%s',member='Response',path='%s'", request_interface, path );
++    p_dbus_bus_add_match( connection, rule, &error );
++    if (p_dbus_error_is_set( &error )) goto done;
++    sprintf( rule, "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',"
++             "member='NameOwnerChanged',arg0='%s'", portal_name );
++    p_dbus_bus_add_match( connection, rule, &error );
++    if (p_dbus_error_is_set( &error )) goto done;
++
++    if (!(call = p_dbus_message_new_method_call( portal_name, portal_path, chooser_interface,
++                                                 save ? "SaveFile" : "OpenFile" )))
++        goto done;
++    if (params->parent) snprintf( parent, sizeof(parent), "x11:%llx", (unsigned long long)params->parent );
++    else parent[0] = 0;
++    title = utf8( params->title );
++    p_dbus_message_iter_init_append( call, &iter );
++    arg = parent;
++    p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &arg );
++    arg = title ? title : "";
++    p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &arg );
++    p_dbus_message_iter_open_container( &iter, DBUS_TYPE_ARRAY, "{sv}", &options );
++    string_option( &options, "handle_token", token );
++    bool_option( &options, "modal", TRUE );
++    if (params->accept && (accept = access_key_label( params->accept )))
++        string_option( &options, "accept_label", accept );
++    if (!save && (params->flags & PORTAL_MULTIPLE)) bool_option( &options, "multiple", TRUE );
++    if (pick_folder) bool_option( &options, "directory", TRUE );
++    if (!pick_folder && params->filter_count &&
++        (filter_names = calloc( params->filter_count, sizeof(*filter_names) )))
++    {
++        char **specs = calloc( params->filter_count, sizeof(*specs) );
++        BOOL any = FALSE;
++
++        for (i = 0; specs && i < params->filter_count; i++)
++        {
++            filter_names[i] = utf8( params->filter_names[i] );
++            specs[i] = utf8( params->filter_specs[i] );
++            if (filter_names[i] && specs[i] && specs[i][0]) any = TRUE;
++        }
++        if (any)
++        {
++            begin_option( &options, &entry, &value, "filters", "a(sa(us))" );
++            p_dbus_message_iter_open_container( &value, DBUS_TYPE_ARRAY, "(sa(us))", &list );
++            for (i = 0; i < params->filter_count; i++)
++                if (filter_names[i] && specs[i]) append_filter( &list, filter_names[i], specs[i] );
++            p_dbus_message_iter_close_container( &value, &list );
++            end_option( &options, &entry, &value );
++            i = params->filter_index;
++            if (i < params->filter_count && filter_names[i] && specs[i] && specs[i][0])
++            {
++                begin_option( &options, &entry, &value, "current_filter", "(sa(us))" );
++                append_filter( &value, filter_names[i], specs[i] );
++                end_option( &options, &entry, &value );
++            }
++        }
++        for (i = 0; specs && i < params->filter_count; i++) free( specs[i] );
++        free( specs );
++    }
++    if (save && params->name && (name = utf8( params->name ))) string_option( &options, "current_name", name );
++    /* OpenFile takes a folder to start in since the portal's third version */
++    if ((save || version >= 3) && (folder = unix_path_of( params->folder )))
++        path_option( &options, "current_folder", folder );
++    p_dbus_message_iter_close_container( &iter, &options );
++
++    TRACE( "asking the portal, version %u, to %s, parent %s, title %s, request %s\n", version,
++           save ? "save" : pick_folder ? "pick a folder" : (params->flags & PORTAL_MULTIPLE) ? "open files" : "open a file",
++           debugstr_a(parent), debugstr_a(title), debugstr_a(path) );
++    if (!(reply = p_dbus_connection_send_with_reply_and_block( connection, call, CALL_TIMEOUT, &error )))
++    {
++        WARN( "the file chooser portal did not take the request: %s: %s\n", error.name, error.message );
++        goto done;
++    }
++    if (p_dbus_message_iter_init( reply, &iter ) && p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_OBJECT_PATH)
++    {
++        p_dbus_message_iter_get_basic( &iter, &handle );
++        if (strcmp( handle, path ))
++        {
++            /* a portal older than handle_token names the request itself */
++            if ((str = strdup( handle )))
++            {
++                free( path );
++                path = str;
++                sprintf( rule, "type='signal',interface='%s',member='Response',path='%s'",
++                         request_interface, path );
++                p_dbus_bus_add_match( connection, rule, &error );
++                if (p_dbus_error_is_set( &error )) goto done;
++            }
++        }
++    }
++
++    /* from here on the portal shows its dialog: whatever happens is an answer, never Wine's
++     * dialog besides it */
++    status = STATUS_SUCCESS;
++    params->result = PORTAL_CANCELLED;
++    params->filter_index = ~0u;
++    if (!wait_response( connection, path, &response )) goto done;
++    TRACE( "the portal answered %u with %u address(es)\n", response.code, response.count );
++    if (response.code) goto done;
++
++    if (params->profile) profile = unix_path_of( params->profile );
++    if (!(names = calloc( response.count + 1, sizeof(*names) ))) goto done;
++    for (i = 0; i < response.count; i++)
++    {
++        char *file = path_of_uri( response.uris[i] );
++
++        if (!file)
++        {
++            WARN( "not a file: %s\n", debugstr_a(response.uris[i]) );
++            continue;
++        }
++        if ((names[count] = dos_name_of( file, pick_folder, profile ))) count++;
++        free( file );
++    }
++    if (count)
++    {
++        struct answer *answer = make_answer( names, count );
++
++        if (answer)
++        {
++            params->answer = (UINT_PTR)answer;
++            params->answer_len = answer->len;
++            params->result = PORTAL_CHOSEN;
++        }
++    }
++    if (response.filter && filter_names)
++    {
++        for (i = 0; i < params->filter_count; i++)
++            if (filter_names[i] && !strcmp( filter_names[i], response.filter ))
++            {
++                params->filter_index = i;
++                break;
++            }
++    }
++
++done:
++    if (p_dbus_error_is_set( &error )) p_dbus_error_free( &error );
++    for (i = 0; names && i < count; i++) free( names[i] );
++    free( names );
++    for (i = 0; filter_names && i < params->filter_count; i++) free( filter_names[i] );
++    free( filter_names );
++    free_response( &response );
++    if (reply) p_dbus_message_unref( reply );
++    if (call) p_dbus_message_unref( call );
++    p_dbus_connection_close( connection );
++    p_dbus_connection_unref( connection );
++    free( profile );
++    free( folder );
++    free( name );
++    free( accept );
++    free( title );
++    free( rule );
++    free( path );
++    return status;
++#else
++    TRACE( "built without D-Bus\n" );
++    return STATUS_NOT_SUPPORTED;
++#endif
++}
++
++static NTSTATUS portal_answer( void *args )
++{
++    struct portal_answer_params *params = args;
++    struct answer *answer = (struct answer *)(UINT_PTR)params->answer;
++
++    if (!answer) return STATUS_INVALID_PARAMETER;
++    if (params->buffer) memcpy( params->buffer, answer->names, answer->len * sizeof(WCHAR) );
++    free( answer );
++    return STATUS_SUCCESS;
++}
++
++const unixlib_entry_t __wine_unix_call_funcs[] =
++{
++    portal_choose,
++    portal_answer,
++};
++
++C_ASSERT( ARRAYSIZE(__wine_unix_call_funcs) == unix_funcs_count );
++
++#ifdef _WIN64
++
++/* a 32-bit application's dialogs are Wine's own */
++static NTSTATUS wow64_portal_not_supported( void *args )
++{
++    return STATUS_NOT_SUPPORTED;
++}
++
++const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
++{
++    wow64_portal_not_supported,
++    wow64_portal_not_supported,
++};
++
++C_ASSERT( ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_funcs_count );
++
++#endif /* _WIN64 */
+--- /dev/null
++++ b/dlls/comdlg32/unixlib.h
+@@ -0,0 +1,66 @@
++/*
++ * Unix library interface of the common dialogs: the desktop's file chooser
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifndef __WINE_COMDLG32_UNIXLIB_H
++#define __WINE_COMDLG32_UNIXLIB_H
++
++#include "wine/unixlib.h"
++
++/* what the dialog asks for */
++#define PORTAL_SAVE      0x01  /* a file to save, else files to open */
++#define PORTAL_MULTIPLE  0x02  /* several files */
++#define PORTAL_FOLDER    0x04  /* a folder */
++
++/* how it ended */
++#define PORTAL_CHOSEN    1
++#define PORTAL_CANCELLED 2
++
++struct portal_choose_params
++{
++    UINT                 flags;
++    UINT                 filter_count;
++    UINT                 filter_index;   /* in: the type shown first; out: the type chosen, or ~0u */
++    UINT                 result;         /* out: PORTAL_CHOSEN or PORTAL_CANCELLED */
++    UINT64               parent;         /* X window of the owner, 0 for none */
++    const WCHAR         *title;
++    const WCHAR         *accept;         /* label of the button that chooses, NULL for the portal's */
++    const WCHAR *const  *filter_names;
++    const WCHAR *const  *filter_specs;   /* Windows patterns, separated by semicolons */
++    const WCHAR         *folder;         /* DOS name of the folder to start in, NULL for none */
++    const WCHAR         *name;           /* name to save as, NULL for none */
++    const WCHAR         *profile;        /* DOS name of the user's profile folder */
++    UINT64               answer;         /* out: the Unix side's answer, for portal_answer */
++    UINT                 answer_len;     /* out: WCHARs of the answer, its nulls included */
++};
++
++struct portal_answer_params
++{
++    UINT64               answer;
++    WCHAR               *buffer;         /* answer_len WCHARs: DOS names, each ended by a null */
++};
++
++enum comdlg32_funcs
++{
++    unix_portal_choose,
++    unix_portal_answer,
++    unix_funcs_count,
++};
++
++#define UNIX_CALL( func, params ) WINE_UNIX_CALL( unix_ ## func, params )
++
++#endif /* __WINE_COMDLG32_UNIXLIB_H */

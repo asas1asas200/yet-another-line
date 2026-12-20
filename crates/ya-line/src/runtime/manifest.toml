@@ -22,7 +22,9 @@
 # window that draws its own frame because a tiling window manager tiled it (ticket 69), names a
 # dropped or pasted file that no drive reaches through a link on drive C: (ticket 70), follows the
 # desktop's work area as a panel or a dock changes it (ticket 73), and drops the files a file
-# manager copied where Ctrl+V would paste them (ticket 74).
+# manager copied where Ctrl+V would paste them (ticket 74); and Wine's common dialogs, comdlg32.dll
+# and its Unix library, which show the desktop's own file chooser, through its portal, in place of
+# Wine's dialog (ticket 72).
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.
@@ -230,3 +232,13 @@ size = 155840
 path = "lib/wine/x86_64-unix/winex11.so"
 sha256 = "d49c579db20779b51b169120fc12bfaa7559982941db79ff7d0039f0157c2b3e"
 size = 483248
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-windows/comdlg32.dll"
+sha256 = "520442998dace861a978c9de39107509ef4b81b9cd21d66831b251082dad54c3"
+size = 430383
+
+[[runtime.overlay]]
+path = "lib/wine/x86_64-unix/comdlg32.so"
+sha256 = "9e90e3c8f3bf073ab8d94140903e89caca3802625a4e0dc3e605b9e3f12c93da"
+size = 35216

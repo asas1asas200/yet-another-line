@@ -488,7 +488,9 @@ root = "a"
                 "lib/wine/x86_64-windows/winegstreamer.dll",
                 "lib/wine/i386-windows/winegstreamer.dll",
                 "lib/wine/x86_64-unix/winegstreamer.so",
-                "lib/wine/x86_64-unix/winex11.so"
+                "lib/wine/x86_64-unix/winex11.so",
+                "lib/wine/x86_64-windows/comdlg32.dll",
+                "lib/wine/x86_64-unix/comdlg32.so"
             ]
         );
         // What each of ya-line's Runtimes does that the plain build does not (`docs/runtime.md`).

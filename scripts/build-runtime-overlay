@@ -71,7 +71,7 @@ if [ "${1:-}" = --here ]; then
         --with-xinput2 --with-xrandr --with-xrender --with-xshape --with-xshm --with-xxf86vm \
         --with-opengl --with-vulkan \
         --without-freetype --without-wayland --without-alsa --without-pulse \
-        --with-gstreamer --without-cups --without-dbus \
+        --with-gstreamer --without-cups --with-dbus \
         --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
         --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
         --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1; then
