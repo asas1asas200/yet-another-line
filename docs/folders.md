@@ -66,15 +66,31 @@ be of no use to anyone. What the application itself writes while it runs goes wh
 | `folders.open_with` | how a folder the application opens shows: `native`, in the Host's file manager when it is a shared folder; `wine`, in Wine's own file browser; `command`, by `folders.open_command` when it is a shared folder (`docs/handoff.md`) | `native` |
 | `folders.open_command` | the command for `command`: a program and its arguments, split as a shell splits them and run without one, `%f` the item to select (the folder when there is none), `%d` the folder, `%%` a percent sign; with neither `%f` nor `%d` the folder comes last | none |
 | `files.open_with` | how a file the application opens opens: `native`, with the Host's application for its type when it is in the Prefix or a shared folder and no program; `wine`, as Wine opens it (`docs/handoff.md`) | `native` |
+| `folders.dialogs` | whose file dialogs the application shows: `native`, the desktop's own file chooser, through its portal, on a Runtime that has it, and Wine's own where the desktop has none; `wine`, Wine's own | `native` |
 
 `ya-line folders share /home/me/Projects` shares a folder as a drive, under the first letter from D
 to Y that no setting and no drive of the default Environment's Prefix takes; a folder shared already
 keeps its letter, and `folders/no-free-letter` says when every letter is taken. `ya-line config set
 folders.drive.e /home/me/Projects` names the letter itself, and `ya-line config unset
 folders.drive.e` stops sharing it. Other names than one letter from d to y are no setting
-(`config/unknown-key`). A change of what is shared reaches a running application when it restarts;
-`folders.open_with` and `folders.open_command` reach it at the next folder it opens. The Launcher
-window's Files tab holds the same (`docs/launcher.md`).
+(`config/unknown-key`). A change of what is shared reaches a running application when it restarts,
+and so does `folders.dialogs`; `folders.open_with` and `folders.open_command` reach it at the next
+folder it opens. The Launcher window's Files tab holds the same (`docs/launcher.md`).
+
+## The application's file dialogs
+
+On the recommended Runtime, the dialogs LINE opens to choose files to send, a place to save one or a
+folder are the desktop's own file chooser, through the desktop's file chooser portal
+(`org.freedesktop.portal.FileChooser`): GNOME's, KDE Plasma's, GTK's on Xfce and on sway, each where
+the desktop installs it. It shows over LINE's window, in the desktop's language, with its places and
+its recent files, and starts in the folder LINE asks for, as the Host names it. LINE's window takes
+no input while it shows, as under Windows' own dialog, and is the active window again once it closed.
+A file chosen in a shared folder reaches LINE through the profile's link, as
+`C:\users\user\Downloads\...`; one elsewhere through a link to its folder from
+`C:\windows\temp\dropped`, as dropped files are; a folder chosen elsewhere through a link there that
+lasts, as LINE keeps a folder it was given to save in. Where the desktop offers no portal or no file
+chooser behind it, as a bare i3 or sway may not, the dialog is Wine's own, as on any other Runtime,
+and `folders.dialogs` at `wine` keeps it Wine's own everywhere (`docs/runtime.md`, ticket 72).
 
 ## Looking at it
 

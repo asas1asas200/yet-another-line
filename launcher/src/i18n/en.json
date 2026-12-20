@@ -758,6 +758,16 @@
       "fileHints": {
         "native": "A file opens in the application your desktop uses for its type, when it is in the application's files or a shared folder. Programs and scripts are never opened.",
         "wine": "A file opens as Wine opens it: with a Windows program registered for its type, if there is one."
+      },
+      "dialogs": "File dialogs",
+      "dialogsLabel": "Dialogs to choose and save files",
+      "dialogModes": {
+        "native": "Your desktop's own",
+        "wine": "Wine's own"
+      },
+      "dialogHints": {
+        "native": "Choosing a file to send, or where to save one, opens your desktop's file chooser when your desktop has one; otherwise Wine's own dialog.",
+        "wine": "Choosing a file to send, or where to save one, opens Wine's own dialog, which lists the application's files and the shared folders."
       }
     },
     "runtime": {

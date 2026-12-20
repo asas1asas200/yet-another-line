@@ -15,7 +15,9 @@ import { createSetting } from '../../composables/setting'
  * application when it restarts. The guide's Shared folders page shows the same personal folders.
  * Then how a folder the application opens is shown (`folders.open_with`): in the desktop's file
  * manager, in Wine's own file browser, or by a command (`folders.open_command`), which a running
- * application uses from its next folder on.
+ * application uses from its next folder on. Then how a file the application opens is opened
+ * (`files.open_with`), and whose file dialogs it shows (`folders.dialogs`): the desktop's own file
+ * chooser or Wine's own dialog, from its next start on.
  */
 // `status` is the settings' for every tab; Files does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -87,6 +89,30 @@ const filesMessages = computed(() => {
 const filesErrors = computed(() =>
   filesOpenWith.state.failure ? [failureText(filesOpenWith.state.failure, t, te)] : [],
 )
+const dialogs = createSetting(props.adapter, 'folders.dialogs')
+
+const DIALOG_MODES = ['native', 'wine'] as const
+const dialogModes = computed(() =>
+  DIALOG_MODES.map((value) => ({ value, title: t(`settings.files.dialogModes.${value}`) })),
+)
+/** Why the choice of dialogs cannot be changed now, or '' when it can. */
+const dialogsBusy = computed(() => {
+  if (dialogs.state.loading) return t('settings.loading')
+  return dialogs.state.saving ? t('settings.saving') : ''
+})
+const dialogsMessages = computed(() => {
+  const mode = dialogs.state.value
+  if (dialogs.state.loading || mode === undefined) return [t('settings.loading')]
+  return [
+    ...((DIALOG_MODES as readonly string[]).includes(mode)
+      ? [t(`settings.files.dialogHints.${mode}`)]
+      : []),
+    ...(dialogs.state.restart ? [t('settings.restart')] : []),
+  ]
+})
+const dialogsErrors = computed(() =>
+  dialogs.state.failure ? [failureText(dialogs.state.failure, t, te)] : [],
+)
 const openCommand = createSetting(props.adapter, 'folders.open_command')
 
 const OPEN_MODES = ['native', 'wine', 'command'] as const
@@ -146,6 +172,7 @@ onMounted(() => {
   void folders.load()
   void openWith.load()
   void filesOpenWith.load()
+  void dialogs.load()
   void openCommand.load()
 })
 </script>
@@ -312,6 +339,30 @@ onMounted(() => {
             variant="outlined"
             data-testid="setting-files-open-with"
             @update:model-value="(value) => filesOpenWith.change(value)"
+          >
+            <template #message="{ message }">
+              <span class="text-body-small">{{ message }}</span>
+            </template>
+          </v-select>
+        </div>
+      </template>
+    </v-tooltip>
+
+    <h3 class="text-title-small mt-6 mb-4">{{ t('settings.files.dialogs') }}</h3>
+    <v-tooltip :text="dialogsBusy" :disabled="!dialogsBusy" location="bottom">
+      <template #activator="{ props: activator }">
+        <div v-bind="activator" data-testid="setting-dialogs-area">
+          <v-select
+            :label="t('settings.files.dialogsLabel')"
+            :items="dialogModes"
+            :model-value="dialogs.state.value"
+            :loading="!!dialogsBusy"
+            :disabled="!!dialogsBusy"
+            :messages="dialogsMessages"
+            :error-messages="dialogsErrors"
+            variant="outlined"
+            data-testid="setting-dialogs"
+            @update:model-value="(value) => dialogs.change(value)"
           >
             <template #message="{ message }">
               <span class="text-body-small">{{ message }}</span>

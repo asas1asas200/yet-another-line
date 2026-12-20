@@ -1621,6 +1621,19 @@ impl Supervisor {
         }
     }
 
+    /// What the application's Wine processes get besides the Prefix's variables: the input
+    /// method's (ticket 22), and what `folders.dialogs` says (ticket 72), read at each start, so
+    /// that a change reaches the application when it starts again.
+    fn wine_extra(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+        use crate::handoff::{DIALOGS_SETTING, DialogMode};
+        let mode = Config::load(&self.paths).map_or(DialogMode::Native, |c| {
+            DialogMode::from_setting(&c.value(DIALOGS_SETTING))
+        });
+        let mut extra = self.wine_input.clone();
+        extra.extend(mode.wine_variables());
+        extra
+    }
+
     /// Opens a file the application opened, which Wine's browser helper hands on as a `file:` link,
     /// with the Host's opener, as `files.open_with` says (ticket 60): only a file in the Prefix or in a
     /// shared folder, and never a program. The session log notes the mode and what came of it,
@@ -2105,7 +2118,7 @@ impl Supervisor {
             self.display.as_ref(),
             &members,
             &self.locale,
-            &self.wine_input,
+            &self.wine_extra(),
         );
         match asked {
             Ok(session::Asked::Program(child)) => {
@@ -2171,7 +2184,7 @@ impl Supervisor {
                     self.display.as_ref(),
                     &members,
                     &self.locale,
-                    &self.wine_input,
+                    &self.wine_extra(),
                 ),
                 Ok(session::Asked::Clicked)
             );
@@ -2228,7 +2241,7 @@ impl Supervisor {
                 &self.environment,
                 &self.profile,
                 &self.locale,
-                &self.wine_input,
+                &self.wine_extra(),
             )
         } else {
             Err(Failure::new(

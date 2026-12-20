@@ -131,6 +131,9 @@ const openWithLine = (value: string): string =>
 const filesOpenWithLine = (value: string, restart = 'no'): string =>
   `@@config key=files.open_with value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=${restart}`
 
+const dialogsLine = (value: string, restart = 'no'): string =>
+  `@@config key=folders.dialogs value=${value} default=native set=${value === 'native' ? 'no' : 'yes'} restart=${restart}`
+
 const openCommandLine = (value: string): string =>
   `@@config key=folders.open_command value="${value}" default="" set=${value === '' ? 'no' : 'yes'} restart=no`
 
@@ -196,6 +199,7 @@ function scenario(responses: FakeScenario['responses'] = {}): FakeScenario {
       'config get runtime.selected': { lines: [runtimeSelected('recommended')] },
       'config get folders.open_with': { lines: [openWithLine('native')] },
       'config get files.open_with': { lines: [filesOpenWithLine('native')] },
+      'config get folders.dialogs': { lines: [dialogsLine('native')] },
       'config get folders.open_command': { lines: [openCommandLine('')] },
       scale: { lines: [scaleLine(150, 'xft-dpi')] },
       paths: PATHS,
@@ -1903,6 +1907,30 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'config set files.open_with wine')).toBe(1)
       // The Prefix's file types change at the next start: the choice says so.
       await expect(select.locator('.v-messages')).toContainText(t('settings.files.fileHints.wine'))
+      await expect(select.locator('.v-messages')).toContainText(t('settings.restart'))
+    })
+
+    test("Files says whose file dialogs the application shows, the desktop's own by default, and changes it through ya-line config set", async ({
+      page,
+    }) => {
+      // While the application runs.
+      await open(page, {
+        ...scenario({
+          folders: { lines: folderLines() },
+          'config set folders.dialogs wine': { lines: [dialogsLine('wine', 'yes')] },
+        }),
+        status: [STATUS.running],
+      })
+      await openFiles(page)
+      const select = page.getByTestId('setting-dialogs')
+      await expect(select).toContainText(t('settings.files.dialogModes.native'))
+      await expect(select.locator('.v-messages')).toHaveText(t('settings.files.dialogHints.native'))
+      await chooseIn(page, 'setting-dialogs', t('settings.files.dialogModes.wine'))
+      expect(await count(page, 'config set folders.dialogs wine')).toBe(1)
+      // The application's dialogs change at its next start: the choice says so.
+      await expect(select.locator('.v-messages')).toContainText(
+        t('settings.files.dialogHints.wine'),
+      )
       await expect(select.locator('.v-messages')).toContainText(t('settings.restart'))
     })
 

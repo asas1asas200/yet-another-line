@@ -271,6 +271,15 @@ pub const SETTINGS: &[Setting] = &[
                   for a percent sign; with neither %d nor %f the folder comes last.",
     },
     Setting {
+        key: crate::handoff::DIALOGS_SETTING,
+        kind: Kind::Choice(crate::handoff::DialogMode::NAMES),
+        default: "native",
+        restart: true,
+        summary: "Whose file dialogs the application shows: native (the desktop's own file \
+                  chooser, through its portal, on a Runtime that has it, and Wine's own where the \
+                  desktop has none) or wine (Wine's own; docs/folders.md).",
+    },
+    Setting {
         key: crate::handoff::FILES_SETTING,
         kind: Kind::Choice(crate::handoff::FileMode::NAMES),
         default: "native",

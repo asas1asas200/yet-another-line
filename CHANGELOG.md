@@ -37,7 +37,8 @@ The first version, v1.
   something arrived.
 - Links, files and folders LINE opens, opened with the desktop's applications; LINE's personal
   folders shared with the user's own; files dragged from the file manager into a chat, or copied
-  there and pasted, from any folder.
+  there and pasted, from any folder; the desktop's own file chooser for the application's file
+  dialogs, where the desktop has one (`folders.dialogs`).
 - Chinese, Japanese and Korean input with fcitx5 or ibus; fonts for Chinese, Japanese, Korean, Thai
   and emoji, downloaded when the computer has none; the display scale, guessed from the desktop.
 - LINE in the application menu, and, when the user asks, started hidden on login.

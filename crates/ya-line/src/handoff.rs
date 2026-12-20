@@ -219,6 +219,45 @@ impl FolderMode {
     }
 }
 
+/// The setting that says whose file dialogs the application shows (ticket 72).
+pub const DIALOGS_SETTING: &str = "folders.dialogs";
+
+/// The variable that keeps the application's file dialogs Wine's own on a Runtime whose common
+/// dialogs show the desktop's file chooser, at `builtin` (the overlay's eleventh patch).
+pub const DIALOGS_VARIABLE: &str = "WINE_FILE_DIALOG";
+
+/// Whose file dialogs the application shows (`folders.dialogs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogMode {
+    /// The desktop's own file chooser, through its portal, where the Runtime and the desktop have
+    /// it; Wine's own dialog elsewhere.
+    Native,
+    /// Wine's own dialog.
+    Wine,
+}
+
+impl DialogMode {
+    /// Every mode's name, as the setting takes it.
+    pub const NAMES: &'static [&'static str] = &["native", "wine"];
+
+    /// The mode a setting's value names; the default, native, for anything else.
+    pub fn from_setting(value: &str) -> Self {
+        if value == "wine" {
+            Self::Wine
+        } else {
+            Self::Native
+        }
+    }
+
+    /// The variables the application's Wine processes get for this mode.
+    pub fn wine_variables(self) -> Vec<(&'static str, std::ffi::OsString)> {
+        match self {
+            Self::Native => Vec::new(),
+            Self::Wine => vec![(DIALOGS_VARIABLE, "builtin".into())],
+        }
+    }
+}
+
 /// The setting that says how a file the application opens is opened (ticket 60).
 pub const FILES_SETTING: &str = "files.open_with";
 
