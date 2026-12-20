@@ -56,8 +56,11 @@ if [ "${1:-}" = --here ]; then
         echo "no patches for Wine $WINE in packaging/runtime/patches/$WINE" >&2
         exit 1
     fi
+    # In their names' order, each exactly as written: with no fuzz, a patch that no longer fits the
+    # release's source stops the build, rather than land a few lines off, where it changes
+    # something else.
     for patch in "${patches[@]}"; do
-        patch -p1 --quiet --forward <"$patch"
+        patch -p1 --quiet --forward --fuzz=0 <"$patch"
     done
     # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
     # library gets no link time in its header, so that two builds give the same file. GStreamer, for
