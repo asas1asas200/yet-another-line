@@ -32,8 +32,13 @@ use ya_line::records::Record;
 const ADDRESS: &str = "https://compatibility.ya-line.invalid/compatibility-1.json";
 /// Where the Bench's server serves it, as ya-line asks for it through the mirror.
 const LIST_PATH: &str = "/compatibility.ya-line.invalid/compatibility-1.json";
-/// The identifier of the pinned Runtime, which the Stand-in runs on in these tests.
-const PINNED: &str = "kron4ek-11.21-wow64-ya-line3";
+/// The identifier of the Runtime this build recommends, which the Stand-in runs on in these tests:
+/// read from the built-in manifest, so that the lists vouch for the pin wherever it moves.
+fn pinned() -> String {
+    ya_line::runtime::manifest::Manifest::parse(ya_line::runtime::manifest::BUILT_IN)
+        .expect("the built-in manifest parses")
+        .recommended
+}
 /// How long a Supervisor with no Session takes to end by itself, with a margin.
 const IDLE_END: Duration = Duration::from_secs(40);
 
@@ -50,12 +55,12 @@ fn list(published: &str, stand_in: Value) -> String {
     let pin = built_in
         .runtimes
         .iter()
-        .find(|r| r.id == PINNED)
+        .find(|r| r.id == pinned())
         .expect("the built-in list knows the pinned Runtime");
     let list = json!({
         "schema": 1,
         "published": published,
-        "recommended": PINNED,
+        "recommended": pinned(),
         "runtimes": [{
             "id": pin.id, "wine": pin.wine, "url": pin.url, "sha256": pin.sha256,
             "size": pin.size, "unpacked": pin.unpacked, "root": pin.root,
@@ -69,7 +74,7 @@ fn list(published: &str, stand_in: Value) -> String {
 fn newer_list() -> String {
     list(
         &after_built_in(3600),
-        json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]),
+        json!([{ "version": "1.0.0", "status": { pinned(): "works" } }]),
     )
 }
 
@@ -256,7 +261,7 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
         );
         record
     };
-    let stand_in = json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]);
+    let stand_in = json!([{ "version": "1.0.0", "status": { pinned(): "works" } }]);
     let older = list(&after_built_in(-86_400), stand_in.clone());
     let record = ignored(
         &older,
@@ -274,7 +279,7 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
     );
     ignored(
         &newer.replace(
-            &format!("\"recommended\":\"{PINNED}\""),
+            &format!("\"recommended\":\"{}\"", pinned()),
             "\"recommended\":\"elsewhere\"",
         ),
         "unusable",
@@ -335,7 +340,7 @@ fn a_list_that_cannot_be_used_or_is_not_newer_is_ignored_and_the_reason_noted() 
     fs::create_dir(&kept).expect("a directory in its place");
     s.serve(&list(
         &after_built_in(7200),
-        json!([{ "version": "1.0.0", "status": { PINNED: "works" } }]),
+        json!([{ "version": "1.0.0", "status": { pinned(): "works" } }]),
     ));
     let run = s.ya_line(&["compatibility", "fetch"]);
     assert_eq!(
@@ -536,8 +541,8 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
     serve(&list(
         &after_built_in(3600),
         json!([
-            { "version": "1.0.0", "status": { PINNED: "works" } },
-            { "version": "2.0.0", "status": { PINNED: "broken" }, "advisory": "wait" },
+            { "version": "1.0.0", "status": { pinned(): "works" } },
+            { "version": "2.0.0", "status": { pinned(): "broken" }, "advisory": "wait" },
         ]),
     ));
     // And its release page names a newer ya-line, which the Supervisor's daily look finds.
@@ -659,7 +664,7 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
     assert_eq!(get(&version, "result"), "unknown", "{}", version.to_line());
     assert_eq!(get(&version, "status"), "untested");
     assert_eq!(get(&version, "version"), "3.0.0");
-    assert_eq!(get(&version, "runtime"), PINNED);
+    assert_eq!(get(&version, "runtime"), pinned());
     let list_check = finding("environment/compatibility-list");
     assert_eq!(
         get(&list_check, "result"),
