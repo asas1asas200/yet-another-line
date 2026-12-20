@@ -2311,6 +2311,32 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('runtime-restart')).toHaveText(t('settings.restart'))
     })
 
+    test('Runtime tells two kept Runtimes of one Wine version apart by their revision', async ({
+      page,
+    }) => {
+      const current = 'kron4ek-11.21-wow64-ya-line4'
+      const previous = 'kron4ek-11.21-wow64-ya-line3'
+      await open(page, {
+        ...scenario({
+          'runtime list': {
+            lines: [
+              runtimeLine({ id: current, kept: 'current', selected: 'yes', size: '512000000' }),
+              runtimeLine({ id: previous, kept: 'previous', size: '500000000' }),
+            ],
+          },
+        }),
+        status: [runningOn({ 'runtime.id': current, 'runtime.previous': previous })],
+      })
+      await openRuntime(page)
+      const named = (revision: string): string =>
+        t('status.summary.wineRevision', { version: '11.21', revision })
+      await expect(page.getByTestId(`runtime-kept-${current}`)).toContainText(named('ya-line4'))
+      await expect(page.getByTestId(`runtime-kept-${previous}`)).toContainText(named('ya-line3'))
+      await expect(page.getByTestId('runtime-rollback')).toHaveText(
+        t('settings.runtime.rollback', { runtime: named('ya-line3') }),
+      )
+    })
+
     test("Runtime takes the system's Wine or a Wine at a path, and says why it refuses one", async ({
       page,
     }) => {

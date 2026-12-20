@@ -24,6 +24,7 @@
       "notInstalled": "Not installed",
       "notWorking": "Not working",
       "wine": "Wine {version}",
+      "wineRevision": "Wine {version} ({revision})",
       "systemWine": "The system's Wine {version}",
       "pathWine": "Wine {version}, at a path you chose",
       "runtimeUnlisted": "Not on the Compatibility list",

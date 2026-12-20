@@ -24,6 +24,7 @@
       "notInstalled": "未インストール",
       "notWorking": "正常に動作しません",
       "wine": "Wine {version}",
+      "wineRevision": "Wine {version}（{revision}）",
       "systemWine": "システムの Wine {version}",
       "pathWine": "指定したパスの Wine {version}",
       "runtimeUnlisted": "互換性リストにありません",

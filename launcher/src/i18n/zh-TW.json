@@ -24,6 +24,7 @@
       "notInstalled": "尚未安裝",
       "notWorking": "無法運作",
       "wine": "Wine {version}",
+      "wineRevision": "Wine {version}（{revision}）",
       "systemWine": "系統的 Wine {version}",
       "pathWine": "您指定路徑的 Wine {version}",
       "runtimeUnlisted": "不在相容性清單上",

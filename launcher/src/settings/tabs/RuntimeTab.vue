@@ -8,7 +8,7 @@ import { resetFor } from '../../composables/reset'
 import { runtimesFor, type RuntimeEntry } from '../../composables/runtime'
 import { createSetting } from '../../composables/setting'
 import { formatBytes } from '../../format/bytes'
-import { selectedRuntime, wineText as wineWords } from '../../format/runtime'
+import { managedText, selectedRuntime } from '../../format/runtime'
 
 /**
  * Runtime: the Runtime the application runs on, as the status says; the update the Compatibility
@@ -27,9 +27,12 @@ const path = ref('')
 
 const status = computed(() => props.status ?? {})
 
-/** A Runtime in words: which kind of Wine it is, with its version. */
-function wineText(source: string, version: string): string {
-  return wineWords(t, source, version)
+/**
+ * A kept Runtime in words: its Wine version and the revision of ya-line's fixes it carries, which
+ * tells apart two kept Runtimes of one Wine version, as an update from one revision to the next keeps.
+ */
+function keptName(entry: RuntimeEntry): string {
+  return managedText(t, entry.id, entry.version)
 }
 
 /** The selected Runtime, as the status says it: its kind and version, or why that is not known. */
@@ -118,7 +121,7 @@ const previous = computed(() => {
   const id = status.value['runtime.previous']
   if (!id) return undefined
   const entry = (runtimes.state.runtimes ?? []).find((r) => r.id === id && r.source === 'managed')
-  return entry?.version ? wineText('managed', entry.version) : ''
+  return entry?.version ? keptName(entry) : ''
 })
 
 const kept = computed(() =>
@@ -294,7 +297,7 @@ onMounted(() => {
         <v-list-item
           v-for="entry in kept"
           :key="entry.id"
-          :title="wineText('managed', entry.version || entry.id)"
+          :title="keptName(entry)"
           :subtitle="keptAbout(entry)"
           :data-testid="`runtime-kept-${entry.id}`"
         />
