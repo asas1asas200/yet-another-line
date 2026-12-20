@@ -15,6 +15,10 @@
 
 ya-line（yet-another-line）は、公式の Windows 版 LINE を Linux デスクトップにインストールし、Wine で動かします。LINE はデスクトップのほかのアプリケーションと同じようにふるまいます。アイコンはトレイに、通知はデスクトップに表示され、リンクやファイルはお使いのプログラムで開きます。ya-line は 1 つの AppImage で、そのウィンドウ（ya-line ウィンドウ）で LINE のインストール、起動、停止、設定を行います。
 
+Ubuntu 22.04 の GNOME で動く本物の LINE と、KDE Plasma、Xfce、i3、sway での様子：
+
+https://github.com/user-attachments/assets/bb19dc43-a8f0-4061-b81b-25430e9511fa
+
 > [!IMPORTANT]
 > ya-line は非公式のランチャーで、LINE を提供する LINEヤフー株式会社とは関係ありません。LINE の公式インストーラーを LINE のサーバーからダウンロードし、このコンピューターにインストールします。LINEヤフー株式会社は、この方法での LINE の利用をサポートしていません。LINE をインストールすると、LINEヤフー株式会社の利用規約に同意したことになります。
 >

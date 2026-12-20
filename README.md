@@ -18,6 +18,10 @@ through Wine, so that it behaves like the desktop's own applications: its icon i
 notifications on the desktop, its links and files opened by your own programs. It comes as one
 AppImage, whose window, the Launcher window, installs, starts, stops and sets up LINE.
 
+Real LINE on Ubuntu 22.04 with GNOME, then on KDE Plasma, Xfce, i3 and sway:
+
+https://github.com/user-attachments/assets/bb19dc43-a8f0-4061-b81b-25430e9511fa
+
 > [!IMPORTANT]
 > ya-line is an unofficial launcher, not affiliated with LY Corporation, which publishes LINE. It
 > downloads LINE's official installer from LINE's servers and installs it on this computer. LY
