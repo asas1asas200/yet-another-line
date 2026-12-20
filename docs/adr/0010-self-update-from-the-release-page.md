@@ -49,13 +49,15 @@ Rejected:
 - **A newer ya-line named in the Compatibility list**, as before this decision: a second place to
   say what the release page says, which a release could forget to change.
 
-Amended on 2026-12-20, before the first release: a release file is signed with two keys, an
-Ed25519 key and an ML-DSA-65 key (FIPS 204), and believed only with a valid signature of each. A
-release signed now is read for as long as copies of it are in use, years ahead: NIST deprecates
-Ed25519 after 2030 and disallows it after 2035 (NIST IR 8547), for fear of a quantum computer that
-breaks it, which ML-DSA is not known to fall to; and ML-DSA's implementations are young, where
-Ed25519's are not. Both required, a forger must break both. Each signature line names its
-algorithm, and one a copy does not know is passed over, so that a later algorithm can be added as
-a key is: beside the old, while copies that need the old are in use. Rejected: ML-DSA alone (a flaw
-in a young implementation would be all a forger needs), either one of the two (the weaker would
-decide), and SLH-DSA (signatures of tens of kilobytes, slower, for no need of the release file's).
+Amended on 2026-12-20, before the first release: a release file is signed with two keys, an Ed25519
+key and an ML-DSA-65 key (FIPS 204), and believed only with a valid signature of each. A release
+signed now is read for as long as copies of it are in use, years ahead: NIST deprecates Ed25519
+after 2030 and disallows it after 2035 (NIST IR 8547), for fear of a quantum computer that breaks
+it, which ML-DSA is not known to fall to; and ML-DSA's implementations are young, where Ed25519's
+are not. Both required, a forger must break both. Each signature line names its algorithm, and one a
+copy does not know is passed over, so that a later algorithm can be added as a key is: beside the
+old, while copies that need the old are in use. Rejected: ML-DSA alone (a flaw in a young
+implementation would be all a forger needs), either one of the two (the weaker would decide), and
+SLH-DSA (FIPS 205), whose footing, hash functions alone, is the most conservative, but whose
+signatures take 8 to 50 kilobytes against ML-DSA-65's 3.3, and whose signing is far slower; should
+ML-DSA's footing give way, an SLH-DSA key can be added beside the others, as above.

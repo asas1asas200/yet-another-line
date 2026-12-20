@@ -59,14 +59,18 @@ that key can no longer be updated by themselves, and their users download the ne
 The private keys are kept off the repository, with a copy kept offline.
 
 ring verifies the Ed25519 signatures, as it does for TLS. RustCrypto's `ml-dsa` crate verifies the
-ML-DSA-65 ones: written in Rust alone, as the static build needs, widely used, and with one advisory
-(RUSTSEC-2025-0144, a timing difference in signing, fixed before 0.1.0), none in verifying. It has
-not been audited on its own. Its tests check it against OpenSSL's ML-DSA: from a seed it makes the
-key OpenSSL makes from that seed, and it believes a signature OpenSSL made; OpenSSL believed the
-signatures it made with the release keys (2026-12-20). The Ed25519 signature it is required beside
-stands should it fail. `fips204`, the other crate in Rust alone, had a verification advisory days
-before it was chosen (RUSTSEC-2026-0682), and AWS-LC's, which is validated, would bring a C library
-built with CMake into the static build beside ring.
+ML-DSA-65 ones: written in Rust alone, as the static build needs, and, with the crates it brings,
+from the RustCrypto project, as ya-line's `der`, `sha2` and `rsa` are. RustSec lists one advisory of
+it, a timing difference in signing (RUSTSEC-2025-0144); GitHub's advisories add two in verifying,
+one that accepted a signature with a repeated hint index (CVE-2026-24850) and one that refused some
+valid signatures (GHSA-h37v-hp6w-2pp8). All three were fixed in its release candidates, before
+0.1.0. Its README says it has never been independently audited. Its tests check it against OpenSSL's
+ML-DSA: from a seed it makes the key OpenSSL makes from that seed, and it believes a signature
+OpenSSL made; OpenSSL believed the signatures it made with the release keys (2026-12-20). The
+Ed25519 signature it is required beside stands should it fail. `fips204`, the other crate in Rust
+alone, had an advisory in verifying on 2026-12-15 (RUSTSEC-2026-0682, a possible 32-bit overflow,
+with no input known to cause it), and AWS-LC, through `aws-lc-rs`, would bring a second
+cryptographic library, in C, into the static build beside ring.
 
 For its tests, every build, a release's too, also trusts the test keys, one of each algorithm, whose
 private halves the tests hold (`crates/ya-line/src/update/test-keys.txt`,
