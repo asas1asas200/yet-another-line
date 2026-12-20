@@ -65,6 +65,12 @@
 //! the top level and those the window manager lists as its clients. It keeps no record of what it
 //! hid, so that nothing keeps when messages arrived.
 //!
+//! While its owner asks, as under GNOME Shell with Native notifications on, it also takes back the
+//! attention the application asks for its windows (`_NET_WM_STATE_DEMANDS_ATTENTION`), which Wine
+//! asks for a window the application flashes: GNOME Shell turns it into a banner of its own that
+//! holds the Native notification back. It asks the window manager to remove the state, as a pager
+//! may.
+//!
 //! On sway and i3, while its owner asks, it also has each managed window of the application's that
 //! the App profile floats float at the size and place the application gives it. Both
 //! tile a managed window owned by no window, which a window of a call plug-in, such as the Popup
@@ -243,6 +249,11 @@ pub struct Options {
     /// minimized and the window manager shows all the same: as sway and i3 do, and GNOME's at
     /// times.
     pub hide_minimized: HideMinimized,
+    /// Whether to take back the attention the application asks for its windows
+    /// (`_NET_WM_STATE_DEMANDS_ATTENTION`), as Wine asks for a window the application flashes:
+    /// GNOME Shell shows a banner of its own for it, '"LINE" is ready', which holds the Native
+    /// notifications back until the application is focused.
+    pub clear_attention: bool,
     /// Whether to have each managed window of the application's that the App profile floats float
     /// at the size and place the application gives it, as sway and i3 would tile it.
     pub float: bool,
@@ -269,6 +280,7 @@ impl std::fmt::Debug for Options {
             .field("no_focus", &self.no_focus)
             .field("hide_shadows", &self.hide_shadows)
             .field("hide_minimized", &self.hide_minimized)
+            .field("clear_attention", &self.clear_attention)
             .field("float", &self.float)
             .field("frame", &self.frame)
             .field("zones", &self.zones)
@@ -330,6 +342,7 @@ impl Watch {
         let motif = atom(b"_MOTIF_WM_HINTS")?;
         let net_wm_state = atom(b"_NET_WM_STATE")?;
         let hidden = atom(b"_NET_WM_STATE_HIDDEN")?;
+        let demands_attention = atom(b"_NET_WM_STATE_DEMANDS_ATTENTION")?;
         let full_screen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
         let maximized_vertically = atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?;
         let maximized_horizontally = atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?;
@@ -368,6 +381,7 @@ impl Watch {
                     motif,
                     net_wm_state,
                     hidden,
+                    demands_attention,
                     full_screen,
                     maximized_vertically,
                     maximized_horizontally,
@@ -486,6 +500,8 @@ struct Watching {
     net_wm_state: u32,
     /// `_NET_WM_STATE_HIDDEN`.
     hidden: u32,
+    /// `_NET_WM_STATE_DEMANDS_ATTENTION`.
+    demands_attention: u32,
     /// `_NET_WM_STATE_FULLSCREEN`.
     full_screen: u32,
     /// `_NET_WM_STATE_MAXIMIZED_VERT`.
@@ -715,7 +731,7 @@ impl Watching {
                 if self.options.float && !ev.override_redirect {
                     self.follow_float(ev.window);
                 }
-                if self.options.hide_minimized != HideMinimized::Off {
+                if self.follows_managed() {
                     // Asked at once, so that a window that names another program is let go.
                     self.follow_managed(ev.window);
                     let _ = self.ours_managed(ev.window);
@@ -783,6 +799,13 @@ impl Watching {
                 self.floated.remove(&ev.window);
             }
             _ => {}
+        }
+        if self.options.clear_attention
+            && let Event::PropertyNotify(ev) = event
+            && ev.atom == self.net_wm_state
+            && self.managed.contains(&ev.window)
+        {
+            self.take_back_attention(ev.window);
         }
         // Last: a window's float and frame must come before it maps, and its zones can wait.
         if self.options.zones.is_some() {
@@ -1711,7 +1734,7 @@ impl Watching {
     /// not manage while they are hidden, and those it lists as its clients, which may sit in its
     /// frames. One that mapped minimized and shows is asked to close at once.
     fn follow_managed_there(&mut self) {
-        if self.options.hide_minimized == HideMinimized::Off {
+        if !self.follows_managed() {
             return;
         }
         let tree = self
@@ -1747,6 +1770,9 @@ impl Watching {
             if ours {
                 self.follow_managed(window);
                 self.mapped_managed(window);
+                if self.options.clear_attention {
+                    self.take_back_attention(window);
+                }
             }
         }
     }
@@ -1828,6 +1854,47 @@ impl Watching {
             return;
         }
         self.close_minimized(window);
+    }
+
+    /// Whether it follows the windows a window manager may manage: for the minimized windows it
+    /// hides, or for the attention it takes back.
+    fn follows_managed(&self) -> bool {
+        self.options.hide_minimized != HideMinimized::Off || self.options.clear_attention
+    }
+
+    /// Takes back the attention `window`, a window of the application's, asks for, when the window
+    /// manager says it does (`_NET_WM_STATE_DEMANDS_ATTENTION`): asks the window manager to remove
+    /// the state, as a pager may (EWMH). GNOME Shell then takes its banner away.
+    fn take_back_attention(&mut self, window: Window) {
+        if self.ours_managed(window).is_none() {
+            return;
+        }
+        let states: Vec<u32> = self
+            .conn
+            .get_property(false, window, self.net_wm_state, AtomEnum::ATOM, 0, 32)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| Some(r.value32()?.collect()))
+            .unwrap_or_default();
+        if !states.contains(&self.demands_attention) {
+            return;
+        }
+        // `_NET_WM_STATE_REMOVE`, the state, no second one, and a pager as the source.
+        const REMOVE: u32 = 0;
+        const PAGER: u32 = 2;
+        let request = ClientMessageEvent::new(
+            32,
+            window,
+            self.net_wm_state,
+            [REMOVE, self.demands_attention, 0, PAGER, 0],
+        );
+        let _ = self.conn.send_event(
+            false,
+            self.root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            request,
+        );
+        let _ = self.conn.flush();
     }
 
     /// Whether `seen` is a main window of the application's that the application minimized and

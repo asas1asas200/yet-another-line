@@ -288,6 +288,18 @@ five seconds until it runs. The Popup watch runs in every mode while the Shadow 
 (the default), and on sway while the Compositor rules are on, which keep the application's
 override-redirect windows from the keyboard's focus there.
 
+Under GNOME Shell, while Native notifications are on (`native` or `both`), the Popup watch also
+takes back the attention the application asks for its windows. Wine asks the window manager for
+attention (`_NET_WM_STATE_DEMANDS_ATTENTION`) for a window the application flashes, as LINE flashes
+its main window when a message arrives, and GNOME Shell shows a banner of its own for it ('"LINE"
+is ready'), which stays until the user is active again or the application is focused, and holds the
+Native notification back behind it meanwhile. The watch asks the window manager to remove the state,
+as a pager may (EWMH), as soon as the window manager sets it, and GNOME Shell takes its banner away.
+The other desktops show the attention in their taskbars, as Windows' taskbar does, and keep it; so
+does GNOME Shell with the Popups alone. The window manager is told by the name it gives itself
+(`GNOME Shell`). The session log notes the duty as the Supervisor starts (`event=attention
+clear=on|off`).
+
 The session log notes the mode and the service as the Supervisor starts (`event=notifications
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
 watch that could not start, once until it starts again (`event=popups watch=failed`, then

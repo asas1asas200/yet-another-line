@@ -472,6 +472,15 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("zones", if zones.is_some() { "on" } else { "off" })
             .field("sides", sides.names()),
     );
+    // With Native notifications on, under GNOME Shell, the Popup watch takes back the attention the
+    // application asks for its windows: GNOME Shell shows a banner of its own for it, which holds
+    // the Native notification back until the application is focused.
+    let clear_attention = Mode::from_setting(&config.value(notify::SETTING)).native()
+        && display
+            .as_ref()
+            .and_then(Display::window_manager)
+            .is_some_and(|wm| wm == GNOME_SHELL);
+    log.write(&event(name, "attention").field("clear", if clear_attention { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -482,6 +491,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             no_focus,
             hide_shadows,
             hide_minimized,
+            clear_attention,
             float,
             frame,
             zones,
@@ -685,6 +695,7 @@ fn start_notifications(
         && !duties.no_focus
         && !duties.hide_shadows
         && duties.hide_minimized == popups::HideMinimized::Off
+        && !duties.clear_attention
         && !duties.float
         && duties.frame.is_none()
         && duties.zones.is_none()
@@ -740,6 +751,7 @@ fn start_notifications(
             no_focus: duties.no_focus,
             hide_shadows: duties.hide_shadows,
             hide_minimized: duties.hide_minimized,
+            clear_attention: duties.clear_attention,
             float: duties.float,
             frame: duties.frame.clone(),
             zones,
@@ -1106,6 +1118,10 @@ fn start_compositor(
     (found, on)
 }
 
+/// The name GNOME Shell gives itself as the window manager (`_NET_WM_NAME` of the window the root
+/// window's `_NET_SUPPORTING_WM_CHECK` names), Ubuntu's session's and GNOME's own.
+const GNOME_SHELL: &str = "GNOME Shell";
+
 /// What the Popup watch does besides telling of Popups, as the Supervisor started.
 #[derive(Debug, Clone)]
 struct Duties {
@@ -1116,6 +1132,9 @@ struct Duties {
     /// Hide a main window the application minimized and the window manager shows all the same, as
     /// sway and i3 do, and GNOME's at times.
     hide_minimized: popups::HideMinimized,
+    /// Take back the attention the application asks for its windows, which GNOME Shell turns into
+    /// a banner of its own that holds the Native notifications back.
+    clear_attention: bool,
     /// Have the windows the App profile floats float, as sway and i3 would tile them.
     float: bool,
     /// Have this compositor frame the application's windows it shows without a frame, and take

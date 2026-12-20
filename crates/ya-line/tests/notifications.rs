@@ -750,3 +750,105 @@ fn notifications_reach_the_desktops_own_service_in_an_xfce_bench() {
 fn notifications_reach_the_desktops_own_service_in_a_kde_bench() {
     notifications_reach_the_desktops_own_service(Kind::Kde);
 }
+
+/// How long a window may go on asking for attention once ya-line is to take it back.
+const TAKEN_BACK_WITHIN: Duration = Duration::from_secs(1);
+
+/// Whether the window manager says `window` asks for attention (`_NET_WM_STATE_DEMANDS_ATTENTION`).
+fn demands_attention(f: &Fixture, window: u32) -> bool {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    let (conn, _) = x11rb::connect(Some(f.bench.display())).expect("the display");
+    let atom = |name: &str| {
+        conn.intern_atom(false, name.as_bytes())
+            .expect("asked")
+            .reply()
+            .expect("an atom")
+            .atom
+    };
+    let states: Vec<u32> = conn
+        .get_property(false, window, atom("_NET_WM_STATE"), AtomEnum::ATOM, 0, 32)
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .and_then(|r| Some(r.value32()?.collect()))
+        .unwrap_or_default();
+    states.contains(&atom("_NET_WM_STATE_DEMANDS_ATTENTION"))
+}
+
+/// The Stand-in's main window, as X knows it.
+fn main_x_window(f: &Fixture) -> u32 {
+    f.ask("state")["x_window"]
+        .as_u64()
+        .and_then(|w| u32::try_from(w).ok())
+        .expect("the Stand-in names its main window's X window")
+}
+
+/// Minimizes the Stand-in's main window, as its own button does, and has it flash, as an
+/// application flashes its window when something arrives: GNOME Shell takes the request for a
+/// window it does not show in full.
+fn minimize_and_flash(f: &Fixture) {
+    f.ask("minimize");
+    eventually("the main window to be minimized", || {
+        (f.ask("state")["minimized"] == true).then_some(())
+    });
+    f.ask("flash");
+}
+
+/// Under GNOME Shell, which shows a banner of its own, '"LINE" is ready', for a window that asks
+/// for attention, as Wine asks for one the application flashes, and holds the Native notification
+/// back behind it until the application is focused:
+///
+/// - popups, the default: the flashed window asks for attention, and goes on asking: ya-line
+///   leaves it, and the session log says the duty is off.
+/// - native: ya-line takes the attention back within a moment, and it stays taken back; the
+///   session log says the duty is on.
+fn attention_gives_way_to_native_notifications(kind: Kind) {
+    let f = Fixture::prepared(kind);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    let window = main_x_window(&f);
+    minimize_and_flash(&f);
+    eventually("the main window to ask for attention", || {
+        demands_attention(&f, window).then_some(())
+    });
+    std::thread::sleep(QUIET);
+    assert!(
+        demands_attention(&f, window),
+        "the attention was taken back in popups mode"
+    );
+    assert!(f.log().contains("event=attention clear=off"), "{}", f.log());
+    f.succeed(&["stop"]);
+
+    f.succeed(&["config", "set", "notifications.mode", "native"]);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    assert!(f.log().contains("event=attention clear=on"), "{}", f.log());
+    let window = main_x_window(&f);
+    minimize_and_flash(&f);
+    let mut asked_since: Option<std::time::Instant> = None;
+    let deadline = std::time::Instant::now() + QUIET;
+    while std::time::Instant::now() < deadline {
+        if demands_attention(&f, window) {
+            let since = *asked_since.get_or_insert_with(std::time::Instant::now);
+            assert!(
+                since.elapsed() < TAKEN_BACK_WITHIN,
+                "the main window still asks for attention {TAKEN_BACK_WITHIN:?} after it asked"
+            );
+        } else {
+            asked_since = None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        !demands_attention(&f, window),
+        "the main window asks for attention"
+    );
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// In Ubuntu's GNOME session. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn attention_gives_way_to_native_notifications_in_a_gnome_bench() {
+    attention_gives_way_to_native_notifications(Kind::Gnome);
+}
