@@ -158,7 +158,10 @@ user has the five user directories, Downloads under a name of its own (`Téléch
   `\\?\unix\` names are refused by the dialog; a Z: path does not open, and a `\\?\unix\` one opens
   when the program itself asks for it.
 - Files dragged onto the Stand-in, from a shared folder and from outside the shared folders, both
-  arrive as `\\?\unix\` paths that open (`docs/known-issues.md`).
+  arrive named on drive C:, through `C:\windows\temp\dropped`, and open. Three files copied as a
+  file manager copies them, from a shared folder and from two folders outside them, and pasted
+  with Ctrl+V into the Stand-in's text field, arrive as one drop of the three, named the same way,
+  and the field gets no text; text copied as a text editor copies it pastes as text.
 - Unshared, Downloads becomes a folder of the Prefix's own, and the file in the Host's Downloads
   stays. With a drive D: of the Prefix's own in place, `ya-line folders share` gives a folder E:,
   and the same again keeps it; it shows as E: with its file and in the dialog; unshared, the drive

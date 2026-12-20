@@ -23,6 +23,12 @@
 //!   drive reaches through a link to its folder from `C:\windows\temp\dropped` (ticket 70), where
 //!   Wine 11.21 gave its `\\?\unix\` name, which LINE does not take; the test prints and checks
 //!   the form each arrives in.
+//! - Files copied as a file manager copies them, from a shared folder and from two folders outside
+//!   them, and pasted with Ctrl+V into the Stand-in's text field, arrive as a drop of all three,
+//!   each named as a dropped file is, and the field gets no text: the recommended Runtime drops
+//!   the files a file manager copied where Ctrl+V would paste them, as LINE sends dropped files and
+//!   pastes copied ones only as pictures or names (ticket 74). Text copied as a text editor copies
+//!   it still pastes as text.
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
@@ -167,14 +173,9 @@ fn main_window(f: &Fixture) -> bench::x11::XWindow {
     })
 }
 
-/// Drops the file `path` onto the Stand-in's main window; gives the paths it received.
-fn drop_onto_stand_in(f: &Fixture, path: &Path) -> Vec<String> {
-    let window = main_window(f);
-    let centre = (
-        window.x + window.width as i32 / 2,
-        window.y + window.height as i32 / 2,
-    );
-    // As a file manager writes it: every byte but the unreserved ones and `/` percent-encoded.
+/// The `file://` address of `path` as a file manager writes it: every byte but the unreserved ones
+/// and `/` percent-encoded.
+fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
     for byte in path.as_os_str().as_encoded_bytes() {
         match byte {
@@ -184,6 +185,17 @@ fn drop_onto_stand_in(f: &Fixture, path: &Path) -> Vec<String> {
             _ => uri.push_str(&format!("%{byte:02X}")),
         }
     }
+    uri
+}
+
+/// Drops the file `path` onto the Stand-in's main window; gives the paths it received.
+fn drop_onto_stand_in(f: &Fixture, path: &Path) -> Vec<String> {
+    let window = main_window(f);
+    let centre = (
+        window.x + window.width as i32 / 2,
+        window.y + window.height as i32 / 2,
+    );
+    let uri = file_uri(path);
     let dropped =
         bench::x11::drop_files(f.bench.display(), window.id, centre, &[uri]).expect("the drop");
     assert!(
@@ -194,6 +206,50 @@ fn drop_onto_stand_in(f: &Fixture, path: &Path) -> Vec<String> {
         let paths = strings(&f.ask("dropped")["paths"]);
         (!paths.is_empty()).then_some(paths)
     })
+}
+
+/// Clicks the Stand-in's text field, emptied first, and presses Ctrl+V there, as a person pastes,
+/// while `copied` holds the clipboard; gives the paths the Stand-in then received as a drop, once
+/// `expected` of them came or a few seconds passed, and the text its field holds.
+fn paste_into_stand_in(
+    f: &Fixture,
+    copied: bench::x11::Copied,
+    expected: usize,
+) -> (Vec<String>, String) {
+    f.ask("set-text");
+    let rect = f.ask("edit-rect")["edit"].clone();
+    let edge = |i: usize| rect[i].as_i64().expect("an edge");
+    let (x, y) = ((edge(0) + edge(2)) / 2, (edge(1) + edge(3)) / 2);
+    let xdotool = |args: &[&str]| {
+        let out = f
+            .bench
+            .command("xdotool")
+            .args(args)
+            .output()
+            .expect("xdotool runs");
+        assert!(out.status.success(), "{out:?}");
+    };
+    xdotool(&["mousemove", &x.to_string(), &y.to_string(), "click", "1"]);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    xdotool(&["key", "--clearmodifiers", "ctrl+v"]);
+    let mut paths = Vec::new();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < until && paths.len() < expected {
+        paths.extend(strings(&f.ask("dropped")["paths"]));
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    // A key that went on to the field would have pasted by now.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    paths.extend(strings(&f.ask("dropped")["paths"]));
+    let text = f.ask("state")["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let asked = copied.asked().expect("the clipboard's owner");
+    eprintln!(
+        "pasted: dropped {paths:?}, the field holds {text:?}, the clipboard was asked for {asked:?}"
+    );
+    (paths, text)
 }
 
 #[test]
@@ -308,6 +364,34 @@ fn shared_folders_in_an_x11_bench() {
         true,
         "{paths:?}"
     );
+
+    // Copied in the file manager and pasted with Ctrl+V: the three files, of a shared folder and of
+    // two folders outside them, arrive as one drop, each on drive C: and opening, and the key goes
+    // no further: the text field holds no name (ticket 74).
+    let elsewhere = f.bench.dir().join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("another folder");
+    let third = elsewhere.join("third file.txt");
+    fs::write(&third, "third\n").expect("a third file");
+    let uris: Vec<String> = [&shared_file, &outside, &third]
+        .iter()
+        .map(|p| file_uri(p))
+        .collect();
+    let copied = bench::x11::copy_files(f.bench.display(), &uris).expect("the files copied");
+    let (paths, text) = paste_into_stand_in(&f, copied, 3);
+    assert_eq!(paths.len(), 3, "{paths:?}");
+    for (path, name) in paths
+        .iter()
+        .zip(["dragged.txt", "outside.txt", "third file.txt"])
+    {
+        assert_dropped_through_drive_c(std::slice::from_ref(path), name);
+        assert_eq!(f.ask(&format!("open {path}"))["opens"], true, "{paths:?}");
+    }
+    assert_eq!(text, "", "the key reached the text field");
+    // Text copied as a text editor copies it pastes as text, and drops nothing.
+    let copied = bench::x11::copy_text(f.bench.display(), "pasted as text").expect("text copied");
+    let (paths, text) = paste_into_stand_in(&f, copied, 0);
+    assert!(paths.is_empty(), "{paths:?}");
+    assert_eq!(text, "pasted as text");
     f.succeed(&["stop"]);
 
     // Unshared: a folder of the Prefix's own; the Host's folder keeps its file.
