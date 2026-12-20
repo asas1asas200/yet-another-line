@@ -3,6 +3,26 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 1.0.1 - 2026-12-21
+
+Fixes for GNOME, as Ubuntu 22.04 runs it.
+
+### Fixed
+
+- On GNOME, a message that arrived while LINE was in its tray showed LINE's window black over the
+  screen, always on top, until the tray icon was double-clicked, and LINE lacked its window buttons
+  after: GNOME showed the window LINE shows minimized for a message. ya-line now hides it within a
+  moment, as it does on sway and i3, and LINE stays in its tray. A window minimized from its own
+  button, or shown again from the dock, is left as it is, on every desktop.
+- On GNOME, with Native notifications on, GNOME's own '"LINE" is ready' banner came first and held
+  ya-line's notification back until LINE was focused. ya-line now takes back the attention LINE asks
+  for there, so the banner goes and the notification shows.
+- GNOME named the Launcher window `Ya-line-launcher`, and LINE's media viewer and call windows by
+  their program files: hidden entries in the application menu's folder now give them ya-line's and
+  LINE's names, with ya-line's icon.
+- The Runtime settings named both Runtimes kept after an update `Wine 11.21`: each now says the
+  revision of ya-line's fixes it carries, as `Wine 11.21 (ya-line4)`.
+
 ## 1.0.0 - 2026-12-20
 
 The first release.
