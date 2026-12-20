@@ -24,7 +24,7 @@ the default Environment: `$XDG_DATA_HOME/applications/ya-line-default.desktop`
   program's image name in lower case, so this is the first of the App profile's `processes.images`
   in lower case: `line.exe` for LINE, `stand-in.exe` for the Stand-in. Windows of the profile's
   other programs, such as LINE's calls (`linecall.exe`), carry their own class and are not grouped
-  under the entry.
+  under the entry: hidden entries name them (below).
 - `StartupNotify=false`: Wine sends no startup notification, and a desktop would show a busy pointer
   until it gave up waiting for one.
 - An action, Open ya-line, which runs the AppImage without arguments: the Launcher window.
@@ -35,6 +35,23 @@ the default Environment: `$XDG_DATA_HOME/applications/ya-line-default.desktop`
 The entry's name is the App profile's, with a comment in English, Japanese and Traditional Chinese
 that says it runs through ya-line, an unofficial launcher.
 
+## The hidden entries
+
+Beside the menu entry, the step writes hidden entries (`NoDisplay=true`), which no menu shows: a dock
+or a taskbar finds an entry by the window class it names (`StartupWMClass`) and shows its name and
+icon for those windows, and without one shows the class itself, as GNOME showed `linemediaplayer.exe`
+for LINE's media viewer and `Ya-line-launcher` for the Launcher window.
+
+- One for each of the App profile's programs after the first, named `ya-line-default-<program>.desktop`
+  (`ya-line-default-linecall.desktop` for `LineCall.exe`): the application's name and ya-line's
+  icon, the program's window class, and what the menu entry runs.
+- One for the Launcher window, `ya-line-launcher.desktop`: ya-line's name and icon, the window's
+  class, `ya-line-launcher`, which GNOME Shell also looks for as the file's name, and the AppImage
+  without arguments, which opens the window.
+
+Each carries `X-YaLine-Environment`, as the menu entry does. One of ya-line's for a program the App
+profile no longer has is removed.
+
 There is nothing for an entry to run before ya-line is started from an AppImage, so a ya-line that
 never was, such as a development build, writes none, and the step counts as satisfied. Provisioning
 runs before every start, so an entry that was removed or changed by hand comes back as it is to be.
@@ -43,7 +60,8 @@ runs before every start, so an entry that was removed or changed by hand comes b
 
 Each start of the AppImage notes where its file is (`docs/appimage.md`) and then points the entry,
 and the file that starts the application on login, at it, when they name another place. Only the
-files that are there are written; none is added.
+files that are there are written; none is added, but the hidden entries, which go with the menu
+entry.
 
 Doctor's `environment/desktop-entry` check fails while the entry, or the file that starts the
 application on login, runs an AppImage that is no longer there, and says to start ya-line once from
@@ -71,8 +89,9 @@ application is shown from its entry in the application menu, or with Show in the
 
 ## Wipe
 
-Wipe removes the entry and the file that starts the application on login, each only when it carries
-`X-YaLine-Environment`, and then each of the two folders that ya-line made for them and that is
+Wipe removes the entry, the hidden entries and the file that starts the application on login, each
+only when it carries `X-YaLine-Environment`, and then each of the two folders that ya-line made for
+them and that is
 empty now: ya-line notes a folder it makes in `$XDG_DATA_HOME/ya-line/desktop/made` before it makes
 it. The icon and the note go with ya-line's data folder. So the desktop's folders are as they were
 before the installation, another program's entries included. Repair and Reinstall keep the files

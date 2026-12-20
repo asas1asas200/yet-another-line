@@ -5,8 +5,11 @@
 //! started from (`ya-line start`, which shows the application when it runs already) and names the window
 //! class of the application's windows, so that a dock or a taskbar groups them under it. While
 //! [`SETTING`] is on, the same entry, which starts the application hidden, is in the desktop's folder
-//! of what starts on login. The icon is ya-line's, kept in ya-line's data folder. Starting the AppImage from
-//! another place points both files there ([`follow`]); Wipe removes them, and the folders ya-line
+//! of what starts on login. Beside the menu entry, hidden entries name the windows of the
+//! application's other programs, as LINE's calls and its media viewer, and the Launcher window's, so
+//! that a dock or a taskbar shows the application's name and icon for them, and ya-line's, in place
+//! of their window class. The icon is ya-line's, kept in ya-line's data folder. Starting the AppImage
+//! from another place points the files there ([`follow`]); Wipe removes them, and the folders ya-line
 //! made for them ([`wipe`]).
 //!
 //! Each file of ya-line's in the desktop's folders carries [`MARK`], naming its Environment: a file
@@ -41,6 +44,21 @@ pub const ENVIRONMENT: &str = crate::environment::DEFAULT;
 /// ya-line's file for the Environment `name` in either of the desktop's folders.
 pub fn file_name(name: &str) -> String {
     format!("ya-line-{name}.desktop")
+}
+
+/// The window class of the Launcher window: GTK names an X window's instance after its program,
+/// `ya-line-launcher` in the AppImage (`packaging/appimage/start-window`).
+pub const LAUNCHER_CLASS: &str = "ya-line-launcher";
+
+/// ya-line's hidden entry for the Launcher window: named as its class, which GNOME Shell also looks
+/// for as a file of that name.
+pub const LAUNCHER_FILE: &str = "ya-line-launcher.desktop";
+
+/// ya-line's hidden entry in the desktop's folder of menu entries for the windows of `class`, a
+/// program of the Environment `name`'s application other than its main one.
+pub fn window_file_name(name: &str, class: &str) -> String {
+    let program = class.strip_suffix(".exe").unwrap_or(class);
+    format!("ya-line-{name}-{program}.desktop")
 }
 
 /// The menu entry of the Environment `name`.
@@ -105,6 +123,7 @@ fn string(value: &str) -> String {
 }
 
 /// What the files are to say: the AppImage they run, the icon, and the profile they are for.
+#[derive(Clone)]
 struct Facts<'a> {
     image: &'a str,
     icon: &'a str,
@@ -159,6 +178,39 @@ fn entry_text(facts: &Facts<'_>, image: &str) -> String {
     text
 }
 
+/// A hidden entry that names the windows of another program of the application's, whose class
+/// `facts` names: a dock or a taskbar finds it by that class (`StartupWMClass`) and shows its name
+/// and icon for them. It runs what the menu entry runs.
+fn window_entry_text(facts: &Facts<'_>, image: &str) -> String {
+    let mut text = group(facts, &format!("{image} start"));
+    text.push_str(&format!("NoDisplay=true\n{MARK}={}\n", facts.environment));
+    text
+}
+
+/// The hidden entry that names the Launcher window ya-line's, by its class, with ya-line's icon. It
+/// runs the AppImage without arguments, which opens the window.
+fn launcher_entry_text(facts: &Facts<'_>, image: &str) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=ya-line\n\
+         Comment=Unofficial launcher for {name} for Windows\n\
+         Exec={exec}\n\
+         TryExec={try_exec}\n\
+         Icon={icon}\n\
+         Terminal=false\n\
+         NoDisplay=true\n\
+         StartupNotify=false\n\
+         StartupWMClass={LAUNCHER_CLASS}\n\
+         {MARK}={environment}\n",
+        name = string(facts.name),
+        exec = string(image),
+        try_exec = string(facts.image),
+        icon = string(facts.icon),
+        environment = facts.environment,
+    )
+}
+
 /// The file that starts the application on login: `ya-line start --hidden` from the AppImage, which
 /// opens no Launcher window.
 fn autostart_text(facts: &Facts<'_>, image: &str) -> String {
@@ -174,6 +226,10 @@ pub struct Wanted {
     pub entry: String,
     /// The file that starts the application on login, while the setting is on.
     pub autostart: Option<String>,
+    /// The hidden entries beside the menu entry, each by its file name in the desktop's folder of
+    /// menu entries, with its text: one for each program of the application's after its main one,
+    /// and the Launcher window's.
+    pub windows: Vec<(String, String)>,
 }
 
 /// What ya-line is to have in the desktop's folders for the Environment `name`, given its `profile`
@@ -200,9 +256,30 @@ pub fn wanted(paths: &Paths, name: &str, profile: &Profile, config: &Config) -> 
         environment: name,
     };
     let on = config.value(SETTING) == "true";
+    let mut windows: Vec<(String, String)> = profile
+        .processes
+        .iter()
+        .skip(1)
+        .map(|program| {
+            let class = program.to_lowercase();
+            let text = window_entry_text(
+                &Facts {
+                    class: Some(class.clone()),
+                    ..facts.clone()
+                },
+                &quoted,
+            );
+            (window_file_name(name, &class), text)
+        })
+        .collect();
+    windows.push((
+        LAUNCHER_FILE.to_owned(),
+        launcher_entry_text(&facts, &quoted),
+    ));
     Some(Wanted {
         entry: entry_text(&facts, &quoted),
         autostart: on.then(|| autostart_text(&facts, &quoted)),
+        windows,
     })
 }
 
@@ -228,6 +305,19 @@ pub fn differs(paths: &Paths, name: &str, wanted: &Wanted) -> Option<String> {
         } else {
             "there is no menu entry".into()
         });
+    }
+    for (file, text) in &wanted.windows {
+        let path = paths.applications.join(file);
+        if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            return Some(if path.exists() {
+                "an entry that names the application's windows is out of date".into()
+            } else {
+                "an entry that names the application's windows is missing".into()
+            });
+        }
+    }
+    if !unwanted_windows(paths, name, wanted).is_empty() {
+        return Some("an entry names windows the application no longer has".into());
     }
     let autostart = autostart_path(paths, name);
     match &wanted.autostart {
@@ -315,6 +405,18 @@ pub fn put(paths: &Paths, name: &str, wanted: &Wanted) -> Result<(), Failure> {
         make_dir(paths, &paths.applications)?;
         write(&entry, wanted.entry.as_bytes(), "the menu entry")?;
     }
+    put_windows(paths, wanted)?;
+    for path in unwanted_windows(paths, name, wanted) {
+        fs::remove_file(&path).map_err(|e| {
+            Failure::new(
+                codes::DESKTOP_UNWRITABLE,
+                format!(
+                    "an entry that names the application's windows could not be removed: {}",
+                    e.kind()
+                ),
+            )
+        })?;
+    }
     let autostart = autostart_path(paths, name);
     match &wanted.autostart {
         Some(text) => {
@@ -332,6 +434,41 @@ pub fn put(paths: &Paths, name: &str, wanted: &Wanted) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Writes each hidden entry `wanted` names that is not as it is to be.
+fn put_windows(paths: &Paths, wanted: &Wanted) -> Result<(), Failure> {
+    for (file, text) in &wanted.windows {
+        let path = paths.applications.join(file);
+        if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            make_dir(paths, &paths.applications)?;
+            write(
+                &path,
+                text.as_bytes(),
+                "an entry that names the application's windows",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// ya-line's files in the desktop's folder of menu entries that name the Environment `name` and
+/// that it is not to have: hidden entries of programs its application no longer has.
+fn unwanted_windows(paths: &Paths, name: &str, wanted: &Wanted) -> Vec<PathBuf> {
+    let menu_entry = entry_path(paths, name);
+    own_files(paths)
+        .into_iter()
+        .filter(|(path, of)| {
+            of == name
+                && path.parent() == Some(paths.applications.as_path())
+                && *path != menu_entry
+                && !wanted
+                    .windows
+                    .iter()
+                    .any(|(file, _)| path.file_name() == Some(std::ffi::OsStr::new(file)))
+        })
+        .map(|(path, _)| path)
+        .collect()
+}
+
 /// The files of the desktop's folders [`MARK`] names as ya-line's, of any Environment.
 fn own_files(paths: &Paths) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
@@ -342,14 +479,11 @@ fn own_files(paths: &Paths) -> Vec<(PathBuf, String)> {
         for entry in entries.filter_map(Result::ok) {
             let file = entry.file_name();
             let file = file.to_string_lossy();
-            let Some(name) = file
-                .strip_prefix("ya-line-")
-                .and_then(|rest| rest.strip_suffix(".desktop"))
-            else {
+            if !(file.starts_with("ya-line-") && file.ends_with(".desktop")) {
                 continue;
-            };
-            if marked(&entry.path()).as_deref() == Some(name) {
-                found.push((entry.path(), name.to_owned()));
+            }
+            if let Some(name) = marked(&entry.path()) {
+                found.push((entry.path(), name));
             }
         }
     }
@@ -377,6 +511,10 @@ pub fn follow(paths: &Paths) {
     };
     if has_entry && fs::read_to_string(&entry).ok().as_deref() != Some(wanted.entry.as_str()) {
         let _ = write(&entry, wanted.entry.as_bytes(), "the menu entry");
+    }
+    // The hidden entries go with the menu entry.
+    if has_entry {
+        let _ = put_windows(paths, &wanted);
     }
     if has_autostart
         && let Some(text) = &wanted.autostart
@@ -800,5 +938,126 @@ mod tests {
         settle(&paths).unwrap();
         assert!(!autostart_path(&paths, "default").exists());
         assert!(entry_path(&paths, "default").is_file());
+    }
+
+    #[test]
+    fn hidden_entries_name_the_other_programs_windows_and_the_launcher_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(&dir.path().join("home"));
+        let image = dir.path().join("ya-line.AppImage");
+        started_from(&paths, &image);
+        let wanted = wanted(&paths, "default", &profile(), &config_with(&paths, false)).unwrap();
+        let files: Vec<&str> = wanted.windows.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(
+            files,
+            [
+                "ya-line-default-stand-in-launcher.desktop",
+                "ya-line-default-stand-in-viewer.desktop",
+                "ya-line-default-stand-in-call.desktop",
+                "ya-line-launcher.desktop",
+            ]
+        );
+        let image = image.to_str().unwrap();
+        for ((_, text), class) in wanted.windows.iter().zip([
+            "stand-in-launcher.exe",
+            "stand-in-viewer.exe",
+            "stand-in-call.exe",
+        ]) {
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines[0], "[Desktop Entry]");
+            assert!(lines.contains(&"Name=Stand-in"), "{text}");
+            assert!(
+                lines.contains(&format!("StartupWMClass={class}").as_str()),
+                "{text}"
+            );
+            assert!(lines.contains(&"NoDisplay=true"), "{text}");
+            assert!(
+                lines.contains(&format!("Exec=\"{image}\" start").as_str()),
+                "{text}"
+            );
+            assert!(lines.contains(&"X-YaLine-Environment=default"), "{text}");
+            assert!(!text.contains("[Desktop Action"), "{text}");
+        }
+        let launcher: Vec<&str> = wanted.windows[3].1.lines().collect();
+        assert!(launcher.contains(&"Name=ya-line"));
+        assert!(launcher.contains(&"StartupWMClass=ya-line-launcher"));
+        assert!(launcher.contains(&"NoDisplay=true"));
+        assert!(launcher.contains(&format!("Exec=\"{image}\"").as_str()));
+        assert!(launcher.contains(&format!("TryExec={image}").as_str()));
+        assert!(launcher.contains(&"X-YaLine-Environment=default"));
+    }
+
+    #[test]
+    fn put_writes_the_hidden_entries_and_removes_those_no_longer_wanted() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(&dir.path().join("home"));
+        started_from(&paths, &dir.path().join("ya-line.AppImage"));
+        let wanted = wanted(&paths, "default", &profile(), &config_with(&paths, false)).unwrap();
+        put(&paths, "default", &wanted).unwrap();
+        assert_eq!(differs(&paths, "default", &wanted), None);
+        for (file, text) in &wanted.windows {
+            assert_eq!(
+                &fs::read_to_string(paths.applications.join(file)).unwrap(),
+                text
+            );
+        }
+        // One gone, or changed: needed again.
+        let viewer = paths
+            .applications
+            .join("ya-line-default-stand-in-viewer.desktop");
+        fs::remove_file(&viewer).unwrap();
+        assert_eq!(
+            differs(&paths, "default", &wanted).as_deref(),
+            Some("an entry that names the application's windows is missing")
+        );
+        fs::write(&viewer, "[Desktop Entry]\n").unwrap();
+        assert_eq!(
+            differs(&paths, "default", &wanted).as_deref(),
+            Some("an entry that names the application's windows is out of date")
+        );
+        put(&paths, "default", &wanted).unwrap();
+        assert_eq!(differs(&paths, "default", &wanted), None);
+        // One of ya-line's for a program the application no longer has goes; another program's file
+        // stays.
+        let old = paths.applications.join("ya-line-default-gone.desktop");
+        fs::write(&old, "[Desktop Entry]\nX-YaLine-Environment=default\n").unwrap();
+        let theirs = paths.applications.join("ya-line-theirs.desktop");
+        fs::write(&theirs, "[Desktop Entry]\nName=someone else's\n").unwrap();
+        assert_eq!(
+            differs(&paths, "default", &wanted).as_deref(),
+            Some("an entry names windows the application no longer has")
+        );
+        put(&paths, "default", &wanted).unwrap();
+        assert!(!old.exists());
+        assert!(theirs.is_file());
+        assert_eq!(differs(&paths, "default", &wanted), None);
+        // Wipe takes every one of ya-line's, and leaves the other program's.
+        wipe(&paths).unwrap();
+        let left: Vec<PathBuf> = tree(&paths.applications).into_keys().collect();
+        assert_eq!(left, [PathBuf::from("ya-line-theirs.desktop")]);
+    }
+
+    #[test]
+    fn follow_points_the_hidden_entries_at_the_new_place_with_the_menu_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(&dir.path().join("home"));
+        started_from(&paths, &dir.path().join("old/ya-line.AppImage"));
+        let config = config_with(&paths, false);
+        put(
+            &paths,
+            "default",
+            &wanted(&paths, "default", &profile(), &config).unwrap(),
+        )
+        .unwrap();
+        let new = dir.path().join("new/ya-line.AppImage");
+        started_from(&paths, &new);
+        follow(&paths);
+        let now = wanted(&paths, "default", &profile(), &config).unwrap();
+        assert_eq!(differs(&paths, "default", &now), None);
+        let launcher = fs::read_to_string(paths.applications.join(LAUNCHER_FILE)).unwrap();
+        assert!(
+            launcher.contains(&format!("Exec=\"{}\"\n", new.display())),
+            "{launcher}"
+        );
     }
 }

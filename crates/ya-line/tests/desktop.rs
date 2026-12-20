@@ -469,9 +469,17 @@ fn start_on_login_writes_nothing_outside_the_users_own_folders() {
     fs::write(&launcher, "").unwrap();
     let set = ya_line(&["config", "set", "general.start_on_login", "true"]);
     assert_eq!(set.status, 0, "{}", set.stdout);
+    // The menu entry, and the hidden entries that name the windows of the Stand-in's other programs
+    // and the Launcher window's.
     assert_eq!(
         files(&dirs.path("xdg-data/applications")),
-        ["ya-line-default.desktop"]
+        [
+            "ya-line-default-stand-in-call.desktop",
+            "ya-line-default-stand-in-launcher.desktop",
+            "ya-line-default-stand-in-viewer.desktop",
+            "ya-line-default.desktop",
+            "ya-line-launcher.desktop",
+        ]
     );
     assert_eq!(
         files(&dirs.path("xdg-config/autostart")),
@@ -627,6 +635,7 @@ fn wipe_leaves_the_desktops_folders_as_they_were_before_the_installation() {
     let on = ya_line(&["config", "set", "general.start_on_login", "true"]);
     assert_eq!(on.status, 0, "{}", on.stdout);
     assert!(applications.join("ya-line-default.desktop").is_file());
+    assert!(applications.join("ya-line-launcher.desktop").is_file());
     assert!(autostart.join("ya-line-default.desktop").is_file());
 
     let wipe = ya_line(&["reset", "wipe"]);
