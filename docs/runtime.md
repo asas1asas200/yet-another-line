@@ -183,8 +183,8 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
-its record names them. `ya-line4` was amended in place once, on 2026-12-20, before it was published,
-for the seventh patch: its `winex11.so` pin changed.
+its record names them. `ya-line4` was amended in place twice on 2026-12-20, before it was
+published, for the seventh patch, then for the eighth: its `winex11.so` pin changed each time.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -263,6 +263,15 @@ ya-line's Prefixes have none for the Host's root (`docs/folders.md`), so Wine 11
 links the file's folder from `C:\windows\temp\dropped`, one link a file named for the process and a
 number, as the shared folders are linked from the user's profile, and names the file through it; a
 process's first link removes those of processes that have ended. No dialog lists that folder.
+
+The eighth patch (`0008`) makes the driver follow the work areas the window manager publishes on
+the root window (`_NET_WORKAREA`, `_GTK_WORKAREAS_D0`) as a panel or a dock changes them: the desktop
+window's thread updates the display devices, as when the screens change, and every window hears
+`WM_SETTINGCHANGE` with `SPI_SETWORKAREA`, as Windows' shell says when its taskbar takes another part
+of the screen, on which Qt reads each screen's available geometry again. Wine 11.21 read the work
+area as a process started and followed no later change of it: a window LINE maximized after GNOME's
+dock came, or after a panel was resized, was given the old work area and did not stay maximized
+(ticket 73). Work areas published again unchanged change nothing.
 
 The `ntdll.so` patch:
 Wine 11.21 does

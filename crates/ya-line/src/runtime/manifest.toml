@@ -19,8 +19,9 @@
 # re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses (ticket 59); and since
 # its fourth Wine's X11 driver, winex11.so, which maps windows and the pointer by where the
 # monitors are, also when none begins at the root window's origin (ticket 68), does not maximize a
-# window that draws its own frame because a tiling window manager tiled it (ticket 69), and names a
-# dropped or pasted file that no drive reaches through a link on drive C: (ticket 70).
+# window that draws its own frame because a tiling window manager tiled it (ticket 69), names a
+# dropped or pasted file that no drive reaches through a link on drive C: (ticket 70), and follows
+# the desktop's work area as a panel or a dock changes it (ticket 73).
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.
@@ -226,5 +227,5 @@ size = 155840
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-unix/winex11.so"
-sha256 = "50062671e2d6371da87fbfdbd268775aba3e30416fc66721ef7ad0a93e0c8f34"
+sha256 = "6cc10e30da1e7e16e245166a866e213a41ad7d7aed0aa64879075fa7f2ca4360"
 size = 483248

@@ -124,3 +124,7 @@ with a seventh patch: a file dropped or pasted from the Host's file manager that
 named through a link to its folder on drive C:, as ya-line's Prefixes have no drive for the Host's
 root and LINE does not take Wine's `\\?\unix\` names (ticket 70). It is carried on the same terms,
 and changes `winex11.so` alone.
+
+Amended in place a second time the same day, still unpublished, with an eighth patch, in `winex11.so` alone: the driver follows the work areas the window manager
+publishes as a panel or a dock changes them (ticket 73). Upstream Wine had it neither in 11.23 nor
+in 12.0-rc3.

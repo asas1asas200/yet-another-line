@@ -1,0 +1,145 @@
+Follow the work areas the window manager publishes as they change: when the root window's
+_NET_WORKAREA or _GTK_WORKAREAS_D0 changes, the desktop window's thread updates the display devices,
+as an XRandR change does, every thread its Xinerama monitors, and every window hears of it as of
+Windows' taskbar taking another part of the screen, WM_SETTINGCHANGE with SPI_SETWORKAREA.
+
+Wine 11.21 reads each monitor's work area as a process starts and when XRandR says the outputs
+changed, and follows no other change: a panel or a dock that comes after the application started,
+as GNOME's dock does a moment after its session, or one the user resizes or moves, left Windows with
+the work area as it was. A window the application maximized, as LINE's maximize button does, was
+given the old work area, and on GNOME, Xfce and KDE Plasma it did not stay maximized: Windows had it
+over the old work area where X showed it at its own size (ya-line's ticket 73). Qt keeps each
+screen's available geometry and reads it again on WM_SETTINGCHANGE, which Windows' shell sends when
+its taskbar takes another part of the screen; it maximizes a window that draws its own frame, as
+LINE's, to that geometry.
+
+Work areas published again unchanged change nothing, as some window managers publish them again on
+other events. SystemParametersInfo(SPI_GETWORKAREA) keeps answering with the primary monitor's work
+area as the process first read it, as before: win32u keeps it, and LINE does not ask for it.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21, after the seventh patch (dlls/winex11.drv). ya-line builds winex11.so from this
+patch and the fifth to the seventh.
+
+--- a/dlls/winex11.drv/display.c
++++ b/dlls/winex11.drv/display.c
+@@ -378,6 +378,84 @@
+     return *monitor_rect;
+ }
+ 
++/* One work area property of the root window as the window manager publishes it, 32-bit cardinals,
++ * with its size in bytes; NULL with a size of 0 when it has none. */
++static unsigned char *get_work_area_property( Display *display, Atom atom, unsigned long *size )
++{
++    unsigned long count, remaining;
++    unsigned char *values = NULL;
++    Atom type;
++    int format;
++
++    *size = 0;
++    if (XGetWindowProperty( display, DefaultRootWindow( display ), atom, 0, ~0, False, XA_CARDINAL,
++                            &type, &format, &count, &remaining, &values ) || !values)
++        return NULL;
++    if (type != XA_CARDINAL || format != 32 || !count)
++    {
++        XFree( values );
++        return NULL;
++    }
++    *size = count * sizeof(long);
++    return values;
++}
++
++static BOOL same_work_area_property( const unsigned char *a, unsigned long a_size,
++                                     const unsigned char *b, unsigned long b_size )
++{
++    return a_size == b_size && (!a_size || !memcmp( a, b, a_size ));
++}
++
++/***********************************************************************
++ *      X11DRV_DisplayDevices_WorkAreaChanged
++ *
++ * The window manager published other work areas on the root window, _GTK_WORKAREAS_D0 or
++ * _NET_WORKAREA, which get_work_area reads: a panel or a dock came, went or took another part of
++ * the screen. As when XRandR says the outputs changed, the desktop window's thread updates the
++ * display devices, whose monitors' work areas GetMonitorInfo and a maximized window's place come
++ * from, and every thread its Xinerama monitors. Then every window hears of it as of Windows'
++ * taskbar taking another part of the screen, WM_SETTINGCHANGE with SPI_SETWORKAREA, so that an
++ * application that keeps the work area, as Qt does for a window that draws its own frame, reads it
++ * again. Work areas published again unchanged, as some window managers do on other events, change
++ * nothing.
++ */
++void X11DRV_DisplayDevices_WorkAreaChanged( HWND hwnd, Display *display )
++{
++    static const WCHAR emptyW[1];
++    static unsigned char *last_gtk, *last_net;
++    static unsigned long last_gtk_size, last_net_size;
++    unsigned char *gtk, *net;
++    unsigned long gtk_size, net_size;
++    RECT rect;
++
++    if (hwnd == NtUserGetDesktopWindow() && NtUserGetWindowThread( hwnd, NULL ) == GetCurrentThreadId())
++    {
++        gtk = get_work_area_property( display, x11drv_atom(_GTK_WORKAREAS_D0), &gtk_size );
++        net = get_work_area_property( display, x11drv_atom(_NET_WORKAREA), &net_size );
++        if (same_work_area_property( gtk, gtk_size, last_gtk, last_gtk_size ) &&
++            same_work_area_property( net, net_size, last_net, last_net_size ))
++        {
++            if (gtk) XFree( gtk );
++            if (net) XFree( net );
++            return;
++        }
++        if (last_gtk) XFree( last_gtk );
++        if (last_net) XFree( last_net );
++        last_gtk = gtk;
++        last_gtk_size = gtk_size;
++        last_net = net;
++        last_net_size = net_size;
++
++        TRACE( "work areas changed\n" );
++        NtUserCallNoParam( NtUserCallNoParam_DisplayModeChanged );
++        send_message_timeout( HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETWORKAREA, (LPARAM)emptyW,
++                              SMTO_ABORTIFHUNG, 2000, NULL );
++    }
++
++    rect = get_host_primary_monitor_rect();
++    xinerama_init( rect.right - rect.left, rect.bottom - rect.top );
++}
++
+ void X11DRV_DisplayDevices_SetHandler(const struct x11drv_display_device_handler *new_handler)
+ {
+     if (new_handler->priority > host_handler.priority)
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -1212,6 +1212,13 @@
+     net_active_window_notify( event->serial, window, event->time );
+ }
+ 
++/* The root window's work areas changed: the window manager publishes them there. */
++static void handle_work_area_notify( HWND hwnd, XPropertyEvent *event )
++{
++    if (event->window != root_window) return;
++    X11DRV_DisplayDevices_WorkAreaChanged( hwnd, event->display );
++}
++
+ /***********************************************************************
+  *           X11DRV_PropertyNotify
+  */
+@@ -1228,6 +1235,8 @@
+     if (event->atom == x11drv_atom(WM_NORMAL_HINTS)) handle_wm_normal_hints_notify( hwnd, event );
+     if (event->atom == x11drv_atom(_NET_SUPPORTED)) handle_net_supported_notify( event );
+     if (event->atom == x11drv_atom(_NET_ACTIVE_WINDOW)) handle_net_active_window( event );
++    if (event->atom == x11drv_atom(_NET_WORKAREA) || event->atom == x11drv_atom(_GTK_WORKAREAS_D0))
++        handle_work_area_notify( hwnd, event );
+ 
+     return TRUE;
+ }
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -927,6 +927,7 @@
+ extern void X11DRV_DisplayDevices_SetHandler(const struct x11drv_display_device_handler *handler);
+ extern void X11DRV_DisplayDevices_RegisterEventHandlers(void);
+ extern BOOL X11DRV_DisplayDevices_SupportEventHandlers(void);
++extern void X11DRV_DisplayDevices_WorkAreaChanged( HWND hwnd, Display *display );
+ /* Display device handler used in virtual desktop mode */
+ extern struct x11drv_display_device_handler desktop_handler;
+ 
