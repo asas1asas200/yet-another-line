@@ -139,3 +139,11 @@ dialogs are the desktop's own file chooser, through its portal, where the deskto
 Wine's own elsewhere and when the user says so (`folders.dialogs`, ticket 72). Upstream Wine has no
 such dialog in 12.0-rc3. The overlay's build takes D-Bus's headers for it; the files it built
 before are the same bytes.
+
+Amended in place a fourth time the same day, still unpublished, with a twelfth and a thirteenth
+patch, in `winex11.so` alone, so that LINE's capture tool works (ticket 71): under Xwayland, whose
+root window shows none of the screen, a copy of the screen comes from the desktop's screenshot
+portal, where LINE copied a black screen; and a fullscreen window larger than its monitor, as
+LINE's capture window is, is drawn where the window manager shows it, where what LINE drew lay 50
+pixels off the pointer on every desktop that honours the request. Upstream Wine has neither, in
+12.0-rc3 nor in its tree of the same day.

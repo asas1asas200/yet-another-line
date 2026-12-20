@@ -1,0 +1,239 @@
+Draw a fullscreen window larger than its monitor where the window manager shows its X window.
+
+LINE's capture overlay reaches 50 pixels beyond the screen on every side. Wine asks the window
+manager to make such a window fullscreen, and the window manager fits the X window to the monitor;
+Wine keeps the rectangle the application gave the window (window_update_client_config ignores the
+window manager's change on the same monitor, so that an application that insists on its rectangle
+does not flicker). Wine drew the window's surface from the X window's corner as if it were the
+window's corner, while pointer events come in screen coordinates: what LINE drew lay 50 pixels
+right of and below where the pointer pointed at it, a region dragged out showed 50 pixels off and
+a click on a button of LINE's capture missed it, on GNOME, Xfce and the other window managers that
+honour the request (ya-line's ticket 71).
+
+The driver now keeps where the last ConfigureNotify put each X window, and for a fullscreen window
+whose X window lies inside the window's rectangle, how far it lies from where the window is: the
+window's surface and the region an Expose names are drawn and read that far off, and its shape
+moves with them (XShapeOffsetShape), so that what the window draws shows where it is, under the
+pointer, and what lies beyond the monitor is not seen, as on Windows. A change of that distance
+draws the window again (XClearArea with exposures). A new shape is set where the surface's pixels
+go, at the drawn rectangle's corner, as they are. Nothing changes for a window whose X window is
+where the window is, nor for one that is not fullscreen.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv). ya-line builds winex11.so from this patch.
+
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -1603,6 +1603,85 @@
+     return (struct x11drv_window_surface *)surface;
+ }
+ 
++/* Where a window's surface is drawn in its X window, relative to where the window is, when the
++ * window manager put the X window elsewhere: a fullscreen window larger than its monitor, which the
++ * window manager fits to the monitor while the window keeps the rectangle the application gave it
++ * (window_update_client_config). Few windows at a time are, and none for long. */
++static pthread_mutex_t drawing_offsets_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct
++{
++    Window window;
++    POINT  offset;
++} drawing_offsets[16];
++
++void set_window_drawing_offset( Window window, int x, int y )
++{
++    unsigned int i, slot = ARRAY_SIZE(drawing_offsets);
++    POINT old = {0, 0};
++    BOOL changed = FALSE;
++
++    if (!window) return;
++    pthread_mutex_lock( &drawing_offsets_mutex );
++    for (i = 0; i < ARRAY_SIZE(drawing_offsets); i++)
++    {
++        if (drawing_offsets[i].window == window) break;
++        if (!drawing_offsets[i].window && slot == ARRAY_SIZE(drawing_offsets)) slot = i;
++    }
++    if (i < ARRAY_SIZE(drawing_offsets))
++    {
++        slot = i;
++        old = drawing_offsets[i].offset;
++    }
++    if (slot < ARRAY_SIZE(drawing_offsets))
++    {
++        if (x || y)
++        {
++            if (drawing_offsets[slot].window != window || drawing_offsets[slot].offset.x != x ||
++                drawing_offsets[slot].offset.y != y)
++            {
++                TRACE( "window %lx drawn at %d,%d\n", window, x, y );
++                changed = TRUE;
++            }
++            drawing_offsets[slot].window = window;
++            drawing_offsets[slot].offset.x = x;
++            drawing_offsets[slot].offset.y = y;
++        }
++        else if (drawing_offsets[slot].window == window)
++        {
++            TRACE( "window %lx drawn where it is\n", window );
++            drawing_offsets[slot].window = 0;
++            changed = TRUE;
++        }
++    }
++    pthread_mutex_unlock( &drawing_offsets_mutex );
++    /* the window's shape goes with what it draws, and what was drawn before is drawn again where
++     * it goes now (X11DRV_Expose) */
++    if (changed)
++    {
++#ifdef HAVE_LIBXSHAPE
++        XShapeOffsetShape( gdi_display, window, ShapeBounding, x - old.x, y - old.y );
++#endif
++        XClearArea( gdi_display, window, 0, 0, 0, 0, True );
++        XFlush( gdi_display );
++    }
++}
++
++POINT get_window_drawing_offset( Window window )
++{
++    POINT offset = {0, 0};
++    unsigned int i;
++
++    pthread_mutex_lock( &drawing_offsets_mutex );
++    for (i = 0; i < ARRAY_SIZE(drawing_offsets); i++)
++    {
++        if (drawing_offsets[i].window != window) continue;
++        offset = drawing_offsets[i].offset;
++        break;
++    }
++    pthread_mutex_unlock( &drawing_offsets_mutex );
++    return offset;
++}
++
+ #ifdef HAVE_LIBXXSHM
+ static int xshm_error_handler( Display *display, XErrorEvent *event, void *arg )
+ {
+@@ -1804,6 +1883,10 @@
+     XImage *ximage = surface->image->ximage;
+     const unsigned char *src = color_bits;
+     unsigned char *dst = (unsigned char *)ximage->data;
++    POINT offset = get_window_drawing_offset( surface->window );
++    RECT drawn = *rect;
++
++    OffsetRect( &drawn, offset.x, offset.y );
+ 
+     if (alpha_bits == -1)
+     {
+@@ -1849,15 +1932,15 @@
+ 
+             vis.depth = 1;
+             shape = create_pixmap_from_image( 0, &vis, shape_info, &bits, DIB_RGB_COLORS );
+-            XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, shape, ShapeSet );
++            XShapeCombineMask( gdi_display, surface->window, ShapeBounding, drawn.left, drawn.top, shape, ShapeSet );
+             XFreePixmap( gdi_display, shape );
+         }
+ #endif /* HAVE_LIBXSHAPE */
+     }
+ 
+-    if (!put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, rect, dirty ))
++    if (!put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, &drawn, dirty ))
+         XPutImage( gdi_display, surface->window, surface->gc, ximage, dirty->left,
+-                   dirty->top, rect->left + dirty->left, rect->top + dirty->top,
++                   dirty->top, drawn.left + dirty->left, drawn.top + dirty->top,
+                    dirty->right - dirty->left, dirty->bottom - dirty->top );
+ 
+     XFlush( gdi_display );
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -860,6 +860,12 @@
+     if (event->window != data->client_window)
+         OffsetRect( &rect, data->rects.visible.left - data->rects.client.left,
+                     data->rects.visible.top - data->rects.client.top );
++    if (event->window == data->whole_window)
++    {
++        /* a part of the X window shows a part of the window this far from it */
++        POINT offset = get_window_drawing_offset( event->window );
++        OffsetRect( &rect, -offset.x, -offset.y );
++    }
+ 
+     if (event->window != root_window)
+     {
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1998,12 +1998,34 @@
+                          current, expected, prefix, received, NULL );
+ }
+ 
++/* A fullscreen window larger than its monitor, which the window manager fits to the monitor while
++ * the window keeps the rectangle the application gave it (window_update_client_config): what the
++ * window draws is drawn where the X window shows it, so that it lies under the pointer that points
++ * at it, and what lies beyond the monitor is not seen, as on Windows. */
++static void update_drawing_offset( struct x11drv_win_data *data )
++{
++    const RECT *visible = &data->rects.visible, *shown = &data->shown_rect;
++    int x = 0, y = 0;
++
++    if (data->is_fullscreen && !IsRectEmpty( shown ) && !EqualRect( visible, shown ) &&
++        shown->left >= visible->left && shown->top >= visible->top &&
++        shown->right <= visible->right && shown->bottom <= visible->bottom)
++    {
++        x = visible->left - shown->left;
++        y = visible->top - shown->top;
++    }
++    set_window_drawing_offset( data->whole_window, x, y );
++}
++
+ void window_configure_notify( struct x11drv_win_data *data, unsigned long serial, const RECT *value )
+ {
+     RECT *desired = &data->desired_state.rect, *pending = &data->pending_state.rect, *current = &data->current_state.rect;
+     unsigned long *expect_serial = &data->configure_serial;
+     const char *expected, *received, *prefix;
+ 
++    data->shown_rect = *value;
++    update_drawing_offset( data );
++
+     prefix = wine_dbg_sprintf( "window %p/%lx ", data->hwnd, data->whole_window );
+     received = wine_dbg_sprintf( "config %s/%lu", wine_dbgstr_rect(value), serial );
+     expected = *expect_serial ? wine_dbg_sprintf( ", expected %s/%lu", wine_dbgstr_rect(pending), *expect_serial ) : "";
+@@ -2544,6 +2566,7 @@
+         if (!already_destroyed) detach_client_window( data, data->client_window );
+         else if (data->client_window) client_window_events_disable( data, data->client_window );
+         XDeleteContext( data->display, data->whole_window, winContext );
++        set_window_drawing_offset( data->whole_window, 0, 0 );
+         if (!already_destroyed)
+         {
+             XSync( gdi_display, False ); /* make sure XReparentWindow requests have completed before destroying whole_window */
+@@ -2558,6 +2581,7 @@
+     memset( &data->desired_state, 0, sizeof(data->desired_state) );
+     memset( &data->pending_state, 0, sizeof(data->pending_state) );
+     memset( &data->current_state, 0, sizeof(data->current_state) );
++    SetRectEmpty( &data->shown_rect );
+     data->wm_state_serial = 0;
+     data->net_wm_state_serial = 0;
+     data->mwm_hints_serial = 0;
+@@ -3379,6 +3403,9 @@
+         update_net_wm_states( data );
+     }
+ 
++    /* the window's rectangle may lie elsewhere from its X window now */
++    update_drawing_offset( data );
++
+     /* if window was fullscreen and is being hidden, release cursor clipping */
+     was_fullscreen &= data->desired_state.wm_state != NormalState;
+ 
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -709,6 +709,7 @@
+     struct window_state desired_state; /* window state tracking the desired / win32 state */
+     struct window_state pending_state; /* window state tracking the pending / requested state */
+     struct window_state current_state; /* window state tracking the current X11 state */
++    RECT           shown_rect;         /* where the last ConfigureNotify put the X window */
+     unsigned long wm_state_serial;     /* serial of last pending WM_STATE request */
+     unsigned long net_wm_state_serial; /* serial of last pending _NET_WM_STATE request */
+     unsigned long wm_hints_serial;     /* serial of last pending WM_HINTS request */
+@@ -723,6 +724,8 @@
+ extern void release_win_data( struct x11drv_win_data *data );
+ extern void set_window_parent( struct x11drv_win_data *data, Window parent );
+ extern Window X11DRV_get_whole_window( HWND hwnd );
++extern void set_window_drawing_offset( Window window, int x, int y );
++extern POINT get_window_drawing_offset( Window window );
+ extern XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int height,
+                                    const XVisualInfo *vis );
+ extern void screen_window_changed( HWND hwnd, BOOL shown );

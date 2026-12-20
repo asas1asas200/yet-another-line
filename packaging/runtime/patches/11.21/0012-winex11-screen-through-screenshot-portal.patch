@@ -1,0 +1,819 @@
+Copy the screen through the desktop's screenshot portal (org.freedesktop.portal.Screenshot) where
+the X server's root window shows none of it: under Xwayland.
+
+LINE, a Qt 6 application, copies the screen for its capture tool through the screen's DC
+(GetDC(NULL), then BitBlt with SRCCOPY | CAPTUREBLT), in sixteen parts, from a thread of its own,
+once its capture overlay shows, and once more as it closes the overlay, for the part chosen. Wine
+reads the screen's DC from the root window (XGetImage), which rootless Xwayland does not draw the
+screen on: on a Wayland desktop every copy came black, and LINE's capture showed and sent a black
+picture (ya-line's ticket 71).
+
+X11DRV_GetImage now asks the portal for a picture of the screen when the DC's drawable is the root
+window, Xwayland's, outside a virtual desktop, and gives the part of the picture asked for: the
+picture covers the root window, at the desktop's scale. Xwayland says what it is with its XWAYLAND
+extension since 23.1, and in every version by its outputs' names, XWAYLAND0 and on, as Ubuntu
+22.04's 22.1 does. The portal is asked from the driver's Unix side, which loads D-Bus (libdbus),
+libpng and, for the outputs' names, libXrandr at run time, not interactively, with the X window of
+the process's topmost visible window as the parent, over which a desktop that asks the user first
+shows its question: an application that copies the screen for a capture shows a window over it
+first. The file the picture is in is removed once read, when the portal wrote it for the request,
+as GNOME's portal writes it among the user's pictures.
+
+The portal is asked once in a run of copies, which ends when the copies stop for two seconds. Its
+picture serves the copies of the next moment and a half, as the parts of one capture, and those of
+a moment and a half after the window it was asked over stopped showing, as the copy LINE makes as
+it closes its overlay; the window code says when a window shows or stops (screen_window_changed).
+Other copies of the run read the root window as before, and so do those of a run whose picture the
+user refused: a program that copies the screen over and over, as WebRTC's GDI capturer in LINE's
+call plug-in does to share the screen, asks once, not every moment.
+
+The root window is read as before on X11, in a virtual desktop, with WINE_SCREEN_COPY=root, and
+when the desktop has no session bus, no portal or no screenshots behind it.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv). ya-line builds winex11.so from this patch, with D-Bus's
+headers.
+
+--- a/dlls/winex11.drv/Makefile.in
++++ b/dlls/winex11.drv/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = winex11.drv
+ UNIXLIB   = winex11.so
+-UNIX_CFLAGS  = $(X_CFLAGS) $(XKBREGISTRY_CFLAGS)
++UNIX_CFLAGS  = $(X_CFLAGS) $(XKBREGISTRY_CFLAGS) $(DBUS_CFLAGS)
+ UNIX_LIBS    = -lwin32u $(X_LIBS) $(PTHREAD_LIBS) -lm
+ 
+ VER_FILEDESCRIPTION_STR = "Wine X11 driver"
+@@ -20,6 +20,7 @@
+ 	opengl.c \
+ 	palette.c \
+ 	pen.c \
++	screenshot.c \
+ 	vulkan.c \
+ 	window.c \
+ 	wintab.c \
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -1367,22 +1367,29 @@
+     src->y -= y;
+     OffsetRect( &src->visrect, -x, -y );
+ 
+-    X11DRV_expect_error( gdi_display, XGetImage_handler, NULL );
+-    image = XGetImage( gdi_display, physdev->drawable,
+-                       physdev->dc_rect.left + x, physdev->dc_rect.top + y,
+-                       width, height, AllPlanes, ZPixmap );
+-    if (X11DRV_check_error())
++    /* the screen as the desktop shows it, where the root window shows nothing of it */
++    image = NULL;
++    if (physdev->drawable == root_window)
++        image = X11DRV_ScreenImage( physdev->dc_rect.left + x, physdev->dc_rect.top + y, width, height, &vis );
++    if (!image)
+     {
+-        /* use a temporary pixmap to avoid the BadMatch error */
+-        Pixmap pixmap = XCreatePixmap( gdi_display, root_window, width, height, vis.depth );
+-        GC gc = XCreateGC( gdi_display, pixmap, 0, NULL );
++        X11DRV_expect_error( gdi_display, XGetImage_handler, NULL );
++        image = XGetImage( gdi_display, physdev->drawable,
++                           physdev->dc_rect.left + x, physdev->dc_rect.top + y,
++                           width, height, AllPlanes, ZPixmap );
++        if (X11DRV_check_error())
++        {
++            /* use a temporary pixmap to avoid the BadMatch error */
++            Pixmap pixmap = XCreatePixmap( gdi_display, root_window, width, height, vis.depth );
++            GC gc = XCreateGC( gdi_display, pixmap, 0, NULL );
+ 
+-        XSetGraphicsExposures( gdi_display, gc, False );
+-        XCopyArea( gdi_display, physdev->drawable, pixmap, gc,
+-                   physdev->dc_rect.left + x, physdev->dc_rect.top + y, width, height, 0, 0 );
+-        image = XGetImage( gdi_display, pixmap, 0, 0, width, height, AllPlanes, ZPixmap );
+-        XFreePixmap( gdi_display, pixmap );
+-        XFreeGC( gdi_display, gc );
++            XSetGraphicsExposures( gdi_display, gc, False );
++            XCopyArea( gdi_display, physdev->drawable, pixmap, gc,
++                       physdev->dc_rect.left + x, physdev->dc_rect.top + y, width, height, 0, 0 );
++            image = XGetImage( gdi_display, pixmap, 0, 0, width, height, AllPlanes, ZPixmap );
++            XFreePixmap( gdi_display, pixmap );
++            XFreeGC( gdi_display, gc );
++        }
+     }
+ 
+     if (!image) return ERROR_OUTOFMEMORY;
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -2678,6 +2678,7 @@
+     struct x11drv_thread_data *thread_data = x11drv_thread_data();
+     struct x11drv_win_data *data;
+ 
++    screen_window_changed( hwnd, FALSE );
+     if (!(data = get_win_data( hwnd ))) return;
+ 
+     destroy_whole_window( data, FALSE );
+@@ -3384,6 +3385,8 @@
+     XFlush( data->display );  /* make sure changes are done before we start painting again */
+     release_win_data( data );
+ 
++    screen_window_changed( hwnd, (new_style & WS_VISIBLE) && !(new_style & WS_MINIMIZE) );
++
+     if (was_fullscreen) NtUserClipCursor( NULL );
+ }
+ 
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -723,6 +723,9 @@
+ extern void release_win_data( struct x11drv_win_data *data );
+ extern void set_window_parent( struct x11drv_win_data *data, Window parent );
+ extern Window X11DRV_get_whole_window( HWND hwnd );
++extern XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int height,
++                                   const XVisualInfo *vis );
++extern void screen_window_changed( HWND hwnd, BOOL shown );
+ extern Window get_dummy_parent(void);
+ 
+ extern BOOL window_is_reparenting( HWND hwnd );
+--- /dev/null
++++ b/dlls/winex11.drv/screenshot.c
+@@ -0,0 +1,685 @@
++/*
++ * The screen as the desktop shows it, through the desktop's screenshot portal
++ * (org.freedesktop.portal.Screenshot), where the X server's root window shows none: under Xwayland
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <ctype.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
++#ifdef SONAME_LIBDBUS_1
++# include <dbus/dbus.h>
++#endif
++#include <X11/Xlib.h>
++#ifdef HAVE_X11_EXTENSIONS_XRANDR_H
++# include <X11/extensions/Xrandr.h>
++#endif
++
++#include "x11drv.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(bitblt);
++
++/* how long a picture of the screen serves the copies asked for after it, as the many parts one
++ * capture of an application asks for, and the copy it makes as it closes its capture's window, in
++ * milliseconds */
++#define SCREEN_KEEP 1500
++/* how long the copies must stop for the next one to begin a run of its own, in which the portal is
++ * asked once: a program that copies the screen over and over asks once, in milliseconds */
++#define SCREEN_QUIET 2000
++
++/* libpng's simplified reading interface (png.h, libpng 1.6), loaded at run time */
++typedef struct
++{
++    void        *opaque;
++    unsigned int version;
++    unsigned int width;
++    unsigned int height;
++    unsigned int format;
++    unsigned int flags;
++    unsigned int colormap_entries;
++    unsigned int warning_or_error;
++    char         message[64];
++} png_image;
++
++#define PNG_IMAGE_VERSION 1
++#define PNG_FORMAT_BGRA   0x13  /* colour, alpha, in blue, green, red, alpha order */
++
++static int (*p_png_image_begin_read_from_file)( png_image *image, const char *file );
++static int (*p_png_image_finish_read)( png_image *image, const void *background, void *buffer,
++                                       int row_stride, void *colormap );
++static void (*p_png_image_free)( png_image *image );
++
++/* the last picture of the screen, or the user's refusal to give one, and when */
++static pthread_mutex_t screen_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct
++{
++    ULONGLONG     time;      /* when the portal answered */
++    ULONGLONG     last_copy; /* when a copy last asked for the screen */
++    BOOL          asked;     /* whether the portal was asked in this run of copies */
++    unsigned int  width;
++    unsigned int  height;
++    unsigned int *pixels;  /* 0xAARRGGBB */
++} screen;
++static BOOL portal_missing;
++
++/* The window the picture was asked over, whether it has shown since, and when it stopped: an
++ * application that closes its capture's window copies the screen once more, for the part chosen,
++ * which the picture serves (screen_serves). The window code tells of its changes
++ * (screen_window_changed) from any thread, which no lock may hold up: atomic. */
++static HWND screen_parent;
++static int screen_parent_shown;
++static ULONGLONG screen_parent_hidden;
++
++/* Whether the X server's first output is named as Xwayland names its outputs, XWAYLAND0 and on. */
++static BOOL xwayland_outputs(void)
++{
++#if defined(SONAME_LIBXRANDR) && defined(HAVE_X11_EXTENSIONS_XRANDR_H)
++    typeof(XRRGetScreenResourcesCurrent) *p_get_resources;
++    typeof(XRRGetOutputInfo) *p_get_output;
++    typeof(XRRFreeOutputInfo) *p_free_output;
++    typeof(XRRFreeScreenResources) *p_free_resources;
++    XRRScreenResources *resources;
++    XRROutputInfo *output;
++    int opcode, event, error;
++    void *handle;
++    BOOL ret = FALSE;
++
++    if (!XQueryExtension( gdi_display, "RANDR", &opcode, &event, &error )) return FALSE;
++    if (!(handle = dlopen( SONAME_LIBXRANDR, RTLD_NOW ))) return FALSE;
++    p_get_resources = dlsym( handle, "XRRGetScreenResourcesCurrent" );
++    p_get_output = dlsym( handle, "XRRGetOutputInfo" );
++    p_free_output = dlsym( handle, "XRRFreeOutputInfo" );
++    p_free_resources = dlsym( handle, "XRRFreeScreenResources" );
++    if (p_get_resources && p_get_output && p_free_output && p_free_resources &&
++        (resources = p_get_resources( gdi_display, DefaultRootWindow( gdi_display ) )))
++    {
++        if (resources->noutput && (output = p_get_output( gdi_display, resources, resources->outputs[0] )))
++        {
++            ret = output->name && !strncmp( output->name, "XWAYLAND", 8 );
++            p_free_output( output );
++        }
++        p_free_resources( resources );
++    }
++    dlclose( handle );
++    return ret;
++#else
++    return FALSE;
++#endif
++}
++
++/* Whether the X server is Xwayland, whose root window shows nothing of the screen: it says so
++ * with its XWAYLAND extension since Xwayland 23.1, and by its outputs' names in every version.
++ * Called with the lock held. */
++static BOOL under_xwayland(void)
++{
++    static int xwayland = -1;
++    int opcode, event, error;
++
++    if (xwayland == -1)
++    {
++        xwayland = XQueryExtension( gdi_display, "XWAYLAND", &opcode, &event, &error ) || xwayland_outputs();
++        TRACE( "the X server is %sXwayland\n", xwayland ? "" : "not " );
++    }
++    return xwayland;
++}
++
++static BOOL load_png(void)
++{
++    static int loaded = -1;
++    void *handle;
++
++    if (loaded != -1) return loaded;
++    loaded = 0;
++    if (!(handle = dlopen( "libpng16.so.16", RTLD_NOW )))
++    {
++        WARN( "cannot load libpng16.so.16: %s\n", dlerror() );
++        return FALSE;
++    }
++    p_png_image_begin_read_from_file = dlsym( handle, "png_image_begin_read_from_file" );
++    p_png_image_finish_read = dlsym( handle, "png_image_finish_read" );
++    p_png_image_free = dlsym( handle, "png_image_free" );
++    if (p_png_image_begin_read_from_file && p_png_image_finish_read && p_png_image_free) loaded = 1;
++    return loaded;
++}
++
++/* The pixels of the PNG picture in file, 0xAARRGGBB each. */
++static unsigned int *read_png( const char *file, unsigned int *width, unsigned int *height )
++{
++    png_image image;
++    unsigned int *pixels;
++
++    if (!load_png()) return NULL;
++    memset( &image, 0, sizeof(image) );
++    image.version = PNG_IMAGE_VERSION;
++    if (!p_png_image_begin_read_from_file( &image, file ))
++    {
++        WARN( "cannot read %s: %s\n", debugstr_a(file), image.message );
++        return NULL;
++    }
++    image.format = PNG_FORMAT_BGRA;
++    if (!image.width || !image.height || image.width > 32768 || image.height > 32768 ||
++        !(pixels = malloc( (size_t)image.width * image.height * 4 )))
++    {
++        p_png_image_free( &image );
++        return NULL;
++    }
++    if (!p_png_image_finish_read( &image, NULL, pixels, 0, NULL ))
++    {
++        WARN( "cannot decode %s: %s\n", debugstr_a(file), image.message );
++        p_png_image_free( &image );
++        free( pixels );
++        return NULL;
++    }
++    *width = image.width;
++    *height = image.height;
++    return pixels;
++}
++
++/* The Unix path of a file:// address, NULL for another kind of address. */
++static char *path_of_uri( const char *uri )
++{
++    const char *p;
++    char *path, *q;
++
++    if (strncmp( uri, "file://", 7 )) return NULL;
++    p = uri + 7;
++    if (*p != '/')
++    {
++        if (strncmp( p, "localhost/", 10 )) return NULL;
++        p += 9;
++    }
++    if (!(path = q = malloc( strlen( p ) + 1 ))) return NULL;
++    while (*p)
++    {
++        if (p[0] == '%' && isxdigit( (unsigned char)p[1] ) && isxdigit( (unsigned char)p[2] ))
++        {
++            char hex[3] = { p[1], p[2], 0 };
++
++            if (!(*q = strtoul( hex, NULL, 16 )))
++            {
++                free( path );
++                return NULL;
++            }
++            q++;
++            p += 3;
++        }
++        else *q++ = *p++;
++    }
++    *q = 0;
++    return path;
++}
++
++/* Removes the picture the portal wrote for this request once it is read, so that the copies a
++ * program makes leave no files: GNOME's portal writes them among the user's pictures, as if the
++ * user took them. A file older than the request is not one the portal wrote for it, and stays. */
++static void remove_picture( const char *file, time_t asked )
++{
++    struct stat st;
++
++    if (stat( file, &st ) || !S_ISREG( st.st_mode ) || st.st_mtime + 2 < asked) return;
++    if (unlink( file )) WARN( "cannot remove %s: %s\n", debugstr_a(file), strerror(errno) );
++}
++
++/* The top-level window of this process that shows over the others, and its X window, over which
++ * the portal's own dialog shows if it asks the user: an application's capture shows a window over
++ * the whole screen before it copies the screen. */
++static Window portal_parent( HWND *parent )
++{
++    HWND hwnd = NtUserGetWindowRelative( NtUserGetDesktopWindow(), GW_CHILD );
++    Window window;
++    DWORD pid;
++
++    for (; hwnd; hwnd = NtUserGetWindowRelative( hwnd, GW_HWNDNEXT ))
++    {
++        if (!NtUserIsWindowVisible( hwnd )) continue;
++        NtUserGetWindowThread( hwnd, &pid );
++        if (pid != GetCurrentProcessId()) continue;
++        if (!(window = X11DRV_get_whole_window( hwnd ))) continue;
++        *parent = hwnd;
++        return window;
++    }
++    *parent = 0;
++    return 0;
++}
++
++/***********************************************************************
++ *           screen_window_changed
++ *
++ * A window showed, stopped showing or was destroyed.
++ */
++void screen_window_changed( HWND hwnd, BOOL shown )
++{
++    if (!hwnd || hwnd != __atomic_load_n( &screen_parent, __ATOMIC_ACQUIRE )) return;
++    if (shown)
++    {
++        /* shown again: a capture of its own, which the picture does not serve */
++        if (!__atomic_load_n( &screen_parent_shown, __ATOMIC_ACQUIRE ))
++            __atomic_store_n( &screen_parent, NULL, __ATOMIC_RELEASE );
++    }
++    else if (__atomic_exchange_n( &screen_parent_shown, 0, __ATOMIC_ACQ_REL ))
++        __atomic_store_n( &screen_parent_hidden, NtGetTickCount(), __ATOMIC_RELEASE );
++}
++
++#ifdef SONAME_LIBDBUS_1
++
++#define DBUS_FUNCS \
++    DO_FUNC(dbus_bus_add_match); \
++    DO_FUNC(dbus_bus_get_private); \
++    DO_FUNC(dbus_bus_get_unique_name); \
++    DO_FUNC(dbus_connection_close); \
++    DO_FUNC(dbus_connection_pop_message); \
++    DO_FUNC(dbus_connection_read_write); \
++    DO_FUNC(dbus_connection_send); \
++    DO_FUNC(dbus_connection_send_with_reply_and_block); \
++    DO_FUNC(dbus_connection_set_exit_on_disconnect); \
++    DO_FUNC(dbus_connection_unref); \
++    DO_FUNC(dbus_error_free); \
++    DO_FUNC(dbus_error_has_name); \
++    DO_FUNC(dbus_error_init); \
++    DO_FUNC(dbus_error_is_set); \
++    DO_FUNC(dbus_message_get_path); \
++    DO_FUNC(dbus_message_is_signal); \
++    DO_FUNC(dbus_message_iter_append_basic); \
++    DO_FUNC(dbus_message_iter_close_container); \
++    DO_FUNC(dbus_message_iter_get_arg_type); \
++    DO_FUNC(dbus_message_iter_get_basic); \
++    DO_FUNC(dbus_message_iter_init); \
++    DO_FUNC(dbus_message_iter_init_append); \
++    DO_FUNC(dbus_message_iter_next); \
++    DO_FUNC(dbus_message_iter_open_container); \
++    DO_FUNC(dbus_message_iter_recurse); \
++    DO_FUNC(dbus_message_new_method_call); \
++    DO_FUNC(dbus_message_unref); \
++    DO_FUNC(dbus_threads_init_default)
++
++#define DO_FUNC(f) static typeof(f) * p_##f
++DBUS_FUNCS;
++#undef DO_FUNC
++
++static const char portal_name[] = "org.freedesktop.portal.Desktop";
++static const char portal_path[] = "/org/freedesktop/portal/desktop";
++static const char request_interface[] = "org.freedesktop.portal.Request";
++
++/* how long the portal may take to take the request, and to answer it, which may wait for the
++ * user to agree, in milliseconds */
++#define CALL_TIMEOUT   10000
++#define ANSWER_TIMEOUT 120000
++
++static BOOL load_dbus(void)
++{
++    static int loaded = -1;
++    void *handle;
++
++    if (loaded != -1) return loaded;
++    loaded = 0;
++    if (!(handle = dlopen( SONAME_LIBDBUS_1, RTLD_NOW )))
++    {
++        WARN( "cannot load %s: %s\n", SONAME_LIBDBUS_1, dlerror() );
++        return FALSE;
++    }
++#define DO_FUNC(f) if (!(p_##f = dlsym( handle, #f ))) { WARN( "no %s in %s\n", #f, SONAME_LIBDBUS_1 ); return FALSE; }
++    DBUS_FUNCS;
++#undef DO_FUNC
++    p_dbus_threads_init_default();
++    loaded = 1;
++    return TRUE;
++}
++
++static void dict_entry( DBusMessageIter *options, const char *key, int type, const char *sig, const void *value )
++{
++    DBusMessageIter entry, variant;
++
++    p_dbus_message_iter_open_container( options, DBUS_TYPE_DICT_ENTRY, NULL, &entry );
++    p_dbus_message_iter_append_basic( &entry, DBUS_TYPE_STRING, &key );
++    p_dbus_message_iter_open_container( &entry, DBUS_TYPE_VARIANT, sig, &variant );
++    p_dbus_message_iter_append_basic( &variant, type, value );
++    p_dbus_message_iter_close_container( &entry, &variant );
++    p_dbus_message_iter_close_container( options, &entry );
++}
++
++/* The answer to the request at path: TRUE and the address, or none when the user refused; FALSE
++ * when no answer came. */
++static BOOL wait_answer( DBusConnection *connection, const char *path, char **uri )
++{
++    ULONGLONG end = NtGetTickCount() + ANSWER_TIMEOUT;
++    DBusMessageIter iter, results, entry, value;
++    dbus_uint32_t code;
++    DBusMessage *message;
++    const char *key, *str, *name, *owner;
++
++    while (NtGetTickCount() < end)
++    {
++        if (!p_dbus_connection_read_write( connection, 500 )) return FALSE;
++        while ((message = p_dbus_connection_pop_message( connection )))
++        {
++            if (p_dbus_message_is_signal( message, request_interface, "Response" ) &&
++                p_dbus_message_get_path( message ) && !strcmp( p_dbus_message_get_path( message ), path ))
++            {
++                code = 2;
++                if (p_dbus_message_iter_init( message, &iter ) &&
++                    p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_UINT32)
++                {
++                    p_dbus_message_iter_get_basic( &iter, &code );
++                    if (!code && p_dbus_message_iter_next( &iter ) &&
++                        p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_ARRAY)
++                    {
++                        for (p_dbus_message_iter_recurse( &iter, &results );
++                             p_dbus_message_iter_get_arg_type( &results ) == DBUS_TYPE_DICT_ENTRY;
++                             p_dbus_message_iter_next( &results ))
++                        {
++                            p_dbus_message_iter_recurse( &results, &entry );
++                            if (p_dbus_message_iter_get_arg_type( &entry ) != DBUS_TYPE_STRING) continue;
++                            p_dbus_message_iter_get_basic( &entry, &key );
++                            if (strcmp( key, "uri" ) || !p_dbus_message_iter_next( &entry ) ||
++                                p_dbus_message_iter_get_arg_type( &entry ) != DBUS_TYPE_VARIANT) continue;
++                            p_dbus_message_iter_recurse( &entry, &value );
++                            if (p_dbus_message_iter_get_arg_type( &value ) != DBUS_TYPE_STRING) continue;
++                            p_dbus_message_iter_get_basic( &value, &str );
++                            *uri = strdup( str );
++                        }
++                    }
++                }
++                TRACE( "the portal answered %u\n", code );
++                p_dbus_message_unref( message );
++                return TRUE;
++            }
++            if (p_dbus_message_is_signal( message, "org.freedesktop.DBus", "NameOwnerChanged" ) &&
++                p_dbus_message_iter_init( message, &iter ) &&
++                p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_STRING)
++            {
++                p_dbus_message_iter_get_basic( &iter, &name );
++                if (!strcmp( name, portal_name ) && p_dbus_message_iter_next( &iter ) &&
++                    p_dbus_message_iter_next( &iter ) &&
++                    p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_STRING)
++                {
++                    p_dbus_message_iter_get_basic( &iter, &owner );
++                    if (!*owner)
++                    {
++                        WARN( "the portal went away before it answered\n" );
++                        p_dbus_message_unref( message );
++                        return FALSE;
++                    }
++                }
++            }
++            p_dbus_message_unref( message );
++        }
++    }
++    WARN( "the portal did not answer in time\n" );
++    return FALSE;
++}
++
++/* Asks the portal for a picture of the screen; TRUE once it answered, with the picture's path, or
++ * none when the user refused it, and the window it was asked over. */
++static BOOL ask_portal( char **picture, HWND *parent_hwnd )
++{
++    static LONG count;
++    DBusConnection *connection;
++    DBusMessage *call = NULL, *reply = NULL;
++    DBusMessageIter iter, options;
++    DBusError error;
++    char token[64], parent[32], *path = NULL, *rule = NULL, *uri = NULL, *p;
++    const char *sender, *arg;
++    dbus_bool_t no = FALSE, yes = TRUE;
++    Window window;
++    BOOL ret = FALSE;
++
++    *picture = NULL;
++    if (!load_dbus()) return FALSE;
++    p_dbus_error_init( &error );
++    if (!(connection = p_dbus_bus_get_private( DBUS_BUS_SESSION, &error )))
++    {
++        WARN( "no session bus: %s\n", error.message );
++        p_dbus_error_free( &error );
++        portal_missing = TRUE;
++        return FALSE;
++    }
++    p_dbus_connection_set_exit_on_disconnect( connection, FALSE );
++
++    sender = p_dbus_bus_get_unique_name( connection );
++    snprintf( token, sizeof(token), "wine_x11_%x_%x", (unsigned int)getpid(), (unsigned int)InterlockedIncrement( &count ) );
++    if (!sender || !(path = malloc( sizeof("/org/freedesktop/portal/desktop/request//") + strlen( sender ) + strlen( token ) )) ||
++        !(rule = malloc( 512 + strlen( sender ) + strlen( token ) )))
++        goto done;
++    sprintf( path, "/org/freedesktop/portal/desktop/request/%s/%s", sender[0] == ':' ? sender + 1 : sender, token );
++    for (p = path + sizeof("/org/freedesktop/portal/desktop/request/") - 1; *p != '/'; p++)
++        if (*p == '.') *p = '_';
++    sprintf( rule, "type='signal',interface='%s',member='Response',path='%s'", request_interface, path );
++    p_dbus_bus_add_match( connection, rule, &error );
++    if (p_dbus_error_is_set( &error )) goto done;
++    sprintf( rule, "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',"
++             "member='NameOwnerChanged',arg0='%s'", portal_name );
++    p_dbus_bus_add_match( connection, rule, &error );
++    if (p_dbus_error_is_set( &error )) goto done;
++
++    if (!(call = p_dbus_message_new_method_call( portal_name, portal_path, "org.freedesktop.portal.Screenshot",
++                                                 "Screenshot" )))
++        goto done;
++    if ((window = portal_parent( parent_hwnd ))) snprintf( parent, sizeof(parent), "x11:%lx", window );
++    else parent[0] = 0;
++    p_dbus_message_iter_init_append( call, &iter );
++    arg = parent;
++    p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &arg );
++    p_dbus_message_iter_open_container( &iter, DBUS_TYPE_ARRAY, "{sv}", &options );
++    arg = token;
++    dict_entry( &options, "handle_token", DBUS_TYPE_STRING, "s", &arg );
++    dict_entry( &options, "interactive", DBUS_TYPE_BOOLEAN, "b", &no );
++    dict_entry( &options, "modal", DBUS_TYPE_BOOLEAN, "b", &yes );
++    p_dbus_message_iter_close_container( &iter, &options );
++
++    TRACE( "asking the portal for the screen, parent %s, request %s\n", debugstr_a(parent), debugstr_a(path) );
++    if (!(reply = p_dbus_connection_send_with_reply_and_block( connection, call, CALL_TIMEOUT, &error )))
++    {
++        WARN( "no screenshot portal: %s: %s\n", error.name, error.message );
++        /* no portal, or none that takes pictures: no other copy will find one */
++        if (p_dbus_error_has_name( &error, "org.freedesktop.DBus.Error.ServiceUnknown" ) ||
++            p_dbus_error_has_name( &error, "org.freedesktop.DBus.Error.UnknownMethod" ) ||
++            p_dbus_error_has_name( &error, "org.freedesktop.DBus.Error.UnknownInterface" ) ||
++            p_dbus_error_has_name( &error, "org.freedesktop.DBus.Error.UnknownObject" ))
++            portal_missing = TRUE;
++        goto done;
++    }
++    if (p_dbus_message_iter_init( reply, &iter ) && p_dbus_message_iter_get_arg_type( &iter ) == DBUS_TYPE_OBJECT_PATH)
++    {
++        const char *handle;
++
++        p_dbus_message_iter_get_basic( &iter, &handle );
++        if (strcmp( handle, path ) && (p = strdup( handle )))
++        {
++            /* a portal older than handle_token names the request itself */
++            free( path );
++            path = p;
++            sprintf( rule, "type='signal',interface='%s',member='Response',path='%s'", request_interface, path );
++            p_dbus_bus_add_match( connection, rule, &error );
++            if (p_dbus_error_is_set( &error )) goto done;
++        }
++    }
++    if ((ret = wait_answer( connection, path, &uri )) && uri) *picture = path_of_uri( uri );
++
++done:
++    if (p_dbus_error_is_set( &error )) p_dbus_error_free( &error );
++    if (reply) p_dbus_message_unref( reply );
++    if (call) p_dbus_message_unref( call );
++    p_dbus_connection_close( connection );
++    p_dbus_connection_unref( connection );
++    free( uri );
++    free( rule );
++    free( path );
++    return ret;
++}
++
++#else
++
++static BOOL ask_portal( char **picture, HWND *parent_hwnd )
++{
++    *picture = NULL;
++    *parent_hwnd = 0;
++    portal_missing = TRUE;
++    return FALSE;
++}
++
++#endif /* SONAME_LIBDBUS_1 */
++
++/* Takes a new picture of the screen, or none when the user refused it or the portal did not
++ * answer; called with the lock held. */
++static void take_screen(void)
++{
++    time_t asked = time( NULL );
++    char *picture = NULL;
++    HWND parent = 0;
++
++    free( screen.pixels );
++    screen.pixels = NULL;
++    __atomic_store_n( &screen_parent, NULL, __ATOMIC_RELEASE );
++    screen.asked = TRUE;
++    ask_portal( &picture, &parent );
++    screen.time = NtGetTickCount();
++    if (!picture)
++    {
++        TRACE( "no picture of the screen\n" );
++        return;
++    }
++    screen.pixels = read_png( picture, &screen.width, &screen.height );
++    TRACE( "the screen is %ux%u, from %s\n", screen.width, screen.height, debugstr_a(picture) );
++    remove_picture( picture, asked );
++    free( picture );
++    if (screen.pixels && parent && NtUserIsWindowVisible( parent ))
++    {
++        __atomic_store_n( &screen_parent_shown, 1, __ATOMIC_RELEASE );
++        __atomic_store_n( &screen_parent, parent, __ATOMIC_RELEASE );
++    }
++}
++
++/* Whether the picture serves a copy at now: within a moment and a half after it came, or after the
++ * window it was asked over stopped showing; called with the lock held. */
++static BOOL screen_serves( ULONGLONG now )
++{
++    HWND parent = __atomic_load_n( &screen_parent, __ATOMIC_ACQUIRE );
++
++    if (!screen.pixels) return FALSE;
++    if (now - screen.time <= SCREEN_KEEP) return TRUE;
++    if (!parent || __atomic_load_n( &screen_parent_shown, __ATOMIC_ACQUIRE )) return FALSE;
++    return now - __atomic_load_n( &screen_parent_hidden, __ATOMIC_ACQUIRE ) <= SCREEN_KEEP;
++}
++
++/***********************************************************************
++ *           X11DRV_ScreenImage
++ *
++ * An image of the part of the screen at x, y (root window coordinates), as vis shows its pixels,
++ * from the desktop's screenshot portal, when the root window shows nothing of the screen
++ * (Xwayland); NULL to read the root window as before: elsewhere, in a virtual desktop, with
++ * WINE_SCREEN_COPY=root, with no portal, and in a run of copies whose one picture no longer serves
++ * or never came.
++ */
++XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int height, const XVisualInfo *vis )
++{
++    const char *copy = getenv( "WINE_SCREEN_COPY" );
++    unsigned int root_width, root_height, row, col, *pixels, *line;
++    XImage *image;
++    char *data;
++    ULONGLONG now;
++    BOOL fast;
++
++    if (portal_missing || root_window != DefaultRootWindow( gdi_display ) || (copy && !strcmp( copy, "root" )))
++        return NULL;
++    if (!width || !height || width > 32768 || height > 32768) return NULL;
++
++    pthread_mutex_lock( &screen_mutex );
++    if (!under_xwayland())
++    {
++        pthread_mutex_unlock( &screen_mutex );
++        return NULL;
++    }
++    now = NtGetTickCount();
++    if (now - screen.last_copy > SCREEN_QUIET) screen.asked = FALSE; /* a run of copies of its own */
++    if (!screen_serves( now ) && !screen.asked) take_screen();
++    screen.last_copy = NtGetTickCount();
++    if (!screen_serves( screen.last_copy ))
++    {
++        pthread_mutex_unlock( &screen_mutex );
++        return NULL;
++    }
++    root_width = DisplayWidth( gdi_display, DefaultScreen( gdi_display ) );
++    root_height = DisplayHeight( gdi_display, DefaultScreen( gdi_display ) );
++    if (!(data = malloc( (size_t)height * width * 4 )) ||
++        !(image = XCreateImage( gdi_display, vis->visual, vis->depth, ZPixmap, 0, data, width, height, 32, 0 )))
++    {
++        free( data );
++        pthread_mutex_unlock( &screen_mutex );
++        return NULL;
++    }
++    if ((size_t)image->bytes_per_line * height > (size_t)height * width * 4)
++    {
++        /* a format of more than four bytes a pixel: the root window as before */
++        XDestroyImage( image );
++        pthread_mutex_unlock( &screen_mutex );
++        return NULL;
++    }
++    fast = image->bits_per_pixel == 32 && image->byte_order == LSBFirst &&
++           vis->red_mask == 0xff0000 && vis->green_mask == 0xff00 && vis->blue_mask == 0xff;
++    for (row = 0; row < height; row++)
++    {
++        int root_y = y + (int)row;
++
++        line = (unsigned int *)(data + row * image->bytes_per_line);
++        for (col = 0; col < width; col++)
++        {
++            int root_x = x + (int)col;
++            unsigned int pixel = 0;
++
++            /* the picture is the root window's area, at the desktop's scale */
++            if (root_x >= 0 && root_y >= 0 && root_x < root_width && root_y < root_height)
++            {
++                pixels = screen.pixels + (size_t)((unsigned long long)root_y * screen.height / root_height) * screen.width;
++                pixel = pixels[(unsigned long long)root_x * screen.width / root_width] & 0xffffff;
++            }
++            if (fast) line[col] = pixel;
++            else
++            {
++                unsigned long value = 0, mask;
++                unsigned int c, part[3] = { (pixel >> 16) & 0xff, (pixel >> 8) & 0xff, pixel & 0xff };
++                unsigned long masks[3] = { vis->red_mask, vis->green_mask, vis->blue_mask };
++
++                for (c = 0; c < 3; c++)
++                {
++                    int shift = 0, bits = 0;
++
++                    if (!(mask = masks[c])) continue;
++                    while (!(mask & 1)) { mask >>= 1; shift++; }
++                    while (mask & 1) { mask >>= 1; bits++; }
++                    value |= (unsigned long)(bits >= 8 ? part[c] << (bits - 8) : part[c] >> (8 - bits)) << shift;
++                }
++                XPutPixel( image, col, row, value );
++            }
++        }
++    }
++    pthread_mutex_unlock( &screen_mutex );
++    return image;
++}

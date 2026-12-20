@@ -20,8 +20,10 @@ The first version, v1.
   Corporation's terms of use, acknowledged once before anything is installed.
 - A Runtime ya-line manages: its own build of Wine, with the fixes LINE needs for calls, emoji in
   colour and video messages, for clicks on a desktop whose screens do not begin at its top-left
-  corner, for windows a tiling window manager tiles, and for a window maximized after a panel or a
-  dock changed. It moves to a newer one only when the user
+  corner, for windows a tiling window manager tiles, for a window maximized after a panel or a dock
+  changed, and for LINE's capture tool, which sees the screen on a Wayland desktop too, through the
+  desktop's screenshot portal, and whose region and buttons lie under the pointer. It moves to a
+  newer one only when the user
   agrees, and goes back without a download. The system's Wine, or a Wine at a path, can be selected
   instead.
 - The Compatibility list, fetched once a day with a request that identifies nobody, which warns

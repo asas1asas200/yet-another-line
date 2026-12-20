@@ -183,9 +183,10 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
-its record names them. `ya-line4` was amended in place three times on 2026-12-20, before it was
+its record names them. `ya-line4` was amended in place four times on 2026-12-20, before it was
 published: for the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed;
-for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`.
+for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for
+the twelfth and the thirteenth, its `winex11.so` pin changed again.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -304,6 +305,37 @@ no file chooser, for a dialog with controls of the application's own, for a 32-b
 and when `folders.dialogs` is `wine`, which ya-line passes to Wine as `WINE_FILE_DIALOG=builtin`
 (`docs/folders.md`, ticket 72). The overlay is built with D-Bus's headers for it (`--with-dbus`);
 the other files it builds are the same bytes with them.
+
+The twelfth patch (`0012`) copies the screen through the desktop's screenshot portal
+(`org.freedesktop.portal.Screenshot`) where the root window shows none of it: under Xwayland,
+outside a virtual desktop. An application copies the screen through the screen's DC
+(`GetDC(NULL)`, `BitBlt`), as Qt's `QScreen::grabWindow` does for LINE's capture tool, and Wine
+reads the root window, which rootless Xwayland does not draw the screen on: on a Wayland desktop
+LINE's capture showed and sent a black picture (ticket 71). The driver tells Xwayland by its
+`XWAYLAND` extension, or by its outputs' names (`XWAYLAND0`), as Xwayland before 23.1 has no such
+extension, and asks the portal from its Unix side, which loads D-Bus, libpng and libXrandr at run
+time. It asks not interactively, with the X window of the process's topmost window as the parent,
+over which a desktop that asks the user first shows its question: LINE shows its capture's window
+over the screen before it copies it. The portal is asked once in a run of copies, which ends when
+the copies stop for two seconds; its picture serves the copies of the next moment and a half, as
+the sixteen parts of one LINE capture, at the screen's scale, and those of a moment and a half
+after the window it was asked over stopped showing, as the copy of the part chosen LINE makes as
+it closes its capture's window: one question for a capture. The other copies of a run read the
+root window, so that copies made over and over, as WebRTC's GDI capturer in LINE's call plug-in
+makes them to share the screen, ask once. The picture's file is removed once read, as GNOME's
+portal writes it among the user's pictures. On X11 nothing changes: the root window holds what the
+desktop's compositor shows, LINE's capture included.
+
+The thirteenth patch (`0013`) draws a fullscreen window larger than its monitor where the window
+manager shows it. LINE's capture window reaches 50 pixels beyond the screen on every side; Wine
+asks for it to be fullscreen, the window manager fits it to the monitor, and Wine keeps the
+rectangle LINE gave it, so as not to fight an application that insists on its rectangle. It drew
+the window from the X window's corner as if it were the window's, while the pointer comes in screen
+coordinates: what LINE drew lay 50 pixels right of and below the pointer, a region dragged out
+showed off from it and a click on a button of the capture missed (ticket 71, on GNOME and Xfce).
+The window's surface, its shape and the regions an Expose names are now drawn that far off, so that
+what the window draws shows where it is, and what lies beyond the monitor is not seen, as on
+Windows.
 
 The `ntdll.so` patch:
 Wine 11.21 does
