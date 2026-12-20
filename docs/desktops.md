@@ -57,13 +57,16 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   pointer of mutter's; the right button and the wheel reach the window there; maximized, it shows no
   zone, and every one again once restored; with the top switched on, twelve, and the top resizes
   it too.
-- A window that draws its own frame maximized (`crates/ya-line/tests/x11_driver.rs`, ticket 69,
-  passed on 2026-12-20, as on Xfce and KDE Plasma): the main window without a frame, maximized by
-  the application, as LINE's maximize button does, and by the window manager, stays maximized for
-  three seconds where X shows it, and restores; on the recommended Runtime, whose X11 driver
-  maximizes such a window for a window manager only where a maximized window goes. The Session
-  starts once the work area has settled, as GNOME's dock comes a moment after its session and Wine
-  follows no later change of the work area (ticket 73).
+- A window that draws its own frame maximized (`crates/ya-line/tests/x11_driver.rs`, tickets 69
+  and 73, passed on 2026-12-20, as on Xfce and KDE Plasma): the main window without a frame,
+  maximized by the application, as LINE's maximize button does, and by the window manager, stays
+  maximized for three seconds where X shows it, and restores; on the recommended Runtime, whose X11
+  driver maximizes such a window for a window manager only where a maximized window goes. Then a
+  panel 64 pixels high comes at the bottom: the Stand-in hears that the work area changed, and the
+  application's maximize, after the window manager's restore, goes over the new work area and
+  stays. The Session starts once the work area has settled, as GNOME's dock comes a moment after
+  its session. GNOME's window manager now and then takes no notice of a pager's request to maximize
+  or restore a window; the test asks again until its state shows the change.
 
 Popups take no focus (`crates/ya-line/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
 managers ya-line gives no rules: a window of the test's own, made active as a pager asks

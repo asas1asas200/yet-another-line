@@ -24,8 +24,17 @@
 //!   KDE Plasma's do, such a window is maximized as before, and stays so, where X shows it:
 //!   maximized by the application, as LINE's maximize button does, and by the window manager, each
 //!   then restored. The Session starts once the desktop's work area has settled, as GNOME's dock
-//!   comes a moment after its session: Wine 11.21 reads the work area as a process starts, and
-//!   follows no later change of it (ticket 73).
+//!   comes a moment after its session.
+//! - On those desktops, a panel that takes more of the screen while the Session runs shrinks the
+//!   work area Windows has (ticket 73): the Stand-in hears of it as of Windows' taskbar taking
+//!   another part of the screen (`WM_SETTINGCHANGE` with `SPI_SETWORKAREA`), on which Qt reads each
+//!   screen's available geometry again, and a window the application maximizes then is maximized
+//!   over the new work area, and stays so, where X shows it. Wine 11.21 read the work area as a
+//!   process started and followed no later change of it: the window, given the old work area, did
+//!   not stay maximized. That maximize comes after the window manager's restore, which GNOME's
+//!   window manager announces after it has resized the window: Wine asked it for the state it had
+//!   already, waited for an answer that never came, and asked for no maximize after it, until the
+//!   overlay's tenth patch took the window manager's own change for the answer.
 //!
 //! The pointer is sway's own, through a virtual pointer device (`common::virtual_pointer`). The
 //! Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs what
@@ -41,9 +50,15 @@ use common::fixture::Fixture;
 use common::stand_in::eventually;
 use common::virtual_pointer::{BTN_RIGHT, VirtualPointer};
 use serde_json::Value;
+use x11rb::COPY_DEPTH_FROM_PARENT;
+use x11rb::COPY_FROM_PARENT;
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask};
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
+    WindowClass,
+};
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 /// sway floats every window of the Stand-in's from the start.
 const FLOAT: &str = r#"for_window [class="stand-in"] floating enable"#;
@@ -267,6 +282,9 @@ fn find(node: &Value, window: u32) -> Option<&Value> {
 /// How long a state is watched to hold, as Wine undoing it at once would not let it.
 const HOLDS: Duration = Duration::from_secs(3);
 
+/// How high the panel that comes while the Session runs is, in pixels.
+const PANEL: u32 = 64;
+
 /// A connection to the Bench's X display, and its screen.
 fn x(f: &Fixture) -> (RustConnection, usize) {
     x11rb::connect(Some(f.bench.display())).expect("the display")
@@ -304,31 +322,116 @@ fn work_area(f: &Fixture) -> Option<(u32, u32, u32, u32)> {
     Some((x, y, width, height))
 }
 
-/// Asks the window manager to maximize the window `window`, or to restore it, as a pager or a
-/// keyboard shortcut does (EWMH `_NET_WM_STATE`).
-fn window_manager_maximizes(f: &Fixture, window: u32, maximize: bool) {
-    let (conn, screen) = x(f);
-    let root = conn.setup().roots[screen].root;
-    let event = ClientMessageEvent::new(
-        32,
+/// Whether the window manager holds the window `window` maximized, as its `_NET_WM_STATE` says.
+fn held_maximized(f: &Fixture, window: u32) -> bool {
+    let (conn, _) = x(f);
+    let vertical = atom(&conn, "_NET_WM_STATE_MAXIMIZED_VERT");
+    conn.get_property(
+        false,
         window,
         atom(&conn, "_NET_WM_STATE"),
-        [
-            u32::from(maximize),
-            atom(&conn, "_NET_WM_STATE_MAXIMIZED_VERT"),
-            atom(&conn, "_NET_WM_STATE_MAXIMIZED_HORZ"),
-            2,
-            0,
-        ],
-    );
-    conn.send_event(
-        false,
-        root,
-        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-        event,
+        AtomEnum::ATOM,
+        0,
+        32,
     )
-    .expect("the request");
-    conn.flush().expect("the request is sent");
+    .ok()
+    .and_then(|cookie| cookie.reply().ok())
+    .and_then(|reply| {
+        reply
+            .value32()
+            .map(|mut atoms| atoms.any(|a| a == vertical))
+    })
+    .unwrap_or(false)
+}
+
+/// Asks the window manager to maximize the window `window`, or to restore it, as a pager or a
+/// keyboard shortcut does (EWMH `_NET_WM_STATE`), until the window manager's state shows it:
+/// GNOME's window manager now and then takes no notice of such a request, and the next one does
+/// it, as a shortcut pressed again does. Five requests at most, two seconds apart.
+fn window_manager_maximizes(f: &Fixture, window: u32, maximize: bool) {
+    for _ in 0..5 {
+        let (conn, screen) = x(f);
+        let root = conn.setup().roots[screen].root;
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            atom(&conn, "_NET_WM_STATE"),
+            [
+                u32::from(maximize),
+                atom(&conn, "_NET_WM_STATE_MAXIMIZED_VERT"),
+                atom(&conn, "_NET_WM_STATE_MAXIMIZED_HORZ"),
+                2,
+                0,
+            ],
+        );
+        conn.send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            event,
+        )
+        .expect("the request");
+        conn.flush().expect("the request is sent");
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            if held_maximized(f, window) == maximize {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        eprintln!("the window manager took no notice of the request: asking again");
+    }
+}
+
+/// A panel along the bottom of the screen, `PANEL` pixels high, that keeps them from every other
+/// window (`_NET_WM_STRUT_PARTIAL`), as a desktop's panel or dock does; it goes with its connection.
+fn panel(f: &Fixture) -> RustConnection {
+    let (conn, screen) = x(f);
+    let root = conn.setup().roots[screen].root;
+    let (width, height) = f.bench.screen_size().expect("the screen's size");
+    let window = conn.generate_id().expect("an id");
+    let size = |v: u32| u16::try_from(v).expect("a size");
+    conn.create_window(
+        COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        0,
+        i16::try_from(height - PANEL).expect("a place"),
+        size(width),
+        size(PANEL),
+        0,
+        WindowClass::INPUT_OUTPUT,
+        COPY_FROM_PARENT,
+        &CreateWindowAux::new(),
+    )
+    .expect("the panel");
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        atom(&conn, "_NET_WM_WINDOW_TYPE"),
+        AtomEnum::ATOM,
+        &[atom(&conn, "_NET_WM_WINDOW_TYPE_DOCK")],
+    )
+    .expect("its type");
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        atom(&conn, "_NET_WM_STRUT"),
+        AtomEnum::CARDINAL,
+        &[0, 0, 0, PANEL],
+    )
+    .expect("its strut");
+    conn.change_property32(
+        PropMode::REPLACE,
+        window,
+        atom(&conn, "_NET_WM_STRUT_PARTIAL"),
+        AtomEnum::CARDINAL,
+        &[0, 0, 0, PANEL, 0, 0, 0, 0, 0, 0, 0, width - 1],
+    )
+    .expect("its strut");
+    conn.map_window(window).expect("the panel shows");
+    conn.flush().expect("the panel shows");
+    conn
 }
 
 /// Waits until the work area the window manager publishes has stayed the same for `HOLDS`.
@@ -400,6 +503,40 @@ fn maximizes_where_a_maximized_window_goes(kind: Kind) {
     holds(&f, main, true, "maximized by the window manager");
     window_manager_maximizes(&f, main, false);
     holds(&f, main, false, "restored by the window manager");
+    // A panel takes more of the screen while the Session runs: the work area shrinks, the Stand-in
+    // hears of it, and a window the application maximizes then is maximized over the new one.
+    let before = work_area(&f).expect("a work area");
+    let heard = f.ask("state")["work_area_changes"].as_u64().unwrap_or(0);
+    let _panel = panel(&f);
+    eventually("the work area to shrink for the panel", || {
+        let now = work_area(&f)?;
+        (now.3 < before.3).then_some(())
+    });
+    settled_work_area(&f);
+    let after = work_area(&f).expect("a work area");
+    eventually("the Stand-in to hear that the work area changed", || {
+        (f.ask("state")["work_area_changes"].as_u64().unwrap_or(0) > heard).then_some(())
+    });
+    f.ask("maximize");
+    holds(
+        &f,
+        main,
+        true,
+        "maximized by the application after the panel came",
+    );
+    let shown = x_window(&f, main).expect("the main window");
+    assert!(
+        i64::from(shown.y) + i64::from(shown.height) <= i64::from(after.1) + i64::from(after.3),
+        "maximized after the panel came, X shows the main window at {shown:?}, below the work area \
+         {after:?}"
+    );
+    f.ask("restore");
+    holds(
+        &f,
+        main,
+        false,
+        "restored by the application after the panel came",
+    );
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
 }
