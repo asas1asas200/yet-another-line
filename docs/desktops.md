@@ -74,6 +74,16 @@ desktop's own dialog, from the desktop's own portal (GNOME's, GTK's on Xfce, KDE
 main window (`WM_TRANSIENT_FOR`); the path typed into it is the file the Stand-in gets, and the main
 window is active again once it closed.
 
+LINE's capture (`crates/ya-line/tests/screen_capture.rs`, ticket 71, passed on 2026-12-20 on GNOME,
+Xfce and KDE Plasma): the Stand-in copies the screen as LINE's capture does, under a transparent
+window over the whole screen and beyond it. On GNOME, under Xwayland, GNOME's portal asks whether
+to share the picture, over that window, and once it is shared the copy holds the screen; on Xfce
+and KDE Plasma, on X11, the copy holds what their compositor shows, the portal unasked. On each,
+the window manager fits the window to the screen, and what the window draws shows where it is and
+takes the clicks there. GNOME 42, Ubuntu 22.04's, asks each time a capture copies the screen.
+Without a compositor, on X11 (i3 with none), LINE's capture window shows black where it is
+transparent, and its capture shows its own window.
+
 Popups take no focus (`crates/ya-line/tests/focus.rs`) on GNOME, Xfce and KDE Plasma, whose window
 managers ya-line gives no rules: a window of the test's own, made active as a pager asks
 (`_NET_ACTIVE_WINDOW`), gets every key typed while the Stand-in raises six Popups, three of which

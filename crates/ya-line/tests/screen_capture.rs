@@ -1,0 +1,495 @@
+//! LINE's capture sees the screen (ticket 71). The test runs the Stand-in on the recommended
+//! Runtime. Its X11 driver copies the screen through the desktop's screenshot portal
+//! (`org.freedesktop.portal.Screenshot`) where the X server's root window shows none of it, under
+//! Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows
+//! it. The Stand-in's capture copies the screen as LINE's does: a window over the whole screen and
+//! 50 pixels beyond it, topmost, layered and transparent, then sixteen parts copied from a thread
+//! of its own.
+//!
+//! In a sway Bench that carries a fake portal (`bench::fakes::portal`):
+//!
+//! - The capture asks the portal once, not interactively, with the capture's window as its
+//!   parent. Each part holds what the portal's picture holds there.
+//! - A copy as the capture's window closes, as LINE copies the part chosen, takes the same picture,
+//!   the portal unasked.
+//! - A picture twice the screen's size, as a desktop scaled to 200% gives, maps the same way.
+//! - The picture's file is gone once read.
+//! - Refused: the parts are what the root window shows, one question for the sixteen.
+//! - Copies made over and over, as a screen shared in a call is copied, ask once, then read the
+//!   root window. A capture after a pause asks again.
+//!
+//! In an X11 Bench with the same portal, the copy reads the root window as before and the portal
+//! hears nothing; the window manager fits the capture's window to the screen, and what the window
+//! draws shows where it is and takes the clicks there.
+//!
+//! In GNOME's own Bench, with the desktop's own portal (`xdg-desktop-portal-gnome`): the portal's
+//! question shows over the capture's window. Shared, the parts over the Stand-in's maximized main
+//! window hold its colour, which Xwayland's root window does not show, the window's mark shows
+//! where it drew it, and no picture is left in the user's folders. In Xfce's and KDE Plasma's own
+//! Benches, on X11, the portal is not asked: the root window holds what the desktop's compositor
+//! shows, the screen under the transparent window, and its mark where it drew it.
+//!
+//! Needs the built Stand-in, the pinned Runtime's archive and its overlay.
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use bench::fakes::portal::Choice;
+use bench::{Fake, Kind, Options};
+use common::fixture::Fixture;
+use common::stand_in::eventually;
+use serde_json::{Value, json};
+
+/// The colours of the fake portal's picture, a quarter of the screen each.
+const TOP_LEFT: u32 = 0x30_90_c0;
+const TOP_RIGHT: u32 = 0x30_c0_30;
+const BOTTOM_LEFT: u32 = 0x30_30_c0;
+const BOTTOM_RIGHT: u32 = 0xc0_c0_30;
+
+/// The Stand-in's mark: `#c03030` over the screen's part from 100 to 200 across and down.
+const MARK: &str = "#c03030";
+const MARK_AT: i64 = 100;
+const MARK_SIZE: i64 = 100;
+/// How far the capture's window reaches beyond the screen, as LINE's.
+const MARGIN: i64 = 50;
+
+/// How long a picture serves the copies after it, and how long the copies must stop for a run of
+/// their own, with a margin: the driver's `SCREEN_KEEP` and `SCREEN_QUIET`.
+const PAST_A_PICTURE: Duration = Duration::from_millis(2500);
+
+/// The `file://` address of `path`, every byte but the unreserved ones and `/` percent-encoded.
+fn file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                uri.push(char::from(*byte));
+            }
+            _ => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    uri
+}
+
+/// Writes a PNG picture of `width` by `height` pixels in four colours, a quarter each.
+fn picture(path: &Path, width: u32, height: u32) {
+    let mut data = Vec::with_capacity((width * height * 3) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let colour = match (x < width / 2, y < height / 2) {
+                (true, true) => TOP_LEFT,
+                (false, true) => TOP_RIGHT,
+                (true, false) => BOTTOM_LEFT,
+                (false, false) => BOTTOM_RIGHT,
+            };
+            data.extend_from_slice(&colour.to_be_bytes()[1..]);
+        }
+    }
+    let file = fs::File::create(path).expect("the picture's file");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("the picture's header");
+    writer
+        .write_image_data(&data)
+        .expect("the picture's pixels");
+}
+
+/// The colour the picture holds over a part at `x`, `y` of `width` by `height`, by where its middle
+/// lies on a screen of `size`.
+fn colour_over(
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    (screen_width, screen_height): (u32, u32),
+) -> String {
+    let colour = match (
+        x + width / 2 < i64::from(screen_width / 2),
+        y + height / 2 < i64::from(screen_height / 2),
+    ) {
+        (true, true) => TOP_LEFT,
+        (false, true) => TOP_RIGHT,
+        (true, false) => BOTTOM_LEFT,
+        (false, false) => BOTTOM_RIGHT,
+    };
+    format!("#{colour:06x}")
+}
+
+fn number(value: &Value, key: &str) -> i64 {
+    value[key]
+        .as_i64()
+        .unwrap_or_else(|| panic!("no {key} in {value}"))
+}
+
+/// Starts a Session and waits for the Stand-in's main window.
+fn start(f: &Fixture) {
+    f.succeed(&["start"]);
+    f.main_until("shown");
+}
+
+/// What the portal was asked, request by request.
+fn requests(f: &Fixture) -> Vec<Value> {
+    f.bench.recorded(Fake::Portal)
+}
+
+/// Opens the Stand-in's capture, with its mark when `mark`, and gives its window's X window.
+fn begin_capture(f: &Fixture, mark: bool) -> u64 {
+    f.ask(if mark { "capture mark" } else { "capture" });
+    let capture = f.ask("capture-result")["capture"].clone();
+    assert_eq!(capture["open"], true, "{capture}");
+    let window = capture["x_window"].as_u64().unwrap_or_default();
+    assert_ne!(window, 0, "the capture's window has no X window: {capture}");
+    window
+}
+
+/// The capture once every part is copied.
+fn copied(f: &Fixture) -> Value {
+    let capture = eventually("the capture to copy every part", || {
+        let capture = f.ask("capture-result")["capture"].clone();
+        (capture["done"] == true).then_some(capture)
+    });
+    eprintln!("the capture: {capture}");
+    let parts = capture["parts"].as_array().cloned().unwrap_or_default();
+    assert_eq!(parts.len(), 16, "{capture}");
+    for part in &parts {
+        assert_eq!(part["copied"], true, "{part}");
+    }
+    capture
+}
+
+fn parts(capture: &Value) -> Vec<Value> {
+    capture["parts"].as_array().cloned().unwrap_or_default()
+}
+
+/// Each part holds what the fake portal's picture holds there, and nothing else.
+fn assert_parts_hold_the_picture(capture: &Value, size: (u32, u32)) {
+    for part in parts(capture) {
+        let (x, y) = (number(&part, "x"), number(&part, "y"));
+        let (width, height) = (number(&part, "width"), number(&part, "height"));
+        assert_eq!(
+            part["common"],
+            colour_over(x, y, width, height, size),
+            "{part}"
+        );
+        assert_eq!(part["nonblack"].as_i64(), Some(width * height), "{part}");
+    }
+}
+
+/// The Stand-in's copy of a part of the screen, from its window thread.
+fn grab(f: &Fixture, x: i64, y: i64, width: i64, height: i64) -> Value {
+    f.ask(&format!("grab {x} {y} {width} {height}"))
+}
+
+/// Runs `xdotool` in the Bench.
+fn xdotool(f: &Fixture, args: &[&str]) {
+    let out = f
+        .bench
+        .command("xdotool")
+        .args(args)
+        .output()
+        .expect("xdotool runs");
+    assert!(out.status.success(), "xdotool {args:?}: {out:?}");
+}
+
+#[test]
+fn the_capture_copies_the_screen_through_the_portal_in_a_sway_bench() {
+    let f = Fixture::prepared_with_options(&Options::new(Kind::Sway).with(Fake::Portal));
+    start(&f);
+    let portal = f.bench.portal().expect("the Bench's portal");
+    let size = f.bench.screen_size().expect("the Bench's screen");
+
+    // The picture at the screen's size: one request for the sixteen parts, the capture's window
+    // its parent.
+    let shot = f.bench.dir().join("screen at 100%.png");
+    picture(&shot, size.0, size.1);
+    portal.answer_with(Some(Choice::Picture {
+        uri: file_uri(&shot),
+    }));
+    let before = requests(&f).len();
+    let window = begin_capture(&f, false);
+    let capture = copied(&f);
+    let asked = requests(&f);
+    assert_eq!(asked.len(), before + 1, "{asked:?}");
+    let request = &asked[before];
+    assert_eq!(request["method"], "Screenshot", "{request}");
+    assert_eq!(
+        request["parent_window"],
+        format!("x11:{window:x}"),
+        "{request}"
+    );
+    assert_eq!(request["interactive"], false, "{request}");
+    assert_eq!(request["modal"], true, "{request}");
+    assert_parts_hold_the_picture(&capture, size);
+    assert!(!shot.exists(), "the picture's file is left");
+
+    // As the capture's window closes, past the moment the picture serves by itself, the copy of
+    // the part chosen takes the same picture, the portal unasked.
+    std::thread::sleep(Duration::from_millis(2000));
+    f.ask("capture-end");
+    let chosen = grab(&f, 20, 20, 100, 60);
+    assert_eq!(
+        chosen["common"],
+        colour_over(20, 20, 100, 60, size),
+        "{chosen}"
+    );
+    assert_eq!(requests(&f).len(), before + 1);
+
+    // A picture twice the screen's size, as a desktop scaled to 200% gives.
+    std::thread::sleep(PAST_A_PICTURE);
+    let shot = f.bench.dir().join("screen at 200%.png");
+    picture(&shot, size.0 * 2, size.1 * 2);
+    portal.answer_with(Some(Choice::Picture {
+        uri: file_uri(&shot),
+    }));
+    begin_capture(&f, false);
+    let capture = copied(&f);
+    assert_eq!(requests(&f).len(), before + 2);
+    assert_parts_hold_the_picture(&capture, size);
+    assert!(!shot.exists(), "the picture's file is left");
+    f.ask("capture-end");
+
+    // Refused: the root window, whatever it shows, and one question for the sixteen parts.
+    std::thread::sleep(PAST_A_PICTURE);
+    portal.answer_with(Some(Choice::Cancel));
+    begin_capture(&f, false);
+    let capture = copied(&f);
+    assert_eq!(requests(&f).len(), before + 3);
+    for part in parts(&capture) {
+        let (x, y) = (number(&part, "x"), number(&part, "y"));
+        let (width, height) = (number(&part, "width"), number(&part, "height"));
+        assert_ne!(
+            part["common"],
+            colour_over(x, y, width, height, size),
+            "{part}"
+        );
+    }
+    f.ask("capture-end");
+
+    // Copies made over and over for four seconds, as a screen shared in a call is copied: one
+    // question, the picture while it serves, then the root window.
+    std::thread::sleep(PAST_A_PICTURE);
+    let shot = f.bench.dir().join("screen shared.png");
+    picture(&shot, size.0, size.1);
+    portal.answer_with(Some(Choice::Picture {
+        uri: file_uri(&shot),
+    }));
+    let started = Instant::now();
+    let mut copies = Vec::new();
+    while started.elapsed() < Duration::from_secs(4) {
+        copies.push(grab(&f, 20, 20, 100, 60));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        requests(&f).len(),
+        before + 4,
+        "the copies asked more than once"
+    );
+    let over = colour_over(20, 20, 100, 60, size);
+    assert_eq!(
+        copies.first().expect("copies")["common"],
+        over,
+        "{copies:?}"
+    );
+    assert_ne!(copies.last().expect("copies")["common"], over, "{copies:?}");
+
+    // After a pause the portal is asked again.
+    std::thread::sleep(PAST_A_PICTURE);
+    let shot = f.bench.dir().join("screen again.png");
+    picture(&shot, size.0, size.1);
+    portal.answer_with(Some(Choice::Picture {
+        uri: file_uri(&shot),
+    }));
+    begin_capture(&f, false);
+    let capture = copied(&f);
+    assert_eq!(requests(&f).len(), before + 5);
+    assert_parts_hold_the_picture(&capture, size);
+    f.ask("capture-end");
+    f.succeed(&["stop"]);
+}
+
+/// The capture's window, which reaches beyond the screen, stays where the Stand-in put it, its X
+/// window fitted to the screen by the window manager; what it draws shows where it is (its mark,
+/// copied in the capture's run), and a click there lands there.
+fn assert_drawn_where_shown(f: &Fixture, capture: &Value, window: u64) {
+    let size = f.bench.screen_size().expect("the Bench's screen");
+    let (width, height) = (i64::from(size.0), i64::from(size.1));
+    assert_eq!(
+        capture["window"],
+        json!([-MARGIN, -MARGIN, width + MARGIN, height + MARGIN]),
+        "{capture}"
+    );
+    let shown = f
+        .bench
+        .x11_windows()
+        .expect("the X windows")
+        .into_iter()
+        .find(|w| u64::from(w.id) == window)
+        .expect("the capture's X window");
+    assert_eq!(
+        (shown.x, shown.y, shown.width, shown.height),
+        (0, 0, size.0, size.1),
+        "the window manager did not fit the capture's window to the screen"
+    );
+    let mark = &capture["mark"];
+    assert_eq!(
+        mark["common"], MARK,
+        "the mark is not where the window drew it: {mark}"
+    );
+    assert_eq!(
+        mark["nonblack"].as_i64(),
+        Some(MARK_SIZE * MARK_SIZE),
+        "{mark}"
+    );
+    let at = (MARK_AT + MARK_SIZE / 2).to_string();
+    xdotool(f, &["mousemove", &at, &at, "click", "1"]);
+    let clicks = eventually("the capture's window to hear the click", || {
+        let capture = f.ask("capture-result")["capture"].clone();
+        capture["clicks"]
+            .as_array()
+            .filter(|c| !c.is_empty())
+            .cloned()
+    });
+    let at = MARK_AT + MARK_SIZE / 2;
+    assert_eq!(clicks, vec![json!([at, at])], "the click landed elsewhere");
+}
+
+#[test]
+fn the_capture_reads_the_x_server_and_shows_where_it_draws_in_an_x11_bench() {
+    let f = Fixture::prepared_with_options(&Options::new(Kind::X11).with(Fake::Portal));
+    start(&f);
+    let portal = f.bench.portal().expect("the Bench's portal");
+    let shot = f.bench.dir().join("screen.png");
+    let size = f.bench.screen_size().expect("the Bench's screen");
+    picture(&shot, size.0, size.1);
+    portal.answer_with(Some(Choice::Picture {
+        uri: file_uri(&shot),
+    }));
+    let window = begin_capture(&f, true);
+    let capture = copied(&f);
+    assert_eq!(requests(&f), Vec::<Value>::new(), "the portal was asked");
+    assert!(shot.exists(), "the picture's file is gone");
+    assert_drawn_where_shown(&f, &capture, window);
+    f.ask("capture-end");
+    f.succeed(&["stop"]);
+}
+
+/// The PNG files in `dir` and the folders under it.
+fn pictures_under(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let kind = entry.file_type().ok();
+            if kind.is_some_and(|t| t.is_dir() && !t.is_symlink()) {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "png") {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    found
+}
+
+/// The question GNOME's portal asks before it shares a picture, once it shows: an X window of
+/// `xdg-desktop-portal-gnome`'s. Says what showed and what the capture got if it does not.
+fn portal_question(f: &Fixture) -> bench::x11::XWindow {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let windows = f.bench.x11_windows().unwrap_or_default();
+        if let Some(question) = windows
+            .iter()
+            .find(|w| w.viewable && w.class.as_deref() == Some("xdg-desktop-portal-gnome"))
+        {
+            eprintln!("the portal's question: {question:?}");
+            return question.clone();
+        }
+        assert!(
+            Instant::now() < until,
+            "the portal asked nothing within 30 seconds; the capture: {}; the windows: {windows:#?}",
+            f.ask("capture-result")["capture"]
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+fn the_capture_sees_the_screen(kind: Kind) {
+    let f = Fixture::prepared(kind);
+    start(&f);
+    f.ask("maximize");
+    std::thread::sleep(Duration::from_secs(2));
+    let main = f.ask("state")["x_window"]
+        .as_u64()
+        .expect("the main window's X window") as u32;
+    let shown = f
+        .bench
+        .x11_windows()
+        .expect("the X windows")
+        .into_iter()
+        .find(|w| w.id == main)
+        .expect("the main window among the X windows");
+    eprintln!("the main window: {shown:?}");
+    let before = pictures_under(&f.bench.home());
+    let window = begin_capture(&f, true);
+    if kind == Kind::Gnome {
+        let question = portal_question(&f);
+        assert_eq!(
+            u64::from(question.transient_for.unwrap_or_default()),
+            window,
+            "the portal's question does not show over the capture's window"
+        );
+        // As a person does: the picture shared. The question's Cancel has the focus, and its Share
+        // is two Tabs on, past Options.
+        xdotool(&f, &["windowactivate", "--sync", &question.id.to_string()]);
+        std::thread::sleep(Duration::from_secs(1));
+        xdotool(&f, &["key", "--delay", "300", "Tab", "Tab", "Return"]);
+    }
+    let capture = copied(&f);
+    let inside: Vec<Value> = parts(&capture)
+        .into_iter()
+        .filter(|p| {
+            let (x, y) = (number(p, "x"), number(p, "y"));
+            let (w, h) = (number(p, "width"), number(p, "height"));
+            x >= i64::from(shown.x)
+                && y >= i64::from(shown.y)
+                && x + w <= i64::from(shown.x) + i64::from(shown.width)
+                && y + h <= i64::from(shown.y) + i64::from(shown.height)
+        })
+        .collect();
+    assert!(
+        inside.len() >= 4,
+        "too few parts over the main window: {capture}"
+    );
+    for part in inside {
+        assert_eq!(part["common"], "#ffffff", "{part}");
+    }
+    assert_drawn_where_shown(&f, &capture, window);
+    assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
+    f.ask("capture-end");
+    f.succeed(&["stop"]);
+}
+
+/// In GNOME, with its portal. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn the_capture_sees_the_screen_through_the_portal_in_a_gnome_bench() {
+    the_capture_sees_the_screen(Kind::Gnome);
+}
+
+/// In Xfce, with its compositor. Runs in a desktop image: `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn the_capture_sees_the_screen_through_the_compositor_in_an_xfce_bench() {
+    the_capture_sees_the_screen(Kind::Xfce);
+}
+
+/// In KDE Plasma, with its compositor. Runs in a desktop image: `scripts/check-desktop-suites kde`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn the_capture_sees_the_screen_through_the_compositor_in_a_kde_bench() {
+    the_capture_sees_the_screen(Kind::Kde);
+}
