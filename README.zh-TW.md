@@ -20,6 +20,15 @@ ya-line（yet-another-line）會在 Linux 桌面上安裝官方的 Windows 版 L
 >
 > ya-line 在安裝任何東西之前，都會先顯示這四句話（[docs/notice.md](docs/notice.md)）。它不隨附 LINE 的任何檔案，也不修改 LINE 的任何檔案；LINE 是其所有者的商標。
 
+## 為什麼用 ya-line
+
+LINE 的 Chrome 與 Whale 瀏覽器擴充功能，是在 Linux 上使用 LINE 的官方方式，將於 2027 年 1 月 26 日停止服務。LY Corporation 建議改用的 Windows、Mac、iPad 版與 Android 的子裝置功能，都不是為 Linux 而做。ya-line 則讓官方的 Windows 版 LINE 直接在您的 Linux 桌面上執行，連擴充功能從來沒有的通話也能用。
+
+| | LINE 的 Chrome 擴充功能 | ya-line |
+|---|---|---|
+| 2027 年 1 月 26 日以後 | 停止服務 | 不受影響：它執行的是 Windows 版 LINE |
+| 通話 | 從未支援 | 雙方都聽得到聲音，使用 ya-line 建議的執行環境 |
+
 ## 功能
 
 #### 安裝與維持運作
@@ -281,6 +290,22 @@ ya-line 在 X11 上執行 LINE，在 Wayland 上則透過 XWayland 執行。下�
 1. 先看 Doctor 怎麼說：「您的電腦」頁面，或 `ya-line doctor`。未通過的檢查會說明該怎麼做。ya-line 回報的每個錯誤都有代碼，[docs/error-codes.md](docs/error-codes.md) 說明每個代碼與處理方式；這一頁是 ya-line 從它的代碼清單產生的（`ya-line codes --markdown`）。
 2. 有東西壞掉時，「維護」設定中的「修復」會重新套用 ya-line 的設定，「重新安裝」會放回 LINE 的程式檔案，並保留您的登入（[docs/reset.md](docs/reset.md)）。
 3. 要回報問題，請產生診斷報告：在「維護」設定中按「產生報告」，再按「複製」或「儲存…」，或執行 `ya-line report > ya-line-report.txt`。報告包含 ya-line、執行環境與 LINE 的版本，您的發行版、桌面、輸入法、縮放比例與顯示卡驅動程式，Doctor 的檢查結果、設定，以及 ya-line 記錄檔的最後幾行。您的家目錄路徑、使用者名稱與電腦名稱會換成 `<home>`、`<user>` 與 `<host>`，報告中也沒有任何 LINE 視窗或訊息的內容（[docs/report.md](docs/report.md)）。ya-line 不會把它傳送到任何地方：請先讀過一遍，再貼到您的問題回報中，並寫下您做了什麼、預期的結果，以及實際發生的狀況。
+
+</details>
+
+<details>
+<summary>
+
+## 常見問題
+
+</summary>
+
+- **ya-line 是 LY Corporation 做的嗎？** 不是。它是非官方的啟動器，LY Corporation 不支援以這種方式使用 LINE（見上方的說明）。
+- **它會修改 LINE，或替我登入嗎？** 不會。它從 LINE 的伺服器安裝官方的 Windows 版 LINE，原封不動地執行；您在 LINE 自己的視窗裡登入，和在 Windows 上一樣。
+- **使用它會影響我的 LINE 帳號嗎？** ya-line 無法保證不會：LY Corporation 不支援以這種方式使用 LINE，ya-line 也無法代替它回答。
+- **ya-line 會讀我的訊息嗎？** 不會。它只依 LINE 視窗的種類、數量與狀態判斷，從不讀取標題或畫面內容；它唯一會看的圖片是 LINE 的系統匣圖示，用來判斷有沒有未讀訊息。它的桌面通知也只說有新內容送達（[SECURITY.md](SECURITY.md)）。
+- **我的桌面環境能用嗎？** 已在 GNOME、KDE Plasma、Xfce、i3 與 sway 上測試過，請見[桌面環境](#桌面環境)。
+- **怎麼更新？** 有新版時 ya-line 會通知您；在您同意時，它會先驗證新版的兩個簽章，再替換自己（[docs/update.md](docs/update.md)）。
 
 </details>
 

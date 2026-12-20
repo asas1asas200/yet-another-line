@@ -27,6 +27,18 @@ AppImage, whose window, the Launcher window, installs, starts, stops and sets up
 > ya-line shows these four sentences before it installs anything ([docs/notice.md](docs/notice.md)).
 > It ships no file of LINE's and changes none; LINE is a trademark of its owner.
 
+## Why ya-line
+
+LINE's browser extensions for Chrome and Whale, the official ways to use LINE on Linux, end on 26
+January 2027. In their place LY Corporation names its Windows, Mac and iPad apps and Android's
+sub-device feature, none of them made for Linux. ya-line runs the official Windows client on your
+Linux desktop instead, calls included, which the extension never had.
+
+| | LINE's Chrome extension | ya-line |
+|---|---|---|
+| After 26 January 2027 | Gone | Unchanged: it runs LINE's Windows app |
+| Calls | Never had them | With sound both ways, on the Runtime ya-line recommends |
+
 ## Features
 
 #### Install it, and keep it working
@@ -363,6 +375,30 @@ When something goes wrong:
    user name and computer name are replaced by `<home>`, `<user>` and `<host>`, and nothing of
    LINE's windows or messages is in it ([docs/report.md](docs/report.md)). ya-line sends it nowhere:
    read it, then paste it into your report with what you did, what you expected and what happened.
+
+</details>
+
+<details>
+<summary>
+
+## Questions
+
+</summary>
+
+- **Is ya-line made by LY Corporation?** No. It is an unofficial launcher, and LY Corporation does
+  not support running LINE this way (the notice above).
+- **Does it change LINE, or log in for me?** No. It installs LINE's official Windows client from
+  LINE's servers and runs it unmodified; you log in inside LINE's own window, as on Windows.
+- **Can using it affect my LINE account?** ya-line cannot promise that it will not: LY Corporation
+  does not support running LINE this way, and ya-line cannot answer for it.
+- **Can ya-line read my messages?** No. It follows LINE's windows by their kinds, counts and states
+  alone, never their titles or what they show; the one picture it looks at is LINE's tray icon, to
+  tell whether something is unread. Its desktop notifications say only that something arrived
+  ([SECURITY.md](SECURITY.md)).
+- **Does it work on my desktop?** GNOME, KDE Plasma, Xfce, i3 and sway were tested: see
+  [Desktops](#desktops).
+- **How do I update it?** ya-line tells you when a release is out and, when you ask, replaces itself
+  after checking the release's two signatures ([docs/update.md](docs/update.md)).
 
 </details>
 
