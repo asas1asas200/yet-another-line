@@ -15,7 +15,7 @@ ended. A folder of drive C: that no dialog lists keeps the dialogs as they were.
 
 Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
 Against Wine 11.21, after the sixth patch (dlls/winex11.drv). ya-line builds winex11.so from this
-patch, the fifth, the sixth and the eighth.
+patch, the fifth, the sixth, the eighth and the ninth.
 
 --- a/dlls/winex11.drv/clipboard.c
 +++ b/dlls/winex11.drv/clipboard.c

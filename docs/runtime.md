@@ -184,7 +184,7 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
 its record names them. `ya-line4` was amended in place twice on 2026-12-20, before it was
-published, for the seventh patch, then for the eighth: its `winex11.so` pin changed each time.
+published, for the seventh patch, then for the eighth and the ninth: its `winex11.so` pin changed each time.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -272,6 +272,14 @@ of the screen, on which Qt reads each screen's available geometry again. Wine 11
 area as a process started and followed no later change of it: a window LINE maximized after GNOME's
 dock came, or after a panel was resized, was given the old work area and did not stay maximized
 (ticket 73). Work areas published again unchanged change nothing.
+
+The ninth patch (`0009`) takes a `_NET_WM_STATE` change that reaches the state the driver has just
+asked the window manager for as the request's answer, also when the window manager made it before
+it got the request. Wine waits for each answer and asks for nothing else meanwhile, and a request
+for the state the window manager has already gets none: on GNOME, which says a window is no longer
+maximized after it has resized it, the sixth patch restored the window first, Wine asked for the
+state the window manager then reached by itself, and the next maximize of the application's was
+never asked for (ticket 73's test, maximizing after the window manager's restore).
 
 The `ntdll.so` patch:
 Wine 11.21 does

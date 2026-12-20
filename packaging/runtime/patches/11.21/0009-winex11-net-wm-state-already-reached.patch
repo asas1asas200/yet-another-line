@@ -1,0 +1,39 @@
+Take a _NET_WM_STATE change that reaches the state Wine has just asked the window manager for as
+the request's answer, even when the window manager made it before it got the request.
+
+Wine waits for the window manager's answer to each _NET_WM_STATE request, and asks for no other
+state meanwhile; it ignores a change older than its request. A request for the state the window
+manager already has changes nothing there, and the window manager announces nothing for it: the
+answer never came, and the window's state was stuck. On GNOME (Mutter, on Wayland, the window an
+Xwayland one), a window that draws its own frame, maximized by the window manager and then
+restored by it, is configured to its own size before its _NET_WM_STATE says it is no longer
+maximized; the sixth patch restores such a window as soon as it is held at a size that is not the
+work area's, so Wine asked for no maximized state, the window manager's own change came after the
+request, older than it, and was ignored, and the next maximize of the application's was never
+asked for: Windows had the window maximized while X showed it at its own size (ya-line's ticket
+73, as its test maximized after the window manager's restore). Xfce and KDE Plasma announce the
+state first, and were not stuck.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21, after the eighth patch (dlls/winex11.drv). ya-line builds winex11.so from this
+patch and the fifth to the eighth.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1934,6 +1934,16 @@
+     received = wine_dbg_sprintf( "_NET_WM_STATE %#x/%lu", value, serial );
+     expected = *expect_serial ? wine_dbg_sprintf( ", expected %#x/%lu", *pending, *expect_serial ) : "";
+ 
++    /* A request for the state the window manager reached before it got the request, as one sent
++     * as the window manager's own change was on its way, changes nothing there, and the window
++     * manager announces nothing for it: the change received is the request's answer, or the
++     * request would wait for one for good, and every later request with it. */
++    if (serial < *expect_serial && value == *pending)
++    {
++        TRACE( "%s%s answers the request for the same state\n", prefix, received );
++        serial = *expect_serial;
++    }
++
+     if (!handle_state_change( serial, expect_serial, sizeof(value), &value, desired, pending,
+                               current, expected, prefix, received, NULL ))
+         return;
