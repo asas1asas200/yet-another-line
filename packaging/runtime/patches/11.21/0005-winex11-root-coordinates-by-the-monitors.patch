@@ -25,7 +25,7 @@ and root_to_virtual_screen now offset by it. A virtual desktop keeps its origin.
   configuration is kept, not in the root window's.
 
 Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
-Against Wine 11.21 (dlls/winex11.drv). ya-line builds winex11.so from this patch and the next four.
+Against Wine 11.21 (dlls/winex11.drv). ya-line builds winex11.so from this patch and the next five.
 
 diff '--color=auto' -u -r a/dlls/winex11.drv/display.c b/dlls/winex11.drv/display.c
 --- a/dlls/winex11.drv/display.c

@@ -137,7 +137,9 @@ file dropped onto the application from the Host's file manager reaches it from i
 folders as from outside them: Wine turns a dropped file's path into a Windows one through drives
 only, and the recommended Runtime names a file no drive reaches through a link to its folder from
 `C:\windows\temp\dropped`, as LINE takes no `\\?\unix\` name for a file; on another Runtime it
-arrives by that name (`docs/runtime.md`, ticket 70). The Files tab says so in one sentence.
+arrives by that name (`docs/runtime.md`, ticket 70). Files copied in the file manager and pasted
+with Ctrl+V arrive the same way, as a drop of them (ticket 74). The Files tab says so in one
+sentence.
 
 ## What was checked
 

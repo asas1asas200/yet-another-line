@@ -16,7 +16,7 @@ state first, and were not stuck.
 
 Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
 Against Wine 11.21, after the eighth patch (dlls/winex11.drv). ya-line builds winex11.so from this
-patch and the fifth to the eighth.
+patch, the fifth to the eighth and the tenth.
 
 --- a/dlls/winex11.drv/window.c
 +++ b/dlls/winex11.drv/window.c

@@ -1,0 +1,237 @@
+Ctrl+V while the clipboard holds files an X client copied, as a file manager's Ctrl+C puts them
+there: drop the files onto the middle of the focused window's top-level window, as if dragged there
+from the file manager, and let the key go no further.
+
+An application's paste takes files for their names as text, or for pictures, where its drop takes
+them for files: given files copied in a file manager, LINE 26.7.0.4043 asks whether to paste them as
+an image or as text, and offers no way to send them, under Wine and given exactly what Windows'
+Explorer puts on the clipboard alike; dropped, the same files open its "Send files" with each of
+them (ya-line's ticket 74).
+
+The files come from the clipboard's text/uri-list, or from its x-special/gnome-copied-files when it
+offers no list, named as the seventh patch names dropped files. The drop asks the window's drop
+target, or a window that takes WM_DROPFILES, as a drag does, the target answering at the second
+position. The key goes on as a paste when the window takes no drop there, when the clipboard holds
+no file, and when Wine itself owns the clipboard, for what a Windows program copied. The key's
+release, and its repeats while held, go no further either; with Shift, Alt or the logo key besides,
+Ctrl+V is left as it was.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21, after the ninth patch (dlls/winex11.drv). ya-line builds winex11.so from this
+patch and the fifth to the ninth.
+
+--- a/dlls/winex11.drv/clipboard.c
++++ b/dlls/winex11.drv/clipboard.c
+@@ -1357,6 +1357,101 @@
+ 
+ 
+ /**************************************************************************
++ *      import_clipboard_files
++ *
++ * The files an X client, a file manager most often, copied to the clipboard, as the entries of a
++ * drop of them: CF_HDROP alone, from the clipboard's text/uri-list, or from its
++ * x-special/gnome-copied-files when it offers no list. NULL when the clipboard holds no file,
++ * when the files' names could not be made, or when Wine itself owns the clipboard, for what a
++ * Windows program copied: that stays the program's to paste.
++ */
++struct format_entry *import_clipboard_files( Display *display, Window win, size_t *ret_size )
++{
++    static const WCHAR managerW[] = {'_','_','w','i','n','e','_','c','l','i','p','b','o','a','r','d',
++                                     '_','m','a','n','a','g','e','r',0};
++    struct clipboard_format targets_format = { .atom = x11drv_atom(TARGETS) };
++    struct clipboard_format list = { .atom = x11drv_atom(text_uri_list) };
++    struct clipboard_format gnome = { .atom = XInternAtom( display, "x-special/gnome-copied-files", False ) };
++    struct format_entry *entry = NULL;
++    unsigned char *data = NULL, *files = NULL;
++    size_t size, count, i, drop_size = 0, entry_size;
++    BOOL have_list = FALSE, have_gnome = FALSE;
++    WCHAR class[64];
++    UNICODE_STRING name = { 0, sizeof(class), class };
++    DROPFILES *drop = NULL;
++    HWND owner;
++    Atom type;
++
++    *ret_size = 0;
++    if (!XGetSelectionOwner( display, x11drv_atom(CLIPBOARD) )) return NULL;
++    /* the clipboard manager owns the clipboard while it holds what an X client owns */
++    if (!(owner = NtUserGetClipboardOwner())) return NULL;
++    if (NtUserGetClassName( owner, FALSE, &name ) <= 0) return NULL;
++    class[ARRAY_SIZE(class) - 1] = 0;
++    if (wcsicmp( class, managerW ))
++    {
++        TRACE( "the clipboard's owner %p is %s, not the clipboard manager\n", owner, debugstr_w(class) );
++        return NULL;
++    }
++
++    if (!convert_selection( display, win, x11drv_atom(CLIPBOARD), &targets_format, &type, &data, &size ))
++        return NULL;
++    if (type == XA_ATOM || type == x11drv_atom(TARGETS))
++    {
++        const Atom *targets = (const Atom *)data;
++        count = size / sizeof(Atom);
++        for (i = 0; i < count; i++)
++        {
++            if (targets[i] == list.atom) have_list = TRUE;
++            if (targets[i] == gnome.atom) have_gnome = TRUE;
++        }
++    }
++    free( data );
++    data = NULL;
++    TRACE( "text/uri-list %d, x-special/gnome-copied-files %d\n", have_list, have_gnome );
++
++    if (have_list && convert_selection( display, win, x11drv_atom(CLIPBOARD), &list, &type, &data, &size ))
++        drop = uri_list_to_drop_files( data, size, &drop_size );
++    else if (have_gnome && convert_selection( display, win, x11drv_atom(CLIPBOARD), &gnome, &type, &data, &size ))
++    {
++        /* "copy" or "cut", then a URI a line: as a URI list, a URI a line ended by CR LF */
++        size_t start = 0, len = 0;
++        while (start < size && data[start] != '\n') start++;
++        if (start < size && (files = malloc( (size - start) * 2 + 2 )))
++        {
++            for (i = start + 1; i < size; i++)
++            {
++                if (data[i] == '\r') continue;
++                if (data[i] == '\n') { files[len++] = '\r'; files[len++] = '\n'; }
++                else files[len++] = data[i];
++            }
++            if (len) drop = uri_list_to_drop_files( files, len, &drop_size );
++            free( files );
++        }
++    }
++    free( data );
++
++    /* a list that named no file leaves only the terminating nul after the header */
++    if (!drop || drop_size <= sizeof(DROPFILES) + sizeof(WCHAR))
++    {
++        free( drop );
++        return NULL;
++    }
++
++    entry_size = (FIELD_OFFSET( struct format_entry, data[drop_size] ) + 7) & ~7;
++    if ((entry = calloc( 1, entry_size )))
++    {
++        entry->format = CF_HDROP;
++        entry->size = drop_size;
++        memcpy( entry->data, drop, drop_size );
++        *ret_size = entry_size;
++    }
++    free( drop );
++    return entry;
++}
++
++
++/**************************************************************************
+  *		render_format
+  */
+ static BOOL render_format( UINT id )
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -1586,6 +1586,77 @@
+ }
+ 
+ 
++/***********************************************************************
++ *           x11drv_paste_files_as_drop
++ *
++ * Ctrl+V while the clipboard holds files an X client copied, a file manager's Ctrl+C: the files
++ * are dropped onto the middle of the focused window's top-level window, as if dragged there from
++ * the file manager, and the key goes no further. An application's paste takes the files' names
++ * for text, or pictures, where its drop takes them for files to open or send, as LINE does with
++ * its "Send files". When the window takes no drop there, or the clipboard holds no files, the key
++ * goes on as a paste. The key's release, and its repeats while held, go no further either.
++ */
++BOOL x11drv_paste_files_as_drop( HWND hwnd, XKeyEvent *event )
++{
++    static const unsigned int control_mask = 1 << 2; /* X's ControlMask, which x11drv.h undefines */
++    struct x11drv_thread_data *thread = x11drv_thread_data();
++    unsigned int width, height, border, depth;
++    struct x11drv_win_data *data;
++    struct format_entry *entries;
++    Window window = 0, root, child;
++    int x, y, root_x, root_y;
++    size_t size;
++    POINT point;
++    DWORD effect;
++    HWND top;
++
++    if (!thread) return FALSE;
++    if (event->type == KeyRelease)
++    {
++        if (!thread->pasted_keycode || thread->pasted_keycode != event->keycode) return FALSE;
++        thread->pasted_keycode = 0;
++        return TRUE;
++    }
++    if (thread->pasted_keycode == event->keycode) return TRUE; /* held down */
++    if ((event->state & (control_mask | ShiftMask | Mod1Mask | Mod4Mask)) != control_mask) return FALSE;
++
++    if (!(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return FALSE;
++    if ((data = get_win_data( top )))
++    {
++        window = data->whole_window;
++        release_win_data( data );
++    }
++    if (!window) return FALSE;
++    if (!XGetGeometry( event->display, window, &root, &x, &y, &width, &height, &border, &depth ))
++        return FALSE;
++    if (!XTranslateCoordinates( event->display, window, root, width / 2, height / 2, &root_x, &root_y, &child ))
++        return FALSE;
++
++    if (!(entries = import_clipboard_files( event->display, event->window, &size )))
++    {
++        TRACE_(xdnd)( "no files on the clipboard\n" );
++        return FALSE;
++    }
++    TRACE_(xdnd)( "pasting the clipboard's files as a drop onto %p\n", top );
++    point = root_to_virtual_screen( root_x, root_y );
++    drag_drop_enter( size, entries );
++    free( entries );
++    /* the window's drop target takes the drop on the second position, as from a drag */
++    drag_drop_drag( top, point, DROPEFFECT_COPY );
++    effect = drag_drop_drag( top, point, DROPEFFECT_COPY );
++    if (!effect)
++    {
++        TRACE_(xdnd)( "%p takes no drop there, the key goes on as a paste\n", top );
++        drag_drop_leave();
++        return FALSE;
++    }
++    /* the drop may wait for a dialog of the application's, while the key is released */
++    thread->pasted_keycode = event->keycode;
++    drag_drop_drop( top );
++    return TRUE;
++}
++
++
+ struct client_message_handler
+ {
+     int    atom;                                  /* protocol atom */
+--- a/dlls/winex11.drv/keyboard.c
++++ b/dlls/winex11.drv/keyboard.c
+@@ -1598,6 +1598,9 @@
+ 
+     if (!vkey) return FALSE;
+ 
++    /* Ctrl+V with files a file manager copied: a drop of them */
++    if ((vkey & 0xff) == 'V' && x11drv_paste_files_as_drop( hwnd, event )) return TRUE;
++
+     dwFlags = 0;
+     if ( event->type == KeyRelease ) dwFlags |= KEYEVENTF_KEYUP;
+     if (scan_is_extended( scan )) dwFlags |= KEYEVENTF_EXTENDEDKEY;
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -296,6 +296,8 @@
+ extern UINT X11DRV_OpenGLInit( UINT, const struct opengl_funcs *, const struct opengl_driver_funcs ** );
+ extern UINT X11DRV_VulkanInit( UINT, void *, const struct vulkan_driver_funcs ** );
+ 
++extern struct format_entry *import_clipboard_files( Display *display, Window win, size_t *ret_size );
++extern BOOL x11drv_paste_files_as_drop( HWND hwnd, XKeyEvent *event );
+ extern struct format_entry *import_xdnd_selection( Display *display, Window win, Atom selection,
+                                                    Atom *targets, UINT count,
+                                                    size_t *size );
+@@ -440,6 +442,7 @@
+     struct display_state pending_state;       /* display state tracking the pending / requested state */
+     struct display_state current_state;       /* display state tracking the current X11 state */
+     unsigned long net_active_window_serial;   /* serial of last pending _NET_ACTIVE_WINDOW request */
++    KeyCode  pasted_keycode;       /* key whose press pasted the clipboard's files as a drop */
+ };
+ 
+ extern struct x11drv_thread_data *x11drv_init_thread_data(void);

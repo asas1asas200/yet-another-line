@@ -125,8 +125,10 @@ named through a link to its folder on drive C:, as ya-line's Prefixes have no dr
 root and LINE does not take Wine's `\\?\unix\` names (ticket 70). It is carried on the same terms,
 and changes `winex11.so` alone.
 
-Amended in place a second time the same day, still unpublished, with an eighth and a ninth patch, in `winex11.so` alone: the driver follows the work areas the
-window manager publishes as a panel or a dock changes them, and takes a window manager's change
-that reaches the state it has just asked for as its request's answer, which GNOME's window manager
-left it waiting for after a restore of its own (ticket 73). Upstream Wine had neither in 11.23 nor
+Amended in place a second time the same day, still unpublished, with an eighth, a ninth and a tenth patch, in `winex11.so` alone: the driver follows the work
+areas the window manager publishes as a panel or a dock changes them, takes a window manager's
+change that reaches the state it has just asked for as its request's answer, which GNOME's window
+manager left it waiting for after a restore of its own (ticket 73), and drops the files a file
+manager copied where Ctrl+V would paste them, as LINE pastes copied files only as pictures or
+names and sends the files a drop gives it (ticket 74). Upstream Wine had none of them in 11.23 nor
 in 12.0-rc3.

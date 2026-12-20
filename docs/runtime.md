@@ -184,7 +184,7 @@ to a later one by an update, and back by a Rollback. `ya-line3` was amended in p
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
 libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
 its record names them. `ya-line4` was amended in place twice on 2026-12-20, before it was
-published, for the seventh patch, then for the eighth and the ninth: its `winex11.so` pin changed each time.
+published, for the seventh patch, then for the eighth to the tenth: its `winex11.so` pin changed each time.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -280,6 +280,13 @@ for the state the window manager has already gets none: on GNOME, which says a w
 maximized after it has resized it, the sixth patch restored the window first, Wine asked for the
 state the window manager then reached by itself, and the next maximize of the application's was
 never asked for (ticket 73's test, maximizing after the window manager's restore).
+
+The tenth patch (`0010`) drops the files a file manager copied where Ctrl+V would paste them: with
+files an X client copied on the clipboard, Ctrl+V drops them onto the middle of the focused window's
+top-level window, named as the seventh patch names dropped files, and goes no further. LINE pastes
+copied files only as pictures or as their names, given what Windows' Explorer copies too, and sends
+the files a drop gives it (ticket 74). With no file on the clipboard, with what a Windows program
+copied, or onto a window that takes no drop there, the key goes on as a paste.
 
 The `ntdll.so` patch:
 Wine 11.21 does

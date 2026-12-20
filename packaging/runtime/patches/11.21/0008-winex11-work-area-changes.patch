@@ -19,7 +19,7 @@ area as the process first read it, as before: win32u keeps it, and LINE does not
 
 Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
 Against Wine 11.21, after the seventh patch (dlls/winex11.drv). ya-line builds winex11.so from this
-patch, the fifth to the seventh and the ninth.
+patch, the fifth to the seventh, the ninth and the tenth.
 
 --- a/dlls/winex11.drv/display.c
 +++ b/dlls/winex11.drv/display.c

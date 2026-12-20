@@ -20,8 +20,9 @@
 # its fourth Wine's X11 driver, winex11.so, which maps windows and the pointer by where the
 # monitors are, also when none begins at the root window's origin (ticket 68), does not maximize a
 # window that draws its own frame because a tiling window manager tiled it (ticket 69), names a
-# dropped or pasted file that no drive reaches through a link on drive C: (ticket 70), and follows
-# the desktop's work area as a panel or a dock changes it (ticket 73).
+# dropped or pasted file that no drive reaches through a link on drive C: (ticket 70), follows the
+# desktop's work area as a panel or a dock changes it (ticket 73), and drops the files a file
+# manager copied where Ctrl+V would paste them (ticket 74).
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.
@@ -227,5 +228,5 @@ size = 155840
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-unix/winex11.so"
-sha256 = "a63c9edf30590fa3cfc05dda6cbe11f855bef05ebea844cbd7c3d905e779e91e"
+sha256 = "d49c579db20779b51b169120fc12bfaa7559982941db79ff7d0039f0157c2b3e"
 size = 483248
