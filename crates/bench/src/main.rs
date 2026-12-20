@@ -77,7 +77,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         Some("run") => {}
         Some("windows") if ours.len() == 1 => return windows(),
         Some("drop") => return drop_files(&ours[1..]),
-        _ => return Err("the commands are `run`, `windows` and `drop`".into()),
+        Some("copy") => return copy_files(&ours[1..]),
+        _ => return Err("the commands are `run`, `windows`, `drop` and `copy`".into()),
     }
     let mut kind = None;
     let mut vnc = false;
@@ -274,6 +275,24 @@ fn drop_files(args: &[String]) -> Result<ExitCode, String> {
         yes(dropped.accepted),
         yes(dropped.finished)
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `copy URI...`: holds the clipboard with the addresses as a file manager's Ctrl+C does, until
+/// another client takes it or an interrupt; then says which targets were asked for.
+fn copy_files(args: &[String]) -> Result<ExitCode, String> {
+    if args.is_empty() {
+        return Err("copy needs at least one URI".into());
+    }
+    let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
+    let interrupted = interrupts()?;
+    let copied = bench::x11::copy_files(&display, args).map_err(|e| e.to_string())?;
+    eprintln!("The clipboard holds the files; interrupt (SIGINT or SIGTERM) to give it up.");
+    while interrupted.load(Ordering::SeqCst) == 0 && !copied.lost() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let asked = copied.asked().map_err(|e| e.to_string())?;
+    println!("asked={}", asked.join(","));
     Ok(ExitCode::SUCCESS)
 }
 

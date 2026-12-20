@@ -450,3 +450,195 @@ pub fn drop_files(
     let _ = conn.flush();
     Ok(dropped)
 }
+
+/// The clipboard as a client of the test's own holds it, from `copy_files` or `copy_text`, until
+/// this is dropped or another client takes the clipboard.
+#[derive(Debug)]
+pub struct Copied {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<Result<Vec<String>>>>,
+}
+
+impl Copied {
+    /// Whether another client took the clipboard.
+    pub fn lost(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_none_or(std::thread::JoinHandle::is_finished)
+    }
+
+    /// Gives the clipboard up; says which targets were asked for while it was held, in order.
+    pub fn asked(mut self) -> Result<Vec<String>> {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        match self.thread.take().map(std::thread::JoinHandle::join) {
+            Some(Ok(asked)) => asked,
+            Some(Err(_)) => err("the clipboard's owner ended with a panic"),
+            None => Ok(Vec::new()),
+        }
+    }
+}
+
+impl Drop for Copied {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Copies the files of `uris` (`file://` addresses) to the clipboard as a file manager's Ctrl+C
+/// does, Nautilus's, Thunar's or Dolphin's: the clipboard offers them as `text/uri-list` (a line
+/// each, ended by CR LF), as `x-special/gnome-copied-files` (`copy`, then a line each) and as their
+/// addresses for text, `UTF8_STRING` and `STRING`, besides `TARGETS` and `TIMESTAMP`.
+pub fn copy_files(display: &str, uris: &[String]) -> Result<Copied> {
+    let list: String = uris.iter().map(|u| format!("{u}\r\n")).collect();
+    let gnome = format!("copy\n{}", uris.join("\n"));
+    let text = uris.join("\n");
+    own_clipboard(
+        display,
+        vec![
+            ("x-special/gnome-copied-files", gnome.into_bytes()),
+            ("text/uri-list", list.into_bytes()),
+            ("UTF8_STRING", text.clone().into_bytes()),
+            ("STRING", text.into_bytes()),
+        ],
+    )
+}
+
+/// Copies `text` to the clipboard as a text editor does: `UTF8_STRING` and `STRING`, besides
+/// `TARGETS` and `TIMESTAMP`.
+pub fn copy_text(display: &str, text: &str) -> Result<Copied> {
+    own_clipboard(
+        display,
+        vec![
+            ("UTF8_STRING", text.as_bytes().to_vec()),
+            ("STRING", text.as_bytes().to_vec()),
+        ],
+    )
+}
+
+/// Owns the clipboard with what `offers` names, each target with its bytes, and answers every
+/// request for them from a thread of its own until the `Copied` it gives is dropped or another
+/// client takes the clipboard.
+fn own_clipboard(display: &str, offers: Vec<(&str, Vec<u8>)>) -> Result<Copied> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{
+        CreateWindowAux, EventMask, PropMode, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
+        WindowClass,
+    };
+    use x11rb::wrapper::ConnectionExt as _;
+
+    let conn = connect(display)?;
+    let root = conn.setup().roots[0].root;
+    let window = conn.generate_id()?;
+    conn.create_window(
+        0,
+        window,
+        root,
+        -10,
+        -10,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        0,
+        &CreateWindowAux::new(),
+    )?;
+    let clipboard = atom(&conn, "CLIPBOARD")?;
+    let targets = atom(&conn, "TARGETS")?;
+    let timestamp = atom(&conn, "TIMESTAMP")?;
+    let mut names = std::collections::HashMap::new();
+    let mut data = Vec::new();
+    for (name, bytes) in offers {
+        let target = atom(&conn, name)?;
+        names.insert(target, name.to_owned());
+        data.push((target, bytes));
+    }
+    names.insert(targets, "TARGETS".to_owned());
+    names.insert(timestamp, "TIMESTAMP".to_owned());
+    conn.set_selection_owner(window, clipboard, x11rb::CURRENT_TIME)?;
+    if conn.get_selection_owner(clipboard)?.reply()?.owner != window {
+        return err("the clipboard could not be owned");
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || -> Result<Vec<String>> {
+        let mut asked = Vec::new();
+        while !stopping.load(Ordering::SeqCst) {
+            let Some(event) = conn.poll_for_event()? else {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            let request = match event {
+                Event::SelectionRequest(request) if request.selection == clipboard => request,
+                Event::SelectionClear(_) => break,
+                _ => continue,
+            };
+            asked.push(
+                names
+                    .get(&request.target)
+                    .cloned()
+                    .unwrap_or_else(|| format!("#{}", request.target)),
+            );
+            let property = if request.property == x11rb::NONE {
+                request.target
+            } else {
+                request.property
+            };
+            let answered = if request.target == targets {
+                let mut offered = vec![targets, timestamp];
+                offered.extend(data.iter().map(|(target, _)| *target));
+                conn.change_property32(
+                    PropMode::REPLACE,
+                    request.requestor,
+                    property,
+                    AtomEnum::ATOM,
+                    &offered,
+                )?;
+                true
+            } else if request.target == timestamp {
+                conn.change_property32(
+                    PropMode::REPLACE,
+                    request.requestor,
+                    property,
+                    AtomEnum::INTEGER,
+                    &[0],
+                )?;
+                true
+            } else if let Some((target, bytes)) = data.iter().find(|(t, _)| *t == request.target) {
+                conn.change_property8(
+                    PropMode::REPLACE,
+                    request.requestor,
+                    property,
+                    *target,
+                    bytes,
+                )?;
+                true
+            } else {
+                false
+            };
+            let notify = SelectionNotifyEvent {
+                response_type: SELECTION_NOTIFY_EVENT,
+                sequence: 0,
+                time: request.time,
+                requestor: request.requestor,
+                selection: request.selection,
+                target: request.target,
+                property: if answered { property } else { x11rb::NONE },
+            };
+            conn.send_event(false, request.requestor, EventMask::NO_EVENT, notify)?;
+            conn.flush()?;
+        }
+        let _ = conn.destroy_window(window);
+        let _ = conn.flush();
+        Ok(asked)
+    });
+    Ok(Copied {
+        stop,
+        thread: Some(thread),
+    })
+}

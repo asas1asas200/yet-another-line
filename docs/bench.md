@@ -260,6 +260,14 @@ id=0x400003 pid=412 class=ya-line-launcher viewable=yes width=520 height=600
 X window WINDOW (`0x` for hexadecimal) at X, Y on the screen, and prints `accepted=yes|no
 finished=yes|no`.
 
+`bench::x11::copy_files` copies files to the clipboard as a file manager's Ctrl+C does, Nautilus's,
+Thunar's or Dolphin's: the clipboard offers them as `text/uri-list`, as
+`x-special/gnome-copied-files` and as their addresses for text, from a client of the test's own
+that answers until it is dropped or another client takes the clipboard, and says which targets
+were asked for; `copy_text` copies text as a text editor does (ticket 74). `ya-line-bench copy
+URI...` holds the clipboard with files the same way from a command in a Bench, until another client
+takes it or an interrupt, and prints `asked=` and the targets asked for.
+
 `ya-line-bench` is built statically for that (`--target x86_64-unknown-linux-musl`), so it runs on
 any distribution (`scripts/check-appimage`).
 
