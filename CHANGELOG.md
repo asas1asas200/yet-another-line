@@ -3,9 +3,9 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.0.0 - 2026-12-20
 
-The first version, v1.
+The first release.
 
 ### Added
 
