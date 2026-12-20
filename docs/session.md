@@ -369,10 +369,24 @@ the window is known to be of another program, and as it begins, as when a Superv
 takes the Session over, the application's windows at the top level and those the window manager
 lists as its clients: one minimized and shown then is hidden at once. The session log notes the
 duty as the Supervisor starts (`event=minimized hide=on|off`), and nothing each time it hides a
-window, so that it does not keep when messages arrived. On other desktops a minimized window is
-left to the window manager, which minimizes it; the window manager's answer alone does not tell
-ya-line enough there, as GNOME's reports the normal state for a moment as it minimizes a window, by
-a remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21).
+window, so that it does not keep when messages arrived.
+
+On the other desktops, whose window managers minimize windows, the Supervisor hides such a window
+as well, whatever the setting, once the window manager has gone on showing it for 400
+milliseconds. GNOME Shell 42, Ubuntu 22.04's, minimizes a window Wine maps minimized and shows it a
+moment later, in the normal state, while Wine keeps it minimized: LINE's main window, maximized,
+showed black over the work area when a message arrived while LINE was in its tray, until its tray
+icon was double-clicked, and lacked its window buttons after. The window manager's answer at the map
+alone does not tell enough there: GNOME's reports the normal state for a moment as it minimizes a
+window, by a remark in Wine's source (`dlls/winex11.drv/window.c`, wine-11.21), and says of a window
+it minimized that it is hidden (`_NET_WM_STATE_HIDDEN`). So the Popup watch takes a main window that
+mapped with `WM_HINTS` that ask for the iconic state, and that the window manager shows in the
+normal state and does not say is hidden, for one to close only if it still shows so after the 400
+milliseconds, and looks at it again as the window manager changes its state for two seconds after
+the map. A window the window manager keeps minimized stays minimized; one it shows later, after it
+minimized it, the user showed, from a dock or a taskbar, and it stays shown; a window the user
+minimizes while it shows is the window manager's, and is left alone. The session log notes the duty
+(`event=minimized hide=on`).
 
 On sway and i3, unless the setting is `false`, the Popup watch also has each managed window of the
 application's that the App profile floats (`float = true`, `docs/app-profile.md`) float at the size

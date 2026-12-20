@@ -424,16 +424,28 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // The Popup watch hides the application's Shadow windows unless the setting says not to.
     let hide_shadows = config.value(popups::SHADOWS_SETTING) == "true";
     log.write(&event(name, "shadows").field("hide", if hide_shadows { "on" } else { "off" }));
-    // On sway and i3, which minimize nothing, the Popup watch hides a main window the application
-    // minimized while the rules are on.
-    let hide_minimized = rules
-        && compositor
-            .as_ref()
-            .is_some_and(compositor::Compositor::asked);
-    log.write(&event(name, "minimized").field("hide", if hide_minimized { "on" } else { "off" }));
+    // The Popup watch hides a main window the application minimized and the window manager shows
+    // all the same: on sway and i3, which minimize nothing, as it maps, while the rules are on;
+    // elsewhere once the window manager has gone on showing it for a moment, as GNOME's does.
+    let tiling = compositor
+        .as_ref()
+        .is_some_and(compositor::Compositor::asked);
+    let hide_minimized = match (tiling, rules) {
+        (true, true) => popups::HideMinimized::AtOnce,
+        (true, false) => popups::HideMinimized::Off,
+        (false, _) => popups::HideMinimized::Settled,
+    };
+    log.write(&event(name, "minimized").field(
+        "hide",
+        if hide_minimized == popups::HideMinimized::Off {
+            "off"
+        } else {
+            "on"
+        },
+    ));
     // On sway and i3, which tile what they manage, the Popup watch has the windows the App profile
     // floats float while the rules are on.
-    let float = hide_minimized;
+    let float = tiling && rules;
     log.write(&event(name, "float").field("windows", if float { "on" } else { "off" }));
     // On sway and i3, which let a window cover its monitor, i3 one it tiles alone without a frame
     // and sway one it tells that it is maximized, where Wine puts it in full screen, the Popup
@@ -672,7 +684,7 @@ fn start_notifications(
     if !mode.native()
         && !duties.no_focus
         && !duties.hide_shadows
-        && !duties.hide_minimized
+        && duties.hide_minimized == popups::HideMinimized::Off
         && !duties.float
         && duties.frame.is_none()
         && duties.zones.is_none()
@@ -1101,8 +1113,9 @@ struct Duties {
     no_focus: bool,
     /// Hide the application's Shadow windows.
     hide_shadows: bool,
-    /// Hide a main window the application minimized, which sway and i3 show all the same.
-    hide_minimized: bool,
+    /// Hide a main window the application minimized and the window manager shows all the same, as
+    /// sway and i3 do, and GNOME's at times.
+    hide_minimized: popups::HideMinimized,
     /// Have the windows the App profile floats float, as sway and i3 would tile them.
     float: bool,
     /// Have this compositor frame the application's windows it shows without a frame, and take

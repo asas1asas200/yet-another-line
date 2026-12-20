@@ -1,5 +1,8 @@
-//! A main window the application minimized, on i3 and sway, which minimize nothing,
-//! with the Stand-in on the Managed runtime in both Bench kinds, one Bench each. The compositor
+//! A main window the application minimized, with the Stand-in on the Managed runtime, one Bench
+//! each: on i3 and sway, which minimize nothing, and on GNOME, Xfce and KDE Plasma, whose window
+//! managers minimize windows, in their own Benches (`exercise_stacking`, below).
+//!
+//! On i3 and sway the compositor
 //! keeps its defaults: a window opens where the user is, and takes the focus. A window of the
 //! test's own holds the focus, as the window a user types into. The Stand-in hides in its tray as
 //! LINE does, its main window closed, and then shows it minimized and not activated, as X saw
@@ -309,4 +312,204 @@ fn a_minimized_main_window_in_an_x11_bench() {
 #[test]
 fn a_minimized_main_window_in_a_sway_bench() {
     exercise(Kind::Sway);
+}
+
+/// The window manager's state of `window`: `WM_STATE` (1 normal, 3 iconic) and whether
+/// `_NET_WM_STATE` holds `_NET_WM_STATE_HIDDEN`, as a window manager that minimizes windows says
+/// of a minimized one.
+fn window_manager_state(bench: &Bench, window: u32) -> (Option<u32>, bool) {
+    let (conn, _) = x11rb::connect(Some(bench.display())).expect("the display");
+    let atom = |name: &str| {
+        conn.intern_atom(false, name.as_bytes())
+            .expect("asked")
+            .reply()
+            .expect("an atom")
+            .atom
+    };
+    let values = |property: u32, length: u32| -> Vec<u32> {
+        conn.get_property(false, window, property, AtomEnum::ANY, 0, length)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| Some(r.value32()?.collect()))
+            .unwrap_or_default()
+    };
+    let state = values(atom("WM_STATE"), 2).first().copied();
+    let hidden = values(atom("_NET_WM_STATE"), 32).contains(&atom("_NET_WM_STATE_HIDDEN"));
+    (state, hidden)
+}
+
+/// Whether X shows `window` as the window manager keeps it in the normal state, not hidden.
+fn shown_normal(f: &Fixture, window: u32) -> bool {
+    viewable(f, window) && window_manager_state(&f.bench, window) == (Some(1), false)
+}
+
+/// What the test sees of the main window, for a failure's message on a stacking desktop.
+fn about_stacking(f: &Fixture, main: u32) -> String {
+    format!(
+        "Windows: {}; X shows the main window: {}; its WM_STATE and hidden state: {:?}",
+        f.ask("state"),
+        viewable(f, main),
+        window_manager_state(&f.bench, main)
+    )
+}
+
+/// Asks the window manager to activate `window`, as a dock or a taskbar does for a click on it:
+/// one minimized it shows again.
+fn activate(bench: &Bench, window: u32) {
+    let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
+    let root = conn.setup().roots[screen].root;
+    let active = conn
+        .intern_atom(false, b"_NET_ACTIVE_WINDOW")
+        .expect("asked")
+        .reply()
+        .expect("an atom")
+        .atom;
+    // Source 2: a pager, as a dock or a taskbar is to EWMH.
+    let event = x11rb::protocol::xproto::ClientMessageEvent::new(
+        32,
+        window,
+        active,
+        [2, x11rb::CURRENT_TIME, 0, 0, 0],
+    );
+    conn.send_event(
+        false,
+        root,
+        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+        event,
+    )
+    .expect("sent");
+    conn.flush().expect("flushed");
+}
+
+/// On a desktop whose window manager minimizes windows. GNOME Shell 42 minimizes a window Wine
+/// maps minimized and shows it a moment later, in the normal state, while Windows keeps it
+/// minimized: the main window then shows black, as LINE's did when a message arrived while it was
+/// in its tray and maximized. The Stand-in does that as LINE did, maximized first:
+///
+/// - Within a moment the window manager keeps it minimized, or ya-line has it hidden, and nothing
+///   shows it in the normal state while Windows keeps it minimized, then or after.
+/// - `ya-line show` shows it again, not minimized.
+/// - The application minimizes it as it shows, as LINE's own minimize button does: the window
+///   manager keeps it minimized and ya-line leaves it alone; shown again from the window manager,
+///   as a click in a dock shows it, it stays shown, not minimized.
+fn exercise_stacking(kind: Kind) {
+    let f = Fixture::prepared(kind);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    assert!(f.log().contains("event=minimized hide=on"), "{}", f.log());
+    f.ask("maximize");
+    until(
+        "the main window to be maximized",
+        || f.ask("state")["maximized"] == true,
+        || f.ask("state").to_string(),
+    );
+    f.ask("close");
+    f.main_until("hidden");
+
+    // A message arrives while it is in its tray.
+    f.ask("minimize");
+    let main = main_window(&f);
+    // Shown in the normal state while Windows keeps it minimized: what shows black.
+    let black = |f: &Fixture| {
+        let state = f.ask("state");
+        state["main"] == "shown" && state["minimized"] == true && shown_normal(f, main)
+    };
+    let mut shown_since: Option<Instant> = None;
+    let mut longest = Duration::ZERO;
+    let deadline = Instant::now() + SHOWN_AT_MOST + STILL;
+    while Instant::now() < deadline {
+        if black(&f) {
+            let since = *shown_since.get_or_insert_with(Instant::now);
+            longest = longest.max(since.elapsed());
+            assert!(
+                since.elapsed() < SHOWN_AT_MOST,
+                "the minimized main window still shows {SHOWN_AT_MOST:?} after it showed: {}",
+                about_stacking(&f, main)
+            );
+        } else {
+            shown_since = None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!(
+        "{kind:?}: the minimized main window showed for {longest:?} at most; then: {}",
+        about_stacking(&f, main)
+    );
+    let state = f.ask("state");
+    assert!(
+        state["main"] == "hidden" || (state["minimized"] == true && !shown_normal(&f, main)),
+        "the window manager does not keep the minimized main window minimized, nor did ya-line \
+         hide it: {}",
+        about_stacking(&f, main)
+    );
+
+    // Shown again: not minimized.
+    f.succeed(&["show"]);
+    f.main_until("shown");
+    let main = main_window(&f);
+    until(
+        "the main window to show, not minimized",
+        || f.ask("state")["minimized"] == false && shown_normal(&f, main),
+        || about_stacking(&f, main),
+    );
+
+    // Minimized as it shows, as LINE's own button does: the window manager's, and left alone.
+    f.ask("minimize");
+    until(
+        "the window manager to keep the main window minimized",
+        || f.ask("state")["minimized"] == true && !shown_normal(&f, main),
+        || about_stacking(&f, main),
+    );
+    std::thread::sleep(STILL);
+    let state = f.ask("state");
+    assert!(
+        state["main"] == "shown" && state["minimized"] == true,
+        "ya-line did not leave alone the main window the application minimized as it showed: {}",
+        about_stacking(&f, main)
+    );
+
+    // Shown again from the window manager, as a click in a dock shows it: it stays shown.
+    // Asked again every two seconds: a window manager now and then takes no notice of a pager's
+    // request, as GNOME's did of one to maximize (x11_driver.rs).
+    let mut asked: Option<Instant> = None;
+    until(
+        "the main window to show again from the window manager, not minimized",
+        || {
+            if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
+                activate(&f.bench, main);
+                asked = Some(Instant::now());
+            }
+            f.ask("state")["minimized"] == false && shown_normal(&f, main)
+        },
+        || about_stacking(&f, main),
+    );
+    std::thread::sleep(STILL);
+    assert!(
+        f.main() == "shown" && f.ask("state")["minimized"] == false && shown_normal(&f, main),
+        "the main window shown from the window manager did not stay shown: {}",
+        about_stacking(&f, main)
+    );
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// In Ubuntu's GNOME session. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
+fn a_minimized_main_window_in_a_gnome_bench() {
+    exercise_stacking(Kind::Gnome);
+}
+
+/// In Xfce. Runs in a desktop image: `scripts/check-desktop-suites xfce`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
+fn a_minimized_main_window_in_an_xfce_bench() {
+    exercise_stacking(Kind::Xfce);
+}
+
+/// In KDE Plasma. Runs in a desktop image: `scripts/check-desktop-suites kde`.
+#[test]
+#[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
+fn a_minimized_main_window_in_a_kde_bench() {
+    exercise_stacking(Kind::Kde);
 }

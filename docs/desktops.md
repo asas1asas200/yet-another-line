@@ -45,6 +45,14 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   stay hidden. GNOME Shell 42 serves the service from a process of its own, which relays each call
   to the shell: the monitor hears that as a second call, to a unique name, which is no second
   notification.
+- A main window the application shows minimized (`crates/ya-line/tests/minimized.rs`, passed on
+  2026-12-21, as on Xfce and KDE Plasma): the Stand-in, maximized and then hidden in its tray,
+  shows its main window minimized and not activated, as LINE does when a message arrives. GNOME
+  Shell 42 shows it in the normal state a moment later, while Windows keeps it minimized, which
+  showed LINE's black; ya-line hides it within two seconds, and nothing shows it so after. `ya-line
+  show` shows it again, not minimized. Minimized as it shows, as LINE's own button does, it stays
+  minimized and ya-line leaves it alone; shown again by the window manager, as a click in the dock
+  does, it stays shown.
 - Shadow windows (`crates/ya-line/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.

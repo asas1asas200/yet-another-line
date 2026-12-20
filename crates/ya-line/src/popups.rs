@@ -43,18 +43,23 @@
 //! window that the application made and showed at once may still take the keys before the type
 //! comes, which no Bench has shown.
 //!
-//! On sway and i3, while its owner asks, it also hides each main window of the application's that
-//! the application minimized and the window manager shows all the same: neither minimizes a
-//! window, so a window Wine maps minimized, as LINE maps its main window when a message arrives
-//! while it is in its tray, is shown and focused, and Wine, which waits for the window manager to
-//! make it iconic, keeps the window minimized on its side, drawn as a small caption that takes
-//! clicks at the wrong places. A main window, as the App profile tells it, that maps with
+//! While its owner asks, it also hides each main window of the application's that the
+//! application minimized and the window manager shows all the same. On sway and i3, neither
+//! minimizes a window, so a window Wine maps minimized, as LINE maps its main window when a message
+//! arrives while it is in its tray, is shown and focused, and Wine, which waits for the window
+//! manager to make it iconic, keeps the window minimized on its side, drawn as a small caption that
+//! takes clicks at the wrong places. A main window, as the App profile tells it, that maps with
 //! `WM_HINTS` that ask for the iconic state, as Wine maps a window the application shows
 //! minimized, and that its window manager keeps in the normal state (`WM_STATE`), is asked to
 //! close as the Tray bridge hides the application, with `WM_DELETE_WINDOW`, which an application
 //! that lives in its tray takes as hiding there, and which brings Wine's state back in step. A
 //! window the user minimizes while it shows needs nothing: i3 and sway refuse that, and Wine takes
-//! the window back. The watch follows every window made
+//! the window back. Where the window manager minimizes windows, it hides such a window too, once
+//! the window manager has gone on showing it for [`SHOWN_FOR`]: GNOME Shell 42 minimizes a window
+//! Wine maps minimized and shows it a moment later, in the normal state, while Wine keeps it
+//! minimized, and LINE's main window then showed black; a window the window manager says is hidden
+//! (`_NET_WM_STATE_HIDDEN`) is minimized as asked, and one it shows later than [`MAPPED_FOR`] after
+//! the map, the user showed. The watch follows every window made
 //! at the top level for it, as Wine may make a window managed only as it first shows it, until
 //! the window is known to be of another program; and, as it begins, the application's windows at
 //! the top level and those the window manager lists as its clients. It keeps no record of what it
@@ -178,6 +183,31 @@ const FRAME_QUIET: Duration = Duration::from_secs(10);
 /// not hold yet and has not resized: sway takes an X window a moment after X maps it.
 const FRAME_LOOKS: u8 = 10;
 
+/// How long a window manager that minimizes windows may go on showing a main window the
+/// application minimized before the watch hides it: GNOME's reports the normal state for a moment
+/// as it minimizes a window, by a remark in Wine's source (`dlls/winex11.drv/window.c`,
+/// wine-11.21).
+pub const SHOWN_FOR: Duration = Duration::from_millis(400);
+
+/// How long after a main window mapped minimized a window manager that minimizes windows has to
+/// show it for the watch to take that for its answer to the map: one it shows later, after it
+/// minimized it, the user showed, from a dock or a taskbar.
+const MAPPED_FOR: Duration = Duration::from_secs(2);
+
+/// Whether, and when, the watch hides a main window of the application's that the application
+/// minimized and the window manager shows all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HideMinimized {
+    /// Never.
+    Off,
+    /// As the window maps: sway and i3 minimize no window.
+    AtOnce,
+    /// Once the window manager, one that minimizes windows, has gone on showing it for
+    /// [`SHOWN_FOR`]: GNOME Shell 42 shows a window Wine maps minimized a moment after it minimized
+    /// it.
+    Settled,
+}
+
 /// How long the watch's thread waits for the display between looks at whether it is to stop.
 const TICK: Timespec = Timespec {
     tv_sec: 0,
@@ -209,9 +239,10 @@ pub struct Options {
     pub no_focus: bool,
     /// Whether to hide each Shadow window of the application's.
     pub hide_shadows: bool,
-    /// Whether to hide each main window of the application's that the application minimized and
-    /// the window manager shows all the same, as sway and i3 do.
-    pub hide_minimized: bool,
+    /// Whether, and when, to hide each main window of the application's that the application
+    /// minimized and the window manager shows all the same: as sway and i3 do, and GNOME's at
+    /// times.
+    pub hide_minimized: HideMinimized,
     /// Whether to have each managed window of the application's that the App profile floats float
     /// at the size and place the application gives it, as sway and i3 would tile it.
     pub float: bool,
@@ -298,6 +329,7 @@ impl Watch {
         let client_list = atom(b"_NET_CLIENT_LIST")?;
         let motif = atom(b"_MOTIF_WM_HINTS")?;
         let net_wm_state = atom(b"_NET_WM_STATE")?;
+        let hidden = atom(b"_NET_WM_STATE_HIDDEN")?;
         let full_screen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
         let maximized_vertically = atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?;
         let maximized_horizontally = atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?;
@@ -335,6 +367,7 @@ impl Watch {
                     client_list,
                     motif,
                     net_wm_state,
+                    hidden,
                     full_screen,
                     maximized_vertically,
                     maximized_horizontally,
@@ -347,7 +380,8 @@ impl Watch {
                     followed: HashSet::new(),
                     managed: HashSet::new(),
                     closing: HashSet::new(),
-                    awaiting: HashSet::new(),
+                    awaiting: HashMap::new(),
+                    settling: HashMap::new(),
                     floating: HashSet::new(),
                     floated: HashSet::new(),
                     frames: HashMap::new(),
@@ -420,6 +454,9 @@ struct ManagedFacts {
     minimized: bool,
     /// Whether its window manager keeps it in the normal state (`WM_STATE`), in which it shows it.
     normal: bool,
+    /// Whether its window manager says it is hidden (`_NET_WM_STATE_HIDDEN`), as one that
+    /// minimizes windows says of a minimized one.
+    hidden: bool,
 }
 
 struct Watching {
@@ -447,6 +484,8 @@ struct Watching {
     motif: u32,
     /// `_NET_WM_STATE`.
     net_wm_state: u32,
+    /// `_NET_WM_STATE_HIDDEN`.
+    hidden: u32,
     /// `_NET_WM_STATE_FULLSCREEN`.
     full_screen: u32,
     /// `_NET_WM_STATE_MAXIMIZED_VERT`.
@@ -473,9 +512,14 @@ struct Watching {
     managed: HashSet<Window>,
     /// The windows it asked to close as minimized and shown, until they unmap.
     closing: HashSet<Window>,
-    /// The application's main windows that mapped minimized before their window manager set the
-    /// state it keeps them in, until it does or they unmap.
-    awaiting: HashSet<Window>,
+    /// The application's main windows that mapped minimized, looked at again as their window
+    /// manager changes the state it keeps them in: on sway and i3 until it set one, and where the
+    /// window manager minimizes windows until [`MAPPED_FOR`] after the map, each with that time.
+    awaiting: HashMap<Window, Option<Instant>>,
+    /// The application's main windows that mapped minimized and that a window manager which
+    /// minimizes windows shows all the same, each with when the watch looks at it again: it is
+    /// hidden then if it still shows.
+    settling: HashMap<Window, Instant>,
     /// The managed windows whose properties and size it follows, to have them float: those not
     /// yet known to be of another program, while they last.
     floating: HashSet<Window>,
@@ -632,6 +676,7 @@ impl Watching {
                 self.look(Look::Mode { hide });
             }
             self.look_at_frames_due();
+            self.look_at_minimized_due();
             if self.conn.flush().is_err() {
                 return;
             }
@@ -670,7 +715,7 @@ impl Watching {
                 if self.options.float && !ev.override_redirect {
                     self.follow_float(ev.window);
                 }
-                if self.options.hide_minimized {
+                if self.options.hide_minimized != HideMinimized::Off {
                     // Asked at once, so that a window that names another program is let go.
                     self.follow_managed(ev.window);
                     let _ = self.ours_managed(ev.window);
@@ -691,9 +736,10 @@ impl Watching {
                 let _ = self.ours_managed(ev.window);
             }
             Event::PropertyNotify(ev)
-                if self.awaiting.contains(&ev.window) && ev.atom == self.wm_state =>
+                if self.awaiting.contains_key(&ev.window)
+                    && (ev.atom == self.wm_state || ev.atom == self.net_wm_state) =>
             {
-                self.mapped_managed(ev.window);
+                self.look_at_managed(ev.window, false);
             }
             Event::MapNotify(ev) if ev.event == self.root => {
                 self.look_at_mapped(ev.window, ev.override_redirect);
@@ -719,6 +765,7 @@ impl Watching {
             Event::UnmapNotify(ev) if ev.event == self.root || ev.event == ev.window => {
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
+                self.settling.remove(&ev.window);
                 if self.decider.follows(ev.window) {
                     self.look(Look::Unmapped { window: ev.window });
                 }
@@ -731,6 +778,7 @@ impl Watching {
                 self.managed.remove(&ev.window);
                 self.closing.remove(&ev.window);
                 self.awaiting.remove(&ev.window);
+                self.settling.remove(&ev.window);
                 self.floating.remove(&ev.window);
                 self.floated.remove(&ev.window);
             }
@@ -1663,7 +1711,7 @@ impl Watching {
     /// not manage while they are hidden, and those it lists as its clients, which may sit in its
     /// frames. One that mapped minimized and shows is asked to close at once.
     fn follow_managed_there(&mut self) {
-        if !self.options.hide_minimized {
+        if self.options.hide_minimized == HideMinimized::Off {
             return;
         }
         let tree = self
@@ -1720,15 +1768,39 @@ impl Watching {
         None
     }
 
-    /// A window it follows as managed mapped, or its window manager set the state it keeps it in
-    /// after it mapped minimized. A main window of the application's that is minimized, as Wine
-    /// maps a window the application shows minimized, and that the window manager keeps in the
-    /// normal state, which shows it, is asked to close, as the Tray bridge hides the application;
-    /// once while it stays mapped. One whose window manager has not set its state yet is looked at
-    /// again when it does. A window minimized while it shows is never looked at here: i3 and sway
-    /// refuse that, and Wine takes the window back.
+    /// A window it follows as managed mapped: looked at anew.
     fn mapped_managed(&mut self, window: Window) {
-        if self.closing.contains(&window) {
+        self.awaiting.remove(&window);
+        self.settling.remove(&window);
+        self.look_at_managed(window, true);
+    }
+
+    /// Looks at a window it follows as managed, as it maps (`mapped`), or as its window manager
+    /// changes the state it keeps it in after it mapped minimized. A main window of the
+    /// application's that is minimized, as Wine maps a window the application shows minimized,
+    /// and that the window manager keeps in the normal state, which shows it, is asked to close, as
+    /// the Tray bridge hides the application; once while it stays mapped. On sway and i3 that is
+    /// at once, and a window whose state is not set yet is looked at again when it is. A window
+    /// manager that minimizes windows, which says so of each (`_NET_WM_STATE_HIDDEN`), has
+    /// [`SHOWN_FOR`] first, as GNOME's reports the normal state for a moment as it minimizes a
+    /// window, and the window is looked at again then; it is looked at as its state changes for
+    /// [`MAPPED_FOR`] after the map, since GNOME's minimizes a window first and shows it after. A
+    /// window minimized while it shows is never looked at here: i3 and sway refuse that, and Wine
+    /// takes the window back; a window manager that minimizes windows minimizes it, and a window
+    /// the user shows from its dock later is the user's.
+    fn look_at_managed(&mut self, window: Window, mapped: bool) {
+        if self.options.hide_minimized == HideMinimized::Off || self.closing.contains(&window) {
+            return;
+        }
+        if !mapped
+            && self
+                .awaiting
+                .get(&window)
+                .copied()
+                .flatten()
+                .is_some_and(|until| until <= Instant::now())
+        {
+            self.awaiting.remove(&window);
             return;
         }
         let Some(seen) = self.ours_managed(window) else {
@@ -1737,19 +1809,76 @@ impl Watching {
         let main = self.options.profile.classify(&seen.facts) == WindowClass::Main;
         if !(seen.mapped && seen.minimized && main) {
             self.awaiting.remove(&window);
+            self.settling.remove(&window);
             return;
         }
-        if !seen.normal {
-            self.awaiting.insert(window);
+        let settled = self.options.hide_minimized == HideMinimized::Settled;
+        if mapped {
+            let until = settled.then(|| Instant::now() + MAPPED_FOR);
+            self.awaiting.insert(window, until);
+        }
+        if !self.minimized_and_shown(&seen) {
+            self.settling.remove(&window);
             return;
         }
+        if settled {
+            self.settling
+                .entry(window)
+                .or_insert_with(|| Instant::now() + SHOWN_FOR);
+            return;
+        }
+        self.close_minimized(window);
+    }
+
+    /// Whether `seen` is a main window of the application's that the application minimized and
+    /// that the window manager shows: mapped, with `WM_HINTS` that ask for the iconic state, in the
+    /// normal state, and, where the window manager minimizes windows, not hidden.
+    fn minimized_and_shown(&self, seen: &ManagedFacts) -> bool {
+        let main = self.options.profile.classify(&seen.facts) == WindowClass::Main;
+        let hidden = self.options.hide_minimized == HideMinimized::Settled && seen.hidden;
+        main && seen.mapped && seen.minimized && seen.normal && !hidden
+    }
+
+    /// Asks `window`, a main window of the application's that the application minimized and the
+    /// window manager shows, to close, as the Tray bridge hides the application.
+    fn close_minimized(&mut self, window: Window) {
         self.awaiting.remove(&window);
+        self.settling.remove(&window);
         let request = crate::x11::close_request(self.protocols, self.delete, window);
         let _ = self
             .conn
             .send_event(false, window, EventMask::NO_EVENT, request);
         let _ = self.conn.flush();
         self.closing.insert(window);
+    }
+
+    /// Looks again at each window the watch gave [`SHOWN_FOR`] whose time is up: one that still is
+    /// a main window the application minimized and the window manager shows is asked to close.
+    fn look_at_minimized_due(&mut self) {
+        let now = Instant::now();
+        self.awaiting
+            .retain(|_, until| until.is_none_or(|until| until > now));
+        if self.settling.is_empty() {
+            return;
+        }
+        let due: Vec<Window> = self
+            .settling
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(window, _)| *window)
+            .collect();
+        for window in due {
+            self.settling.remove(&window);
+            if self.closing.contains(&window) {
+                continue;
+            }
+            let shown = self
+                .ours_managed(window)
+                .is_some_and(|seen| self.minimized_and_shown(&seen));
+            if shown {
+                self.close_minimized(window);
+            }
+        }
     }
 
     /// What the watch reads of `window` to tell whether it is minimized and shown, asked in one
@@ -1766,6 +1895,7 @@ impl Watching {
         let owner = property(u32::from(AtomEnum::WM_TRANSIENT_FOR), 1)?;
         let hints = property(u32::from(AtomEnum::WM_HINTS), 9)?;
         let state = property(self.wm_state, 2)?;
+        let net_state = property(self.net_wm_state, 32)?;
         let attributes = attributes.reply().ok()?;
         let geometry = geometry.reply().ok()?;
         let values = |reply: Option<x11rb::protocol::xproto::GetPropertyReply>| -> Vec<u32> {
@@ -1780,6 +1910,7 @@ impl Watching {
             .filter(|w| *w != 0);
         let hints = values(hints.reply().ok());
         let state = values(state.reply().ok());
+        let net_state = values(net_state.reply().ok());
         Some(ManagedFacts {
             pid,
             facts: WindowFacts {
@@ -1792,6 +1923,7 @@ impl Watching {
             mapped: attributes.map_state != MapState::UNMAPPED,
             minimized: hints_iconic(&hints),
             normal: state_normal(&state),
+            hidden: net_state.contains(&self.hidden),
         })
     }
 
