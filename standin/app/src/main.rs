@@ -62,18 +62,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextLengthW, GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK,
     IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR,
     MF_STRING, MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
-    SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor,
-    SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
-    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
-    WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SETFONT, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION,
-    WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE,
+    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+    SendMessageW, SetCursor, SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer,
+    SetWindowTextW, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT,
+    WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE,
+    WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_DISABLED,
+    WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+    WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -157,6 +158,8 @@ struct State {
     right_clicks: u32,
     /// The turns of the wheel that reached the main window.
     wheel_turns: u32,
+    /// The times the main window heard that the desktop's work area changed.
+    work_area_changes: u32,
     /// Whether only a double click on its tray icon shows it, as LINE's does
     /// (`YA_LINE_STANDIN_TRAY=double-click`); a single click then does nothing.
     tray_double_click_only: bool,
@@ -212,6 +215,7 @@ impl State {
             tray_double_clicks: 0,
             right_clicks: 0,
             wheel_turns: 0,
+            work_area_changes: 0,
             tray_double_click_only: std::env::var("YA_LINE_STANDIN_TRAY").as_deref()
                 == Ok("double-click"),
             links: 0,
@@ -645,6 +649,13 @@ unsafe extern "system" fn main_proc(
             WM_MOUSEWHEEL => {
                 with(|s| s.wheel_turns += 1);
                 0
+            }
+            // Counted, for a test to tell whether the window hears that the work area changed, as
+            // Windows' shell says when its taskbar takes another part of the screen and as Qt
+            // reads each screen's available geometry again on (ticket 73).
+            WM_SETTINGCHANGE if wparam == SPI_SETWORKAREA as usize => {
+                with(|s| s.work_area_changes += 1);
+                DefWindowProcW(window, message, wparam, lparam)
             }
             WM_WINDOWPOSCHANGED => {
                 let result = DefWindowProcW(window, message, wparam, lparam);
@@ -2239,7 +2250,7 @@ fn state() -> Answer {
         version,
         links,
         (tray_clicks, tray_double_clicks),
-        (right_clicks, wheel_turns),
+        (right_clicks, wheel_turns, work_area_changes),
         menu_open,
         menu_last,
         file_dialog_open,
@@ -2249,7 +2260,7 @@ fn state() -> Answer {
             s.version.clone(),
             s.links,
             (s.tray_clicks, s.tray_double_clicks),
-            (s.right_clicks, s.wheel_turns),
+            (s.right_clicks, s.wheel_turns, s.work_area_changes),
             s.menu_open,
             s.menu_last.clone(),
             s.file_dialog_open,
@@ -2281,6 +2292,7 @@ fn state() -> Answer {
         .number("tray_double_clicks", tray_double_clicks)
         .number("right_clicks", right_clicks)
         .number("wheel_turns", wheel_turns)
+        .number("work_area_changes", work_area_changes)
         .flag("menu", menu_open)
         .text("menu_last", &menu_last)
         .flag("more_menu", is_visible(more_menu))
