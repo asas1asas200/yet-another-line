@@ -13,8 +13,9 @@
 # YA_LINE_COMPATIBILITY_URL, an https:// address, is where the image fetches the Compatibility list
 # from (docs/compatibility.md); without it the image fetches none. YA_LINE_RELEASES_URL, an
 # https:// address, is the release page the image looks on for a newer release of ya-line
-# (docs/update.md); without it the image never looks. An image that looks must trust a release key
-# (crates/ya-line/src/update/release-keys.txt). scripts/publish-release gives both.
+# (docs/update.md); without it the image never looks. An image that looks must trust release keys
+# of both algorithms (crates/ya-line/src/update/release-keys.txt). scripts/publish-release gives
+# both.
 #
 # The build runs in two containers, made by the commit's own scripts/build-container from its own
 # Dockerfile. The first checks where the build fetches from (packaging/check: no place but the
@@ -277,12 +278,17 @@ fi
 rm -rf "$WORK"
 mkdir -p "$WORK/src" "$WORK/home" "$CACHE/cargo" "$CACHE/npm" "$CACHE/runtime" "$OUT"
 git archive --format=tar "$commit" | tar -x -C "$WORK/src"
-# An image that looks for releases must trust a release key, or it could never take one.
-if [ -n "${YA_LINE_RELEASES_URL:-}" ] &&
-    ! grep -v '^#' "$WORK/src/crates/ya-line/src/update/release-keys.txt" | grep -q .; then
-    echo "An image that looks for releases on $YA_LINE_RELEASES_URL must trust a release key:" \
-        "crates/ya-line/src/update/release-keys.txt of $commit names none" >&2
-    exit 1
+# An image that looks for releases must trust a release key of each algorithm, or it could never
+# take one.
+if [ -n "${YA_LINE_RELEASES_URL:-}" ]; then
+    for name in ed25519 ml-dsa-65; do
+        if ! grep -q "^$name " "$WORK/src/crates/ya-line/src/update/release-keys.txt"; then
+            echo "An image that looks for releases on $YA_LINE_RELEASES_URL must trust a release" \
+                "key of each algorithm: crates/ya-line/src/update/release-keys.txt of $commit" \
+                "names no $name key" >&2
+            exit 1
+        fi
+    done
 fi
 # The commit's own script makes the build container from the commit's own Dockerfile, so that the
 # tools the commit names are the ones that build it, and the check below reads what was fetched.

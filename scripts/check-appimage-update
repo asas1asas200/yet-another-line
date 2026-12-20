@@ -4,14 +4,15 @@
 # Fresh-install run, with FUSE, which the AppImage mounts with, and no network. A server on the
 # container's loopback interface stands in for the release page the older one looks on, as a mirror
 # serves it (YA_LINE_DOWNLOAD_MIRROR): the newer AppImage, and a release file of it signed with the
-# test key, which ya-line believes only from a mirror on its own machine. The older one looks, finds
+# test keys, which ya-line believes only from a mirror on its own machine. The older one looks, finds
 # the newer one, and installs it: the newer one is then in its place, answering --version with its
 # version, and the older one is kept beside it (.NAME.prev).
 #
 #   scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]
 #
 # Both are the plain variant. DISTRIBUTION names a desktop image (container/desktop/images),
-# ubuntu-22.04 by default. Exits 0 when the update happened as it should, 1 when it did not.
+# ubuntu-22.04 by default. OpenSSL 3.5 or later signs the release file. Exits 0 when the update
+# happened as it should, 1 when it did not.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 
@@ -55,20 +56,27 @@ size=$(stat -c %s "$new")
 sum=$(sha256sum "$new" | cut -d ' ' -f 1)
 printf 'ya-line release 1\nversion %s\nasset %s %s %s\n' "$new_version" "$name" "$size" "$sum" \
     >"$work/body"
-# The test key: its seed is the SHA-256 of a sentence (TEST_KEY, crates/ya-line/src/update/mod.rs),
-# as PKCS#8, which OpenSSL signs with.
-seed=$(printf '%s' 'ya-line test release key: trusted only through a mirror on this machine' |
-    sha256sum | cut -d ' ' -f 1)
-{
-    echo '-----BEGIN PRIVATE KEY-----'
-    printf '302e020100300506032b657004220420%s' "$seed" | xxd -r -p | base64
-    echo '-----END PRIVATE KEY-----'
-} >"$work/test-key.pem"
-signature=$(openssl pkeyutl -sign -inkey "$work/test-key.pem" -rawin -in "$work/body" |
-    od -An -v -tx1 | tr -d ' \n')
+# The test keys, an Ed25519 and an ML-DSA-65 one (crates/ya-line/src/update/test-keys.txt): each
+# one's seed is the SHA-256 of a sentence, written as PKCS#8 before it, which OpenSSL signs with.
+# Writes the release file's signature line of the key named $1 whose PKCS#8 starts with $2, made
+# from the sentence $3.
+signature_line() {
+    local seed
+    seed=$(printf '%s' "$3" | sha256sum | cut -d ' ' -f 1)
+    {
+        echo '-----BEGIN PRIVATE KEY-----'
+        printf '%s%s' "$2" "$seed" | xxd -r -p | base64 -w 64
+        echo '-----END PRIVATE KEY-----'
+    } >"$work/test-key-$1.pem"
+    echo "signature $1 $(openssl pkeyutl -sign -inkey "$work/test-key-$1.pem" -rawin \
+        -in "$work/body" | od -An -v -tx1 | tr -d ' \n')"
+}
 {
     cat "$work/body"
-    echo "signature $signature"
+    signature_line ed25519 302e020100300506032b657004220420 \
+        'ya-line test release key: trusted only through a mirror on this machine'
+    signature_line ml-dsa-65 3034020100300b060960864801650304031204228020 \
+        'ya-line test release key, ML-DSA-65: trusted only through a mirror on this machine'
 } >"$mirror/latest/download/ya-line-release.txt"
 cp "$old" "$work/$name"
 

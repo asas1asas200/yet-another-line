@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Publishes a release of ya-line on the project's GitHub release page (docs/update.md).
 #
-#   scripts/publish-release keygen               makes the release key, once
+#   scripts/publish-release keygen               makes the release keys, once
 #   scripts/publish-release VERSION --check [..]  builds the release's AppImages and runs the release
 #                                                check on them, with the release check's options
 #   scripts/publish-release VERSION              signs those AppImages and uploads them as a draft
 #   scripts/publish-release VERSION --dry-run    signs them and uploads nothing
 #   scripts/publish-release VERSION --publish    publishes the draft, once the release check passed
 #
-# keygen makes an Ed25519 private key with OpenSSL at YA_LINE_RELEASE_KEY (by default
-# ~/.config/ya-line-release/release-key.pem, readable by its owner alone) and adds its public half
-# to crates/ya-line/src/update/release-keys.txt, which every later build carries: commit that file.
-# The private key never enters the repository. Keep a copy of it offline: without it no later
-# release can be signed for the copies that trust it alone, and their users download the next
-# release by hand. A GitHub secret cannot be read back, so the copy kept offline is the one to
-# restore from.
+# keygen makes the release keys it does not find, with OpenSSL: an Ed25519 private key at
+# YA_LINE_RELEASE_KEY (by default ~/.config/ya-line-release/release-key.pem) and an ML-DSA-65 one at
+# YA_LINE_RELEASE_KEY_ML_DSA_65 (by default ~/.config/ya-line-release/release-key-ml-dsa-65.pem,
+# made by OpenSSL 3.5 or later), each readable by its owner alone, and adds their public halves to
+# crates/ya-line/src/update/release-keys.txt, which every later build carries: commit that file.
+# Every copy believes a release file only with a signature of each algorithm. The private keys never
+# enter the repository. Keep a copy of them offline: without either no later release can be signed
+# for the copies that trust it alone, and their users download the next release by hand. A GitHub
+# secret cannot be read back, so the copy kept offline is the one to restore from.
 #
 # VERSION is Cargo.toml's workspace version (`1.0.0`, or `1.1.0-rc.1` for a release candidate), set
 # in a commit of its own, with the release's changes under `## VERSION` in CHANGELOG.md. A release
@@ -36,12 +38,13 @@
 # 3. --publish publishes the draft once the newest release check of its commit passed in every
 #    part. A release becomes the latest, which every copy of ya-line in use offers within a day.
 #
-# The key comes from YA_LINE_RELEASE_KEY, a file, or from YA_LINE_RELEASE_KEY_PEM, its text, as a
-# workflow gets it from a secret.
+# Each key comes from its file, or from YA_LINE_RELEASE_KEY_PEM and YA_LINE_RELEASE_KEY_ML_DSA_65_PEM,
+# its text, as a workflow gets it from a secret.
 set -euo pipefail
 
 cd "$(dirname "$(readlink -f "$0")")/.."
 KEY="${YA_LINE_RELEASE_KEY:-$HOME/.config/ya-line-release/release-key.pem}"
+ML_KEY="${YA_LINE_RELEASE_KEY_ML_DSA_65:-$HOME/.config/ya-line-release/release-key-ml-dsa-65.pem}"
 KEYS=crates/ya-line/src/update/release-keys.txt
 
 die() {
@@ -55,14 +58,27 @@ trap 'rm -rf "${made[@]}"' EXIT
 
 hex() { od -An -v -tx1 | tr -d ' \n'; }
 
+# Makes the private key $1 of the algorithm $2, as OpenSSL names it, and adds its public half, the
+# last $3 bytes of its SubjectPublicKeyInfo, to the release keys under the name $4. A key that is
+# there already stays: a second one would leave the copies that trust the first behind.
+make_key() {
+    local key=$1 algorithm=$2 size=$3 name=$4
+    if [ -e "$key" ]; then
+        echo "$key is there already."
+        return
+    fi
+    (umask 077 && mkdir -p "$(dirname "$key")" && openssl genpkey -algorithm "$algorithm" -out "$key")
+    echo "$name $(openssl pkey -in "$key" -pubout -outform DER | tail -c "$size" | hex)" >>"$KEYS"
+    echo "The $name private key: $key. Keep a copy of it offline."
+}
+
 if [ "${1:-}" = keygen ]; then
-    [ ! -e "$KEY" ] ||
-        die "$KEY is there already: a second key would leave the copies that trust the first behind"
-    (umask 077 && mkdir -p "$(dirname "$KEY")" && openssl genpkey -algorithm ed25519 -out "$KEY")
-    public=$(openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 | hex)
-    echo "$public" >>"$KEYS"
-    echo "The private key: $KEY. Keep a copy of it offline."
-    echo "Its public half, added to $KEYS: $public. Commit it; builds from then on trust it."
+    if [ ! -e "$ML_KEY" ] && ! openssl genpkey -algorithm ML-DSA-65 -out /dev/null 2>/dev/null; then
+        die "$(openssl version) makes no ML-DSA-65 key: OpenSSL 3.5 or later does"
+    fi
+    make_key "$KEY" ed25519 32 ed25519
+    make_key "$ML_KEY" ML-DSA-65 1952 ml-dsa-65
+    echo "The public halves are in $KEYS. Commit it; builds from then on trust them."
     exit 0
 fi
 
@@ -98,7 +114,9 @@ fi
 ours=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 [ "$ours" = "$VERSION" ] ||
     die "Cargo.toml's version is $ours: set it to $VERSION, in its own commit, before the release"
-grep -v '^#' "$KEYS" | grep -q . || die "$KEYS names no key: run scripts/publish-release keygen first"
+for name in ed25519 ml-dsa-65; do
+    grep -q "^$name " "$KEYS" || die "$KEYS names no $name key: run scripts/publish-release keygen first"
+done
 git diff-index --quiet HEAD -- || die "the checkout has changes: a release is of a commit"
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
@@ -112,6 +130,7 @@ fi
 
 notes=$(awk -v v="$VERSION" '/^## / { if (on) exit; on = ($2 == v); next } on' CHANGELOG.md)
 [ -n "$notes" ] || die "CHANGELOG.md has no section \"## $VERSION\": name the release's changes there"
+# Each key from its file, or from its text when the environment gives it.
 if [ -n "${YA_LINE_RELEASE_KEY_PEM:-}" ]; then
     signing=$(mktemp)
     made+=("$signing")
@@ -119,6 +138,15 @@ if [ -n "${YA_LINE_RELEASE_KEY_PEM:-}" ]; then
 else
     [ -r "$KEY" ] || die "no release key at $KEY (YA_LINE_RELEASE_KEY or YA_LINE_RELEASE_KEY_PEM)"
     signing=$KEY
+fi
+if [ -n "${YA_LINE_RELEASE_KEY_ML_DSA_65_PEM:-}" ]; then
+    signing_ml=$(mktemp)
+    made+=("$signing_ml")
+    printf '%s\n' "$YA_LINE_RELEASE_KEY_ML_DSA_65_PEM" >"$signing_ml"
+else
+    [ -r "$ML_KEY" ] || die "no ML-DSA-65 release key at $ML_KEY" \
+        "(YA_LINE_RELEASE_KEY_ML_DSA_65 or YA_LINE_RELEASE_KEY_ML_DSA_65_PEM)"
+    signing_ml=$ML_KEY
 fi
 
 # The AppImages the release check built: of this commit, for these addresses. Each one's ya-line is
@@ -152,7 +180,7 @@ rm -rf "$out"
 mkdir -p "$out"
 cp "$plain" "$out/ya-line-x86_64.AppImage"
 cp "$full" "$out/ya-line-full-x86_64.AppImage"
-cargo run -q --locked -p ya-line -- release-file --key "$signing" \
+cargo run -q --locked -p ya-line -- release-file --key "$signing" --key "$signing_ml" \
     "$out/ya-line-x86_64.AppImage" "$out/ya-line-full-x86_64.AppImage" >"$out/ya-line-release.txt"
 # The source of everything they carry, offered from the same place as they are.
 scripts/build-sources "$out/ya-line-sources.tar" "$plain" "$full"

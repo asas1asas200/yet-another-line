@@ -154,20 +154,23 @@ when the older one finds the newer, installs it, and the newer one is then in it
 ## Publishing a release
 
 `scripts/publish-release` publishes a release by hand, before releases are built by Actions, which
-will take the same steps with the key from a secret:
+will take the same steps with the keys from secrets (`YA_LINE_RELEASE_KEY_PEM`,
+`YA_LINE_RELEASE_KEY_ML_DSA_65_PEM`):
 
-1. Once: `scripts/publish-release keygen` makes the release key, its private half at
-   `~/.config/ya-line-release/release-key.pem` (`YA_LINE_RELEASE_KEY`), readable by its owner
-   alone, and adds its public half to `release-keys.txt`, to commit. Keep a copy of the private key
-   offline.
+1. Once: `scripts/publish-release keygen` makes the release keys it does not find, with OpenSSL,
+   their private halves at `~/.config/ya-line-release/release-key.pem` (Ed25519,
+   `YA_LINE_RELEASE_KEY`) and `~/.config/ya-line-release/release-key-ml-dsa-65.pem` (ML-DSA-65,
+   `YA_LINE_RELEASE_KEY_ML_DSA_65`, which takes OpenSSL 3.5 or later), readable by their owner
+   alone, and adds their public halves to `release-keys.txt`, to commit. Keep a copy of the private
+   keys offline.
 2. Set the workspace version in `Cargo.toml` in a commit of its own, and name the release's
    changes under `## VERSION` in `CHANGELOG.md`.
 3. `scripts/publish-release VERSION --check` runs the release check (`docs/checks.md`) with the
    release's addresses: the release page of the repository `gh` names, and the Compatibility list
    on its default branch. Its first part builds the release's AppImages into `target/appimage`.
 4. `scripts/publish-release VERSION` takes those AppImages, which must be of the checkout's last
-   commit and report those addresses, names them as a release does, signs the release file
-   (`ya-line release-file`), gathers the source of every component they carry into
+   commit and report those addresses, names them as a release does, signs the release file with
+   both keys (`ya-line release-file`), gathers the source of every component they carry into
    `ya-line-sources.tar` (`scripts/build-sources`, `docs/appimage.md`), and makes the draft release
    `vVERSION` with them and `SHA256SUMS`, its notes the changelog's section; `--dry-run` stops
    before the upload. A version with a `-`, such as `1.1.0-rc.1`, is marked a pre-release.
