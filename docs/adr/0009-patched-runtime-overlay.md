@@ -147,3 +147,15 @@ portal, where LINE copied a black screen; and a fullscreen window larger than it
 LINE's capture window is, is drawn where the window manager shows it, where what LINE drew lay 50
 pixels off the pointer on every desktop that honours the request. Upstream Wine has neither, in
 12.0-rc3 nor in its tree of the same day.
+
+## Amendment, 2026-12-20: frozen Runtimes
+
+A revision was amended in place while no release had carried it: `ya-line3` three times,
+`ya-line4` four. Once a release carries a Runtime, its identifier must name the same files for
+good: copies in use install it by that identifier, the Compatibility list says how LINE works on
+it, and the Diagnostic report names it alone. So a Runtime a release carries is frozen:
+`crates/ya-line/src/runtime/frozen.txt` lists it with the fingerprint of its archive and overlay, a
+test fails when they change, and a change takes a new identifier. `scripts/publish-release` refuses
+a release whose manifest names a Runtime the list does not freeze. Every Runtime the manifest named
+was frozen as the first release was prepared. The overlay's patches now apply with no fuzz, so
+that one that no longer fits a release's source stops the build rather than land elsewhere.

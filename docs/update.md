@@ -168,7 +168,9 @@ will take the same steps with the keys from secrets (`YA_LINE_RELEASE_KEY_PEM`,
    alone, and adds their public halves to `release-keys.txt`, to commit. Keep a copy of the private
    keys offline.
 2. Set the workspace version in `Cargo.toml` in a commit of its own, and name the release's
-   changes under `## VERSION` in `CHANGELOG.md`.
+   changes under `## VERSION` in `CHANGELOG.md`. Every Runtime the manifest names must be frozen
+   (`crates/ya-line/src/runtime/frozen.txt`, `docs/runtime.md`): the script refuses a release
+   otherwise, and prints the lines that freeze the ones that are not.
 3. `scripts/publish-release VERSION --check` runs the release check (`docs/checks.md`) with the
    release's addresses: the release page of the repository `gh` names, and the Compatibility list
    on its default branch. Its first part builds the release's AppImages into `target/appimage`.

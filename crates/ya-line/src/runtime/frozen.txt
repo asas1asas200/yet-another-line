@@ -1,0 +1,13 @@
+# The frozen Runtimes: each Runtime a release of ya-line carries, with the fingerprint of the
+# files it installs (runtime::manifest::fingerprint). A frozen Runtime's identifier names those
+# files for good, as copies in use, the Compatibility list and the Diagnostic report name a
+# Runtime by its identifier alone: its archive or its overlay changes only under a new identifier
+# (docs/runtime.md, ADR 0009). A test fails when a frozen Runtime's files change, and
+# scripts/publish-release refuses a release whose manifest names a Runtime not frozen here.
+# Lines are added, never changed or removed. Frozen on 2026-12-20, as the first release was
+# prepared:
+kron4ek-11.21-wow64 3e4205414d827bcd166b39b7f39b95ccd67e14dc5514bac0180336c6d9c4452d
+kron4ek-11.21-wow64-ya-line1 fe5ebb9d61b6e4026e4ea734acb6ef2c063ac5481d7854976bffd148d726245a
+kron4ek-11.21-wow64-ya-line2 2969e377a927062ef0911e0b72fed5fce2decc129a9132785797ee419456f55f
+kron4ek-11.21-wow64-ya-line3 1d915042efb2c1818bf6783619e7a7e40766fad19be0cef6f1ea9f6e4e6030bf
+kron4ek-11.21-wow64-ya-line4 5c82c0c4161def228b78b9aaf9f1d9f6ff63bc107143820a0bda7362edd4a6ae

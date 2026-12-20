@@ -144,6 +144,27 @@ pub fn capabilities_text(capabilities: Option<&BTreeSet<Capability>>) -> String 
     }
 }
 
+/// The fingerprint of the files a Runtime installs: the SHA-256, in lowercase hexadecimal, of a
+/// line for its archive's SHA-256 and a line for each overlay file's path, SHA-256 and size, the files
+/// in their paths' order. Its address, its capabilities and its overlay's source are not part of it:
+/// they can change while the files stay the same. A frozen Runtime keeps its fingerprint
+/// (`frozen.txt`).
+pub fn fingerprint(entry: &Entry) -> String {
+    use sha2::{Digest, Sha256};
+    let mut text = format!("archive {}\n", entry.sha256);
+    if let Some(overlay) = &entry.overlay {
+        let mut files: Vec<&OverlayFile> = overlay.files.iter().collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        for file in files {
+            text.push_str(&format!(
+                "overlay {} {} {}\n",
+                file.path, file.sha256, file.size
+            ));
+        }
+    }
+    crate::runtime::download::hex(&Sha256::digest(text.as_bytes()))
+}
+
 /// ya-line's overlay of a Runtime: the source it is built from, and its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overlay {
@@ -462,6 +483,111 @@ pub fn is_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    /// The frozen Runtimes, each with its fingerprint, as `frozen.txt` lists them.
+    fn frozen() -> Vec<(String, String)> {
+        include_str!("frozen.txt")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let (id, fingerprint) = line
+                    .split_once(' ')
+                    .unwrap_or_else(|| panic!("{line:?} is no identifier and fingerprint"));
+                (id.to_owned(), fingerprint.to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_frozen_runtime_installs_the_files_it_was_frozen_with() {
+        let manifest = Manifest::parse(BUILT_IN).unwrap();
+        let frozen = frozen();
+        assert!(!frozen.is_empty());
+        let mut seen = BTreeSet::new();
+        for (id, kept) in &frozen {
+            assert!(seen.insert(id), "{id} is frozen twice");
+            assert!(
+                kept.len() == 64 && kept.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{id}: {kept:?} is not a fingerprint"
+            );
+            // A frozen Runtime the manifest no longer names is no longer offered, and keeps its
+            // identifier all the same.
+            let Some(entry) = manifest.get(id) else {
+                continue;
+            };
+            assert_eq!(
+                &fingerprint(entry),
+                kept,
+                "{id} is frozen: a release carries it, so the files it installs do not change. \
+                 Give the change a new identifier (docs/runtime.md, ADR 0009)."
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "scripts/publish-release runs it: a release carries frozen Runtimes alone"]
+    fn every_runtime_a_release_carries_is_frozen() {
+        let manifest = Manifest::parse(BUILT_IN).unwrap();
+        let frozen: BTreeMap<String, String> = frozen().into_iter().collect();
+        let missing: Vec<String> = manifest
+            .runtimes
+            .iter()
+            .filter(|entry| !frozen.contains_key(&entry.id))
+            .map(|entry| format!("{} {}", entry.id, fingerprint(entry)))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the manifest names Runtimes no release has frozen; these lines freeze them:\n{}",
+            missing.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_fingerprint_follows_the_files_alone() {
+        let one = Manifest::parse(GOOD).unwrap().runtimes.remove(0);
+        let mut moved = one.clone();
+        moved.url = "https://example.net/elsewhere.tar.xz".into();
+        moved.capabilities = Some(BTreeSet::from([Capability::Calls]));
+        assert_eq!(fingerprint(&one), fingerprint(&moved));
+        let mut other = one.clone();
+        other.sha256 = "1".repeat(64);
+        assert_ne!(fingerprint(&one), fingerprint(&other));
+        let file = |path: &str, sha256: char| OverlayFile {
+            path: path.into(),
+            sha256: sha256.to_string().repeat(64),
+            size: 10,
+        };
+        let overlaid = |files: Vec<OverlayFile>| Entry {
+            overlay: Some(Overlay {
+                source: "https://example.org/source.tar.xz".into(),
+                source_sha256: "2".repeat(64),
+                files,
+            }),
+            ..one.clone()
+        };
+        let both = overlaid(vec![file("lib/a.so", 'a'), file("lib/b.so", 'b')]);
+        assert_ne!(fingerprint(&both), fingerprint(&one));
+        // The files' order in the manifest says nothing; a file's content or size does.
+        assert_eq!(
+            fingerprint(&both),
+            fingerprint(&overlaid(vec![
+                file("lib/b.so", 'b'),
+                file("lib/a.so", 'a')
+            ]))
+        );
+        assert_ne!(
+            fingerprint(&both),
+            fingerprint(&overlaid(vec![
+                file("lib/a.so", 'a'),
+                file("lib/b.so", 'c')
+            ]))
+        );
+        let mut grown = both.clone();
+        grown.overlay.as_mut().unwrap().files[0].size = 11;
+        assert_ne!(fingerprint(&both), fingerprint(&grown));
+    }
 
     const GOOD: &str = r#"
 schema = 1

@@ -193,6 +193,17 @@ published: for the seventh patch, then for the eighth to the tenth, its `winex11
 for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for
 the twelfth and the thirteenth, its `winex11.so` pin changed again.
 
+A Runtime a release carries is frozen: its identifier names the files it installs for good, as
+copies in use, the Compatibility list and the Diagnostic report name a Runtime by its identifier
+alone. `crates/ya-line/src/runtime/frozen.txt` lists each frozen Runtime with the fingerprint of
+those files, the SHA-256 of a line for its archive's SHA-256 and one for each overlay file's path,
+SHA-256 and size; its address, its capabilities and its overlay's source are not part of it. A test
+fails when a frozen Runtime's archive or overlay changes: the change takes a new identifier, as
+`ya-line5` would follow `ya-line4`. A Runtime no release has carried can still change in place;
+`scripts/publish-release` refuses a release whose manifest names one the list does not freeze, and
+prints the lines that freeze it. The plain build and `ya-line1` to `ya-line4`, every Runtime the
+manifest names, were frozen on 2026-12-20, as the first release was prepared.
+
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
 the file's name, path, type, content type, attributes and date), and

@@ -117,6 +117,13 @@ ours=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 for name in ed25519 ml-dsa-65; do
     grep -q "^$name " "$KEYS" || die "$KEYS names no $name key: run scripts/publish-release keygen first"
 done
+# A release carries frozen Runtimes alone: each Runtime the manifest names has the fingerprint of the
+# files it installs in crates/ya-line/src/runtime/frozen.txt, so that its identifier names those
+# files for good (docs/runtime.md). The test prints the lines that freeze the ones not frozen yet.
+cargo test -q --locked -p ya-line --lib -- --ignored --exact \
+    runtime::manifest::tests::every_runtime_a_release_carries_is_frozen ||
+    die "the manifest names a Runtime no release has frozen: add the lines above to" \
+        "crates/ya-line/src/runtime/frozen.txt, in a commit of their own, before the release"
 git diff-index --quiet HEAD -- || die "the checkout has changes: a release is of a commit"
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
