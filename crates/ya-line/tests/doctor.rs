@@ -174,7 +174,7 @@ impl Fixture {
     }
 
     /// Serves the Stand-in's installer and chooses ya-line's double of Wine as the Runtime, as a
-    /// user chooses a Wine at a path (`tests/assets/wine-double.rs`, ticket 55).
+    /// user chooses a Wine at a path (`tests/assets/wine-double.rs`).
     fn ready_to_provision_on_double(&self) {
         common::fixture::serve_assets(&self.bench);
         let double = common::wine_double::runtime();
@@ -535,7 +535,7 @@ fn the_xwayland_check_fails_on_a_wayland_session_without_xwayland() {
 /// The origin check, on a sway whose outputs it moves: outputs that do not begin at the X screen's
 /// origin are a warning on a Runtime of which ya-line cannot tell whether it places windows where
 /// the outputs are, a Wine at a path, and pass on the recommended one, which does
-/// (`monitor-layouts`, ticket 68). Two outputs that begin at the origin together, one at its left
+/// (`monitor-layouts`). Two outputs that begin at the origin together, one at its left
 /// edge and the other at its top edge, pass on any Runtime.
 #[test]
 fn the_origin_check_fails_when_the_outputs_begin_elsewhere_on_a_runtime_without_the_fix() {
@@ -1045,7 +1045,7 @@ fn a_configuration_ya_line_cannot_read_leaves_the_disk_check_unknown() {
 /// one sees what that one leaves, not what it is still making. Here the second run, without a
 /// display, reports the wait and fails only once the first has ended.
 ///
-/// On ya-line's double of Wine (ticket 55): the lock, the wait and the blockers are ya-line's, and
+/// On ya-line's double of Wine: the lock, the wait and the blockers are ya-line's, and
 /// the first run only has to hold the lock while it downloads the installer.
 #[test]
 fn the_blockers_look_once_the_provisioning_lock_is_held() {

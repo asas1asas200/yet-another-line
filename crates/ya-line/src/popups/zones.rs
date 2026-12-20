@@ -1,4 +1,4 @@
-//! Resize zones (ticket 65, ADR 0011): what the Popup watch gives a window the application draws its
+//! Resize zones (ADR 0011): what the Popup watch gives a window the application draws its
 //! own frame for, so that it can be resized by its edge while its Shadow windows are hidden.
 //!
 //! LINE resizes such a window only from its Shadow windows, the frames it lays around it: a drag

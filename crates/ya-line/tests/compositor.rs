@@ -1,4 +1,4 @@
-//! Compositor rules (ticket 20), with the Stand-in on the Managed runtime in both Bench kinds, i3
+//! Compositor rules, with the Stand-in on the Managed runtime in both Bench kinds, i3
 //! on X11 and sway, one Bench each. The Bench's compositor assigns every window of the Stand-in's
 //! to workspace 9, which is not shown, so that the first window of a Session opens where it is not
 //! shown, and ignores the windows' own requests to be activated, so that whatever it focuses or
@@ -31,7 +31,7 @@
 //!   configuration directory changed. That ya-line sends a compositor nothing but commands for one
 //!   window is for the compositor module's own tests to show.
 //!
-//! And in a Bench of each kind of its own (ticket 48), the Stand-in's main window without a frame,
+//! And in a Bench of each kind of its own, the Stand-in's main window without a frame,
 //! as LINE's is (`frameless`), alone on its workspace. i3 tiles it over its whole output without a
 //! frame, and sway, with a title bar, tells it that it is maximized, which has Wine maximize it
 //! over the whole monitor: either way Wine puts it in full screen.
@@ -39,8 +39,8 @@
 //! - With the rules on, the compositor holds the main window not full screen, with a frame: on i3
 //!   ya-line's of a pixel, on sway its own title bar (ya-line's once sway takes the window shown
 //!   again without one), and ya-line's once sway is configured without borders, as many are. The
-//!   window does not cover its output, and holds no Resize zones, as the frame resizes it (ticket
-//!   65), while a call's window, which floats without a frame, holds its seven, the top off. A
+//!   window does not cover its output, and holds no Resize zones, as the frame resizes it,
+//!   while a call's window, which floats without a frame, holds its seven, the top off. A
 //!   second window of the Session's then shows beside it: viewable, and tiled by the compositor on
 //!   the same workspace, apart from the main window. Alone again, the main window stays out of full
 //!   screen; so it does after a dialog that has Wine set its motif hints anew, from which i3 takes
@@ -586,7 +586,7 @@ fn exercise(kind: Kind) {
     );
     let bench = &f.bench;
     // Shadow windows show, so that what keeps them from sway's focus is the rules: ya-line hides
-    // them otherwise (ticket 21).
+    // them otherwise.
     f.succeed(&["config", "set", "shadows.hide", "false"]);
     let config_home = bench.home().join(".config");
     let config_before = files(&config_home);
@@ -651,7 +651,7 @@ fn exercise(kind: Kind) {
     // A call window, managed and owned by nothing as the main window is but thin, as a call
     // plug-in's Popup for a call coming in: the Stand-in's profile floats it, and the compositor
     // floats it at the size and place the Stand-in gives it, rather than tile it beside the main
-    // window, which keeps its place (ticket 44).
+    // window, which keeps its place.
     // i3 puts its frame at that place, the window inside its border and title; sway centres a
     // floating window of X's on its output.
     let (call, place) = open_call(&f);
@@ -1105,7 +1105,7 @@ fn frames(kind: Kind) {
     assert!(f.log().contains("event=frame windows=on"), "{}", f.log());
     framed(&f, main, size, first, "as it started");
     // The compositor's frame resizes the main window: no Resize zones, which it would hold as
-    // input-only windows of its own (ticket 65).
+    // input-only windows of its own.
     assert!(f.log().contains("event=resize zones=on"), "{}", f.log());
     assert_eq!(input_only_children(bench, main), 0, "{}", about(&f, main));
     // The Session's other windows, its Shadow windows among them, are none of the frame's

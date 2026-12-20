@@ -1,4 +1,4 @@
-//! Zone marks (ticket 46): the files Wine leaves beside each file the application saves.
+//! Zone marks: the files Wine leaves beside each file the application saves.
 //!
 //! Windows keeps where a saved file came from, its zone information, in a hidden part of the file:
 //! an alternate data stream named `Zone.Identifier`. Wine has no such hidden parts and writes the

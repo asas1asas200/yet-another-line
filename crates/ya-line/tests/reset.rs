@@ -1,4 +1,4 @@
-//! The reset levels (ticket 30) with the Stand-in on the pinned Runtime in an X11 Bench:
+//! The reset levels with the Stand-in on the pinned Runtime in an X11 Bench:
 //!
 //! - What no check sees, a library of the Runtime changed and one of Wine's programs gone from the
 //!   Prefix, a Provisioning leaves. Then, with the work of every step that leaves any damaged where
@@ -12,11 +12,11 @@
 //! - Reinstall removes the program folder and installs again with the installer downloaded anew,
 //!   and the data folder, with a marker planted in it, is the same byte for byte.
 //! - Wipe removes ya-line's places but the settings, a downloaded font and the Environment's font
-//!   links and fontconfig cache among them (ticket 23), leaves the Host's files a Shared folder led
+//!   links and fontconfig cache among them, leaves the Host's files a Shared folder led
 //!   to, and with `--settings` the settings too; an install then starts over from nothing.
 //! - Each level refuses while the application runs, and with `--stop` stops it first.
 //! - A Wipe cut short names the place it could not remove, and an install continues from what it
-//!   left: on ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket 55), as what it shows
+//!   left: on ya-line's double of Wine (`tests/assets/wine-double.rs`), as what it shows
 //!   is ya-line's alone.
 //!
 //! Reinstall's test, the refusals' and the Wipe's up to the Wipe start from the prepared
@@ -402,7 +402,7 @@ fn wipe_removes_ya_lines_places_and_an_install_starts_over() {
     f.succeed(&["start"]);
     f.main_until("shown");
     f.succeed(&["stop"]);
-    // A font downloaded into the Environment, from the Bench's server (ticket 23).
+    // A font downloaded into the Environment, from the Bench's server.
     let offer = ya_line::fonts::offer("noto-sans-thai").expect("the Thai offer");
     let served = f.bench.www().join(offer.url.trim_start_matches("https://"));
     fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
@@ -534,7 +534,7 @@ fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
     f.bench.stop().expect("the Bench stops");
 }
 
-/// On ya-line's double of Wine (ticket 55): what the Wipe removes, the place it could not and how
+/// On ya-line's double of Wine: what the Wipe removes, the place it could not and how
 /// it names it are ya-line's, and the install after it starts from no Environment on either
 /// Runtime. A Wipe and the install after it on real Wine are
 /// `wipe_removes_ya_lines_places_and_an_install_starts_over`'s.

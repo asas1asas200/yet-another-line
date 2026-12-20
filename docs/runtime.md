@@ -8,7 +8,7 @@ that a distribution's Wine update cannot break LINE overnight (ADR 0005). The Sy
 
 The Compatibility list in use (`docs/compatibility.md`), the built-in one or a newer one fetched
 from the project, says which Managed runtime the project recommends today. The Runtime
-applications run on moves to it only when the user agrees (ticket 29): the setting's `recommended`
+applications run on moves to it only when the user agrees: the setting's `recommended`
 stands for the **Current runtime**, the one ya-line installed as recommended last, and a list that
 recommends another one offers it as an update, with its size, and downloads nothing until it is
 taken. The **Previous runtime**, the one the last update or Rollback moved away from, stays
@@ -117,16 +117,16 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 
 | Capability | Without it | The fix |
 |---|---|---|
-| `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message (tickets 40 and 41). | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
-| `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none (ticket 50). | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
-| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there (ticket 59). | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture, and `Windows.Storage.StorageFolder` and `Windows.Graphics.Imaging.BitmapEncoder`, with which it saves it; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
-| `monitor-layouts` | Clicks miss when the screens do not begin at the top-left corner of the desktop, as sway's screens need not: a click reaches another window than the one under the pointer, or another part of it, and windows can open where no screen shows them (ticket 68). | Wine's `winex11.so` converts between the X screen's coordinates and the virtual screen's by where the screens are, which every process of the application learns again when they change, where Wine 11.21 takes the virtual screen to begin at the X screen's origin. Doctor's `host/origin-output` passes on a Runtime with it. |
-| `tiled-windows` | Windows grow over the screen once a tiling window manager has tiled them: sway tells every window it tiles that it is maximized, Wine maximizes a window that draws its own frame for that, and the application sizes what it draws to the whole monitor; LINE's login window, floated, grew to 2120 by 1428 and kept that size against every resize (ticket 69). A window without a caption, maximized, covers its monitor, which Wine puts in full screen (ticket 48). | Wine's `winex11.so` maximizes such a window for the window manager only where a maximized window goes, the monitor's work area; anywhere else the window takes the window manager's place and size without being maximized, and one its application maximized is restored. |
-| `dropped-files` | Files dragged in from outside the shared folders are not sent: Wine names a file that no drive reaches `\\?\unix\` and its path, and LINE then offers to send no file, "Send (0)" (ticket 70). | Wine's `winex11.so` names such a file on drive C:, through a link to its folder from `C:\windows\temp\dropped` (the seventh patch). |
-| `work-area` | A maximized window does not stay maximized once a panel or a dock has changed: Wine reads the work areas as a process starts and when the outputs change, and LINE's maximize goes over the old one, which the window manager does not keep (ticket 73). | Wine's `winex11.so` follows the work areas the window manager publishes, and tells every window, as Windows does when its taskbar moves (the eighth patch). |
-| `pasted-files` | Files copied in a file manager cannot be pasted into a chat: LINE takes pasted files for their names as text or for a picture, and sends only files dropped on it (ticket 74). | Wine's `winex11.so` drops the files where Ctrl+V would paste them (the tenth patch). |
-| `file-chooser` | The file dialogs are Wine's own, not the desktop's: LINE opens the Common Item Dialog, which Wine draws itself (ticket 72). | Wine's `comdlg32.dll` and `comdlg32.so` show the desktop's own file chooser through its file chooser portal, where the desktop has one (the eleventh patch); `folders.dialogs` at `wine` keeps Wine's. |
-| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it (ticket 71). | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches). |
+| `calls` | Calls do not start: LINE turns away its call plug-in and its updater, with no message. | Wine's `ntdll.so` answers information class 44 of `NtQueryInformationProcess`. |
+| `colour-emoji` | Emoji show in one colour: a colour emoji font draws nothing in LINE, so ya-line shows Wine none. | Wine's `dwrite.dll` gives the run a colour glyph starts with before the first `MoveNext`, as Windows does. |
+| `video-messages` | Videos are sent as files: a video attached in a chat goes as a file with its name and size, not as a video message with its picture and length, as the Windows Runtime classes LINE asks for its picture are not there. | Wine's `windows.storage.dll` serves `Windows.Storage.StorageFile`, `Windows.Media.Editing`'s `MediaClip` and `MediaComposition`, whose `GetThumbnailAsync` gives the picture of a video at a time as a JPEG image, the frame read and converted by Media Foundation, `Windows.Graphics.Imaging`'s `BitmapDecoder`, with which LINE reads that picture, and `Windows.Storage.StorageFolder` and `Windows.Graphics.Imaging.BitmapEncoder`, with which it saves it; the `winrt-classes` Provisioning step registers the classes in a Prefix another Runtime made, and removes them on a Runtime without them (`docs/provisioning.md`). |
+| `monitor-layouts` | Clicks miss when the screens do not begin at the top-left corner of the desktop, as sway's screens need not: a click reaches another window than the one under the pointer, or another part of it, and windows can open where no screen shows them. | Wine's `winex11.so` converts between the X screen's coordinates and the virtual screen's by where the screens are, which every process of the application learns again when they change, where Wine 11.21 takes the virtual screen to begin at the X screen's origin. Doctor's `host/origin-output` passes on a Runtime with it. |
+| `tiled-windows` | Windows grow over the screen once a tiling window manager has tiled them: sway tells every window it tiles that it is maximized, Wine maximizes a window that draws its own frame for that, and the application sizes what it draws to the whole monitor; LINE's login window, floated, grew to 2120 by 1428 and kept that size against every resize. A window without a caption, maximized, covers its monitor, which Wine puts in full screen. | Wine's `winex11.so` maximizes such a window for the window manager only where a maximized window goes, the monitor's work area; anywhere else the window takes the window manager's place and size without being maximized, and one its application maximized is restored. |
+| `dropped-files` | Files dragged in from outside the shared folders are not sent: Wine names a file that no drive reaches `\\?\unix\` and its path, and LINE then offers to send no file, "Send (0)". | Wine's `winex11.so` names such a file on drive C:, through a link to its folder from `C:\windows\temp\dropped` (the seventh patch). |
+| `work-area` | A maximized window does not stay maximized once a panel or a dock has changed: Wine reads the work areas as a process starts and when the outputs change, and LINE's maximize goes over the old one, which the window manager does not keep. | Wine's `winex11.so` follows the work areas the window manager publishes, and tells every window, as Windows does when its taskbar moves (the eighth patch). |
+| `pasted-files` | Files copied in a file manager cannot be pasted into a chat: LINE takes pasted files for their names as text or for a picture, and sends only files dropped on it. | Wine's `winex11.so` drops the files where Ctrl+V would paste them (the tenth patch). |
+| `file-chooser` | The file dialogs are Wine's own, not the desktop's: LINE opens the Common Item Dialog, which Wine draws itself. | Wine's `comdlg32.dll` and `comdlg32.so` show the desktop's own file chooser through its file chooser portal, where the desktop has one (the eleventh patch); `folders.dialogs` at `wine` keeps Wine's. |
+| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it. | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has those and `video-messages`,
@@ -135,7 +135,7 @@ answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3
 the clip, its duration and the picture, then asked for `BitmapDecoder`, and, given the decoder, for
 `StorageFolder`, most likely to save the picture; `ya-line3` serves both since it was amended
 (below). What LINE asks after the folder, and whether it then sends a video message, is to be proven
-with LINE (ticket 59). LINE reads the video through Media Foundation, and the classes decode it
+with LINE. LINE reads the video through Media Foundation, and the classes decode it
 through Media Foundation's source reader, both through the Host's GStreamer: without its libav
 plugin, LINE sends the video as a file (Doctor's `host/media-decoders`, `docs/known-issues.md`).
 ya-line cannot tell for the system's Wine, a Wine at a path, or a Managed runtime only a fetched
@@ -205,7 +205,7 @@ prints the lines that freeze it. The plain build and `ya-line1` to `ya-line4`, e
 manifest names, were frozen on 2026-12-20, as the first release was prepared.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
-order, when it sends a video (ticket 59): `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
+order, when it sends a video: `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
 the file's name, path, type, content type, attributes and date), and
 `Windows.Media.Editing.MediaClip` (`CreateFromFileAsync`, its durations and trims) and
 `MediaComposition` (its `Clips`, its `Duration`, and `GetThumbnailAsync`), then
@@ -231,7 +231,7 @@ the Runtime it goes back to lacks: the `winrt-classes` Provisioning step registe
 that has them and removes them on another (`docs/provisioning.md`).
 
 The fourth patch (`0004`), in `windows.media.dll`, `wintypes.dll` and winegstreamer, adds what LINE
-asks for next (ticket 59): `Windows.Foundation.Metadata.ApiInformation` answers whether the types,
+asks for next: `Windows.Foundation.Metadata.ApiInformation` answers whether the types,
 methods and properties of `Windows.Media.MediaProperties` and `Windows.Media.Transcoding` it
 implements are present, as Windows 10 does, where Wine 11.21 says no to every question;
 `Windows.Media.MediaProperties`' `MediaEncodingProfile` (`CreateMp4` by quality,
@@ -262,13 +262,13 @@ origin: under Xwayland the X screen begins at the origin of the compositor's lay
 screen is there, and sway places its screens where its configuration says, so with none at the
 origin Wine placed windows and read the pointer off by the distance: a menu or a popup opened where
 no screen showed it, and a click past the virtual screen's width landed at its edge, on another
-window or another part of the same one (ticket 68). Every process of the
+window or another part of the same one. Every process of the
 application, not only the desktop window's, now learns where the screens are when they change, as a
 screen plugged in or arranged moves them. The sixth stops Wine maximizing a window that draws its
 own frame for the maximized state a tiling window manager gives every window it tiles: such an
 application sizes what it draws by its monitor's work area once maximized, whatever its window's
-size, and LINE's login window, tiled and then floated, grew to 2120 by 1428 and kept that size
-(ticket 69). The window manager's maximized state now maximizes such a window only where a
+size, and LINE's login window, tiled and then floated, grew to 2120 by 1428 and kept that size.
+The window manager's maximized state now maximizes such a window only where a
 maximized window goes, the monitor's work area, as a stacking window manager maximizes; anywhere
 else the window takes the window manager's place and size without being maximized. The overlay
 container builds the driver against X and the libraries the pinned build's driver loads, each
@@ -277,7 +277,7 @@ asked for by name, so that it loads the same ones.
 The seventh patch (`0007`), in the same driver, names a file dragged from the Host's file manager,
 or copied there and pasted, that no drive reaches. Wine names such a file by a drive alone, and
 ya-line's Prefixes have none for the Host's root (`docs/folders.md`), so Wine 11.21 gave it its
-`\\?\unix\` name, which LINE takes for no file: it offered to send none (ticket 70). The driver now
+`\\?\unix\` name, which LINE takes for no file: it offered to send none. The driver now
 links the file's folder from `C:\windows\temp\dropped`, one link a file named for the process and a
 number, as the shared folders are linked from the user's profile, and names the file through it; a
 process's first link removes those of processes that have ended. No dialog lists that folder.
@@ -288,8 +288,8 @@ window's thread updates the display devices, as when the screens change, and eve
 `WM_SETTINGCHANGE` with `SPI_SETWORKAREA`, as Windows' shell says when its taskbar takes another part
 of the screen, on which Qt reads each screen's available geometry again. Wine 11.21 read the work
 area as a process started and followed no later change of it: a window LINE maximized after GNOME's
-dock came, or after a panel was resized, was given the old work area and did not stay maximized
-(ticket 73). Work areas published again unchanged change nothing.
+dock came, or after a panel was resized, was given the old work area and did not stay maximized.
+Work areas published again unchanged change nothing.
 
 The ninth patch (`0009`) takes a `_NET_WM_STATE` change that reaches the state the driver has just
 asked the window manager for as the request's answer, also when the window manager made it before
@@ -297,13 +297,14 @@ it got the request. Wine waits for each answer and asks for nothing else meanwhi
 for the state the window manager has already gets none: on GNOME, which says a window is no longer
 maximized after it has resized it, the sixth patch restored the window first, Wine asked for the
 state the window manager then reached by itself, and the next maximize of the application's was
-never asked for (ticket 73's test, maximizing after the window manager's restore).
+never asked for (the work area's test in `crates/ya-line/tests/x11_driver.rs`, maximizing after the
+window manager's restore).
 
 The tenth patch (`0010`) drops the files a file manager copied where Ctrl+V would paste them: with
 files an X client copied on the clipboard, Ctrl+V drops them onto the middle of the focused window's
 top-level window, named as the seventh patch names dropped files, and goes no further. LINE pastes
 copied files only as pictures or as their names, given what Windows' Explorer copies too, and sends
-the files a drop gives it (ticket 74). With no file on the clipboard, with what a Windows program
+the files a drop gives it. With no file on the clipboard, with what a Windows program
 copied, or onto a window that takes no drop there, the key goes on as a paste.
 
 The eleventh patch (`0011`), in Wine's common dialogs, shows the desktop's own file chooser in place
@@ -319,7 +320,7 @@ that holds them, else through a link to their folder from `C:\windows\temp\dropp
 files are; a folder's link there lasts. Wine's own dialog opens as before when the desktop offers
 no file chooser, for a dialog with controls of the application's own, for a 32-bit application,
 and when `folders.dialogs` is `wine`, which ya-line passes to Wine as `WINE_FILE_DIALOG=builtin`
-(`docs/folders.md`, ticket 72). The overlay is built with D-Bus's headers for it (`--with-dbus`);
+(`docs/folders.md`). The overlay is built with D-Bus's headers for it (`--with-dbus`);
 the other files it builds are the same bytes with them.
 
 The twelfth patch (`0012`) copies the screen through the desktop's screenshot portal
@@ -327,7 +328,7 @@ The twelfth patch (`0012`) copies the screen through the desktop's screenshot po
 outside a virtual desktop. An application copies the screen through the screen's DC
 (`GetDC(NULL)`, `BitBlt`), as Qt's `QScreen::grabWindow` does for LINE's capture tool, and Wine
 reads the root window, which rootless Xwayland does not draw the screen on: on a Wayland desktop
-LINE's capture showed and sent a black picture (ticket 71). The driver tells Xwayland by its
+LINE's capture showed and sent a black picture. The driver tells Xwayland by its
 `XWAYLAND` extension, or by its outputs' names (`XWAYLAND0`), as Xwayland before 23.1 has no such
 extension, and asks the portal from its Unix side, which loads D-Bus, libpng and libXrandr at run
 time. It asks not interactively, with the X window of the process's topmost window as the parent,
@@ -348,7 +349,7 @@ asks for it to be fullscreen, the window manager fits it to the monitor, and Win
 rectangle LINE gave it, so as not to fight an application that insists on its rectangle. It drew
 the window from the X window's corner as if it were the window's, while the pointer comes in screen
 coordinates: what LINE drew lay 50 pixels right of and below the pointer, a region dragged out
-showed off from it and a click on a button of the capture missed (ticket 71, on GNOME and Xfce).
+showed off from it and a click on a button of the capture missed (on GNOME and Xfce).
 The window's surface, its shape and the regions an Expose names are now drawn that far off, so that
 what the window draws shows where it is, and what lies beyond the monitor is not seen, as on
 Windows.
@@ -357,8 +358,8 @@ The `ntdll.so` patch:
 Wine 11.21 does
 not answer `NtQueryInformationProcess` with `ProcessImageFileMapping` (information class 44), with
 which LINE asks whether a helper that connects to it, its updater or its call plug-in, runs the
-program it should; without an answer it turns the helper away, and a call never starts
-(tickets 40 and 41). The patch answers it. ya-line carries it until Wine itself answers, and then
+program it should; without an answer it turns the helper away, and a call never starts.
+The patch answers it. ya-line carries it until Wine itself answers, and then
 moves the pin back to a plain build.
 
 - `scripts/build-runtime-overlay` builds each overlay the manifest names, into

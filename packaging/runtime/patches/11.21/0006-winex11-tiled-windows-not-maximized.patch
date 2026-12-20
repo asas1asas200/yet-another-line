@@ -10,9 +10,9 @@ area, which Windows always gives a maximized window, whatever the window's own s
 window, 906 by 624 pixels and of a fixed size, tiled in a column of sway's, had a client area of
 the whole monitor in a window of the tile's size; once sway floated it, LINE took the difference
 for its frame, shrank the window to the smallest size Windows allows, then grew it to 2120 by 1428
-and kept that size against every resize (ya-line's ticket 69). Without a frame of its own, the
+and kept that size against every resize. Without a frame of its own, the
 window covered its monitor once maximized, which Wine puts in full screen, over the other windows
-of its workspace (ya-line's ticket 48).
+of its workspace.
 
 A window manager's maximized state now maximizes a window Wine gives no decorations
 (get_mwm_decorations) only where a maximized window goes, the work area of a monitor, as a

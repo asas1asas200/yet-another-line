@@ -1,4 +1,4 @@
-//! The main flow in the real Launcher window (ticket 08), driven through WebDriver in an X11 Bench,
+//! The main flow in the real Launcher window, driven through WebDriver in an X11 Bench,
 //! with the real `ya-line` and the Stand-in in LINE's place: Install shows the Provisioning steps
 //! by name with their progress; Start, then Show with Stop beside it; closing the window leaves the
 //! Session running, and the window opened again shows it running without a flash of another state;

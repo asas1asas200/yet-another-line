@@ -1,4 +1,4 @@
-//! Shadow windows hidden from outside (ticket 21), with the Stand-in on the Managed runtime in both
+//! Shadow windows hidden from outside, with the Stand-in on the Managed runtime in both
 //! Bench kinds, i3 on X11 and sway, one Bench each. The compositor floats the Stand-in's windows
 //! from the start; the main window floats smaller than the screen, above a window of the test's
 //! own, blue, that lies beneath its Shadow windows:

@@ -11,7 +11,7 @@ the Session and all desktop integration.
 Closing or crashing the Launcher window leaves LINE running. Every button has a command behind it,
 so every behaviour can be tested without a window.
 
-2026-12-17, ticket 31: two buttons of the Diagnostic report have the desktop behind them rather than
+2026-12-17: two buttons of the Diagnostic report have the desktop behind them rather than
 a command, as a `ya-line` command cannot reach either: Copy puts the text shown on the desktop's
 clipboard, and Save asks where with the desktop's file chooser and writes the text shown there.
 They are the adapter's (`docs/launcher.md`), carry no product logic, and the real window's test

@@ -2,7 +2,7 @@
 
 ya-line puts the application in the desktop's application menu, so that its windows group under one
 entry with an icon in a dock or a taskbar, and, when the user asks, starts it hidden when they log
-in (ticket 27, `crates/ya-line/src/desktop.rs`). Both are files in the desktop's own folders for the
+in (`crates/ya-line/src/desktop.rs`). Both are files in the desktop's own folders for the
 current user. ya-line never writes outside them and its XDG directories, and needs no elevated
 privileges.
 

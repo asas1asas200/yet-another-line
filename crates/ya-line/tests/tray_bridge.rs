@@ -34,7 +34,7 @@ use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME};
 use ya_line::profile::WindowClass as Class;
 use ya_line::tray::{Bridge, Options as BridgeOptions};
 
-/// How soon the picture at the StatusNotifierItem host follows the icon (the ticket's criterion).
+/// How soon the picture at the StatusNotifierItem host follows the icon.
 const FOLLOWS: Duration = Duration::from_secs(1);
 /// The item's title and id.
 const TITLE: &str = "Stand-in";

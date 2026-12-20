@@ -1,13 +1,13 @@
-# LINE's App profile (ticket 13). The format is docs/app-profile.md; it has the same fields as the
+# LINE's App profile. The format is docs/app-profile.md; it has the same fields as the
 # Stand-in's. The installer's address, its silent switch, the install layout and the version probe
 # were confirmed by hand on the pinned Runtime in a Bench (crates/ya-line/tests/line_install.rs, an
 # opt-in test that reaches LINE's server). The window and tray rules are LINE's Content and are not
-# confirmed here: they are observed and marked confirmed in tickets 15 and 36, with real LINE and a
-# test account. Each rule below says confirmed or unconfirmed.
+# confirmed here: they are observed with real LINE and a test account, and marked confirmed then.
+# Each rule below says confirmed or unconfirmed.
 #
 # LINE does not start in a Prefix on the installed files alone: its security verification rejects
 # Wine's unsigned system DLLs, and LineLauncher needs its Data folder. The maintainer-supplied
-# Provisioning step makes it runnable (ticket 14, docs/adr/0008); this profile only installs it.
+# Provisioning step makes it runnable (docs/adr/0008); this profile only installs it.
 schema = 1
 id = "line"
 name = "LINE"
@@ -35,7 +35,7 @@ arguments = []
 
 # What Reinstall replaces, and what it keeps byte for byte (docs/reset.md). confirmed 2026-12-16:
 # LINE's installer puts its programs in bin, as the entry point above. confirmed 2026-12-18 (LINE
-# 26.7.0.4043, ticket 14): LINE keeps its user's data, the login among it, in Data and not in bin;
+# 26.7.0.4043): LINE keeps its user's data, the login among it, in Data and not in bin;
 # after a Reinstall of the test account's Environment, LINE started logged in.
 [files]
 program = ['%LOCALAPPDATA%\LINE\bin']
@@ -46,7 +46,7 @@ data = ['%LOCALAPPDATA%\LINE\Data']
 # Data\plugin\<name>\<version>, and records the version it last ran of each in LINE.ini's [global]
 # section, as executed_plugin_version_<name>; a download that did not finish left the versions
 # recorded with folders that held no file, and LINE never fetched those plug-ins again, until the
-# folders and the records were removed (ticket 40).
+# folders and the records were removed.
 [plugins]
 folder = '%LOCALAPPDATA%\LINE\Data\plugin'
 settings = '%LOCALAPPDATA%\LINE\Data\LINE.ini'
@@ -55,14 +55,14 @@ key_prefix = "executed_plugin_version_"
 
 # confirmed: LINE.exe and LineLauncher.exe run as the application. confirmed 2026-12-17 (LINE
 # 26.7.0.4043): LineCall.exe, the call plug-in, runs from LINE's start and draws the windows of a
-# call, the Popup for a call coming in among them. confirmed 2026-12-18 (LINE 26.7.0.4043, ticket
-# 52): LineMediaPlayer.exe, the media plug-in, runs from LINE's start and draws the viewer a photo
+# call, the Popup for a call coming in among them. confirmed 2026-12-18 (LINE 26.7.0.4043):
+# LineMediaPlayer.exe, the media plug-in, runs from LINE's start and draws the viewer a photo
 # opens in. LineUpdater.exe and LineConnector.exe ship beside them and run, but show no window; they
-# are left out until ticket 15 confirms which belong to a running Session.
+# are left out until it is confirmed which belong to a running Session.
 [processes]
 images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe", "LineMediaPlayer.exe"]
 
-# What a stop does first (ticket 61): it asks LineCall.exe's windows to close, as their close
+# What a stop does first: it asks LineCall.exe's windows to close, as their close
 # buttons would, presses Return in the confirmation LineCall asks for, and gives the call a moment
 # to end, before it ends anything. confirmed 2026-12-18 (LINE 26.7.0.4043, a voice call with another
 # account): a stop that ended every process of the Prefix, LineCall's among them, left the other
@@ -76,7 +76,7 @@ images = ["LINE.exe", "LineLauncher.exe", "LineCall.exe", "LineMediaPlayer.exe"]
 close_first = ["LineCall.exe"]
 confirm = true
 
-# confirmed 2026-12-18 (LINE 26.7.0.4043, ticket 52): the media plug-in's sound library, OpenAL
+# confirmed 2026-12-18 (LINE 26.7.0.4043): the media plug-in's sound library, OpenAL
 # Soft, needs a function of msvcp140_2 that Wine 11.21 leaves out, and the plug-in ended at every
 # start until Wine loaded the plug-in's own copy of the library, which has it; Wine takes its own
 # copy of a Microsoft library otherwise. For this program alone.
@@ -96,7 +96,7 @@ registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LINE'
 registry_value = "DisplayVersion"
 
 # Window rules, in the shape the Stand-in's profile uses for a Qt application that draws its own
-# frame. LINE's windows are Content; ticket 36 observes them with a test account. confirmed
+# frame. LINE's windows are Content, observed with a test account alone. confirmed
 # 2026-12-16, from LINE 26.7.0.4043 in a Bench: the login, main and settings windows are managed and
 # owned by no window (Main); the "..." menu and the Popup for a message are override-redirect and
 # owned by no window (Popup); each window has eight Shadow windows, override-redirect and owned, 11
@@ -114,7 +114,7 @@ registry_value = "DisplayVersion"
 # no window of a call is taken for a main window or for a Popup a Native notification replaces.
 #
 # LineMediaPlayer.exe's viewer, which a photo opens in, comes next (confirmed 2026-12-18, LINE
-# 26.7.0.4043 in an i3 Bench, ticket 52): 602 by 762, managed and owned by no window, as a Main
+# 26.7.0.4043 in an i3 Bench): 602 by 762, managed and owned by no window, as a Main
 # window is, with eight Shadow windows 11 pixels thick. It floats from its start: when i3 tiled it
 # beside LINE's main window, LINE ended the viewer a second later, and a float asked after it had
 # mapped came too late. Anything else of the plug-in's is Other, as LineCall's is.
@@ -181,7 +181,7 @@ min_thickness = 32
 # state, in which whether something is unread is unknown. It has a rule of its own, so that the
 # session log's note of an icon no rule knows, made once a Session, is left for a picture an update
 # brings, not taken by every start. Idle and unread confirmed 2026-12-16 through the Tray bridge,
-# which reads the icon itself (ticket 36): unread was yes about a second after a message and no half
+# which reads the icon itself: unread was yes about a second after a message and no half
 # a second after the chat was opened. Inactive confirmed 2026-12-18 through the Tray bridge, at two
 # starts: the first picture the host got was the grey square, and the Unread indicator said unknown
 # until the green one came a second later, then yes with the red dot.

@@ -1,4 +1,4 @@
-//! Colour emoji fonts made fit for the application under Wine (ticket 50). The application's Qt
+//! Colour emoji fonts made fit for the application under Wine. The application's Qt
 //! draws a colour glyph only when its base glyph, the glyph the text maps to, has ink: it measures
 //! the base glyph before it asks DirectWrite for the colour layers. A COLR (version 0) font may
 //! leave its base glyphs empty and draw everything in the layers, and then every emoji draws

@@ -6,7 +6,7 @@ An application's paste takes files for their names as text, or for pictures, whe
 them for files: given files copied in a file manager, LINE 26.7.0.4043 asks whether to paste them as
 an image or as text, and offers no way to send them, under Wine and given exactly what Windows'
 Explorer puts on the clipboard alike; dropped, the same files open its "Send files" with each of
-them (ya-line's ticket 74).
+them.
 
 The files come from the clipboard's text/uri-list, or from its x-special/gnome-copied-files when it
 offers no list, named as the seventh patch names dropped files. The drop asks the window's drop

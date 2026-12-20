@@ -1,7 +1,7 @@
 # App profiles
 
 An App profile is the data that describes the Windows application an Environment hosts. Two
-profiles ship: LINE's (ticket 13) and the Stand-in's (`docs/stand-in.md`). Everything above a
+profiles ship: LINE's and the Stand-in's (`docs/stand-in.md`). Everything above a
 profile is profile-agnostic, so a test that passes with the Stand-in has exercised the code LINE
 uses. Profiles are built into ya-line from `crates/ya-line/src/profile/<id>.toml`; the code that
 reads them is `crates/ya-line/src/profile/mod.rs`.
@@ -44,7 +44,7 @@ table may be written as `[name]` or inline.
 | `entry.path` | The program that starts the application, as a Windows path. `%NAME%` stands for the Prefix's Windows environment variable `NAME`, such as `%LOCALAPPDATA%`. |
 | `entry.arguments` | Its arguments. |
 | `processes.images` | The image names of the application's processes, as Windows reports them. Only windows of these processes are the application's (below). The first is the main program: the menu entry names its windows' class, its image name in lower case, as Wine's X11 driver names it (`docs/desktop.md`). |
-| `stop.close_first` | Optional, with its table `[stop]`: of `processes.images`, the programs whose windows a stop asks to close before it ends anything, as their close buttons would, then waits for those windows to go and a moment more (the `close` level, `docs/session.md`): programs that hold something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, which would otherwise be ended without the other side being told (ticket 61). A name of no program of `processes.images` is refused. None when left out. |
+| `stop.close_first` | Optional, with its table `[stop]`: of `processes.images`, the programs whose windows a stop asks to close before it ends anything, as their close buttons would, then waits for those windows to go and a moment more (the `close` level, `docs/session.md`): programs that hold something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, which would otherwise be ended without the other side being told. A name of no program of `processes.images` is refused. None when left out. |
 | `stop.confirm` | Optional, `true` or `false` (the default): whether those programs ask for a confirmation when their window is asked to close, in a window that belongs to it, whose default button does what was asked, as LineCall asks "End this call?". The stop presses Return in it. |
 | `show.method` | How the running application is asked to show itself. `start-again`: run the entry point again, which the application answers by showing its existing window. `tray-double-click`: double-click its tray icon, as a person does, for an application that a second start does not show (LINE); the icon is found among the icons the Prefix's programs docked in a tray, the desktop's or a Tray bridge's, and `session/show-failed` says when it is in none. |
 | `version.registry_key` | The registry key, below `HKEY_CURRENT_USER`, that holds the installed version. |
@@ -57,8 +57,8 @@ table may be written as `[name]` or inline.
 
 Wine takes its own copy of a Microsoft library that an application ships beside a program, and its
 copy may lack what the program needs: LINE's media plug-in, `LineMediaPlayer.exe`, ended at every
-start on a function of `msvcp140_2` that Wine 11.21 leaves out, which the plug-in's own copy has
-(ticket 52). Each `[[dll_overrides]]` table names one library for one program, and the
+start on a function of `msvcp140_2` that Wine 11.21 leaves out, which the plug-in's own copy has.
+Each `[[dll_overrides]]` table names one library for one program, and the
 `dll-overrides` Provisioning step writes it as a value of
 `HKEY_CURRENT_USER\Software\Wine\AppDefaults\<image>\DllOverrides`, which Wine applies to that
 program alone (`docs/provisioning.md`).

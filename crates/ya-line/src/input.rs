@@ -1,4 +1,4 @@
-//! Input methods (ticket 22): which one the desktop runs, fcitx5, ibus, another or none, as its X
+//! Input methods: which one the desktop runs, fcitx5, ibus, another or none, as its X
 //! display and its processes on that display tell it, and what Wine's X11 driver needs for it: the
 //! XIM server Wine opens, named by `XMODIFIERS` in the environment of Wine's processes only, and
 //! the input style Wine asks of it, `InputStyle` in the Prefix's registry, which Provisioning sets.

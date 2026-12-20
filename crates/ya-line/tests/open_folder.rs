@@ -1,4 +1,4 @@
-//! Folders the application opens (ticket 47), with the Stand-in on the Managed runtime in i3 and
+//! Folders the application opens, with the Stand-in on the Managed runtime in i3 and
 //! sway Benches whose user shares Downloads with the Host and keeps Documents in the Prefix, with
 //! the Bench's file manager on the session bus (`file-manager`) and its opener. The Stand-in starts
 //! Wine's file browser as LINE's "Open folder" does (`explore`): `explorer /select, PATH`.

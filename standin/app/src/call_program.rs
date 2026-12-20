@@ -1,4 +1,4 @@
-//! `stand-in-call.exe`: the Stand-in's call program (ticket 61), the main program under another
+//! `stand-in-call.exe`: the Stand-in's call program, the main program under another
 //! name, as the installer puts it. It is a program of its own, as LINE's call plug-in,
 //! `LineCall.exe`, is, and shows one window as large as LineCall's call window, managed and owned
 //! by no window, as that window is under Wine. Asked to close it (`WM_CLOSE`), as its close button

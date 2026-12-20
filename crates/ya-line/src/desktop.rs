@@ -1,4 +1,4 @@
-//! The menu entry, its icon and start on login (ticket 27, `docs/desktop.md`).
+//! The menu entry, its icon and start on login (`docs/desktop.md`).
 //!
 //! The Provisioning step [`crate::provision::DesktopStep`] writes a user-level desktop entry for the
 //! default Environment in the desktop's folder of menu entries, which runs the AppImage ya-line was last

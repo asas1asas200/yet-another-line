@@ -1,6 +1,6 @@
 //! What a Managed runtime holds, file by file, as ya-line installed it, or as the LINE step signed
 //! it since: every folder, every link with where it leads, and every file with its mode, size and
-//! SHA-256, in `ya-line-runtime.files` beside the Runtime's stamp. Repair (ticket 30) compares the
+//! SHA-256, in `ya-line-runtime.files` beside the Runtime's stamp. Repair compares the
 //! Runtime with it to find what the Runtime's check cannot see, such as a library that was changed
 //! or removed while `wine --version` still answers, and installs the Runtime again when anything
 //! differs.

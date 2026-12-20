@@ -1,4 +1,4 @@
-//! LINE's capture sees the screen (ticket 71). The test runs the Stand-in on the recommended
+//! LINE's capture sees the screen. The test runs the Stand-in on the recommended
 //! Runtime. Its X11 driver copies the screen through the desktop's screenshot portal
 //! (`org.freedesktop.portal.Screenshot`) where the X server's root window shows none of it, under
 //! Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows

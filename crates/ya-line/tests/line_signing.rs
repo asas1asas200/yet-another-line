@@ -1,5 +1,5 @@
 //! The LINE step's certificate and signatures against implementations independent of ya-line's
-//! (ticket 14, ADR 0008): `osslsigncode` and `openssl`, the tools the step ran before ya-line
+//! (ADR 0008): `osslsigncode` and `openssl`, the tools the step ran before ya-line
 //! signed by itself, and the `authenticode` crate.
 //!
 //! - Every 64-bit library of the pinned Runtime, signed by the step's own code, passes

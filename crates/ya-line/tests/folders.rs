@@ -1,4 +1,4 @@
-//! Shared folders and the tidy Prefix (ticket 25), with the Stand-in on the Managed runtime in an
+//! Shared folders and the tidy Prefix, with the Stand-in on the Managed runtime in an
 //! X11 Bench, whose user has the five user directories in `user-dirs.dirs`, Downloads under a name
 //! of its own (`Téléchargements`), as a French desktop names it:
 //!
@@ -11,8 +11,8 @@
 //! - The Stand-in's file dialog lists Desktop, Documents and C:, no `/` and no Z:, and refuses a
 //!   path on Z: and one by Wine's `\\?\unix\` names; a Z: path does not open, while a
 //!   `\\?\unix\` one still does for the program itself: tidiness, not a security boundary.
-//!   Its item dialog, as Qt opens LINE's, is Wine's own where no desktop portal answers (ticket
-//!   72, `tests/file_chooser.rs` for the desktop's own).
+//!   Its item dialog, as Qt opens LINE's, is Wine's own where no desktop portal answers
+//!   (`tests/file_chooser.rs` for the desktop's own).
 //! - Unshared, Downloads becomes a folder of the Prefix's own and the Host's folder keeps its file.
 //! - `ya-line folders share` shares a folder as the first letter the Prefix does not take (a drive
 //!   Wine made, as for a removable medium, is passed over and left alone); it shows as that drive
@@ -22,14 +22,14 @@
 //! - A shared folder removed from the Host: Doctor warns, and a Session starts all the same.
 //! - A file dragged onto the Stand-in from a shared folder, and one from outside the shared
 //!   folders, arrive with a path on drive C: that opens: the recommended Runtime names a file no
-//!   drive reaches through a link to its folder from `C:\windows\temp\dropped` (ticket 70), where
+//!   drive reaches through a link to its folder from `C:\windows\temp\dropped`, where
 //!   Wine 11.21 gave its `\\?\unix\` name, which LINE does not take; the test prints and checks
 //!   the form each arrives in.
 //! - Files copied as a file manager copies them, from a shared folder and from two folders outside
 //!   them, and pasted with Ctrl+V into the Stand-in's text field, arrive as a drop of all three,
 //!   each named as a dropped file is, and the field gets no text: the recommended Runtime drops
 //!   the files a file manager copied where Ctrl+V would paste them, as LINE sends dropped files and
-//!   pastes copied ones only as pictures or names (ticket 74). Text copied as a text editor copies
+//!   pastes copied ones only as pictures or names. Text copied as a text editor copies
 //!   it still pastes as text.
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
@@ -343,8 +343,8 @@ fn shared_folders_in_an_x11_bench() {
     assert_eq!(typed["ok"], false, "{typed}");
     f.ask("file-dialog-cancel");
     // The item dialog, as Qt opens LINE's, with no desktop portal on the bus: Wine's own, as the
-    // recommended Runtime's common dialogs open when the desktop offers no file chooser (ticket
-    // 72); cancelled, it says so.
+    // recommended Runtime's common dialogs open when the desktop offers no file chooser;
+    // cancelled, it says so.
     f.ask("item-dialog open");
     eventually("Wine's own item dialog", || {
         (f.ask("item-dialog-result")["wines_dialog"] == true).then_some(())
@@ -359,7 +359,7 @@ fn shared_folders_in_an_x11_bench() {
     // Dragged from a shared folder: the path the Stand-in gets is on drive C: and opens. Wine turns
     // a dropped file's path into a Windows one through drives only, and the shared folders are
     // links inside drive C:, not drives: the recommended Runtime links the file's folder from
-    // C:\windows\temp\dropped and names the file through the link (ticket 70).
+    // C:\windows\temp\dropped and names the file through the link.
     let shared_file = home.join(DOWNLOADS).join("dragged.txt");
     fs::write(&shared_file, "dragged\n").expect("a file to drag");
     let paths = drop_onto_stand_in(&f, &shared_file);
@@ -382,7 +382,7 @@ fn shared_folders_in_an_x11_bench() {
 
     // Copied in the file manager and pasted with Ctrl+V: the three files, of a shared folder and of
     // two folders outside them, arrive as one drop, each on drive C: and opening, and the key goes
-    // no further: the text field holds no name (ticket 74).
+    // no further: the text field holds no name.
     let elsewhere = f.bench.dir().join("elsewhere");
     fs::create_dir_all(&elsewhere).expect("another folder");
     let third = elsewhere.join("third file.txt");

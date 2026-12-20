@@ -996,7 +996,7 @@ impl<'a> Tray<'a> {
 
     /// Has the icon of `window` read again a little later, its size taken anew, while it is shown
     /// and nothing of it was: a read that gave nothing would otherwise wait for a change that may
-    /// never come, as under load, where a docked icon was never presented (ticket 57). An icon
+    /// never come, as under load, where a docked icon was never presented. An icon
     /// shown once is read at its changes alone.
     fn again(&mut self, window: Window) {
         let geometry = self

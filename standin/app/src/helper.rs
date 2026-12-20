@@ -1,7 +1,7 @@
 //! A helper trusted LINE's way: the main program serves a named pipe and starts its launcher as a
 //! helper that connects to it, then asks Windows whether the client's image is the launcher's file,
 //! `NtQueryInformationProcess(process, ProcessImageFileMapping, &file)`, as LINE asks of its
-//! updater and its call plug-in before it trusts them (ticket 40). Wine 11.21 does not answer that
+//! updater and its call plug-in before it trusts them. Wine 11.21 does not answer that
 //! query and ya-line's overlay does (ADR 0009). It asks twice, of the launcher's file and of
 //! another, its own: LINE's trust rests on the answer telling the two apart. The state reports what
 //! came of it as `helper`: `authenticated` (yes for the launcher's file, no for the other),

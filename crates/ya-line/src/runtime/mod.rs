@@ -7,8 +7,8 @@
 //! gives can be selected instead. The `runtime.selected` setting holds the choice.
 //!
 //! The Compatibility list in use says which Managed runtime the project recommends today
-//! ([`offered`]); the one applications run on moves to it only when the user agrees to the update
-//! (ticket 29). Until then the setting's `recommended` stands for the Current runtime ya-line
+//! ([`offered`]); the one applications run on moves to it only when the user agrees to the update.
+//! Until then the setting's `recommended` stands for the Current runtime ya-line
 //! keeps, with the Previous one beside it for a Rollback (`kept`).
 
 pub mod download;
@@ -169,7 +169,7 @@ pub fn selected(paths: &Paths, config: &Config) -> Result<Runtime, Failure> {
     Ok(resolve(paths, &recommended, &choice))
 }
 
-/// The Runtimes ya-line can install now and the one the project recommends (ticket 29): those of
+/// The Runtimes ya-line can install now and the one the project recommends: those of
 /// the Compatibility list in use while it is a fetched copy, newer than this build's; otherwise
 /// this build's manifest, which a unit test keeps equal to its built-in list, or the file
 /// `YA_LINE_RUNTIME_MANIFEST` names in its place.
@@ -190,7 +190,7 @@ pub fn entry_for(paths: &Paths, id: &str) -> Option<Entry> {
         .or_else(|| Manifest::load().ok().and_then(|m| m.get(id).cloned()))
 }
 
-/// The Managed runtime the setting's `recommended` stands for (ticket 29): the Current runtime
+/// The Managed runtime the setting's `recommended` stands for: the Current runtime
 /// ya-line keeps, while it is installed or can be installed again; with none, the recommended one
 /// of [`offered`] when it is installed, else the Managed runtime installed last, else that
 /// recommended one, which Provisioning installs. A recommendation that moves on never makes ya-line
@@ -723,7 +723,7 @@ pub fn select(paths: &Paths, raw: &str, out: &mut Out) -> Result<(), Failure> {
 
 /// `ya-line runtime update`: installs the Runtime the list in use recommends, unless it is
 /// installed and answers already, and makes it the Current runtime, keeping the one it moves away
-/// from as the Previous one (ticket 29). A Session may run meanwhile: the new Runtime is a
+/// from as the Previous one. A Session may run meanwhile: the new Runtime is a
 /// directory of its own, and it takes effect at the next start. A selection of a Managed runtime by
 /// identifier becomes `recommended` again; the System runtime or a path stays selected. Then the
 /// Managed runtimes no longer kept are removed. The record reports the new Runtime as it answers
@@ -772,8 +772,8 @@ pub fn update(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
 }
 
 /// `ya-line runtime rollback`: makes the Previous runtime the Current one again, and the Current
-/// one the Previous, so that the next start runs on the one from before the last update (ticket
-/// 29); another selection becomes `recommended`. Refused when no Runtime was kept from before, or
+/// one the Previous, so that the next start runs on the one from before the last update;
+/// another selection becomes `recommended`. Refused when no Runtime was kept from before, or
 /// when it no longer answers. The record reports the Runtime now selected.
 pub fn rollback(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
     let lock = install_lock(paths)?;

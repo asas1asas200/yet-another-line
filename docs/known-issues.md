@@ -1,13 +1,12 @@
 # Known issues
 
-What does not work, or works otherwise than on Windows, and what a user can do about it. Each entry
-names the ticket that recorded it.
+What does not work, or works otherwise than on Windows, and what a user can do about it.
 
 ## Resizing a window by its edge
 
-LINE resizes its windows from the shadow frames it lays around them, which ya-line hides (ticket
-21). In their place, ya-line lays thin resize zones along the inside of the edges of each window
-LINE draws its own frame for (ticket 65, ADR 0011): a drag from within 5 pixels of the edge, or 16
+LINE resizes its windows from the shadow frames it lays around them, which ya-line hides.
+In their place, ya-line lays thin resize zones along the inside of the edges of each window
+LINE draws its own frame for (ADR 0011): a drag from within 5 pixels of the edge, or 16
 pixels along it at a corner, resizes the window, as on Windows a drag from just outside it does. A
 click of the left button there resizes rather than reaching what LINE draws at its edge, such as the
 edge of a scroll bar; the other buttons and the wheel reach LINE. The zones hide while the window is
@@ -32,7 +31,7 @@ What to do: run a compositor, such as picom on i3. Shown with LINE 26.7.0.4043: 
 menu's frame was black; with picom running (its `xrender` backend, no configuration), the same menu
 showed a soft grey shadow, without LINE being started again; in a sway Bench, sway composites by
 itself and the menu showed the shadow too. GNOME and KDE Plasma composite by themselves as well and
-are expected to show it the same way; they are not verified yet (ticket 34). (Ticket 36.)
+are expected to show it the same way; they are not verified yet.
 
 ## Typing after a login window (Wine bug 60447)
 
@@ -40,8 +39,7 @@ Wine bug 60447 reports that text typed with an input method into a window made a
 application's first window closed is composed but never committed: a login window followed by the
 main window, as LINE shows them. With the Stand-in on the pinned Runtime it does not happen, in an
 X11 Bench or in the sway Bench: text typed into its main window after a first window closed commits
-(`docs/input.md`). Whether LINE meets it is checked with LINE (ticket 36); no remedy is known yet.
-(Ticket 22.)
+(`docs/input.md`). Whether LINE meets it is checked with LINE; no remedy is known yet.
 
 ## Emoji show in colour only on ya-line's recommended Runtime
 
@@ -57,7 +55,7 @@ What to do: select the recommended Runtime for colour. Without an emoji font in 
 the application's other fonts lack show as boxes: download Noto Emoji from the Display tab, or with
 `ya-line fonts download noto-emoji`, and start the application again; or install one on the
 computer, such as Symbola (`fonts-symbola` on Debian and Ubuntu). The Display tab says which fonts
-show them. (Tickets 23 and 50; `docs/fonts.md`.)
+show them. (`docs/fonts.md`.)
 
 ## Text in a script no font of the computer's covers shows as boxes
 
@@ -68,7 +66,7 @@ shows as boxes: seen with LINE 26.7.0.4043. The text itself is whole: pasted, it
 the other end.
 
 What to do: no remedy is proven yet. A font of the computer's that covers the script is among the
-fonts Wine is shown, but whether LINE falls back to it was not tried. (Ticket 36.)
+fonts Wine is shown, but whether LINE falls back to it was not tried.
 
 ## Latin text set unevenly without Noto Sans
 
@@ -78,8 +76,8 @@ of its own choice, in which LINE's Latin text is set tight, or, in DejaVu Sans, 
 (seen with LINE 26.7.0.4043).
 
 What to do: install Noto Sans (`fonts-noto-core` on Debian and Ubuntu, `noto-fonts` on Arch Linux,
-`google-noto-sans-fonts` on Fedora), then start the application again. (Ticket 43;
-`docs/fonts.md`.)
+`google-noto-sans-fonts` on Fedora), then start the application again.
+(`docs/fonts.md`.)
 
 ## Calls do not start, and emoji show in one colour, on another Wine
 
@@ -89,8 +87,8 @@ one colour. ya-line says so where the Runtime is chosen, in `ya-line runtime use
 (`environment/runtime-fixes`); for a Wine it did not build it cannot tell.
 
 What to do: select the recommended Runtime in the Runtime settings, or with
-`ya-line runtime use recommended`, and update to it when ya-line offers one. (Tickets 40, 41 and 50;
-`docs/runtime.md`.)
+`ya-line runtime use recommended`, and update to it when ya-line offers one.
+(`docs/runtime.md`.)
 
 ## Windows under a full-screen main window on sway and i3
 
@@ -101,10 +99,10 @@ Wine's file browser. LINE's main window has no caption. i3 gives it no frame and
 an output without a bar or gaps over the whole output; sway gives such a window a title bar, but
 tells every window it tiles that it is maximized, and Wine 11.21 maximizes a window without a
 caption over the whole monitor (seen with the Stand-in). ya-line's recommended Runtime, since its
-fourth revision, maximizes it only when the tile is the monitor's work area (`tiled-windows`, ticket
-69): on sway too, a title bar, a frame, a bar or gaps then keep the window out of full screen. With
+fourth revision, maximizes it only when the tile is the monitor's work area (`tiled-windows`):
+on sway too, a title bar, a frame, a bar or gaps then keep the window out of full screen. With
 the Compositor rules on, ya-line gives such a window a frame of a pixel and takes back the full
-screen Wine puts it in as it maps (`docs/session.md`, ticket 48). What remains:
+screen Wine puts it in as it maps (`docs/session.md`). What remains:
 
 - With the rules off, the main window goes full screen as it maps where its tile covers its whole
   output, with no bar, no gaps and no frame, on i3 and on sway; on sway, on a Runtime without
@@ -135,7 +133,7 @@ starts and follows no later change of it. After a panel or a dock came, went or 
 while the application ran, a window the application maximizes, as LINE's maximize button does,
 does not stay maximized: seen with the Stand-in on GNOME, Xfce and KDE Plasma, on `ya-line3`. The
 fourth revision follows the change (`docs/runtime.md`). What to do on an earlier one: restart the
-application after changing a panel or a dock. (Ticket 73.)
+application after changing a panel or a dock.
 
 ## No tray icon on GNOME without an AppIndicator extension
 
@@ -147,16 +145,16 @@ What to do: show the application with its entry in the application menu, Show in
 window, or `ya-line show`, which all ask ya-line to show it (`docs/session.md`, "The Tray bridge"):
 on a desktop with no tray, `ya-line show` brought LINE 26.7.0.4043 back within a second, four times
 in a row. With start on login on, the application starts hidden there too: show it the same way. An
-AppIndicator extension added to GNOME's own session was not tried. (Tickets 27, 34 and 36.)
+AppIndicator extension added to GNOME's own session was not tried.
 
 ## Clicks that do not reach the application after a start
 
-With LINE 26.7.0.4043, the first clicks after a start did not reach LINE: once in an i3 Bench
-(ticket 36), and once in a sway Bench on 2026-12-18, where the second click did. It was not seen in
+With LINE 26.7.0.4043, the first clicks after a start did not reach LINE: once in an i3 Bench,
+and once in a sway Bench on 2026-12-18, where the second click did. It was not seen in
 the other Sessions of those days, and its cause is not known.
 
 What to do: click again; should the clicks still not reach it, stop the application and start it
-again, after which they did. (Tickets 36 and 62.)
+again, after which they did.
 
 ## A `:Zone.Identifier` file beside a file LINE saved where ya-line does not look
 
@@ -169,12 +167,12 @@ elsewhere, into a folder whose name begins with a dot, or into a folder deeper t
 nearest the top that ya-line looks after; and so would one whose name differs from its file's in
 case alone, as ya-line matches names exactly.
 
-What to do: delete it; it holds nothing but the mark. (Ticket 46.)
+What to do: delete it; it holds nothing but the mark.
 
 ## A call ends in "Unable to download plug in"
 
-LINE downloads its call and media plug-ins by itself, a while after its first start (about 255 MB,
-ticket 40). When that download does not finish, LINE keeps the plug-ins recorded as fetched and
+LINE downloads its call and media plug-ins by itself, a while after its first start (about 255 MB).
+When that download does not finish, LINE keeps the plug-ins recorded as fetched and
 never fetches them again: pressing "Voice call", or opening a photo, shows "Unable to download plug
 in". Seen with LINE 26.7.0.4043; what cut the download short is not known, and a stop in LINE's first
 minute is suspected.
@@ -193,7 +191,7 @@ What to do: choose the locale before LINE's first start. For a LINE that has sta
 the application, delete the line `language=...` in the `[global]` section of `LINE.ini` in LINE's
 data folder (`AppData/Local/LINE/Data` under the Prefix's `drive_c/users/user`), and start it
 again; LINE then chooses its language anew from the locale, as it did in Traditional Chinese and
-Japanese with LINE 26.7.0.4043. (Ticket 38.)
+Japanese with LINE 26.7.0.4043.
 
 ## A call that ended still counts as going on
 
@@ -203,7 +201,7 @@ LINE 26.7.0.4043, after a call nobody answered and after one ended with End; LIN
 other end, never did it. The cause is not known.
 
 What to do: stop the application and start it again (Stop, then Start, in the Launcher window, or
-`ya-line stop` and `ya-line start`): both times it was tried, that ended it. (Ticket 40.)
+`ya-line stop` and `ya-line start`): both times it was tried, that ended it.
 
 ## No call without a microphone and a speaker
 
@@ -211,19 +209,19 @@ LINE starts no call when it finds no microphone or speaker: it says "No micropho
 detected", as it did in a session that ran no sound server.
 
 What to do: check that the desktop's sound works, with its sound server running (PipeWire, or
-PulseAudio); with one, calls rang and carried sound both ways. (Ticket 40.)
+PulseAudio); with one, calls rang and carried sound both ways.
 
 ## Video messages need GStreamer's libav, ugly and bad plugins
 
 Wine plays media through the Host's GStreamer. A video message, as LINE on Windows or a phone sends
 it, opens in LINE's viewer and plays with picture and sound when GStreamer can decode H.264 video
 and AAC sound; without such a decoder the viewer says "Unable to play due to a temporary error"
-(seen with LINE 26.7.0.4043, with a video message sent from LINE on Windows, ticket 52), in a dialog
+(seen with LINE 26.7.0.4043, with a video message sent from LINE on Windows), in a dialog
 whose shadow frames ya-line does not take for shadow frames and so leaves shown. Doctor warns
 (`host/media-decoders`).
 
 LINE for the computer makes a video's picture and then re-encodes the video before it sends it as a
-video message (ticket 59). On a Runtime without the `video-messages` capability it sends a video you
+video message. On a Runtime without the `video-messages` capability it sends a video you
 attach as a file instead: Wine 11.21 has neither the Windows Runtime classes LINE makes the picture
 with nor the re-encoding. The recommended Runtime has both, and LINE 26.7.0.4043 sent a clip as a
 video message through it, with its picture and length in the chat, and played it in its viewer. The
@@ -232,16 +230,16 @@ ugly plugins, or openh264's), an AAC encoder (in its bad plugins, or libav's), H
 its bad plugins) and the MP4 muxer (in its good plugins), and LINE reads the video it sends through
 the same decoders as it plays one. With no H.264 encoder LINE sent the same clip as a file. Doctor
 warns (`host/media-encoders`). A video that went as a file opens with the desktop's player when you
-press it, since ticket 60 (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line
-has Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (ticket 52, proven
+press it (`docs/handoff.md`, "Files"). Photos open in LINE's viewer since ya-line
+has Wine load the viewer's own `msvcp140_2` and floats the viewer on sway and i3 (proven
 on i3).
 
 What to do: install GStreamer's libav, ugly and bad plugins (`gstreamer1.0-libav`,
 `gstreamer1.0-plugins-ugly` and `gstreamer1.0-plugins-bad` on Debian and Ubuntu, `gst-libav`,
 `gst-plugins-ugly` and `gst-plugins-bad` on Arch Linux; on Fedora and openSUSE some come from RPM
 Fusion or Packman), then start the application again. A video that arrived as a file opens with your
-own player when you press it (ticket 60); Save also puts an exact copy in your Downloads folder,
-which is shared with the Host by default (`docs/folders.md`). (Tickets 52, 59 and 60.)
+own player when you press it; Save also puts an exact copy in your Downloads folder,
+which is shared with the Host by default (`docs/folders.md`).
 
 ## A camera numbered above /dev/video9, or one only PipeWire offers, does not show in calls
 
@@ -251,7 +249,7 @@ capture with plain reads in 24-bit BGR, or any format when it has libv4l2 to con
 (`dlls/devenum`, `dlls/qcap`). So a camera whose device has a higher number, as a second virtual
 camera can get, does not show in LINE's camera list, and neither does a camera that only PipeWire or
 libcamera offers, with no Video4Linux device. Wine also reports each camera format's frame rate as
-0; LINE's call engine captured from a v4l2loopback camera at its own rate nonetheless (ticket 40).
+0; LINE's call engine captured from a v4l2loopback camera at its own rate nonetheless.
 
 What to do: give the camera a number from 0 to 9, for a v4l2loopback camera with `video_nr=`; a
 v4l2loopback camera seen as `/dev/video0` showed in LINE's camera list, its preview and its calls.
@@ -262,11 +260,11 @@ No way is proven yet for a camera only PipeWire offers.
 A mail link does not open: ya-line hands the Host web links (`http` and `https`) and the files the
 application opens (`docs/handoff.md`, "Files"), and nothing else, so that nothing the application
 names, a program or an address of another kind, reaches the Host's programs. The session log notes
-each refusal by its kind, `mailto` among them. A file opens with the Host's application for its type
-(ticket 60), unless it is a program; with `files.open_with` set to `wine` it opens as Wine opens it,
+each refusal by its kind, `mailto` among them. A file opens with the Host's application for its type,
+unless it is a program; with `files.open_with` set to `wine` it opens as Wine opens it,
 which for a PDF, which Wine hands its browser helper, is nowhere.
 
-What to do: copy a mail address into your mail program. (Tickets 26 and 60.)
+What to do: copy a mail address into your mail program.
 
 ## A folder that is not shared opens in Wine's file browser
 
@@ -276,7 +274,7 @@ Wine's own file browser, whatever `folders.open_with` says. On sway and i3, that
 hidden under the application's main window in full screen (above).
 
 What to do: save into a Shared folder, or share the folder in the Files settings. Desktop,
-Documents, Downloads, Pictures and Videos are shared by default. (Ticket 47.)
+Documents, Downloads, Pictures and Videos are shared by default.
 
 ## A file saved before its folder was shared seems gone
 
@@ -286,8 +284,7 @@ is shared after LINE saved files into its own, is set aside with what it holds, 
 "Open folder" under one starts nothing and turns back into "Save" (seen with LINE 26.7.0.4043).
 
 What to do: press "Save" again, which saves the file into the Shared folder. The folder set aside
-keeps the earlier copies; the Files settings and Doctor name it (`host/shared-folders`). (Ticket
-47.)
+keeps the earlier copies; the Files settings and Doctor name it (`host/shared-folders`).
 
 ## Files outside the Shared folders still reach the application
 
@@ -296,7 +293,7 @@ Host's files. A Windows program can open any Host path through Wine's own names,
 followed by the path, and a file dragged onto the application arrives and opens from outside the
 Shared folders as from inside them: on the recommended Runtime through a link on drive C: to its
 folder, on another by such a name, which LINE takes for no file, so that it offers to send none
-(`docs/folders.md`, ticket 70). The Files settings say so in one sentence. (Ticket 25.)
+(`docs/folders.md`). The Files settings say so in one sentence.
 
 ## A shortcut the application writes while it runs lands on the Host's desktop
 
@@ -304,4 +301,4 @@ The installer runs with folders of the Prefix's own, so the desktop shortcut it 
 of the Host's desktop (`docs/folders.md`). While the application runs, its Desktop folder leads to
 the Host's desktop when it is shared: a shortcut the application writes then, as an updater may,
 lands there, as a Windows shortcut no Linux desktop opens. ya-line removes nothing from a Host
-folder. What to do: delete it; or stop sharing Desktop in the Files settings. (Ticket 25.)
+folder. What to do: delete it; or stop sharing Desktop in the Files settings.

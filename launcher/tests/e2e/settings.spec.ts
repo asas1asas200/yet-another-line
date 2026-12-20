@@ -32,7 +32,7 @@ const TABS = [
 
 /**
  * The tabs this build has no content for yet: those without a `<Name>Tab.vue`, found the way the
- * dialog finds them (`src/settings/tabs.ts`), so a ticket that fills a tab changes nothing here.
+ * dialog finds them (`src/settings/tabs.ts`), so a change that fills a tab changes nothing here.
  */
 const FILLED = readdirSync(new URL('../../src/settings/tabs', import.meta.url))
   .map((file) => file.match(/^([A-Za-z]+)Tab\.vue$/)?.[1]?.toLowerCase())

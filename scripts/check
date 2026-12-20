@@ -171,7 +171,7 @@ launcher_built_alike() {
     diff <(printf '%s\n' "$alone") <(printf '%s\n' "$checked") |
         sed -n 's/^< /  built alone:    /p; s/^> /  in the checks:  /p' >&2
     echo "The Launcher the AppImage builds is not the one the checks test: in" \
-        "launcher/src-tauri/Cargo.toml, ask for the features the checks' build has (ticket 56)" >&2
+        "launcher/src-tauri/Cargo.toml, ask for the features the checks' build has" >&2
     return 1
 }
 

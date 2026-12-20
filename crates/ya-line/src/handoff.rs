@@ -1,4 +1,4 @@
-//! Host handoff (ticket 26): a link the application opens reaches the user's default browser,
+//! Host handoff: a link the application opens reaches the user's default browser,
 //! started in the clean child environment, unaffected by what ya-line or its AppImage set for
 //! themselves. Wine opens a link with its `winebrowser`, which starts the first program of its
 //! browser list (`HKCU\Software\Wine\WineBrowser`, `Browsers`, and `Mailers` for mail links) with
@@ -7,7 +7,7 @@
 //! Supervisor opens only `http` and `https` links, with the Host's `xdg-open`, in the environment
 //! ya-line was launched with, and logs each one without what it holds.
 //!
-//! A folder the application opens (ticket 47) goes to the Host's file manager in the same
+//! A folder the application opens goes to the Host's file manager in the same
 //! environment, or to the user's command, when it is one of the folders shared with the Host: the
 //! Supervisor sees Wine's file browser start ([`crate::explorer`]), ends it, and hands its folder
 //! on. See `docs/handoff.md`.
@@ -180,7 +180,7 @@ fn start(program: &OsStr, args: &[OsString]) -> Result<(), String> {
     Ok(())
 }
 
-/// The setting that says how a folder the application opens is shown (ticket 47).
+/// The setting that says how a folder the application opens is shown.
 pub const FOLDERS_SETTING: &str = "folders.open_with";
 /// The setting that names the command [`FolderMode::Command`] runs.
 pub const FOLDERS_COMMAND_SETTING: &str = "folders.open_command";
@@ -219,7 +219,7 @@ impl FolderMode {
     }
 }
 
-/// The setting that says whose file dialogs the application shows (ticket 72).
+/// The setting that says whose file dialogs the application shows.
 pub const DIALOGS_SETTING: &str = "folders.dialogs";
 
 /// The variable that keeps the application's file dialogs Wine's own on a Runtime whose common
@@ -258,7 +258,7 @@ impl DialogMode {
     }
 }
 
-/// The setting that says how a file the application opens is opened (ticket 60).
+/// The setting that says how a file the application opens is opened.
 pub const FILES_SETTING: &str = "files.open_with";
 
 /// How a file the application opens is opened (`files.open_with`).

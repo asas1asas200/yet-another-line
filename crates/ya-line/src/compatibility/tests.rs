@@ -89,7 +89,7 @@ fn the_built_in_list_reads_and_names_the_runtimes_of_the_manifest_as_the_manifes
     let list = List::built_in();
     let manifest = Manifest::parse(manifest::BUILT_IN).expect("the built-in manifest");
     // ya-line goes by the manifest while the list in use is the built-in one, and by a fetched
-    // list's Runtimes once one is newer (ticket 29): the two copies this build carries must tell
+    // list's Runtimes once one is newer: the two copies this build carries must tell
     // the same story, Runtime by Runtime and in the same order.
     assert_eq!(Manifest::from_list(&list), manifest);
     // A Runtime the manifest patches, the list says is patched, and no other: a build without the

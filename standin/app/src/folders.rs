@@ -1,7 +1,7 @@
-//! What the Stand-in sees of the Host's folders (ticket 25): its drives, Windows' personal folders,
+//! What the Stand-in sees of the Host's folders: its drives, Windows' personal folders,
 //! a file it saves into Downloads, a file it saves and marks as come from the Internet, the places
 //! its file dialog lists, whether a path opens, and the files dropped onto its main window; and
-//! Wine's file browser started as LINE's "Open folder" starts it (ticket 47).
+//! Wine's file browser started as LINE's "Open folder" starts it.
 
 use std::ptr::{null, null_mut};
 
@@ -93,8 +93,8 @@ const ZONE: &[u8] = b"[ZoneTransfer]\r\nZoneId=3\r\n";
 
 /// Saves a file at the Windows path `path`, then marks it as come from the Internet, as LINE does
 /// with a file it saves: its zone information goes to `PATH:Zone.Identifier` through CreateFileW,
-/// an alternate data stream on Windows, which Wine makes a file of its own beside the saved one
-/// (ticket 46). Gives the path.
+/// an alternate data stream on Windows, which Wine makes a file of its own beside the saved one.
+/// Gives the path.
 pub fn save_marked(path: &str) -> Result<String, String> {
     if path.is_empty() || path.ends_with('\\') {
         return Err("save-marked takes a Windows path".into());

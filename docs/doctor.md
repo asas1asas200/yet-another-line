@@ -42,7 +42,7 @@ On a Wayland session, XWayland, whose X display answers: the application runs on
 
 ## `host/origin-output`
 
-Outputs that begin at the X screen's origin, one at its left edge and one at its top edge, or a Runtime that places windows and the pointer where the outputs are (`monitor-layouts`, ticket 68). Wine 11.21 takes the virtual screen to begin at the X screen's origin, where Xwayland's screen begins whether or not an output is there: on a desktop whose outputs begin elsewhere, as a sway's can, every window and every click is off by the distance, so clicks land on another window or outside every window, and windows can open where no output shows them.
+Outputs that begin at the X screen's origin, one at its left edge and one at its top edge, or a Runtime that places windows and the pointer where the outputs are (`monitor-layouts`). Wine 11.21 takes the virtual screen to begin at the X screen's origin, where Xwayland's screen begins whether or not an output is there: on a desktop whose outputs begin elsewhere, as a sway's can, every window and every click is off by the distance, so clicks land on another window or outside every window, and windows can open where no output shows them.
 
 - **Severity:** warning
 - **When it fails:** The screens do not begin at the top-left corner of the desktop, and the selected Runtime places the application's windows as if they did: clicks land elsewhere, and some windows can open where you cannot see them.

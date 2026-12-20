@@ -1,4 +1,4 @@
-//! The Popup watch (ticket 19): follows the windows the X display maps at its top level, and tells
+//! The Popup watch: follows the windows the X display maps at its top level, and tells
 //! its owner of each of the application's Popups as it maps, as the App profile's window rules
 //! tell them apart, by Structural signals only: whether a window bypasses the window manager,
 //! whether it belongs to another, and its size; never its title or its pixels (ADR 0006).
@@ -13,7 +13,7 @@
 //! When its owner stops it hiding, it shows again what it hid that is still there.
 //!
 //! A window of a Popup's shape that maps with the pointer on it, or within a few pixels of it, is
-//! a menu the user opened, and no Popup (ticket 62): a menu opens where the user just clicked,
+//! a menu the user opened, and no Popup: a menu opens where the user just clicked,
 //! LINE's "..." menu 6 pixels from the pointer, while a Popup comes on its own, and nothing else
 //! the watch reads of the two tells them apart. Where the pointer is as the window maps is a
 //! Structural signal, as the window's size and place are. A menu is neither hidden nor told of,
@@ -22,7 +22,7 @@
 //! for a menu, and shows.
 //!
 //! While its owner asks, it hides each Shadow window of the application's as it maps, and those
-//! that show as it begins (ticket 21): the frames the application draws around its windows would
+//! that show as it begins: the frames the application draws around its windows would
 //! otherwise hang above other windows, Wine stacking them above the windows the window manager
 //! raises, and take the pointer meant for what lies beneath. A window is told again at each map and
 //! as it changes size: one hidden that grows thicker out of the rule within a moment, as a menu the
@@ -31,7 +31,7 @@
 //! window, such as a dialog or a menu, is left alone.
 //!
 //! On sway, while its owner asks, it also keeps each override-redirect window of the application's
-//! from the keyboard's focus (ticket 20). sway gives an override-redirect window the keyboard's
+//! from the keyboard's focus. sway gives an override-redirect window the keyboard's
 //! focus as it shows unless one of its types is of a few (a menu, a tooltip, a notification, a
 //! utility window and the like), and Wine marks every such window normal or dialog, so that each
 //! Popup and Shadow window of the application's would take the keys from the window the user types
@@ -61,7 +61,7 @@
 //! hid, so that nothing keeps when messages arrived.
 //!
 //! On sway and i3, while its owner asks, it also has each managed window of the application's that
-//! the App profile floats float at the size and place the application gives it (ticket 44). Both
+//! the App profile floats float at the size and place the application gives it. Both
 //! tile a managed window owned by no window, which a window of a call plug-in, such as the Popup
 //! for a call coming in, is under Wine as a main window is, and i3 tiled such a Popup where it did
 //! not show. Both float a window of the utility type: the watch adds
@@ -71,7 +71,7 @@
 //! the type added then, which counts from its next map.
 //!
 //! On sway and i3, while its owner asks, it also keeps the application's windows out of the full
-//! screen Wine puts a window in when it covers its whole monitor (ticket 48), which hides every
+//! screen Wine puts a window in when it covers its whole monitor, which hides every
 //! other window of its workspace, a chat popped out into a window of its own and a call's Popup
 //! among them. i3 gives a window without a caption, which asks for no decorations, no frame, and
 //! tiles it alone on a workspace over its whole output; sway gives it a title bar, but tells every
@@ -92,13 +92,13 @@
 //! While its owner asks, which is wherever the Shadow windows are hidden, it also gives each
 //! managed window of the application's that draws its own frame and resizes, as Wine's motif hints
 //! tell it (no decorations, resizing among its functions), but a main window it has the compositor
-//! frame, whose frame resizes it, Resize zones ([`zones`], ticket 65): input-only windows of its
+//! frame, whose frame resizes it, Resize zones ([`zones`]): input-only windows of its
 //! own, children of the application's window, a few pixels thick along the inside of its edges,
 //! which the application resizes the window from no more once its Shadow windows are hidden. A drag
 //! with the first button from one, once the pointer moves with the button down, asks the window
 //! manager to resize the window from that side or corner (`_NET_WM_MOVERESIZE`); a tap, whose press
 //! and release come at once, asks nothing, as sway would begin the resize after the release and
-//! leave the window to follow the pointer (ticket 68). The watch takes that button alone, by a grab
+//! leave the window to follow the pointer. The watch takes that button alone, by a grab
 //! on the zone, and every other button and the wheel reach the application's window beneath. Which
 //! sides have zones is the user's to say, a setting each, the top off at first ([`zones::Sides`]);
 //! a corner has its zones when both its sides do. Window gravity keeps the zones at their sides as
@@ -109,7 +109,7 @@
 //! stops.
 //!
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
-//! adds as a window maps, is set apart from where it reads and acts ([`decide`], ticket 58): the
+//! adds as a window maps, is set apart from where it reads and acts ([`decide`]): the
 //! watch looks at a window, as a value of Structural signals, hands the look to the decisions, and
 //! does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file, it writes each look there,
 //! a record a line, so that a run's decisions can be replayed without a display.
@@ -1231,7 +1231,7 @@ impl Watching {
         }
     }
 
-    /// What the zones duty makes of `event` (ticket 65): a managed window made at the top level is
+    /// What the zones duty makes of `event`: a managed window made at the top level is
     /// followed; one of the application's that draws its own frame and resizes gets Resize zones
     /// as it maps or as Wine sets its motif hints anew, and loses them when it no longer does; they
     /// show while its state lets it be resized, keep their places as it is resized, and go back on
@@ -1265,7 +1265,7 @@ impl Watching {
                 self.place_zones(ev.window, (ev.width, ev.height));
             }
             // Kept until the pointer moves with the button down: a tap, whose press and release come
-            // at once, asks for no resize, which sway would begin after the release (ticket 68).
+            // at once, asks for no resize, which sway would begin after the release.
             Event::ButtonPress(ev) if self.zone_of.contains_key(&ev.event) => {
                 self.zone_press = Some(*ev);
             }

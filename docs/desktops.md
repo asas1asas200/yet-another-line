@@ -1,7 +1,7 @@
 # Desktops
 
-What ya-line is proven to do on each desktop, from its suites run on that desktop's own Bench
-(ticket 34). The Benches of i3 and sway run in the check container with fakes for the tray and the
+What ya-line is proven to do on each desktop, from its suites run on that desktop's own Bench.
+The Benches of i3 and sway run in the check container with fakes for the tray and the
 notification service (`docs/bench.md`); GNOME's runs in a desktop image with the desktop's own.
 
 ## The matrix
@@ -35,7 +35,7 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 - Session: each suite below starts a Session on the desktop's Bench and stops it. The Session
   suite (`crates/ya-line/tests/session.rs`: show, Adoption, the stop levels, the control socket)
   is the Supervisor's logic, which does not depend on the desktop: it runs whole on i3 in the
-  whole check, and on sway the steps sway or XWayland can change (ticket 55); no longer on each
+  whole check, and on sway the steps sway or XWayland can change; no longer on each
   desktop, where it passed on 2026-12-18.
 - Tray (`crates/ya-line/tests/tray.rs`): `ya-line status` says `tray=xembed`, and the Stand-in's
   icon is embedded in a window of the tray's; the Tray bridge stays out of the way (ADR 0007).
@@ -48,7 +48,7 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
 - Shadow windows (`crates/ya-line/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
   what mutter composites is no X window's, so the test reads no pixel.
-- Resize zones (`crates/ya-line/tests/resize_zones.rs`, ticket 65, passed on 2026-12-19, as on Xfce,
+- Resize zones (`crates/ya-line/tests/resize_zones.rs`, passed on 2026-12-19, as on Xfce,
   KDE Plasma, i3 and sway): as the settings are at first, the main window without a frame holds the
   seven zones of its bottom, left and right sides and bottom corners; two pixels inside each, the
   pointer shows that side's resize cursor and a drag resizes the window by the drag's length, as X
@@ -57,8 +57,8 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   pointer of mutter's; the right button and the wheel reach the window there; maximized, it shows no
   zone, and every one again once restored; with the top switched on, twelve, and the top resizes
   it too.
-- A window that draws its own frame maximized (`crates/ya-line/tests/x11_driver.rs`, tickets 69
-  and 73, passed on 2026-12-20, as on Xfce and KDE Plasma): the main window without a frame,
+- A window that draws its own frame maximized (`crates/ya-line/tests/x11_driver.rs`,
+  passed on 2026-12-20, as on Xfce and KDE Plasma): the main window without a frame,
   maximized by the application, as LINE's maximize button does, and by the window manager, stays
   maximized for three seconds where X shows it, and restores; on the recommended Runtime, whose X11
   driver maximizes such a window for a window manager only where a maximized window goes. Then a
@@ -68,13 +68,13 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   its session. GNOME's window manager now and then takes no notice of a pager's request to maximize
   or restore a window; the test asks again until its state shows the change.
 
-The desktop's own file chooser (`crates/ya-line/tests/file_chooser.rs`, ticket 72, passed on
+The desktop's own file chooser (`crates/ya-line/tests/file_chooser.rs`, passed on
 2026-12-20 on GNOME, Xfce and KDE Plasma): the Stand-in's item dialog, as Qt opens LINE's, shows the
 desktop's own dialog, from the desktop's own portal (GNOME's, GTK's on Xfce, KDE Plasma's), over the
 main window (`WM_TRANSIENT_FOR`); the path typed into it is the file the Stand-in gets, and the main
 window is active again once it closed.
 
-LINE's capture (`crates/ya-line/tests/screen_capture.rs`, ticket 71, passed on 2026-12-20 on GNOME,
+LINE's capture (`crates/ya-line/tests/screen_capture.rs`, passed on 2026-12-20 on GNOME,
 Xfce and KDE Plasma): the Stand-in copies the screen as LINE's capture does, under a transparent
 window over the whole screen and beyond it. On GNOME, under Xwayland, GNOME's portal asks whether
 to share the picture, over that window, and once it is shared the copy holds the screen; on Xfce

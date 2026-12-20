@@ -1,4 +1,4 @@
-//! Display scale (ticket 24). Wine takes no scale from the Host: the Prefix's DPI
+//! Display scale. Wine takes no scale from the Host: the Prefix's DPI
 //! (`HKCU\Control Panel\Desktop\LogPixels`) sets how large the application draws, 96 being 100
 //! percent (research, section 7). The `scale` Provisioning step sets it from the percentage the
 //! settings name, or from ya-line's guess at what the desktop wants. See `docs/scale.md`, which

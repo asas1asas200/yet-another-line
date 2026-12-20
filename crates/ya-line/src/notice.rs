@@ -1,4 +1,4 @@
-//! The first-run notice (ticket 32): before anything is installed, a user is told in four short
+//! The first-run notice: before anything is installed, a user is told in four short
 //! sentences what ya-line is: an unofficial launcher, not affiliated with LINE's publisher, that
 //! downloads LINE's official installer on their machine, for a setup the publisher does not
 //! support, and that installing LINE means accepting the publisher's terms of use, as the silent

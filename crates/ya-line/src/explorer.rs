@@ -1,5 +1,5 @@
-//! Wine's file browser, `explorer`, as the Supervisor sees a program of the Session start it
-//! (ticket 47). LINE's "Open folder" under a saved file starts a process whose Windows command line
+//! Wine's file browser, `explorer`, as the Supervisor sees a program of the Session start it.
+//! LINE's "Open folder" under a saved file starts a process whose Windows command line
 //! is `explorer /select, C:\users\user\Downloads\photo.jpg`; Wine's explorer then shows the folder
 //! in a window of its own, and nothing on the way passes through the registry or the shell's folder
 //! verbs. This module reads such a process's command line as Wine's explorer reads it

@@ -40,13 +40,13 @@ settings = '%LOCALAPPDATA%\YaLineStandIn\data\stand-in.ini'
 section = "global"
 key_prefix = "executed_plugin_version_"
 
-# The viewer, stand-in-viewer.exe, is a program of its own, as LINE's media plug-in is (ticket 52);
-# so is the call program, stand-in-call.exe, as LINE's call plug-in is (ticket 61).
+# The viewer, stand-in-viewer.exe, is a program of its own, as LINE's media plug-in is;
+# so is the call program, stand-in-call.exe, as LINE's call plug-in is.
 [processes]
 images = ["stand-in.exe", "stand-in-launcher.exe", "stand-in-viewer.exe", "stand-in-call.exe"]
 
 # A stop asks the call program's windows to close first and confirms the confirmation it asks for,
-# as LINE's profile has a stop do with LineCall's (ticket 61).
+# as LINE's profile has a stop do with LineCall's.
 [stop]
 close_first = ["stand-in-call.exe"]
 confirm = true

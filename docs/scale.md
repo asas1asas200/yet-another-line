@@ -1,7 +1,7 @@
 # Display scale
 
 A user with a high-density screen gets the application at a readable size without setting
-anything, and can choose the scale by hand (ticket 24). Wine takes no scale from the Host: the
+anything, and can choose the scale by hand. Wine takes no scale from the Host: the
 Prefix's DPI, `LogPixels` under `HKCU\Control Panel\Desktop`, sets how large Windows programs draw,
 96 being 100 percent (`docs/research/wine11-integration.md`, section 7). The `scale` Provisioning
 step (`docs/provisioning.md`) sets it before every start from `display.scale`: a percentage from
@@ -62,6 +62,6 @@ when nothing could be told on the display, or `unavailable` without one.
 | sway, output scale above 1 | 1, 100 percent | `tests/scale.rs`, sway Bench at scale 2: PENDING |
 | sway, scale 1 | 4, the outputs' density, when they report a real size | `tests/scale.rs`, sway Bench, whose headless output reports none: PENDING |
 | i3 or another window manager on Xorg without `Xft.dpi` | 4, from the monitors' sizes in their EDID | Not run: a Bench's screens are virtual |
-| GNOME, KDE Plasma and Xfce, on X11 and on Wayland, and Hyprland | Expected: 2, where their settings daemons set `Xft.dpi`; not verified | Ticket 34 |
+| GNOME, KDE Plasma and Xfce, on X11 and on Wayland, and Hyprland | Expected: 2, where their settings daemons set `Xft.dpi`; not verified | Not run yet on their own Benches |
 
-What ticket 34 finds on each desktop goes into this table.
+What the desktops' own Benches find goes into this table.

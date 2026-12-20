@@ -1,4 +1,4 @@
-//! Resize zones (ticket 65): the Stand-in's main window without a frame, as LINE's is (`frameless`),
+//! Resize zones: the Stand-in's main window without a frame, as LINE's is (`frameless`),
 //! with its Shadow windows hidden, the default, where the window manager draws it no frame: on each
 //! desktop's own Bench, GNOME Shell, Xfce and KDE Plasma, and on i3 and sway with ya-line's
 //! Compositor rules off, so that ya-line has the compositor frame nothing and the window floats
@@ -301,8 +301,8 @@ impl<'a> Pointer<'a> {
 
     /// Drags with the first button from `from` by `by`, as a hand would: a press, a moment, a pixel
     /// that begins the drag, five moves, and the release. A zone asks for the resize as the drag
-    /// begins, and sway resizes from where the pointer is then, the others from the press (ticket
-    /// 68): the pixel is the one the window managers may differ by.
+    /// begins, and sway resizes from where the pointer is then, the others from the press:
+    /// the pixel is the one the window managers may differ by.
     fn drag(&self, from: (i32, i32), by: (i32, i32)) {
         const STEPS: i32 = 5;
         self.put(from);
@@ -758,7 +758,7 @@ fn resize_from_the_edges(kind: Kind) {
 
     // A tap in a zone, its press and release at once, resizes nothing, nor leaves the window to
     // follow the pointer once the button is up, as sway does when a resize is asked of it after
-    // the release (ticket 68).
+    // the release.
     for name in ["right", "bottom right"] {
         let at = side(name);
         pointer.put(inside(at, PLACE));

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The READMEs' tables of supported desktops (ticket 35), made from the matrix of docs/desktops.md,
-# which records what ya-line's suites proved on each desktop's own Bench (ticket 34). It keeps the
+# The READMEs' tables of supported desktops, made from the matrix of docs/desktops.md,
+# which records what ya-line's suites proved on each desktop's own Bench. It keeps the
 # matrix's rows and its columns but the Compositor rules, and of each cell its verdict: the words
 # before its first comma, semicolon, colon or opening parenthesis. A verdict a column does not allow
 # stops it, naming the cell, so that no README claims anything the matrix does not.

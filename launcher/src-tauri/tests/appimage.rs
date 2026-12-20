@@ -1,8 +1,8 @@
-//! The built AppImage (ticket 11, `docs/appimage.md`): a Session started from it gets the
+//! The built AppImage (`docs/appimage.md`): a Session started from it gets the
 //! environment the AppImage was started with, and outlives the Launcher window and the AppImage
 //! file; a newer AppImage leaves a Supervisor of another version running, reports it and restarts
 //! it on request; its window installs and starts the application through the installation guide
-//! with Next alone (ticket 37); the Launcher window opens from it on the oldest supported
+//! with Next alone; the Launcher window opens from it on the oldest supported
 //! distribution and on a current rolling one, in both kinds of Bench, and closing it unmounts the
 //! image; and what is left mounted inside a Bench is unmounted before the Bench's directory is
 //! removed.
@@ -495,7 +495,7 @@ fn a_session_from_the_appimage_gets_the_launch_environment_and_outlives_the_wind
         })
         .collect();
     assert_launch_environment("the Host's opener", &opener_env, &launch, &image_dir);
-    // ya-line hands the link to the Host itself (ticket 26): the opener gets the launch environment
+    // ya-line hands the link to the Host itself: the opener gets the launch environment
     // exactly, nothing of Wine's or ya-line's, but what the shell that runs it sets for itself.
     let shell_own = ["PWD", "OLDPWD", "SHLVL", "_"].map(OsString::from);
     let opener_own: BTreeMap<OsString, OsString> = opener_env

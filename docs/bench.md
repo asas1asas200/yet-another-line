@@ -244,7 +244,7 @@ protocol, version 5; it says whether the window took them. As a file manager's d
 pointer moves, it says where the files are again, a pixel further each time, until the window takes
 them, five times at most: Wine asks a window's OLE drop target as the files enter, but takes its
 answer only from the next position on, so a single position was refused by every window but one
-that takes `WM_DROPFILES` (ticket 70).
+that takes `WM_DROPFILES`.
 
 A display that refuses connections usually means that one of the Bench's own programs ended: the
 errors of `x11_windows`, `screen_size` and `pixels` then say which, and how (`sway ended by signal
@@ -267,7 +267,7 @@ finished=yes|no`.
 Thunar's or Dolphin's: the clipboard offers them as `text/uri-list`, as
 `x-special/gnome-copied-files` and as their addresses for text, from a client of the test's own
 that answers until it is dropped or another client takes the clipboard, and says which targets
-were asked for; `copy_text` copies text as a text editor does (ticket 74). `ya-line-bench copy
+were asked for; `copy_text` copies text as a text editor does. `ya-line-bench copy
 URI...` holds the clipboard with files the same way from a command in a Bench, until another client
 takes it or an interrupt, and prints `asked=` and the targets asked for.
 

@@ -1,4 +1,4 @@
-//! The Diagnostic report (ticket 31): what a maintainer needs to reproduce a problem, as plain text
+//! The Diagnostic report: what a maintainer needs to reproduce a problem, as plain text
 //! a user can paste into a public bug tracker without giving themselves away. `ya-line report`
 //! prints it, and the Launcher window's Maintenance tab shows the same text before the user copies
 //! or saves it. It is built here, without asking any server anything, from what the commands that

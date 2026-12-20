@@ -1,5 +1,5 @@
-//! The Windows Runtime classes the pinned Runtime has for LINE to send a video as a video message
-//! (ticket 59), quickly: the video probe of `tests/common/video.rs`, as a 64-bit and as a 32-bit
+//! The Windows Runtime classes the pinned Runtime has for LINE to send a video as a video message,
+//! quickly: the video probe of `tests/common/video.rs`, as a 64-bit and as a 32-bit
 //! program, in the prepared Environment's Prefix, which the `winrt-classes` step registered them
 //! in, and which no run makes from nothing. It checks what `runtime_pinned` checks of the probe on a
 //! Prefix made from nothing, which stays the slow proof; this is the loop of a person changing the

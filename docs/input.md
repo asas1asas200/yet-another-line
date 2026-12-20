@@ -1,7 +1,7 @@
 # Input methods
 
 A user who types Chinese, Japanese or Korean with fcitx5 or ibus types in the application without
-setting anything (ticket 22). Wine's X11 driver reaches an input method through XIM alone, so
+setting anything. Wine's X11 driver reaches an input method through XIM alone, so
 ya-line finds the input method the desktop runs, tells Wine's processes its XIM server, and sets the
 input style Wine asks of it. Either can be named in the settings instead. The research behind it is
 in `docs/research/wine11-integration.md`, section 6.

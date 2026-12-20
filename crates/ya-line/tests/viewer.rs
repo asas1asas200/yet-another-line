@@ -1,4 +1,4 @@
-//! The Stand-in's viewer, a program of its own as LINE's media plug-in is (ticket 52), with the
+//! The Stand-in's viewer, a program of its own as LINE's media plug-in is, with the
 //! Stand-in on the Managed runtime in both Bench kinds, i3 on X11 and sway, one Bench each:
 //!
 //! - Provisioning has Wine load no copy of `msvcp140_2` for the viewer, as the Stand-in's App

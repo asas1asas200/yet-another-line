@@ -1,4 +1,4 @@
-//! A Runtime update and a Rollback with the Stand-in running (ticket 29), in an X11 Bench: the
+//! A Runtime update and a Rollback with the Stand-in running, in an X11 Bench: the
 //! pinned Runtime under two identifiers, as a Compatibility list kept as fetched names them, so
 //! that the update is real and needs only the archive the Bench serves.
 //!
@@ -14,7 +14,7 @@
 //! - `ya-line runtime rollback` and the next start: the Stand-in runs on the first again, the
 //!   Prefix brought back to its Wine.
 //! - The first Runtime is the patched one the built-in list recommends, the other the plain archive
-//!   under another identifier (ticket 59): the Prefix the first made registers the Windows Runtime
+//!   under another identifier: the Prefix the first made registers the Windows Runtime
 //!   classes of video messages, Wine having written the keys, without ya-line's mark; the start on
 //!   the plain one leaves no key of theirs, and the Rollback brings them back.
 //!

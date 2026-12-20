@@ -6,7 +6,7 @@ LINE, a Qt 6 application, copies the screen for its capture tool through the scr
 once its capture overlay shows, and once more as it closes the overlay, for the part chosen. Wine
 reads the screen's DC from the root window (XGetImage), which rootless Xwayland does not draw the
 screen on: on a Wayland desktop every copy came black, and LINE's capture showed and sent a black
-picture (ya-line's ticket 71).
+picture.
 
 X11DRV_GetImage now asks the portal for a picture of the screen when the DC's drawable is the root
 window, Xwayland's, outside a virtual desktop, and gives the part of the picture asked for: the

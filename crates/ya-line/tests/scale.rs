@@ -1,4 +1,4 @@
-//! Display scale (ticket 24), with the Stand-in on the Managed runtime:
+//! Display scale, with the Stand-in on the Managed runtime:
 //!
 //! - In an X11 Bench whose X server declares 192 DPI, Automatic guesses 200 percent from it;
 //!   Provisioning sets the Prefix's DPI, and the Stand-in sees 192. With `Xft.dpi` of 144 in the

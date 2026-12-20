@@ -34,7 +34,7 @@ tauri = { version = "2.11", features = [] }
 # them. The AppImage builds the window by itself (`cargo build -p ya-line-launcher`), the checks
 # with the workspace's other packages (`cargo test --workspace`), and Cargo gives a crate the
 # features of every package built with it: without these, the window the checks test would not be
-# the one the AppImage ships (ticket 56). `scripts/check` compares the two and names what differs.
+# the one the AppImage ships. `scripts/check` compares the two and names what differs.
 bitflags = { version = "2", features = ["std"] }
 futures-core = "0.3"
 slab = "0.4"

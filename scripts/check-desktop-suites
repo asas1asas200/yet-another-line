@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs ya-line's suites in a desktop's own Bench (ticket 34, docs/desktops.md): each test file
+# Runs ya-line's suites in a desktop's own Bench (docs/desktops.md): each test file
 # named, built in the check container as a static program, which runs on any distribution, runs in a
 # new container of the desktop's image with the checkout mounted read-only at its own path, and runs
 # its tests for that desktop's Bench kind (`..._in_a_gnome_bench`), which the quick check leaves

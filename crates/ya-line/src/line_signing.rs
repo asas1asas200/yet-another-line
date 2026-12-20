@@ -1,4 +1,4 @@
-//! Making LINE runnable under Wine (ticket 14, ADR 0008). LINE verifies the Authenticode
+//! Making LINE runnable under Wine (ADR 0008). LINE verifies the Authenticode
 //! signatures of the Windows system libraries it loads, and Wine's carry none, so it refuses to
 //! start. This signs the Runtime's libraries with a code-signing certificate ya-line keeps, so that
 //! LINE finds a signature that chains to a root the Prefix trusts (the Provisioning step imports

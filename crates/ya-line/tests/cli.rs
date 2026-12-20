@@ -66,7 +66,7 @@ fn a_value_outside_the_setting_is_rejected() {
     assert_ne!(run.status, 0);
 }
 
-/// The Environment's locale (ticket 38) takes `system` or a UTF-8 locale, stored as the C library
+/// The Environment's locale takes `system` or a UTF-8 locale, stored as the C library
 /// names it, reaches the application at its next start, and refuses a name that is no locale with
 /// an error code: one of no locale's form, one of another codeset, and, on a Host with locale
 /// sources, which can tell, one it has no source of.

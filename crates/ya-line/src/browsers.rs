@@ -1,4 +1,4 @@
-//! The watch for Wine's file browser (ticket 47). Wine's explorer registers its window with Wine's
+//! The watch for Wine's file browser. Wine's explorer registers its window with Wine's
 //! desktop as browsing its folder, and a later explorer for that folder only brings that window
 //! forward and ends (`programs/explorer/explorer.c`, `FindWindowSW`); a browser ended after it
 //! registered leaves its registration behind, and every later "Open folder" for that folder then

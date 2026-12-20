@@ -3,10 +3,10 @@
 LINE draws its windows' frames itself, and Wine asks the window manager for no decorations for
 them. On Windows such a window is resized from the frames LINE lays around it to draw its shadow:
 the Shadow windows, eight thin windows along its edges and corners. Under Wine each is an X window
-that bypasses the window manager, so ya-line hides them (ticket 21): they hung above the windows the
+that bypasses the window manager, so ya-line hides them: they hung above the windows the
 user raised over LINE and took their clicks, and sway draws such a window above every other.
 
-With a test account, ticket 65 found that LINE resizes its windows from their Shadow windows alone.
+With a test account, LINE was found to resize its windows from their Shadow windows alone.
 A drag from the window's own edge, its outermost pixel included, moves the window, on i3, KDE Plasma
 and GNOME alike; with the Shadow windows shown, a drag from 1 to 10 pixels outside the edge resizes
 it, in each of the eight directions. With them hidden, nothing lies around the window to resize it
@@ -34,7 +34,7 @@ is then resized from its other sides and its bottom corners, and from the top on
 it on.
 
 **When it asks.** Since 2026-12-20 a zone asks the window manager for the resize as the pointer
-first moves with the button down, not as the button goes down (ticket 68). With a touchpad's tap,
+first moves with the button down, not as the button goes down. With a touchpad's tap,
 the press and the release come at once, and sway, which begins a resize a client asks for without
 looking at the buttons, began it after the release and left the window to follow the pointer until
 the next press. sway then resizes from where the pointer is as it begins, the other window managers

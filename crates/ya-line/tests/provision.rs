@@ -9,8 +9,8 @@
 //! that hold once the wine server ended, a kill while Wine makes the Prefix or changes its registry,
 //! the installer's own process, the menu builder, the install from end to end. What ya-line does
 //! around Wine, its records and codes, its stamp, its downloads, what it removes and keeps and what
-//! it does after a kill, runs on ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket
-//! 55), chosen as a user chooses a Wine at a path, in a second or two where a Provisioning on Wine
+//! it does after a kill, runs on ya-line's double of Wine (`tests/assets/wine-double.rs`),
+//! chosen as a user chooses a Wine at a path, in a second or two where a Provisioning on Wine
 //! takes about a minute: `tests/wine_double.rs` holds the double to the pinned Runtime on real Wine.
 //! Each test on the double says why it suffices, and where what it no longer shows on real Wine is
 //! still proven.
@@ -131,7 +131,7 @@ impl Fixture {
     }
 
     /// Chooses ya-line's double of Wine as the Runtime, as a user chooses a Wine at a path (`ya-line
-    /// runtime use PATH`), for a test of what ya-line does around Wine (ticket 55).
+    /// runtime use PATH`), for a test of what ya-line does around Wine.
     fn use_double(&self) {
         let double = common::wine_double::runtime();
         let chosen = self.ya_line(&["runtime", "use", double.to_str().expect("UTF-8")]);
@@ -262,7 +262,7 @@ impl Fixture {
 enum Wine {
     /// The pinned Runtime, shared from earlier runs.
     Pinned,
-    /// ya-line's double of Wine (ticket 55).
+    /// ya-line's double of Wine.
     Double,
 }
 
@@ -328,8 +328,8 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
     // The installer saved its shortcuts in the Start menu and on the desktop, which makes Wine's
     // menu builder write entries on the Host when it is on; with it off, the Host has none: no
     // menu entries, icons, file associations or desktop launchers. The Bench's user has the XDG
-    // directories but no user-directory settings, so GLib's Desktop, `$HOME/Desktop`, is shared
-    // (ticket 25): the installer ran with a Desktop of the Prefix's own, whose shortcut ya-line
+    // directories but no user-directory settings, so GLib's Desktop, `$HOME/Desktop`, is shared:
+    // the installer ran with a Desktop of the Prefix's own, whose shortcut ya-line
     // then removed, and the Start menu's stays in the Prefix.
     let shortcuts = find_files(&f.prefix().join("drive_c/users"), "Stand-in.lnk");
     assert_eq!(shortcuts.len(), 1, "{shortcuts:?}");
@@ -346,7 +346,7 @@ fn assert_prefix_bare_and_host_untouched(f: &Fixture) {
         .collect();
     profiles.sort();
     assert_eq!(profiles, ["Public", ya_line::environment::WINDOWS_USER]);
-    // No drive exposes the Host's root (ticket 25): the Prefix has its own drive alone.
+    // No drive exposes the Host's root: the Prefix has its own drive alone.
     let drives: Vec<String> = fs::read_dir(f.prefix().join("dosdevices"))
         .expect("dosdevices")
         .filter_map(Result::ok)
@@ -461,7 +461,7 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
         "the input style is not on disk"
     );
     // The Stand-in's viewer has Wine load no copy of msvcp140_2, for it alone, and the Environment
-    // records the override as ya-line's (ticket 52).
+    // records the override as ya-line's.
     let hive = ya_line::registry::Hive::parse(&user);
     assert_eq!(
         hive.text(
@@ -509,7 +509,7 @@ fn provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing() {
 }
 
 /// An override ya-line set that the profile no longer names goes at the next Provisioning, and one
-/// of the user's own stays, in the same key (ticket 52, `docs/provisioning.md`).
+/// of the user's own stays, in the same key (`docs/provisioning.md`).
 #[test]
 fn an_override_the_profile_no_longer_names_goes_and_the_users_own_stays() {
     let f = Fixture::new();
@@ -723,7 +723,7 @@ fn a_run_killed_while_naming_the_fonts_is_finished_by_the_next() {
 /// Killed once the download of the installer has begun, which has made its file by then. A run
 /// killed as the application's step begins, a moment before, leaves less: no file, or that one.
 ///
-/// On ya-line's double of Wine (ticket 55): the kill comes while ya-line downloads, with no program
+/// On ya-line's double of Wine: the kill comes while ya-line downloads, with no program
 /// of Wine's running, and what the next run makes of what it left is ya-line's alone. That a run
 /// after a kill on real Wine ends ready, as [`assert_ready`] holds, the kills that stay on the
 /// pinned Runtime prove: while Wine makes the Prefix, while it names the fonts and while the
@@ -741,7 +741,7 @@ fn a_run_killed_while_the_installer_runs_is_finished_by_the_next() {
 /// A run killed after the installer had finished, before the install was recorded as complete,
 /// leaves no stamp and no record: the next run installs again and ends as a first run does.
 ///
-/// On ya-line's double of Wine (ticket 55): what the next run reads, the stamp and the record, and
+/// On ya-line's double of Wine: what the next run reads, the stamp and the record, and
 /// what it does about them, running the installer again, are ya-line's, and the double's installer
 /// leaves what the Stand-in's leaves (`tests/wine_double.rs`). The installer run again over an
 /// installed application on real Wine is Repair's and Reinstall's (`reset.rs`:
@@ -771,7 +771,7 @@ fn a_run_killed_after_the_installer_finished_is_finished_by_the_next() {
 /// An installer download cut short fails the step, leaves no partial file and nothing in the
 /// cache, and the next run downloads it again from its beginning.
 ///
-/// On ya-line's double of Wine (ticket 55): the download and the cache are ya-line's alone. That
+/// On ya-line's double of Wine: the download and the cache are ya-line's alone. That
 /// the next run ends ready on real Wine, as [`assert_ready`] holds, is
 /// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`.
 #[test]
@@ -820,7 +820,7 @@ fn an_installer_download_cut_short_starts_again_from_the_beginning() {
 /// even when the Prefix itself is ready and a program of the half-made one had not yet made its
 /// directory when the next run began.
 ///
-/// On ya-line's double of Wine (ticket 55): the programs left behind are the test's shells, on
+/// On ya-line's double of Wine: the programs left behind are the test's shells, on
 /// either Runtime, which ya-line finds by the Prefix's name whatever they run, and the Prefix ready
 /// beside them only has to be there. Wine's own programs, left in a Prefix Wine was making, are
 /// ended and their Prefix made again on real Wine in
@@ -910,7 +910,7 @@ fn assert_ready_again(f: &Fixture) {
     assert_eq!(get(&status, "application.version"), "1.0.0");
 }
 
-/// On ya-line's double of Wine (ticket 55): the stamp is ya-line's own record of what its
+/// On ya-line's double of Wine: the stamp is ya-line's own record of what its
 /// Provisioning did, and the installer's checksum and the redirect it followed are its download's.
 /// On real Wine, a first run ends `fresh` in
 /// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`, and the application is
@@ -1019,7 +1019,7 @@ fn the_profile_is_configuration_and_the_version_is_in_status() {
     f.bench.stop().expect("the Bench stops");
 }
 
-/// On ya-line's double of Wine (ticket 55): the step fails before any program of Wine's runs but
+/// On ya-line's double of Wine: the step fails before any program of Wine's runs but
 /// `wine --version`, which the Runtime's check asks of either.
 #[test]
 fn a_directory_in_the_prefixs_place_is_left_alone() {
@@ -1149,8 +1149,8 @@ fn failing_installer(dir: &Path) -> PathBuf {
 }
 
 /// The manifest first, with the recommended Runtime selected: a Wine at a path reads no manifest
-/// (`runtime::selected`), so a bad one would fail nothing on it. Then on ya-line's double of Wine
-/// (ticket 55): the downloads, the redirects, a Runtime that is not there, a busy Prefix and the
+/// (`runtime::selected`), so a bad one would fail nothing on it. Then on ya-line's double of Wine:
+/// the downloads, the redirects, a Runtime that is not there, a busy Prefix and the
 /// codes are ya-line's. What they no longer show on real Wine is proven there elsewhere: the steps
 /// before the application's applied, in
 /// `provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing`; a Windows program that

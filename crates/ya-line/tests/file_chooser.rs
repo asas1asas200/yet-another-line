@@ -1,4 +1,4 @@
-//! The desktop's file chooser in place of Wine's file dialog (ticket 72), with the Stand-in on the
+//! The desktop's file chooser in place of Wine's file dialog, with the Stand-in on the
 //! recommended Runtime, whose common dialogs ask the desktop's file chooser portal
 //! (`org.freedesktop.portal.FileChooser`) first, in X11 and sway Benches that carry a fake portal
 //! (`bench::fakes::portal`), the Host's Downloads shared:

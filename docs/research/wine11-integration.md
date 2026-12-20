@@ -240,7 +240,7 @@ For comparison, winex11's clipboard table converts `CF_DIB` to and from `image/b
 - Unverified field note: an X screen whose only output does not sit at the origin has been
   reported to make Wine fall back to Xinerama, with no cursor, ignored clicks and `BadValue` on
   resize. Worth a `doctor` check; not reproduced for this report. Confidence: low. Since reproduced
-  (ticket 68, 2026-12-20): Wine 11.21 takes the virtual screen to begin at the X screen's origin
+  (2026-12-20): Wine 11.21 takes the virtual screen to begin at the X screen's origin
   (`virtual_screen_to_root` in `dlls/winex11.drv/display.c`), so a click past the virtual screen's
   width is clamped to its edge; ya-line's Runtime converts by where the outputs are
   (`monitor-layouts`, ADR 0009).
@@ -714,8 +714,7 @@ Confidence: medium for the forecast.
    calls `FlashWindowEx` or `SetOverlayIcon`, or changes its window title for unread counts; whether
    it needs Mono, Gecko or WebView2; whether the current version runs on 11.21 at all.
 3. **Wine on an X screen whose only output is not at the origin.** The misbehaviour noted in
-   section 2.4 is an unverified field report. Since reproduced and fixed in ya-line's Runtime
-   (ticket 68).
+   section 2.4 is an unverified field report. Since reproduced and fixed in ya-line's Runtime.
 4. **`xembedsniproxy` (or `snixembed`) on sway.** Whether Wine's XEmbed icons bridged that way are
    clickable in waybar.
 5. **GE-Proton's SNI and notification bridge on sway/waybar**, and whether umu's container passes

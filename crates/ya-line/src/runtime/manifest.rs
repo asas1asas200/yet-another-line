@@ -56,39 +56,35 @@ pub struct Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Capability {
     /// Calls start: Wine answers the question the application asks of its call plug-in before it
-    /// trusts it (information class 44, ticket 41).
+    /// trusts it (information class 44).
     Calls,
-    /// Emoji show in colour: Wine gives the first run of a colour glyph as Windows does (ticket
-    /// 50).
+    /// Emoji show in colour: Wine gives the first run of a colour glyph as Windows does.
     ColourEmoji,
     /// A video sent goes as a video message, with its picture: Wine has the Windows Runtime classes
-    /// the application asks for a video's preview (`StorageFile`, `MediaClip`, `MediaComposition`,
-    /// ticket 59).
+    /// the application asks for a video's preview (`StorageFile`, `MediaClip`, `MediaComposition`).
     VideoMessages,
     /// A click reaches what is under the pointer on a desktop whose monitors do not begin at its
-    /// top left corner: Wine maps the pointer and the windows by where the monitors are (ticket
-    /// 68).
+    /// top left corner: Wine maps the pointer and the windows by where the monitors are.
     MonitorLayouts,
     /// A window keeps its own size once a tiling window manager has tiled it: Wine does not
     /// maximize a window that draws its own frame for the maximized state such a window manager
-    /// gives the windows it tiles (ticket 69).
+    /// gives the windows it tiles.
     TiledWindows,
     /// A file dragged in from the file manager is sent from any folder: Wine names a dropped file
     /// that no drive reaches through a link on drive C:, where the application offers to send no
-    /// file for Wine's `\\?\unix\` name (ticket 70).
+    /// file for Wine's `\\?\unix\` name.
     DroppedFiles,
     /// A window the application maximized stays maximized after a panel or a dock came or changed:
-    /// Wine follows the work areas the window manager publishes (ticket 73).
+    /// Wine follows the work areas the window manager publishes.
     WorkArea,
     /// Files copied in the file manager are sent when pasted into a chat: Wine drops them where
-    /// Ctrl+V would paste them, as the application sends dropped files and never pasted ones
-    /// (ticket 74).
+    /// Ctrl+V would paste them, as the application sends dropped files and never pasted ones.
     PastedFiles,
     /// The application's file dialogs are the desktop's own file chooser, through its portal,
-    /// where the desktop has one (ticket 72).
+    /// where the desktop has one.
     FileChooser,
     /// The capture tool sees the screen on a Wayland desktop, through the desktop's screenshot
-    /// portal, and what it draws lies under the pointer (ticket 71).
+    /// portal, and what it draws lies under the pointer.
     ScreenCapture,
 }
 
@@ -264,11 +260,11 @@ impl Manifest {
     }
 
     /// The Runtimes a Compatibility list names, and the one it recommends, as a manifest: the list
-    /// checked them as [`Manifest::parse`] checks its own when it read them (D123). An overlay is
+    /// checked them as [`Manifest::parse`] checks its own when it read them. An overlay is
     /// this build's: a Runtime the list names by the identifier and archive checksum this build's
     /// manifest gives it has that manifest's overlay, whatever address the list gives the archive;
     /// one the list says is patched and this build has no overlay for is patched without one, which
-    /// stops its install (D217).
+    /// stops its install.
     pub fn from_list(list: &crate::compatibility::List) -> Self {
         let own = Self::load().ok();
         Self {

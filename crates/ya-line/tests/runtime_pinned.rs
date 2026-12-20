@@ -2,9 +2,9 @@
 //! update` from the Bench's local server, it starts a trivial Windows program in both Bench kinds,
 //! as a 64-bit and as a 32-bit program. The 32-bit one runs through the new WoW64 mode, with no
 //! 32-bit part on the Unix side, which is the reason this build was pinned. Its DirectWrite gives
-//! the run a colour glyph starts with before the first `MoveNext`, as Windows 11 does (ticket 50):
+//! the run a colour glyph starts with before the first `MoveNext`, as Windows 11 does:
 //! a probe of ya-line's own asks it, for one glyph and for two, of Twemoji Mozilla. It has the
-//! Windows Runtime classes LINE asks for to send a video as a video message (ticket 59): another
+//! Windows Runtime classes LINE asks for to send a video as a video message: another
 //! probe makes LINE's calls in LINE's order on a small H.264 video, as a 64-bit and as a 32-bit
 //! program, and gets the file, the clip, its duration and the picture of the size asked, then reads
 //! the picture with the decoder LINE asks for next: its pixels as they are, scaled and turned, and
@@ -283,7 +283,7 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
         "{measured}"
     );
 
-    // The classes LINE asks for when it sends a video, in its order (ticket 59), on a Prefix made
+    // The classes LINE asks for when it sends a video, in its order, on a Prefix made
     // from nothing: `tests/common/video.rs` says what the probe does and what it must print.
     common::video::probe_both(&x11, &wine, &x11.dir().join("prefix"), root.path());
     x11.stop().expect("the X11 Bench stops");

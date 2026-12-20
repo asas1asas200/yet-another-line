@@ -3,7 +3,7 @@
 //! Windows sees it is the X window's.
 //!
 //! - Clicks reach the window under the pointer on a desktop whose output does not begin at the X
-//!   screen's origin (`monitor-layouts`, ticket 68). Xwayland's screen begins at the origin of
+//!   screen's origin (`monitor-layouts`). Xwayland's screen begins at the origin of
 //!   sway's layout whether or not an output is there, and Wine 11.21 took the virtual screen to
 //!   begin there too: every window was off by the output's place, and a click, mapped from the
 //!   screen's coordinates, landed outside the virtual screen, clamped to its edge. The main window
@@ -13,8 +13,8 @@
 //!   moves the window to another place on it: Windows has the window where X shows it, less the
 //!   output's place, and a press in its middle reaches it. Wine 11.21 kept the window where it
 //!   was, taking its new place to be off its screen, and the press landed at the screen's corner.
-//! - A window that draws its own frame is not maximized because sway tiles it (`tiled-windows`,
-//!   ticket 69). sway tells every X window it tiles that it is maximized, and Wine 11.21 maximized
+//! - A window that draws its own frame is not maximized because sway tiles it (`tiled-windows`).
+//!   sway tells every X window it tiles that it is maximized, and Wine 11.21 maximized
 //!   such a window for it, which the application takes to cover its monitor's work area: LINE's
 //!   window grew over the screen once floated, and kept that size. With the Compositor rules on,
 //!   as they are at first, the main window tiled alone, then beside the second window, is not
@@ -26,7 +26,7 @@
 //!   then restored. The Session starts once the desktop's work area has settled, as GNOME's dock
 //!   comes a moment after its session.
 //! - On those desktops, a panel that takes more of the screen while the Session runs shrinks the
-//!   work area Windows has (ticket 73): the Stand-in hears of it as of Windows' taskbar taking
+//!   work area Windows has: the Stand-in hears of it as of Windows' taskbar taking
 //!   another part of the screen (`WM_SETTINGCHANGE` with `SPI_SETWORKAREA`), on which Qt reads each
 //!   screen's available geometry again, and a window the application maximizes then is maximized
 //!   over the new work area, and stays so, where X shows it. Wine 11.21 read the work area as a

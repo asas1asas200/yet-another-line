@@ -13,20 +13,20 @@
 # with the patches in packaging/runtime/patches/11.21/: Wine's ntdll.so, which answers the question
 # LINE asks of its helpers before it trusts them (information class 44); since its second revision
 # Wine's dwrite.dll, which gives the run a colour glyph starts with as Windows does, so that LINE
-# draws emoji in colour (ticket 50); and since its third Wine's windows.storage.dll, with the
+# draws emoji in colour; and since its third Wine's windows.storage.dll, with the
 # Windows Runtime classes LINE asks for to send a video as a video message, windows.media.dll,
 # which re-encodes the video as LINE asks before it sends it, wintypes.dll, which tells LINE the
-# re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses (ticket 59); and since
+# re-encoding is there, and winegstreamer.dll, with the AAC encoder it uses; and since
 # its fourth Wine's X11 driver, winex11.so, which maps windows and the pointer by where the
-# monitors are, also when none begins at the root window's origin (ticket 68), does not maximize a
-# window that draws its own frame because a tiling window manager tiled it (ticket 69), names a
-# dropped or pasted file that no drive reaches through a link on drive C: (ticket 70), follows the
-# desktop's work area as a panel or a dock changes it (ticket 73), drops the files a file manager
-# copied where Ctrl+V would paste them (ticket 74), copies the screen through the desktop's
+# monitors are, also when none begins at the root window's origin, does not maximize a
+# window that draws its own frame because a tiling window manager tiled it, names a
+# dropped or pasted file that no drive reaches through a link on drive C:, follows the
+# desktop's work area as a panel or a dock changes it, drops the files a file manager
+# copied where Ctrl+V would paste them, copies the screen through the desktop's
 # screenshot portal where Xwayland shows none of it, and draws a fullscreen window larger than its
-# monitor where the window manager shows it (ticket 71); and Wine's common dialogs, comdlg32.dll and
+# monitor where the window manager shows it; and Wine's common dialogs, comdlg32.dll and
 # its Unix library, which show the desktop's own file chooser, through its portal, in place of
-# Wine's dialog (ticket 72).
+# Wine's dialog.
 # `capabilities` names what each does for LINE that a plain Wine does not (`docs/runtime.md`). ADR
 # 0009 says why ya-line carries it, and until when; scripts/build-runtime-overlay builds it and
 # prints the lines of its files. The Compatibility list marks it `patched`.

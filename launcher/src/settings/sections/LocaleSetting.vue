@@ -6,7 +6,7 @@ import { failureText } from '../../composables/failureText'
 import { createSetting } from '../../composables/setting'
 
 /**
- * The application's language and region (`environment.default.locale`, ticket 38): the system's
+ * The application's language and region (`environment.default.locale`): the system's
  * locale, or one of the locales offered, each named in its own language and by the locale's name.
  * A locale chosen another way, such as with `ya-line config set`, shows by its name. A sentence says
  * what it changes, `hint` where the place it shows in says it another way: LINE takes its language

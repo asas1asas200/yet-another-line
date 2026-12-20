@@ -153,7 +153,7 @@ case "${1:-}" in
             exit 1
         fi
     done <<<"$overlays"
-    # The full variant (ticket 33): the same AppDir, and the archive of the Runtime the manifest
+    # The full variant: the same AppDir, and the archive of the Runtime the manifest
     # recommends, checked against the manifest's checksum here again, as ya-line checks it before it
     # unpacks it.
     IFS=$'\t' read -r rt_id _ rt_url rt_sha _ rt_file < <("$checker" runtime .)

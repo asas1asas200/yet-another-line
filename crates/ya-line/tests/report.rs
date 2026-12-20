@@ -1,4 +1,4 @@
-//! The Diagnostic report (ticket 31) with the Stand-in on the pinned Runtime in an X11 Bench:
+//! The Diagnostic report with the Stand-in on the pinned Runtime in an X11 Bench:
 //!
 //! - Built where the host's name, the user's name, as `USER`, `LOGNAME` and the user database give
 //!   it, and the home path are recognisable strings, in namespaces of its own (`unshare`) that keep

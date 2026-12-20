@@ -1,8 +1,8 @@
 Re-encode a video as an application asks before it sends it as a video message: answer
 Windows.Foundation.Metadata.ApiInformation for what this patch implements, and add
 Windows.Media.MediaProperties' profile and properties and Windows.Media.Transcoding.MediaTranscoder
-over Media Foundation, with an AAC encoder in winegstreamer, as LINE 26.7.0.4043 calls them
-(ya-line's ticket 59). Given the classes of the third patch, LINE makes the video's picture, then
+over Media Foundation, with an AAC encoder in winegstreamer, as LINE 26.7.0.4043 calls them.
+Given the classes of the third patch, LINE makes the video's picture, then
 asks ApiInformation.IsMethodPresent whether MediaEncodingProfile has CreateMp4; Wine 11.21's
 wintypes says no to every question, and LINE sends the video as a file.
 

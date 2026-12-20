@@ -1,4 +1,4 @@
-//! The Environment's locale (ticket 38): the language and the regional conventions the application
+//! The Environment's locale: the language and the regional conventions the application
 //! runs in, chosen apart from the Host's. Wine gives each of its processes a Windows locale from
 //! the C library's locale of the process, which the C library takes from `LANG`, `LC_ALL` and
 //! `LC_*`: the user's locale and the language of the user interface from `LC_MESSAGES`, the

@@ -1,4 +1,4 @@
-//! What Repair clears of a plug-in download that did not finish (ticket 40). An application that
+//! What Repair clears of a plug-in download that did not finish. An application that
 //! downloads plug-ins by itself, as LINE does its call and media plug-ins, records the version it
 //! last ran of each in its settings file; a download that did not finish leaves the version
 //! recorded with a folder that holds no file, and LINE then never fetches that plug-in again, so

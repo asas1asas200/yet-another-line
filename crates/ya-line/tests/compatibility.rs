@@ -1,4 +1,4 @@
-//! The Compatibility list (ticket 28) at the command seam, in Benches whose local HTTP server
+//! The Compatibility list at the command seam, in Benches whose local HTTP server
 //! stands in for the project's: what `ya-line compatibility fetch` and the Supervisor's daily fetch
 //! send, which lists they take and which they ignore, the setting that turns fetching off, and,
 //! with the Stand-in on the pinned Runtime in an X11 Bench,

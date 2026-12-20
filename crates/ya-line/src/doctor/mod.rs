@@ -5,8 +5,8 @@
 //! finding when it fails and whose remedy says what to do then; a severity; and a function that
 //! looks at the Host or the Environment without changing anything. `ya-line doctor` runs every
 //! check and prints one `check` record for each finding. `ya-line provision` runs the blocker
-//! checks first and stops at a blocker that failed, before any long download. Later tickets add
-//! their checks to [`CHECKS`].
+//! checks first and stops at a blocker that failed, before any long download. A new check joins
+//! [`CHECKS`].
 
 pub mod distro;
 mod environment;
@@ -286,7 +286,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::HOST_ORIGIN_OUTPUT,
         severity: Severity::Warning,
-        about: "Outputs that begin at the X screen's origin, one at its left edge and one at its top edge, or a Runtime that places windows and the pointer where the outputs are (`monitor-layouts`, ticket 68). Wine 11.21 takes the virtual screen to begin at the X screen's origin, where Xwayland's screen begins whether or not an output is there: on a desktop whose outputs begin elsewhere, as a sway's can, every window and every click is off by the distance, so clicks land on another window or outside every window, and windows can open where no output shows them.",
+        about: "Outputs that begin at the X screen's origin, one at its left edge and one at its top edge, or a Runtime that places windows and the pointer where the outputs are (`monitor-layouts`). Wine 11.21 takes the virtual screen to begin at the X screen's origin, where Xwayland's screen begins whether or not an output is there: on a desktop whose outputs begin elsewhere, as a sway's can, every window and every click is off by the distance, so clicks land on another window or outside every window, and windows can open where no output shows them.",
         packages: &[],
         run: host::origin_output,
     },

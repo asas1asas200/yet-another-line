@@ -1,4 +1,4 @@
-//! Zone marks (ticket 46), with the Stand-in on the Managed runtime in an X11 Bench whose user has
+//! Zone marks, with the Stand-in on the Managed runtime in an X11 Bench whose user has
 //! the five user directories in `user-dirs.dirs`, so that the personal folders of the Prefix are the
 //! Host's, as real installs share them (`docs/folders.md`):
 //!

@@ -3,7 +3,7 @@ words. -->
 
 ## Why
 
-<!-- What this changes for a user or a contributor, and the ticket it belongs to, if any. -->
+<!-- What this changes for a user or a contributor, and the issue it belongs to, if any. -->
 
 ## What changed
 

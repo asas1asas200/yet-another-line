@@ -1,4 +1,4 @@
-//! Host handoff (ticket 26), with the Stand-in on the Managed runtime in an X11 Bench whose Host
+//! Host handoff, with the Stand-in on the Managed runtime in an X11 Bench whose Host
 //! opener is the Bench's fake `xdg-open`, which records its arguments and environment:
 //!
 //! - A web link the Stand-in opens reaches the opener exactly once and unchanged, in the

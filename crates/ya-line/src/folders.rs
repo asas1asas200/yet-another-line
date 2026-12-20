@@ -1,4 +1,4 @@
-//! Shared folders and the tidy Prefix (ticket 25): which of the Host's folders the application
+//! Shared folders and the tidy Prefix: which of the Host's folders the application
 //! sees. Windows' personal folders of the Prefix's user, Desktop, Documents, Downloads, Pictures
 //! and Videos, are links to the Host's user directories of the same purpose while they are shared,
 //! as the Host's own user-directory settings (`user-dirs.dirs`) locate them, and folders inside the
@@ -588,7 +588,7 @@ pub struct Detached {
 }
 
 /// Makes each personal folder of the Prefix's user that leads to a Host folder a new, empty folder
-/// of the Prefix's own, for an installer to run with (ticket 25): an installer writes a desktop
+/// of the Prefix's own, for an installer to run with: an installer writes a desktop
 /// shortcut, as LINE's does, which on the Host's desktop is of no use to anyone. [`reattach`]
 /// undoes it; a run cut short in between leaves folders of the Prefix's own, which the Shared
 /// folders step links again at the next start.

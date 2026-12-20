@@ -8,7 +8,7 @@ changed, and follows no other change: a panel or a dock that comes after the app
 as GNOME's dock does a moment after its session, or one the user resizes or moves, left Windows with
 the work area as it was. A window the application maximized, as LINE's maximize button does, was
 given the old work area, and on GNOME, Xfce and KDE Plasma it did not stay maximized: Windows had it
-over the old work area where X showed it at its own size (ya-line's ticket 73). Qt keeps each
+over the old work area where X showed it at its own size. Qt keeps each
 screen's available geometry and reads it again on WM_SETTINGCHANGE, which Windows' shell sends when
 its taskbar takes another part of the screen; it maximizes a window that draws its own frame, as
 LINE's, to that geometry.

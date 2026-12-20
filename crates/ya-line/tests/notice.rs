@@ -1,4 +1,4 @@
-//! The first-run notice (ticket 32) at the command line, in disposable directories: before it is
+//! The first-run notice at the command line, in disposable directories: before it is
 //! acknowledged, a command that installs prints it and stops with `notice/unacknowledged`; with
 //! `--acknowledge` it records the acknowledgement in the settings and goes on; `ya-line notice`
 //! tells the notice and whether it is acknowledged; and a Wipe that removes the settings brings it

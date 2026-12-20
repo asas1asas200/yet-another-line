@@ -10,7 +10,7 @@ login window at either:
    CRYPT32.dll ... Reason: NO_SIGNATURE" and offers to restore itself. (Observed with LINE
    26.7.0.4043 on the pinned Runtime, Wine 11.21, in a Bench.)
 
-The maintainer-supplied Provisioning step (ticket 14) makes LINE runnable from outside its
+The maintainer-supplied Provisioning step makes LINE runnable from outside its
 processes (ADR 0002), by three idempotent actions in the Environment:
 
 - It creates the `Data` folder under LINE's local application data.

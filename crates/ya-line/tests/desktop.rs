@@ -1,4 +1,4 @@
-//! The menu entry, its icon and start on login (ticket 27, `docs/desktop.md`), with the Stand-in in
+//! The menu entry, its icon and start on login (`docs/desktop.md`), with the Stand-in in
 //! a Bench: Provisioning writes an entry that runs the AppImage and names the window class the
 //! Stand-in's windows carry; launching it starts the application, and shows the one that runs;
 //! start on login starts it hidden; the entry follows the AppImage to a new place, Doctor reports
@@ -7,7 +7,7 @@
 //! A program of the test's own stands in for the AppImage file: it runs the ya-line under test as
 //! the AppImage runs its own. Entries are launched by GLib (`gio launch`), as a desktop launches
 //! them. The Stand-in comes installed, from the prepared Environment (`docs/checks.md`); for the
-//! Wipe, which starts no Session, it is installed on ya-line's double of Wine (ticket 55).
+//! Wipe, which starts no Session, it is installed on ya-line's double of Wine.
 
 mod common;
 
@@ -610,7 +610,7 @@ fn wipe_leaves_the_desktops_folders_as_they_were_before_the_installation() {
     );
     write_program(&image, script.as_bytes());
     note_appimage_in(&data, &image);
-    // The Stand-in installed on ya-line's double of Wine (ticket 55): the entry, the start on login
+    // The Stand-in installed on ya-line's double of Wine: the entry, the start on login
     // and the Wipe are ya-line's, and the Prefix only has to hold the application. A Wipe on real
     // Wine is `reset.rs`'s.
     let double = common::wine_double::runtime();

@@ -2,7 +2,7 @@
 
 A user finds the files the application saves in their own Downloads folder and attaches files from
 their own Documents and Pictures, while the rest of their home does not show in the application's
-dialogs (ticket 25). Which of the Host's folders the application sees is the user's choice: these
+dialogs. Which of the Host's folders the application sees is the user's choice: these
 are the Shared folders. They keep things tidy; they are not a security boundary.
 
 ## What the Prefix holds
@@ -19,7 +19,7 @@ the settings say:
   and the same under `Software\Wow6432Node`); the step removes both. Wine brings them back when it
   updates the Prefix for another Wine version: the `prefix` step does that update first, at the
   start on another Runtime, and the engine then checks this step again, which removes them before
-  the Session starts (ticket 29).
+  the Session starts.
 - **Windows' personal folders**, Desktop, Documents, Downloads, Pictures and Videos of the Prefix's
   Windows user, are links to the Host's user directories of the same purpose while they are shared,
   as the Host's own user-directory settings locate them: `user-dirs.dirs` in `XDG_CONFIG_HOME`,
@@ -90,7 +90,7 @@ A file chosen in a shared folder reaches LINE through the profile's link, as
 `C:\windows\temp\dropped`, as dropped files are; a folder chosen elsewhere through a link there that
 lasts, as LINE keeps a folder it was given to save in. Where the desktop offers no portal or no file
 chooser behind it, as a bare i3 or sway may not, the dialog is Wine's own, as on any other Runtime,
-and `folders.dialogs` at `wine` keeps it Wine's own everywhere (`docs/runtime.md`, ticket 72).
+and `folders.dialogs` at `wine` keeps it Wine's own everywhere (`docs/runtime.md`).
 
 ## Looking at it
 
@@ -108,7 +108,7 @@ all the same, with a folder of the Prefix's own in its place, or without the dri
 Windows keeps where a downloaded file came from, its zone information, in a hidden part of the
 file, and LINE writes it for each file it saves. Wine has no such hidden parts and writes it as a
 small file of its own beside the saved one, `NAME:Zone.Identifier`, which would show in the user's
-own folders. ya-line deletes these Zone marks (ticket 46) while the Supervisor runs, from just
+own folders. ya-line deletes these Zone marks while the Supervisor runs, from just
 before the application starts until just after it ends (`docs/session.md`).
 
 **What is deleted.** A file whose name is that of a regular file beside it followed by
@@ -153,8 +153,8 @@ file dropped onto the application from the Host's file manager reaches it from i
 folders as from outside them: Wine turns a dropped file's path into a Windows one through drives
 only, and the recommended Runtime names a file no drive reaches through a link to its folder from
 `C:\windows\temp\dropped`, as LINE takes no `\\?\unix\` name for a file; on another Runtime it
-arrives by that name (`docs/runtime.md`, ticket 70). Files copied in the file manager and pasted
-with Ctrl+V arrive the same way, as a drop of them (ticket 74). The Files tab says so in one
+arrives by that name (`docs/runtime.md`). Files copied in the file manager and pasted
+with Ctrl+V arrive the same way, as a drop of them. The Files tab says so in one
 sentence.
 
 ## What was checked

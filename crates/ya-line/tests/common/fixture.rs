@@ -24,7 +24,7 @@ const INSTALLER: &str = "stand-in.ya-line.invalid/stand-in-setup.exe";
 pub const LONG: Duration = Duration::from_secs(300);
 
 /// With this variable naming a folder, each Fixture's Supervisors write their Popup watch's looks
-/// there, a file each Bench (`YA_LINE_POPUP_WATCH_RECORDS`, ticket 58), for a run's decisions to be
+/// there, a file each Bench (`YA_LINE_POPUP_WATCH_RECORDS`), for a run's decisions to be
 /// replayed: `YA_LINE_TEST_WATCH_RECORDS=DIR scripts/check --test notifications`.
 pub const WATCH_RECORDS_VAR: &str = "YA_LINE_TEST_WATCH_RECORDS";
 
@@ -128,7 +128,7 @@ impl Fixture {
     }
 
     /// A Fixture with nothing installed, whose Runtime is ya-line's double of Wine, chosen as a user
-    /// chooses a Wine at a path (`tests/assets/wine-double.rs`, ticket 55): for the tests of what
+    /// chooses a Wine at a path (`tests/assets/wine-double.rs`): for the tests of what
     /// ya-line does around Wine, whose Provisioning then takes a second or two and starts no Wine.
     /// No Managed runtime is linked into its root.
     pub fn on_double(kind: Kind) -> Self {

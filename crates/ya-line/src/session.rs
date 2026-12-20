@@ -183,8 +183,8 @@ fn hold_environment(environment: &Environment) -> Result<std::fs::File, Failure>
 }
 
 /// Starts the application's entry point under the Runtime's Wine, with the clean child
-/// environment in the Session's `locale` (ticket 38) and `extra`, which Wine's processes alone get
-/// (the input method's, ticket 22), and no standard streams: its output is not the Session's log,
+/// environment in the Session's `locale` and `extra`, which Wine's processes alone get
+/// (the input method's), and no standard streams: its output is not the Session's log,
 /// which holds Structural signals only. It starts only while it holds the Environment
 /// ([`hold_environment`]); once started, its first program is in the process table, where a
 /// Provisioning or a reset looks. The caller reaps the returned process. A failure names no path:
@@ -358,8 +358,7 @@ pub fn ask_to_show(
 pub enum Level {
     /// The windows of the programs the App profile has closed first (`[stop]`) are asked to close,
     /// as their close buttons would, the confirmation they ask for is confirmed, and they are given
-    /// a moment for what they do then: a call plug-in hangs up, which tells the other side (ticket
-    /// 61).
+    /// a moment for what they do then: a call plug-in hangs up, which tells the other side.
     Close,
     /// A Windows-style end of session: every program is asked to end, as when Windows shuts
     /// down, and Wine's own programs follow once the last one has gone.

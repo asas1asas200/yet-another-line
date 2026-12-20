@@ -1,8 +1,7 @@
 # Links: the Host handoff
 
 A link the user clicks in the application opens in their default browser, and that browser starts
-in a normal environment, unaffected by anything ya-line, Wine or the AppImage set for themselves
-(ticket 26).
+in a normal environment, unaffected by anything ya-line, Wine or the AppImage set for themselves.
 
 Wine opens a link with its `winebrowser`, which starts the first program of its browser list with
 the link, in the environment of the Wine process: the Prefix, the Wine and font variables ya-line
@@ -37,14 +36,14 @@ without one, and that Wine's list can name ya-line's handler (`host/opener`, a w
 `xdg-utils` as the remedy; `docs/doctor.md`).
 
 A link Wine does not hand its browser list, such as one of a scheme no program is registered for,
-never reaches the Host. A ya-line from before ticket 26, started after this one, leaves Wine's list
+never reaches the Host. A ya-line older than this handoff, started after this one, leaves Wine's list
 naming the handler, whose `ya-line` it may lack `open-url`: links fail until a newer ya-line
 provisions again.
 
 ## Folders
 
 A folder the application opens shows in the Host's file manager, as the setting
-`folders.open_with` says (ticket 47):
+`folders.open_with` says:
 
 | Value | A folder shared with the Host | Any other folder |
 |---|---|---|
@@ -110,7 +109,7 @@ is not found, and its folder is shown instead.
 ## Files
 
 A file the application opens, as LINE opens a received file when it is clicked, opens with the
-Host's application for its type, as the setting `files.open_with` says (ticket 60):
+Host's application for its type, as the setting `files.open_with` says:
 
 | Value | A file in the Prefix or a shared folder, no program | A program, or any other file |
 |---|---|---|

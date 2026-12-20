@@ -49,7 +49,7 @@ The archive is 97,860,312 bytes with SHA-256
   display, and on the XWayland display of a headless sway, where the window is tiled.
 - It runs with the session's full environment, `TMPDIR` included.
 
-Use this build for every Bench. Ticket 04 pins the same build as the first Managed runtime.
+Use this build for every Bench. It is the build ya-line's first Managed runtime pins.
 
 **Ubuntu's `wine64` 9.0 aborts because of `TMPDIR`.** It aborts with `free(): invalid pointer`
 whenever `TMPDIR` is set, to any value (`/tmp`, `/var/tmp` or another directory), for `wineboot`,

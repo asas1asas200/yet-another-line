@@ -1,4 +1,4 @@
-//! The compositor of the Host's session (ticket 20): sway and i3, which ya-line speaks to through
+//! The compositor of the Host's session: sway and i3, which ya-line speaks to through
 //! their IPC, and Hyprland, which it tells apart but does not command (it has no Bench to prove
 //! commands on). Every other desktop is none of them.
 //!
@@ -122,7 +122,7 @@ pub fn asked_for<'a>(
         .or_else(|| held.first().filter(|_| settled))
 }
 
-/// The frame ya-line has the compositor give a window it shows without one (ticket 48).
+/// The frame ya-line has the compositor give a window it shows without one.
 const FRAME: &str = "border pixel 1";
 
 /// How the compositor holds one window: whether it draws a frame around it, and whether it shows

@@ -4,8 +4,8 @@ LINE.exe serves named pipes for its helper processes, LineUpdater.exe and its pl
 plug-in LineCall.exe), and authenticates each client with
 `NtQueryInformationProcess(process, ProcessImageFileMapping, &file, sizeof(HANDLE), NULL)`: is this
 process's image this file? Wine does not implement the class (11.21, and master as of 2026-12): the
-query fails, LINE turns the client away, and a call never starts; the updater never connects
-(ticket 40). The fix belongs in Wine. Until a Wine release implements the class and a build of the
+query fails, LINE turns the client away, and a call never starts; the updater never connects.
+The fix belongs in Wine. Until a Wine release implements the class and a build of the
 pinned line (ADR 0005, Kron4ek's builds) carries it, ya-line carries a patch of its own; it is not
 offered to Wine, which does not take code written with a language model.
 
@@ -17,13 +17,13 @@ Runtime ready. The overlay is built by a script in a container with the C librar
 supported distribution, so that it runs wherever ya-line does (the archive itself asks for an older
 one); the AppImage carries it, both variants, and every build of it builds the overlay again and
 stops unless the file is the one the manifest pins. A patched Runtime has an id of its own (the
-archive's with a `ya-line` suffix and number), so Runtime updates and rollback (ticket 29) treat it
+archive's with a `ya-line` suffix and number), so Runtime updates and rollback treat it
 as a Runtime of its own, and an Environment on the plain archive moves to it by an update.
 
 Wine is under the LGPL: ya-line distributes a modified Wine library, so the repository carries the
 patches and the script that builds the overlay, About names the patched component and where its
 source is (Wine's release, the patches, the script), and the build refuses an overlay whose patches
-or source it cannot name (D212 is adjusted to allow exactly this).
+or source it cannot name.
 
 The Stand-in authenticates its own helper the way LINE does, so the Bench tests fail on a Runtime
 without the overlay and pass with it.
@@ -40,7 +40,7 @@ The overlay's second revision, `kron4ek-11.21-wow64-ya-line2`, adds Wine's `dwri
 the Runtime's Windows architectures, built from the same source with a second patch: before the
 first `MoveNext`, a colour glyph run enumerator's `GetCurrentRun` gives the run as it was
 translated, as Windows 11 does (measured with a probe of ya-line's own), where Wine 11.21 refuses
-and LINE's Qt draws every emoji of a colour font transparent (ticket 50). The maintainer asked for
+and LINE's Qt draws every emoji of a colour font transparent. The maintainer asked for
 it on the same terms as the first patch: ya-line carries it, written with a language model, and does
 not offer it to Wine; an upstream fix is a person's to write. Each revision is a Runtime of its own,
 so an Environment on `ya-line1` moves to `ya-line2` by an update and back by a Rollback, and the
@@ -53,7 +53,7 @@ and `colour-emoji` for `ya-line2`), so that ya-line can say what a Runtime witho
 The overlay's third revision, `kron4ek-11.21-wow64-ya-line3`, adds Wine's `windows.storage.dll` for
 both Windows architectures, built with a third patch: the Windows Runtime classes LINE asks for when
 it sends a video, `Windows.Storage.StorageFile` and `Windows.Media.Editing`'s `MediaClip` and
-`MediaComposition`, whose `GetThumbnailAsync` gives the video's picture (ticket 59). Wine 11.21 has
+`MediaComposition`, whose `GetThumbnailAsync` gives the video's picture. Wine 11.21 has
 the first only as a declaration and the others not at all, so LINE sends every video as a file. It
 is carried on the terms of the first two: written with a language model, and not offered to Wine.
 Its capability is `video-messages`.
@@ -105,11 +105,11 @@ with sway: clicks in LINE's windows reached other places than the pointer's, and
 window, once floated, grew over the screen and kept that size against every resize. The fifth patch
 converts between the X screen's coordinates and the virtual screen's by where the screens are: under
 Xwayland the X screen begins at the origin of sway's layout whether or not a screen is there, and
-Wine 11.21 took the virtual screen to begin there too (ticket 68). The sixth has Wine maximize a
+Wine 11.21 took the virtual screen to begin there too. The sixth has Wine maximize a
 window that draws its own frame, as LINE's do, for a window manager's maximized state only where a
 maximized window goes, the monitor's work area: sway tells every window it tiles that it is
 maximized, and LINE sized what it drew to the whole monitor in a window of the tile's size, which
-it kept as its frame once floated (ticket 69). They are carried on the terms of the first four:
+it kept as its frame once floated. They are carried on the terms of the first four:
 written with a language model, not offered to Wine. Their capabilities are `monitor-layouts` and
 `tiled-windows`.
 
@@ -122,26 +122,26 @@ pinned build's driver has; the driver built there loads the same libraries as th
 Later the same day, before the revision was published, it was amended in place, as `ya-line3` was,
 with a seventh patch: a file dropped or pasted from the Host's file manager that no drive reaches is
 named through a link to its folder on drive C:, as ya-line's Prefixes have no drive for the Host's
-root and LINE does not take Wine's `\\?\unix\` names (ticket 70). It is carried on the same terms,
+root and LINE does not take Wine's `\\?\unix\` names. It is carried on the same terms,
 and changes `winex11.so` alone.
 
 Amended in place a second time the same day, still unpublished, with an eighth, a ninth and a tenth patch, in `winex11.so` alone: the driver follows the work
 areas the window manager publishes as a panel or a dock changes them, takes a window manager's
 change that reaches the state it has just asked for as its request's answer, which GNOME's window
-manager left it waiting for after a restore of its own (ticket 73), and drops the files a file
+manager left it waiting for after a restore of its own, and drops the files a file
 manager copied where Ctrl+V would paste them, as LINE pastes copied files only as pictures or
-names and sends the files a drop gives it (ticket 74). Upstream Wine had none of them in 11.23 nor
+names and sends the files a drop gives it. Upstream Wine had none of them in 11.23 nor
 in 12.0-rc3.
 
 Amended in place a third time the same day, still unpublished, with an eleventh patch, in Wine's
 common dialogs, whose 64-bit library and new Unix library the overlay now carries: LINE's file
 dialogs are the desktop's own file chooser, through its portal, where the desktop has one, and
-Wine's own elsewhere and when the user says so (`folders.dialogs`, ticket 72). Upstream Wine has no
+Wine's own elsewhere and when the user says so (`folders.dialogs`). Upstream Wine has no
 such dialog in 12.0-rc3. The overlay's build takes D-Bus's headers for it; the files it built
 before are the same bytes.
 
 Amended in place a fourth time the same day, still unpublished, with a twelfth and a thirteenth
-patch, in `winex11.so` alone, so that LINE's capture tool works (ticket 71): under Xwayland, whose
+patch, in `winex11.so` alone, so that LINE's capture tool works: under Xwayland, whose
 root window shows none of the screen, a copy of the screen comes from the desktop's screenshot
 portal, where LINE copied a black screen; and a fullscreen window larger than its monitor, as
 LINE's capture window is, is drawn where the window manager shows it, where what LINE drew lay 50

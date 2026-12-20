@@ -1,4 +1,4 @@
-//! The Environment's locale (ticket 38), with the Stand-in on the Managed runtime in an X11 Bench,
+//! The Environment's locale, with the Stand-in on the Managed runtime in an X11 Bench,
 //! whose own locale is `C.UTF-8`:
 //!
 //! - The Stand-in reports the Windows locale, user interface language and ANSI code page it runs

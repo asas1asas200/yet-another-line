@@ -1,17 +1,17 @@
-//! The notification bridge (ticket 19), with the Stand-in on the Managed runtime, through the
+//! The notification bridge, with the Stand-in on the Managed runtime, through the
 //! three modes of `notifications.mode` in turn:
 //!
 //! - popups, the default: a Popup the Stand-in raises shows, and the Bench's notification service
 //!   receives nothing.
 //! - native: the Stand-in's More menu, which a click on its button opens a few pixels from the
-//!   pointer, in a Popup's shape, is no Popup (ticket 62): it shows and stays, also when the
+//!   pointer, in a Popup's shape, is no Popup: it shows and stays, also when the
 //!   Stand-in moves it and shows it again while the pointer is away, and brings no notification;
 //!   Escape closes it, and so does a click elsewhere. Then, the pointer away from where they come,
 //!   a burst of Popups brings one Native notification, under the application's name, with a fixed
 //!   sentence, ya-line's icon and an action that shows the application; a Popup a few seconds
 //!   later is of the same burst, one more than ten seconds after the last brings the next. Neither
 //!   the Popups nor the windows they own show, their Shadow windows among them with `shadows.hide`
-//!   off (ticket 21 hides them otherwise): each is unmapped within a moment of its map, as another
+//!   off (ya-line hides them otherwise): each is unmapped within a moment of its map, as another
 //!   client of the display sees, and stays so when the Stand-in moves it and shows it again; the
 //!   Stand-in still counts them open. Its tray menu still shows. Nothing any Popup says reaches the
 //!   service or any session log. Clicking the notification shows the application; a click on
@@ -194,7 +194,7 @@ fn escape_more_menu(f: &Fixture) {
     f.status_until("windows.popup", "0");
 }
 
-/// In native mode, the Stand-in's More menu, of a Popup's shape, is no Popup (ticket 62): opened by
+/// In native mode, the Stand-in's More menu, of a Popup's shape, is no Popup: opened by
 /// a click, it shows and stays, also when the Stand-in hides it, moves it and shows it again while
 /// the pointer is away, and brings no notification. Escape closes it, and so does a click
 /// elsewhere once it is open again.
@@ -249,7 +249,7 @@ fn all_logs(f: &Fixture) -> String {
 }
 
 /// Popups, the default: a Session started, and a Popup the Stand-in raises shows, its Shadow
-/// windows hidden, as every Shadow window is by default (ticket 21). The Popup stays open.
+/// windows hidden, as every Shadow window is by default. The Popup stays open.
 fn popup_shows(f: &Fixture) {
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -409,7 +409,7 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     f.ask("close-popups");
     f.succeed(&["stop"]);
 
-    // Native: a menu the Stand-in opens is no Popup, and shows unannounced (ticket 62).
+    // Native: a menu the Stand-in opens is no Popup, and shows unannounced.
     start_native(&f);
     menus_show(&f);
     // A burst of Popups, the pointer away from where they come, brings one notification, and none
@@ -476,7 +476,7 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     f.succeed(&["stop"]);
     drop(maps);
 
-    // Both: the More menu shows, and brings no notification (ticket 62); a Popup, the pointer away,
+    // Both: the More menu shows, and brings no notification; a Popup, the pointer away,
     // shows, and one notification comes; so it does for the indicator.
     f.succeed(&["config", "set", "notifications.mode", "both"]);
     f.succeed(&["start"]);
@@ -579,7 +579,7 @@ fn notifications_follow_the_mode_in_a_sway_bench() {
     f.ask("close-popups");
     f.succeed(&["stop"]);
 
-    // Native: the More menu shows (ticket 62); a burst of Popups, the pointer away, and their
+    // Native: the More menu shows; a burst of Popups, the pointer away, and their
     // Shadow windows do not, also when moved; the tray menu shows; and clicking the notification
     // shows the application.
     start_native(&f);

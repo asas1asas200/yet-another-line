@@ -3,10 +3,10 @@ passes a file handle, and the call succeeds only when that file is the target pr
 (the same file on disk, by device and inode), else it fails with STATUS_UNSUCCESSFUL.
 
 LINE authenticates the helper processes that connect to its named pipes (its updater, its call
-plug-in) with this query; without it Wine turns them away and a call never starts (ADR 0009,
-tickets 40 and 41). ya-line builds only ntdll.so from this patch (its unix side). A 32-bit caller in
+plug-in) with this query; without it Wine turns them away and a call never starts (ADR 0009).
+ya-line builds only ntdll.so from this patch (its unix side). A 32-bit caller in
 Wine's new WoW64 mode would also need the class in wow64's thunks, which this patch leaves out:
-LINE's calls did not need it (ticket 40).
+LINE's calls did not need it.
 
 Against Wine 11.21 (dlls/ntdll/unix/process.c).
 

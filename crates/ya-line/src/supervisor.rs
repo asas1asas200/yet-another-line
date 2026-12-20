@@ -445,7 +445,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     // left to resize it by, as LINE resizes its windows from their Shadow windows alone, and a
     // window manager draws no frame for a window that asks for no decorations: the Popup watch lays
     // Resize zones inside the edges of each such window, but a main window it has the compositor
-    // frame, whose frame resizes it (ticket 65).
+    // frame, whose frame resizes it.
     // Which sides have zones is the user's to say; the top is off unless they say otherwise, as a
     // drag from a window's top moves it.
     let sides = popups::zones::Sides {
@@ -478,7 +478,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     );
     drop(from_notifications);
     // Wine's file browsers that programs of the Session start, each stopped as it starts and handed
-    // to the Supervisor (ticket 47).
+    // to the Supervisor.
     let to_browsers = to_self.clone();
     crate::browsers::watch(environment.prefix(), move |found| {
         let _ = to_browsers.send(Request::Browser(found));
@@ -506,10 +506,10 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("detected", if input.method_detected { "yes" } else { "no" })
             .field("style", input.style.name()),
     );
-    // The locale every Wine process of the Prefix runs in (ticket 38).
+    // The locale every Wine process of the Prefix runs in.
     let locale = session_locale(paths, &config, name, &environment, adopted, &mut log);
     // The Zone marks the application's saves leave beside them are deleted while the Supervisor
-    // runs, in the folders the application saves into (ticket 46, `docs/folders.md`).
+    // runs, in the folders the application saves into (`docs/folders.md`).
     let zone = zone::Watch::start(zone::roots(&environment.prefix(), &environment.dir));
     let mut supervisor = Supervisor {
         locks: Some((lock, environment_lock)),
@@ -570,7 +570,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     Ok(())
 }
 
-/// The locale the Session's Wine processes run in (ticket 38): an adopted Session's, as its processes
+/// The locale the Session's Wine processes run in: an adopted Session's, as its processes
 /// have it, which the setting changed since reaches only once the application starts again; else the
 /// one the setting names, made available once, compiled into the data directory when the Host lacks
 /// it; else, when the Host can give it neither way, the launch environment's. The session log notes
@@ -624,13 +624,13 @@ fn looks_by(profile: Profile) -> tray::LooksOf {
     })
 }
 
-/// Starts what `notifications.mode` asks for (ticket 19): the watch of the notification service,
+/// Starts what `notifications.mode` asks for: the watch of the notification service,
 /// in every mode; in native and both modes, a connection to the service, whose clicked
 /// notifications come back as requests, and the Popup watch, which tells of each Popup as a
 /// request and hides it while the Supervisor says so. The Popup watch runs as well for its other
-/// `duties`: to keep the application's override-redirect windows from the keyboard's focus
-/// (ticket 20), to hide its Shadow windows (ticket 21), and to hide a main window it minimized
-/// that the window manager shows all the same (ticket 36). What cannot start is noted in the
+/// `duties`: to keep the application's override-redirect windows from the keyboard's focus,
+/// to hide its Shadow windows, and to hide a main window it minimized
+/// that the window manager shows all the same. What cannot start is noted in the
 /// session log, and the Session goes on without it.
 fn start_notifications(
     config: &Config,
@@ -1153,7 +1153,7 @@ impl std::fmt::Debug for Notifications {
 const WATCH_AGAIN: Duration = Duration::from_secs(5);
 
 /// When a Popup watch that ended, or could not start, is started again, and what the session log
-/// notes of the tries: a failure once until a start succeeds, and that start (D121).
+/// notes of the tries: a failure once until a start succeeds, and that start.
 #[derive(Debug)]
 struct Retry {
     /// When the watch was last started, or tried.
@@ -1622,7 +1622,7 @@ impl Supervisor {
     }
 
     /// What the application's Wine processes get besides the Prefix's variables: the input
-    /// method's (ticket 22), and what `folders.dialogs` says (ticket 72), read at each start, so
+    /// method's, and what `folders.dialogs` says, read at each start, so
     /// that a change reaches the application when it starts again.
     fn wine_extra(&self) -> Vec<(&'static str, std::ffi::OsString)> {
         use crate::handoff::{DIALOGS_SETTING, DialogMode};
@@ -1635,7 +1635,7 @@ impl Supervisor {
     }
 
     /// Opens a file the application opened, which Wine's browser helper hands on as a `file:` link,
-    /// with the Host's opener, as `files.open_with` says (ticket 60): only a file in the Prefix or in a
+    /// with the Host's opener, as `files.open_with` says: only a file in the Prefix or in a
     /// shared folder, and never a program. The session log notes the mode and what came of it,
     /// never the file (ADR 0006).
     fn open_file(&mut self, url: &str, waiter: &Sender<Record>) {

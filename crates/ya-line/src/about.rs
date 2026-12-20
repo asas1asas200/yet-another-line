@@ -1,4 +1,4 @@
-//! `ya-line about` (ticket 32): ya-line's version and licence, and the components it ships with,
+//! `ya-line about`: ya-line's version and licence, and the components it ships with,
 //! each with its version and licence, as the build that made the AppImage listed them
 //! (`packaging/appimage/components.mjs`, `docs/appimage.md`). The list is a file of the image,
 //! beside the programs; a ya-line that runs from no image, such as a development build, has none

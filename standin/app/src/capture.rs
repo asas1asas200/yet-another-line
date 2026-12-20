@@ -1,4 +1,4 @@
-//! LINE's capture, as the Stand-in copies the screen for it (ticket 71). It shows a window over the
+//! LINE's capture, as the Stand-in copies the screen for it. It shows a window over the
 //! whole screen first, and 50 pixels beyond it on every side: topmost, layered, and with every
 //! pixel transparent, like LINE's capture overlay; asked, it shows a mark, an opaque square over a
 //! part of the screen it names. Then a thread of its own copies the screen through the screen's DC

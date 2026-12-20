@@ -23,17 +23,17 @@ quick file leaves out, and runs nothing.
 Most of the whole check is ya-line's test files, and most of those are the tests that start real
 Wine: 60 to 350 seconds each, where a test that does not takes under 4. Such a test is written only
 for what no cheaper test proves; a property a unit test proves is not proven again through Wine for
-every step, option, kind of Bench or distribution (journal D253). A scenario that runs in an X11 and
+every step, option, kind of Bench or distribution. A scenario that runs in an X11 and
 a sway Bench runs on sway only the steps whose outcome sway or XWayland can change, the X11 Bench
-proving the rest (ticket 55). Before ticket 53 (c402368) the test files took 10,812 test-seconds
-over 194 tests; after it 8,254 over 182, derived from the run of the files it changed. Ticket 55
-moved eleven tests of what ya-line does around Wine onto a double of Wine (below): on 2026-12-19
+proving the rest. Before that rule, on 2026-12-19, the test files took 10,812 test-seconds over
+194 tests; after it 8,254 over 182, derived from the run of the files it changed. Then eleven tests
+of what ya-line does around Wine moved onto a double of Wine (below): on 2026-12-19
 they took 577 test-seconds on Wine and 54 on the double, from their own runs, four tests at a
 time. The whole check runs ya-line's test files last, after the container tests, so that a
 failure among them leaves no part of the check unrun: the release check can then run a failed
 file again alone and needs nothing else (below).
 
-Ticket 55's first two pieces (2026-12-19) started more tests from the prepared Environment (below)
+Two changes of 2026-12-19 started more tests from the prepared Environment (below)
 and cut the sway Bench's Session and notifications to their compositor's steps. The six files they
 changed, each alone in the check container with the templates made, before and after, in seconds:
 
@@ -68,7 +68,7 @@ the test programs it runs, no others.
 It also checks that the Launcher window it tests is the one the AppImage ships. The AppImage builds
 the window by itself (`cargo build -p ya-line-launcher`), the checks with the workspace's other
 packages and the development dependencies (`cargo test --workspace`), and Cargo gives a crate the
-features of every package built with it: until ticket 56, some crates the window is made of had
+features of every package built with it: before this was checked, some crates the window is made of had
 fewer features in the AppImage. The Launcher's manifest asks for the features ya-line's and the
 Bench's dependencies turn on in them, and the check compares the crates and features of the two
 builds (`cargo tree`, 3 seconds), naming any crate they would build differently.
@@ -96,7 +96,7 @@ by naming, as a warning, any quick file that took over 60 seconds.
 
 The quick files run half the cores' worth at a time (eight here) with four tests each: eight at once
 measured no shorter, as the longest single test sets the part's length: Doctor's display or bus that
-never answers (16 seconds) until ticket 55, and since then `provision.rs`'s test of each failure's
+never answers (16 seconds) before the double of Wine, and since then `provision.rs`'s test of each failure's
 code on the double of Wine (23 seconds), 20 of them ya-line's own wait for a program an interrupted
 Provisioning left.
 
@@ -104,7 +104,7 @@ Every test file of ya-line's, in any mode, has a time limit: four times its weig
 `scripts/check` (how long it took in a whole check), and ten minutes at least. A file that outlasts
 it is ended and fails, with what it printed and a last line that says so: on 2026-12-19 one sway
 Bench test waited four hours for an X server that spun with sway and answered nothing, and held the
-whole check and the release check with it (ticket 57). `scripts/check --longest` says how long the
+whole check and the release check with it. `scripts/check --longest` says how long the
 whole check's test files may take while each stays within its limit, as the check runs them, which
 the release check gives its whole check (below).
 
@@ -115,13 +115,13 @@ in the parts (the browser tests 48, the unit tests and the other crates' tests 4
 files 40 with their build, the Launcher's other parts 13, the rest 8). The browser tests and the
 unit tests are most of it: the first are Playwright's, the second ya-line's unit tests and the
 Launcher's window and settings tests in Benches; neither has a cheap remedy found yet (for later:
-Playwright's number of workers, and the unit tests that wait). On 2026-12-19, once ticket 55 had
-moved tests onto the double of Wine, a quick check after edits in `crates/ya-line/src` took 219
+Playwright's number of workers, and the unit tests that wait). On 2026-12-19, once tests had
+moved onto the double of Wine, a quick check after edits in `crates/ya-line/src` took 219
 seconds on a machine busy with other work, not to be weighed against the quiet machine's: the quick
 test files 31 of them with their build, `provision.rs` the longest file at 26 seconds (its three
 quick tests took 1 before), `reset.rs` 3, `doctor.rs` 16, `desktop.rs` 2. A watcher of the check
 container's processes saw no Wine executable and no Windows program in a quick check, only the
-shell script `provision.rs` uses as a fake `wine`; since ticket 55, ya-line's double of Wine runs
+shell script `provision.rs` uses as a fake `wine`; since then, ya-line's double of Wine runs
 there too, a program named `wine` that runs no Windows code (below).
 
 ## The selection
@@ -131,8 +131,8 @@ upstream unless named), committed or not, untracked ones included, and asks `scr
 which of `crates/ya-line/tests/*.rs` they can affect; it runs those whole, but the quick files the
 quick check ran whole already. `scripts/check-map` says it, a path prefix a line, with
 the test files a change under it can affect: the longest prefix that matches a path decides, a path
-no line matches selects every file, and a changed test file selects itself. Writing alone (`docs/`,
-`.scratch/`) selects none; the rest of ya-line, the Bench, the Stand-in and the build select every
+no line matches selects every file, and a changed test file selects itself. Writing alone (`docs/`, the
+READMEs) selects none; the rest of ya-line, the Bench, the Stand-in and the build select every
 file.
 
 The map is narrow only where an area is exercised by a few files, and it never leaves a file
@@ -162,7 +162,7 @@ Provisioning gives the Prefix the Bench's DPI, as it does any Environment's.
 
 These start from it: `tray`, `tray_double_click`, `notifications`, `shadows`, `compositor`,
 `input`, `open_folder`, `viewer`, `stop`, `minimized`, `handoff`, `zone`, `runtime_update`,
-`desktop`, `focus`, `locale`, `video_classes` and `x11_driver`; and since ticket 55 `scale`, in
+`desktop`, `focus`, `locale`, `video_classes` and `x11_driver`; and since the double of Wine `scale`, in
 `session` the Supervisor of another version and the sway Bench's Session, in `compatibility` the
 version read as each Session starts and ends, and in `reset` Reinstall, the levels' refusals and the
 Wipe up to it.
@@ -208,7 +208,7 @@ Repair runs,
 
 Much of what ya-line does around Wine depends on nothing Wine does: its records and codes, its
 stamp, its downloads, what it removes and keeps, what it does after a kill. A test of that
-provisions on ya-line's double of Wine (`crates/ya-line/tests/assets/wine-double.rs`, ticket 55): a
+provisions on ya-line's double of Wine (`crates/ya-line/tests/assets/wine-double.rs`): a
 program of the standard library alone, which the tests build with `rustc` into `wine-double` in
 Cargo's target directory, once for its source, the Stand-in's version and the compiler
 (`tests/common/wine_double.rs`), and choose as a user chooses a Wine at a path, `ya-line runtime use
@@ -250,8 +250,8 @@ tests now. `scripts/check --test provision reset`, run alike before and after: t
 
 ## What the Popup watch saw
 
-The Popup watch's decisions about Popups, menus and Shadow windows are tested without a display
-(ticket 58): the unit tests of `crates/ya-line/src/popups/decide.rs` replay records of what the
+The Popup watch's decisions about Popups, menus and Shadow windows are tested without a display:
+the unit tests of `crates/ya-line/src/popups/decide.rs` replay records of what the
 watch saw and hold what it decides, in milliseconds, in the quick check. A Bench run writes such
 records while `YA_LINE_TEST_WATCH_RECORDS` names a folder: each Fixture's Supervisors write there
 what their watch saw, a file for each Bench (`YA_LINE_POPUP_WATCH_RECORDS`, `docs/session.md`), as
@@ -275,7 +275,7 @@ A part waits only for the parts it needs, which `--list` names with each part's 
 
 - the whole check first, alone;
 - then the AppImages' build beside the desktop images': the build takes every core, which the
-  parts after it, Benches with waits of their own, would feel (ticket 57), and the desktop images
+  parts after it, Benches with waits of their own, would feel, and the desktop images
   are built once, where each part that runs in one would otherwise build its own distribution's
   as it starts, some the same image at once;
 - then all the rest side by side: the AppImage's tests, the five Fresh-install runs, and the three
@@ -293,7 +293,7 @@ no other; a second ends them at once. One release check runs at a time in a chec
 share its builds and stores.
 
 Each part has a time limit, as a part that waits for what never comes must not hold the release
-check, as a Bench test held one for four hours on 2026-12-19 (ticket 57): three times what it took
+check, as a Bench test held one for four hours on 2026-12-19: three times what it took
 on 2026-12-18, fifteen minutes at least, which gives every part fifteen minutes but two. The whole
 check may take as long as the limits of its own test files allow (`scripts/check --longest`, 9,276
 seconds here) and three times its own time besides, about three and a half hours; the desktop
@@ -317,7 +317,7 @@ docker clients, in the part's own process group, pass the TERM on.
 
 The three desktops' suites share one store of Managed runtimes (`YA_LINE_DESKTOP_RUNTIMES`,
 `docs/desktops.md`), made empty before the parts start and removed after they end, where each
-desktop installed the Runtime again before, about 100 seconds for its first test file (ticket 55).
+desktop installed the Runtime again before, about 100 seconds for its first test file.
 The first suite that needs it installs it, under ya-line's install lock, a file lock that holds
 across containers, and a suite that needs it meanwhile waits for that install: side by side, what
 is saved is the work and the room on disk of two installs, and the install's time for a desktop
@@ -339,7 +339,7 @@ other part but the whole check, as a build with `--refresh` changes them on the 
 ### Test files that fail under load
 
 The whole check runs ya-line's test files half the cores' worth at a time, and some of the tests on
-real Wine failed under that load and passed alone (ticket 57): each was a wait that load outlasts,
+real Wine failed under that load and passed alone: each was a wait that load outlasts,
 or a race. So when the whole check fails, and its last word is that ya-line's test files failed,
 the part it runs last, so that nothing else of it was left unrun, the release check runs each file
 that failed once more, alone, as `scripts/check --test FILE` runs it. A file that passes then is
@@ -351,12 +351,11 @@ lint, the Launcher's tests, nor another part of the release check. `--strict` tu
 and takes up no check that passed by it.
 
 Whether it hides real failures: it can hide a fault that shows only under load, a race in ya-line
-itself, which a user's busy machine can meet too: ticket 57's failure of the Tray bridge was taken
-for one (D251, the bridge read an icon only after a change of it), though not reproduced. So it
+itself, which a user's busy machine can meet too: a failure of the Tray bridge under load was taken
+for one (the bridge read an icon only after a change of it), though not reproduced. So it
 never passes a file silently: the warning names each file with both logs, to be read before a
-release, and a file that keeps failing under load gets a ticket of its own, as ticket 57 asks of
-each. What it saves is a whole check again, about 19 minutes, when a test failed for a race of its
-own under load, as the input methods' sway test did with sway's title bar (ticket 57). The rule
+release, and a file that keeps failing under load gets an issue of its own. What it saves is a whole check again, about 19 minutes, when a test failed for a race of its
+own under load, as the input methods' sway test did with sway's title bar. The rule
 is on by default: each file run again is named in the run's summary, with both its logs, and
 `--strict` turns the rule off.
 
@@ -367,9 +366,9 @@ passed earlier, failed, interrupted or not run, with its time and its log; the t
 alone, with both logs of each; the time of the whole by the clock, and the parts' times added up;
 the commit, ya-line's version, the recommended Runtime and each desktop image the result applies
 to; where the results are kept; and, as pending with the ticket that owns each, what no part
-proves: real LINE from a new Environment (`scripts/check-line`, ticket 13) and in a Fresh-install
-run (ticket 15), real LINE after a person logs in (ticket 36), calls (tickets 40 and 41), and
-Hyprland, which has no Bench yet (ticket 34).
+proves: real LINE from a new Environment (`scripts/check-line`) and in a Fresh-install
+run, real LINE after a person logs in, calls, and
+Hyprland, which has no Bench yet.
 
 ### Its self-test
 

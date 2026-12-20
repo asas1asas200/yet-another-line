@@ -18,11 +18,11 @@ pub const MAIN_EXE: &str = "stand-in.exe";
 pub const LAUNCHER_EXE: &str = "stand-in-launcher.exe";
 
 /// The viewer's file name: a copy of the main program, which shows the viewer when started by this
-/// name, a program of its own as LINE's media plug-in is (ticket 52).
+/// name, a program of its own as LINE's media plug-in is.
 pub const VIEWER_EXE: &str = "stand-in-viewer.exe";
 
 /// The call program's file name: a copy of the main program, which shows a call's window when
-/// started by this name, a program of its own as LINE's call plug-in is (ticket 61).
+/// started by this name, a program of its own as LINE's call plug-in is.
 pub const CALL_EXE: &str = "stand-in-call.exe";
 
 /// The Stand-in's registry entry, where an installer records what it installed.

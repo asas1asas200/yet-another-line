@@ -1,4 +1,4 @@
-//! What a stop does before it ends any process (ticket 61), with the Stand-in on the Managed
+//! What a stop does before it ends any process, with the Stand-in on the Managed
 //! runtime in both Bench kinds, i3 on X11 and sway, one Bench each. The Stand-in's App profile
 //! names its call program, a program of its own as LINE's call plug-in is, as one whose windows a
 //! stop asks to close first and which asks for a confirmation, as LineCall asks "End this call?":

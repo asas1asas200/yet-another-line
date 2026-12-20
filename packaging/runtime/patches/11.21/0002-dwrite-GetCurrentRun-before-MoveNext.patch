@@ -1,11 +1,11 @@
 Let IDWriteColorGlyphRunEnumerator::GetCurrentRun and IDWriteColorGlyphRunEnumerator1::GetCurrentRun
 succeed before the first MoveNext, with the run as it was translated: its base glyphs, their
 advances and offsets, at the origin given, as Windows 11 answers (DWrite.dll 10.0.26100.1,
-measured with a probe of ya-line's own, ticket 50). Wine fails that call with E_NOT_VALID_STATE.
+measured with a probe of ya-line's own). Wine fails that call with E_NOT_VALID_STATE.
 
 Qt 6.6.3, which LINE bundles, asks for the current run before it moves on and stops drawing a
 colour glyph when that fails, so every emoji of a COLR font stays transparent in LINE under Wine
-(ADR 0009, ticket 50). Windows leaves that first run's palette index unset and its colour
+(ADR 0009). Windows leaves that first run's palette index unset and its colour
 transparent; here it has palette index 0 and a transparent colour, never 0xffff, so that a caller
 which draws it draws nothing in the text colour. MoveNext and the runs after it do not change.
 ya-line builds only dwrite.dll from this patch, for x86_64-windows and i386-windows.

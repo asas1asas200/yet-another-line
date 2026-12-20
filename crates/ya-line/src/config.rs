@@ -35,7 +35,7 @@ pub enum Kind {
     /// Any single line of text.
     Text,
     /// The absolute path of a Host folder, on one line, other than the Host's root, which a Shared
-    /// folder must not be (ticket 25).
+    /// folder must not be.
     Folder,
     /// A Runtime: `recommended`, `system`, a Managed runtime's identifier or an absolute path.
     Runtime,

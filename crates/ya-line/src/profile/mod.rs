@@ -68,7 +68,7 @@ pub struct Profile {
     pub stop: Stop,
 }
 
-/// What a stop does with the application's programs before it ends any process (ticket 61): the
+/// What a stop does with the application's programs before it ends any process: the
 /// programs whose windows it asks to close first, as their close buttons would, and whether they
 /// confirm that with a dialog, in which the stop presses Return; then it gives them a moment for
 /// what they do. A program that holds something another side waits on, as LINE's call plug-in holds
@@ -96,8 +96,8 @@ impl Stop {
     }
 }
 
-/// One library that Wine is to load in its own way for one of the application's programs (ticket
-/// 52): a value of `HKCU\Software\Wine\AppDefaults\<image>\DllOverrides`, which applies to that
+/// One library that Wine is to load in its own way for one of the application's programs:
+/// a value of `HKCU\Software\Wine\AppDefaults\<image>\DllOverrides`, which applies to that
 /// program alone. Wine takes its own copy of a Microsoft library that an application ships beside
 /// itself, and its copy may lack what the application's needs: LINE's media plug-in ends at its
 /// start on a function Wine's `msvcp140_2` leaves out, which the plug-in's own copy has.
@@ -155,7 +155,7 @@ impl LoadOrder {
     }
 }
 
-/// The plug-ins an application downloads by itself (ticket 40), as LINE does its call and media
+/// The plug-ins an application downloads by itself, as LINE does its call and media
 /// plug-ins: each in a folder of its own named after it, with a folder for each version in it, and
 /// the version it last ran of each recorded in a settings file in the INI format, as a key of one
 /// section made of a prefix and the plug-in's name. A download that did not finish leaves the
@@ -174,7 +174,7 @@ pub struct Plugins {
     pub key_prefix: String,
 }
 
-/// The application's folders in the Prefix, by their Windows paths (ticket 30): each starts with
+/// The application's folders in the Prefix, by their Windows paths: each starts with
 /// `%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%` or `C:`, and has no `.` or `..` part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Files {
@@ -1316,8 +1316,8 @@ mod tests {
         }
     }
 
-    /// LineMediaPlayer.exe's viewer as LINE 26.7.0.4043 showed it for a photo (2026-12-18, ticket
-    /// 52): a managed window that floats and is never a main window, Shadow windows 11 pixels
+    /// LineMediaPlayer.exe's viewer as LINE 26.7.0.4043 showed it for a photo (2026-12-18):
+    /// a managed window that floats and is never a main window, Shadow windows 11 pixels
     /// thick, and anything else of the plug-in's Other; and Wine loads the plug-in's own
     /// msvcp140_2 for it alone.
     #[test]
@@ -1626,7 +1626,7 @@ mod tests {
         assert_eq!(image.pixels, vec![(0, 0, 0), (0x00, 0x89, 0x7b)]);
     }
 
-    /// A stop asks the windows of LINE's call plug-in to close first (ticket 61), and those of the
+    /// A stop asks the windows of LINE's call plug-in to close first, and those of the
     /// Stand-in's call program, a program of its own as that plug-in is, whose window floats and is
     /// never a main window; a profile without `[stop]` has none closed first.
     #[test]

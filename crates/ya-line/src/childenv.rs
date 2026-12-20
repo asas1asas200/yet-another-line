@@ -231,7 +231,7 @@ const NOT_PASSED_TO_WINE: &[&str] = &["WINEARCH", "WINELOADER", "WINESERVER", "W
 /// builder off, so Wine writes no menu entries or file associations on the Host, one Windows user
 /// ([`WINDOWS_USER`]), so that every process uses the same profile whoever starts it, its caches in
 /// the Environment ([`CACHE`]), so that nothing of Wine's lands in the user's home and Wipe takes
-/// all of it (ticket 30), and ya-line's font configuration once Provisioning has written it, so
+/// all of it, and ya-line's font configuration once Provisioning has written it, so
 /// that no colour or bitmap-only font reaches Wine (docs/fonts.md). `overrides` are further DLL
 /// overrides (`name,name=` form), put before the menu builder's.
 pub fn wine_variables(prefix: &Path, overrides: &str) -> Vec<(&'static str, OsString)> {
@@ -371,7 +371,7 @@ enum Tz {
     Set(OsString),
 }
 
-/// What Wine's processes get for `TZ` (ticket 45). Wine reads the zone through the C library of
+/// What Wine's processes get for `TZ`. Wine reads the zone through the C library of
 /// the Host, and also hands `TZ` to Windows programs as it is, where the Windows C library reads
 /// it in its own form, a name and an offset (`JST-9`): a zone named the Host's way (`Asia/Taipei`,
 /// `:Asia/Taipei`, a path) left a Windows program's local time at UTC, and LINE showed every time

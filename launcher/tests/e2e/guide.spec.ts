@@ -17,7 +17,7 @@ import {
 } from './fake'
 
 /**
- * The installation guide against the fake adapter (ticket 37, `docs/launcher.md`): every page in
+ * The installation guide against the fake adapter (`docs/launcher.md`): every page in
  * each language, Back, Skip, a reload on every page, failure and retry, the guide run again from
  * the settings, and what a Wipe brings back.
  */

@@ -1,5 +1,5 @@
 //! `ya-line runtime`: download with progress and resume, verification, safe unpacking, selection
-//! and status, and the update the Compatibility list offers with the Rollback after it (ticket 29),
+//! and status, and the update the Compatibility list offers with the Rollback after it,
 //! against the Bench's local HTTP server. Nothing here uses the network.
 
 mod common;
@@ -998,7 +998,7 @@ fn a_version_check_is_bounded_whatever_wine_leaves_behind() {
         started.elapsed()
     );
     // ya-line ends the process before it answers, and a process told to end runs until it gets
-    // the processor to end: under load that takes a moment (ticket 57), so its state is looked at
+    // the processor to end: under load that takes a moment, so its state is looked at
     // until it ends, five seconds at most. A process nothing ended sleeps on, and fails this.
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
     let state_of = || {
@@ -1796,7 +1796,7 @@ fn an_update_moves_to_the_patched_runtime_and_a_rollback_back_to_the_plain_one()
     f.bench.stop().unwrap();
 }
 
-/// A patched Runtime is never installed, nor taken as installed, without its overlay (D217): an
+/// A patched Runtime is never installed, nor taken as installed, without its overlay: an
 /// install whose overlay differs from this build's is made again; a Runtime the list says is
 /// patched and this build has no overlay for is refused; and one an earlier build installed with
 /// its overlay is kept as it is by a build that no longer carries that overlay.

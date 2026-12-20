@@ -405,7 +405,7 @@ pub fn page_of(window: &Window) -> Option<String> {
 
 /// Presses `css` on the page `from` until the guide shows `to`. On a busy machine a page's content
 /// can arrive after the button looked steady and move it, and the press then lands beside the
-/// button and presses nothing, as in ticket 49. These buttons change the page at once, so the
+/// button and presses nothing, as was seen under load. These buttons change the page at once, so the
 /// button is pressed again only while the page is still `from` some seconds after a press.
 pub fn press_to(window: &Window, css: &str, from: &str, to: &str) {
     let what = format!("the page after {from}");

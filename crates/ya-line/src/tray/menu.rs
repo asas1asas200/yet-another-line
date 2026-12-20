@@ -1,4 +1,4 @@
-//! The menu of the item the Tray bridge presents (ticket 17): show the application, open the
+//! The menu of the item the Tray bridge presents: show the application, open the
 //! Launcher window, quit the application. It speaks the Launcher window's language: the one the
 //! `general.language` setting names, or for `system` the Host's, as the locale's variables give
 //! it.

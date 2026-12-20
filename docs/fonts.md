@@ -1,7 +1,7 @@
 # Fonts
 
 A user reads Chinese, Japanese, Korean and Thai in the application without boxes, and an emoji
-cannot crash it (ticket 23). The application asks Windows for fonts by name, `Microsoft JhengHei
+cannot crash it. The application asks Windows for fonts by name, `Microsoft JhengHei
 UI` or `Meiryo`, and a Prefix has none of Windows' own; Wine's processes see the Host's fonts
 through fontconfig instead. ya-line decides which of those fonts they see, and which one stands in
 for each Windows font they ask for.
@@ -151,12 +151,12 @@ setting off the installation goes on without the font.
 
 Not settled: an application that finds its fonts through DirectWrite, as Qt does by default from
 6.8, may not read Wine's replacements and then looks for fonts by its own fallback, which ya-line's
-configuration still keeps from colour fonts; which way LINE goes is for ticket 36.
+configuration still keeps from colour fonts; which way LINE goes is not known yet.
 
 ## Emoji in colour
 
 LINE 26.7 draws emoji in colour under Wine with two things that Wine 11.21 and the colour fonts
-ya-line can download lack alone (ticket 50):
+ya-line can download lack alone:
 
 - **A Runtime that gives a colour glyph's first run as Windows does.** LINE's Qt 6.6.3 asks
   DirectWrite for the current run of a colour glyph before its first `MoveNext`; Windows 11 gives the

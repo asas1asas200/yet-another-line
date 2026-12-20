@@ -1,6 +1,6 @@
-//! Reset levels (ticket 30): a broken setup fixed at the cost it deserves. Repair applies every
+//! Reset levels: a broken setup fixed at the cost it deserves. Repair applies every
 //! Provisioning step again, forcing what it can, and removes nothing but what a plug-in download
-//! that did not finish left (ticket 40); Reinstall replaces the
+//! that did not finish left; Reinstall replaces the
 //! application's program files and keeps its data, so its user stays logged in; Wipe removes
 //! everything ya-line put on the machine, the settings too when asked. Each is a `ya-line reset` level and a
 //! button in the Launcher window's Maintenance tab, and each says beforehand what it keeps and what

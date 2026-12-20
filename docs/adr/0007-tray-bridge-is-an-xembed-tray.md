@@ -124,14 +124,14 @@ what they cannot hold, because it did not happen every time, is said so below.
 
 - The bridge is where ya-line observes the Unread indicator: while it holds the icon, the App
   profile's tray rules read each new picture, and the item asks for attention while they say
-  something is unread (ticket 18). An icon in an XEmbed tray of the Host's is not observed, and
+  something is unread. An icon in an XEmbed tray of the Host's is not observed, and
   the indicator is unknown there: reading a picture another tray holds would need that tray's
   icon windows found and redirected beside it, which was not tried.
 
 ## Unproven until checked with LINE
 
 - LINE's icon as the bridge receives it: its size, its pictures, and whether they change the way
-  its App profile's tray rules expect (ticket 36). The Stand-in's icon is 16 by 16 pixels in a
+  its App profile's tray rules expect. The Stand-in's icon is 16 by 16 pixels in a
   window of 20 by 20 at 96 DPI.
 - That LINE hides its window to the tray when asked to close it, as its close button does, rather
   than ending; and that its main windows are told apart from its other windows by the window

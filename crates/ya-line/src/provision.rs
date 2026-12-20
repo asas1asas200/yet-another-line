@@ -90,11 +90,11 @@ pub struct Context<'a> {
     /// ya-line's guess at the desktop's scale, made once for the whole run, so that every look of
     /// the scale step gives the same answer.
     pub scale_guess: std::cell::OnceCell<crate::scale::Guess>,
-    /// Whether this is a Repair (ticket 30): each step is applied whatever its check says, and does
+    /// Whether this is a Repair: each step is applied whatever its check says, and does
     /// in full what it would do for an Environment it had never made ready, as far as it can tell
     /// what that is, beyond what its check looks at.
     pub repair: bool,
-    /// The locale Wine's processes of the run get, as the Session's do (ticket 38): made available
+    /// The locale Wine's processes of the run get, as the Session's do: made available
     /// as the first one starts, so that no check, Doctor's among them, compiles a locale.
     pub locale: std::cell::OnceCell<Locale>,
 }
@@ -616,7 +616,7 @@ fn prefix_wine_note(prefix: &Path, wine: &Path, inf: i64) -> String {
     doc.to_string()
 }
 
-/// Whether Wine would update the Prefix for this Runtime before it ran anything in it (ticket 29):
+/// Whether Wine would update the Prefix for this Runtime before it ran anything in it:
 /// the Prefix's `.update-timestamp` does not hold the time of the Runtime's `wine.inf`, as Wine
 /// compares them. A Prefix whose updates were switched off (`disable`) and a Runtime without a
 /// `wine.inf` where Wine keeps it are taken as current; so is a Prefix this very Wine was brought
@@ -777,7 +777,7 @@ impl Step for GraphicsStep {
 }
 
 /// Wine asks the input method in the input style the settings choose, over-the-spot unless they
-/// name another (ticket 22): `InputStyle` under `HKCU\Software\Wine\X11 Driver`. It does not
+/// name another: `InputStyle` under `HKCU\Software\Wine\X11 Driver`. It does not
 /// depend on the input method found, so that every look gives the same answer.
 #[derive(Debug)]
 pub struct InputStep;
@@ -814,7 +814,7 @@ impl Step for InputStep {
 
 /// Wine's processes see the fonts through ya-line's font configuration, and the Prefix names, for
 /// the Windows fonts of Chinese, Japanese, Korean and Thai and for Windows' emoji fonts, the font
-/// that stands in for each, chosen from those fonts (ticket 23, `docs/fonts.md`). The choice
+/// that stands in for each, chosen from those fonts (`docs/fonts.md`). The choice
 /// follows the fonts as they are when Provisioning runs, so it changes as the Host's fonts change.
 #[derive(Debug)]
 pub struct FontsStep;
@@ -1091,7 +1091,7 @@ const IN_PREFIX_WINDOWS: &str = r"C:\windows\temp\ya-line";
 /// given the file's path on that drive; the file is removed again when this is dropped. The Prefix
 /// has no drive for the Host's own tree (`docs/folders.md`), so a path outside the Prefix reaches a
 /// program only as a `\\?\unix\` path, and not every program can use one: LINE's installer ends
-/// at once with exit status 2 when it is started by one (D209).
+/// at once with exit status 2 when it is started by one.
 #[derive(Debug)]
 struct InPrefix {
     file: PathBuf,
@@ -1178,7 +1178,7 @@ fn import_values(cx: &Context<'_>, sections: &[RegSection<'_>]) -> Result<(), Fa
 }
 
 /// The libraries the App profile has Wine load in their own way for some of the application's
-/// programs (ticket 52, `docs/app-profile.md`): a value of
+/// programs (`docs/app-profile.md`): a value of
 /// `HKCU\Software\Wine\AppDefaults\<image>\DllOverrides` for each, which applies to that program
 /// alone. The Environment records the values ya-line set, in `dll-overrides`, so that one the
 /// profile no longer names goes and nothing else does: a value of the user's own, or one for
@@ -1347,7 +1347,7 @@ impl Step for DllOverridesStep {
 }
 
 /// The Windows Runtime classes the application asks for when it sends a video as a video message
-/// (ticket 59, `docs/runtime.md`): while the selected Runtime serves them (`video-messages`), each
+/// (`docs/runtime.md`): while the selected Runtime serves them (`video-messages`), each
 /// is registered in the Prefix for 64-bit programs and for 32-bit ones, under
 /// `HKLM\Software\Microsoft\WindowsRuntime\ActivatableClassId`, as Wine registers the classes of its
 /// own libraries. Wine does that when it makes a Prefix or brings one up to another Wine; a Prefix
@@ -1474,7 +1474,7 @@ impl Step for WinRtClassesStep {
 }
 
 /// The Prefix's DPI is the scale the settings name, or ya-line's guess at what the desktop wants
-/// (ticket 24, `docs/scale.md`): `LogPixels` under `HKCU\Control Panel\Desktop`.
+/// (`docs/scale.md`): `LogPixels` under `HKCU\Control Panel\Desktop`.
 #[derive(Debug)]
 pub struct ScaleStep;
 
@@ -1527,7 +1527,7 @@ impl Step for ScaleStep {
 }
 
 /// Wine hands the links the application opens to ya-line's handler, which hands them to the
-/// Supervisor (ticket 26, `docs/handoff.md`): the handler is written, and Wine's browser list,
+/// Supervisor (`docs/handoff.md`): the handler is written, and Wine's browser list,
 /// `Browsers` and `Mailers` under `HKCU\Software\Wine\WineBrowser`, names it alone.
 #[derive(Debug)]
 pub struct HandoffStep;
@@ -1614,7 +1614,7 @@ fn file_mode(cx: &Context<'_>) -> crate::handoff::FileMode {
 const CLASSES: &str = r"Software\Classes";
 
 /// What the machine hive `hive` needs for the file types ya-line opens on the Host to be as `mode`
-/// says (ticket 60), as `.reg` sections; none when they are. While files open natively, each type of
+/// says, as `.reg` sections; none when they are. While files open natively, each type of
 /// [`crate::handoff::FILE_TYPES`] that names no class names ya-line's, which opens a file with Wine's
 /// browser helper; a type Wine or the user registered a program for keeps it. Otherwise each type
 /// that names ya-line's class names none again, its other values kept, and the class goes.
@@ -1655,7 +1655,7 @@ fn file_type_changes(
     sections
 }
 
-/// The Prefix's Shared folders are as the settings say (ticket 25, `docs/folders.md`): no drive
+/// The Prefix's Shared folders are as the settings say (`docs/folders.md`): no drive
 /// exposes the Host's root and Wine's shell lists no `/` among its places; Windows' personal folders
 /// are links to the Host's user directories while shared, folders of the Prefix's own otherwise;
 /// each folder shared as a drive has its drive.
@@ -1780,7 +1780,7 @@ impl Step for ApplicationStep {
         progress.set(0, out);
         let prefix = cx.environment.prefix();
         // The installer runs with the Prefix's personal folders its own, so that what it writes
-        // there, a desktop shortcut first of all, stays out of the Host's folders (ticket 25).
+        // there, a desktop shortcut first of all, stays out of the Host's folders.
         let unwritable = |e: std::io::Error| {
             Failure::new(
                 codes::PROVISION_ENVIRONMENT_UNWRITABLE,
@@ -1818,7 +1818,7 @@ impl Step for ApplicationStep {
     }
 }
 
-/// Runs the installer at `installer`, given its path on the Prefix's drive C: (D209), with the App
+/// Runs the installer at `installer`, given its path on the Prefix's drive C:, with the App
 /// profile's arguments and time limit, and tells how it ended.
 fn installer_status(
     cx: &Context<'_>,
@@ -1850,7 +1850,7 @@ fn installer_status(
     )
 }
 
-/// LINE's maintainer-supplied step (ticket 14, ADR 0008): it makes LINE runnable under Wine, which
+/// LINE's maintainer-supplied step (ADR 0008): it makes LINE runnable under Wine, which
 /// the installed files alone do not, by signing the Runtime's Windows libraries with ya-line's
 /// certificate, putting the signed libraries in place of the Prefix's copies of them (made with
 /// the Prefix, before signing), trusting that certificate in the Prefix's Root store, and creating
@@ -1981,7 +1981,7 @@ impl Step for LineStep {
 }
 
 /// The steps of v1, in order, for `profile`. LINE gets one more, the maintainer-supplied step
-/// that makes it runnable under Wine (ticket 14, ADR 0008); no other profile needs it.
+/// that makes it runnable under Wine (ADR 0008); no other profile needs it.
 pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
     let mut steps: Vec<Box<dyn Step>> = vec![
         Box::new(RuntimeStep),
@@ -2005,7 +2005,7 @@ pub fn steps(profile: &Profile) -> Vec<Box<dyn Step>> {
 }
 
 /// The default Environment's menu entry, its icon and start on login, on the Host, as they are to
-/// be now (ticket 27, `docs/desktop.md`): the entry runs the AppImage ya-line was last started from
+/// be now (`docs/desktop.md`): the entry runs the AppImage ya-line was last started from
 /// and names the window class of the application's windows; the file that starts the application on
 /// login is there while the setting is on. Satisfied when no AppImage is known, as for a ya-line
 /// that was not started from one: there is nothing for an entry to run.
@@ -2157,9 +2157,9 @@ pub fn provision(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     provision_when(paths, name, out, WhenRunning::Refuse, Applies::Needed, None)
 }
 
-/// Repair (ticket 30): Provisioning with every step applied, whatever its check says, and checked
+/// Repair: Provisioning with every step applied, whatever its check says, and checked
 /// after it as always. Everything else is kept, but what a plug-in download that did not finish
-/// left (ticket 40).
+/// left.
 pub fn repair(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     // What a plug-in download that did not finish left, with the application stopped: it would
     // keep the application from ever fetching that plug-in again (`crate::plugins`).
@@ -2176,7 +2176,7 @@ pub fn repair(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     )
 }
 
-/// Reinstall (ticket 30): downloads the installer anew, as the server serves it now, so that one
+/// Reinstall: downloads the installer anew, as the server serves it now, so that one
 /// that cannot be downloaded stops it before anything is removed; then removes the record of the
 /// install and the application's program folders (`files.program`, [`program_places`]), and
 /// provisions, which installs the application again with that installer. Its data folders
@@ -2390,7 +2390,7 @@ fn provision_when(
     applies: Applies,
     prepare: Option<Prepare<'_>>,
 ) -> Result<(), Failure> {
-    // Nothing is installed before the user has read the first-run notice (ticket 32).
+    // Nothing is installed before the user has read the first-run notice.
     crate::notice::require(paths, out)?;
     let environment = Environment::new(paths, name);
     fs::create_dir_all(&environment.dir).map_err(|e| {
@@ -3872,7 +3872,7 @@ mod tests {
     #[test]
     fn a_satisfied_step_whose_work_an_earlier_step_undid_is_applied_again() {
         // As Wine, updating the Prefix for another Runtime, brings back what the Shared folders
-        // step had removed (ticket 29).
+        // step had removed.
         let (result, log, records) = engine(&[
             (
                 "prefix",

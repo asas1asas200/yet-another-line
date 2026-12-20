@@ -8,7 +8,7 @@ idempotent and safe to interrupt and run again. The engine runs every check firs
 only the steps that need it, in order, and stops at the first that fails, naming it. Once a step
 was applied, each later step that was satisfied is checked again before it is passed over: a step
 can undo what a later one made, as Wine, updating the Prefix for another Runtime, brings back the
-drive and the place the Shared folders step removes (ticket 29). Repair (`ya-line reset repair`,
+drive and the place the Shared folders step removes. Repair (`ya-line reset repair`,
 `docs/reset.md`) applies every step, whatever its check says, and checks each after it as always;
 each step then does in full what it would do for an Environment it had never made ready, beyond
 what its check looks at: the Runtime is compared with the record of its files, the Prefix is
@@ -76,7 +76,7 @@ not even a file's time.
 | `handoff` | Wine hands the links the application opens to ya-line's handler, `<data>/bin/ya-line-open-url`, as it is to be written now, and Wine's browser list names it alone (`docs/handoff.md`). | Writes the handler, then sets `Browsers` and `Mailers` under `HKCU\Software\Wine\WineBrowser` to its path. |
 | `folders` | The Prefix's Shared folders are as the settings say (`docs/folders.md`): no drive leads to the Host's root and Wine's shell lists no `/` among its places; Desktop, Documents, Downloads, Pictures and Videos of the Prefix's Windows user are links to the Host's user directories while shared and those are there, folders of the Prefix's own otherwise; each folder shared as a drive has its drive; and no drive ya-line made earlier is left that no setting names. | Removes the drives that lead to `/`; makes each personal folder a link or a folder of its own, renaming a folder of its own that holds files rather than emptying it, never touching what a link leads to; makes and removes the drives, recording the letters it made in `<environment>/shared-drives`; and removes Wine's `/` place with one `reg import`. |
 | `application` | The App profile's entry point is in the Prefix, the installed version can be read, and `installed.toml` records an install of this profile as complete. An installer that wrote its files and then failed, or a run killed before it recorded the install, leaves it needed. | Downloads the installer (below), runs it from the Prefix's drive C: with the profile's arguments and time limit, waits for its programs to end, and records which installer ran. |
-| `line-runnable` | LINE's profile only (ticket 14, ADR 0008): the Runtime's libraries are signed with ya-line's certificate, the Prefix's copy of a library LINE checks (`system32\crypt32.dll`) is the Runtime's signed file, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with ya-line's certificate, which it makes once and keeps in its data folder (`line-signing/`), by itself, with no tool of the Host; puts them in place of the Prefix's copies that differ, which Wine made when it made the Prefix, before the signing, leaving alone any file without Wine's builtin mark, such as a native library installed into the Prefix; imports the certificate into the Prefix's Root store with the Runtime's `certutil`; and creates LINE's data folder. |
+| `line-runnable` | LINE's profile only (ADR 0008): the Runtime's libraries are signed with ya-line's certificate, the Prefix's copy of a library LINE checks (`system32\crypt32.dll`) is the Runtime's signed file, the certificate is trusted in the Prefix, and LINE's data folder is there. A new Runtime brings unsigned libraries and makes it needed again. | Signs the Runtime's Windows libraries with ya-line's certificate, which it makes once and keeps in its data folder (`line-signing/`), by itself, with no tool of the Host; puts them in place of the Prefix's copies that differ, which Wine made when it made the Prefix, before the signing, leaving alone any file without Wine's builtin mark, such as a native library installed into the Prefix; imports the certificate into the Prefix's Root store with the Runtime's `certutil`; and creates LINE's data folder. |
 
 | `desktop` | The default Environment only, once ya-line was started from an AppImage (`docs/desktop.md`): the menu entry `ya-line-default.desktop` in the desktop's folder of menu entries runs that AppImage and names the window class of the application's windows, ya-line's icon is in its data folder, and while `general.start_on_login` is on the same entry, starting the application hidden, is in the desktop's folder of what starts on login, and none of ya-line's is there while it is off. Satisfied when no AppImage is known. | Writes the icon, the entry and the file that starts the application on login, each beside itself and renamed into place, noting first each of the desktop's two folders it makes, or removes ya-line's file that starts the application on login. It writes on the Host only. |
 
@@ -99,7 +99,7 @@ system's zone with all its rules; any other zone is replaced by the rule its fil
 (`TZ=Asia/Tokyo` becomes `JST-9`), which both read, though the Windows C library keeps its own dates
 for summer time; a rule stays as it is; a zone whose file cannot be read is left out. With
 `/etc/localtime` naming Asia/Taipei, LINE 26.7.0.4043 showed its times in Taipei's time without `TZ`
-and with `TZ=Asia/Taipei`, and in Tokyo's with `TZ=Asia/Tokyo` (ticket 45).
+and with `TZ=Asia/Taipei`, and in Tokyo's with `TZ=Asia/Tokyo`.
 
 Wine's shell shows a stand-alone tray window of its own when no XEmbed tray takes the application's
 tray icon, such as on a desktop without a tray, or while the Tray bridge is switched off. The
@@ -126,7 +126,7 @@ A Windows program Provisioning runs is given the files it needs on the Prefix's 
 the download where both are on one filesystem and copied otherwise (Doctor counts the copy), the
 values `reg import` reads, and LINE's certificate. The Prefix has no drive for the Host's own tree
 (`docs/folders.md`), so a path outside the Prefix would reach the program only by Wine's `\\?\unix\`
-name for it, and LINE's installer ends at once with exit status 2 when it is started by one (D209).
+name for it, and LINE's installer ends at once with exit status 2 when it is started by one.
 The Stand-in's installer ends too, with 6, so that the tests see it.
 
 Every Wine process ya-line starts in a Prefix, Provisioning's among them, runs in the Environment's
@@ -227,7 +227,7 @@ it `fresh`, whatever it had left to do. `ya-line status` reports the stamp's sta
 `environment.<name>.profile` names the App profile of an Environment. It takes a built-in profile's
 identifier: `line` or `stand-in` (`docs/stand-in.md`). Unless it names one, the AppImage installs
 LINE's and every other build the Stand-in's (`docs/app-profile.md`). LINE starts once its
-maintainer-supplied step has run (ticket 14, ADR 0008). `ya-line status` reports the profile in
+maintainer-supplied step has run (ADR 0008). `ya-line status` reports the profile in
 `application.profile` and the installed application's version in `application.version`.
 
 ## Errors

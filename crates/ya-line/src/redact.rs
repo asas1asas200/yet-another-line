@@ -1,5 +1,5 @@
-//! What tells who the user is and which machine this is, taken out of text that may leave it
-//! (ticket 31): the home path, the user's name and the host's name, each replaced by a placeholder
+//! What tells who the user is and which machine this is, taken out of text that may leave it:
+//! the home path, the user's name and the host's name, each replaced by a placeholder
 //! (`<home>`, `<user>`, `<host>`) wherever it occurs. The Diagnostic report goes through it whole,
 //! and so does every line ya-line writes to its logs, which the report quotes.
 //!

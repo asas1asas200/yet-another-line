@@ -1,4 +1,4 @@
-//! What the Popup watch decides about the application's Popups and Shadow windows (ticket 58), apart
+//! What the Popup watch decides about the application's Popups and Shadow windows, apart
 //! from where it reads and acts: from what it saw, a [`Look`], and what it saw before, what to do, a
 //! list of [`Act`]s, with no display in it. The watch looks, hands the look to a [`Decider`], and
 //! does what comes back.
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     fn a_message_popup_is_hidden_and_announced_in_native_mode() {
         // LINE's message Popup as it slid up from the screen's bottom right on a sway Bench of 1280
-        // by 800 (ticket 62), with the pointer elsewhere, in native mode; its two Shadow windows
+        // by 800, with the pointer elsewhere, in native mode; its two Shadow windows
         // showed before it.
         let decided = replayed(
             "@@watch at=0 profile=line no-focus=yes hide-shadows=yes menu-margin=32\n\
@@ -768,7 +768,7 @@ mod tests {
 
     #[test]
     fn a_menu_at_the_pointer_is_left_alone_and_a_popup_away_from_it_is_not() {
-        // LINE's windows of a Popup's shape on a sway Bench of 1280 by 800 (ticket 62), in native
+        // LINE's windows of a Popup's shape on a sway Bench of 1280 by 800, in native
         // mode: the "..." menu, which opened above its button 6 pixels beside the pointer; a chat's
         // call menu, 3 pixels below it; and a message's Popup, with the pointer elsewhere.
         let decided = replayed(
@@ -1169,7 +1169,7 @@ mod tests {
     }
     #[test]
     fn the_pointer_is_near_a_window_on_it_or_within_the_margin_of_it() {
-        // LINE's windows as they mapped on a sway Bench's 1280 by 800 screen (ticket 62). A chat's
+        // LINE's windows as they mapped on a sway Bench's 1280 by 800 screen. A chat's
         // call menu, 3 pixels below the pointer that had just clicked its button.
         let call_menu = Place {
             x: 1140,

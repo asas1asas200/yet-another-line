@@ -113,7 +113,7 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
 
 ## The installation guide
 
-On a first install the window shows the installation guide in place of the main view (ticket 37):
+On a first install the window shows the installation guide in place of the main view:
 nine pages in a stepper, `launcher/src/guide/GuideCard.vue`, its state in
 `launcher/src/composables/guide.ts`. The questions come first and one Installing page last, so
 that a user answers everything at once and can leave the computer while it downloads. Each page
@@ -169,9 +169,9 @@ overlay.
 
 A tab's content is one component, `launcher/src/settings/tabs/<Name>Tab.vue`, which
 `launcher/src/settings/tabs.ts` finds by its file name and gives the adapter as its `adapter`
-property and the status ya-line reports now as its `status` property, which it only reads. A ticket that fills a tab adds that file and its strings in the three translation
+property and the status ya-line reports now as its `status` property, which it only reads. A change that fills a tab adds that file and its strings in the three translation
 files, and changes no other tab's file and no shared component; the browser tests find the filled
-tabs the same way. The installation guide's ticket (37) is the one exception: it made the controls
+tabs the same way. The installation guide is the one exception: it made the controls
 its pages share with the General, Input, Display and Files tabs sections of their own
 (`launcher/src/settings/sections/`), which those tabs now show, with their test identifiers as
 before. A tab without content says its settings are not available yet. A unit test

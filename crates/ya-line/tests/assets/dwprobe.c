@@ -1,6 +1,6 @@
 /*
  * dwprobe: what DirectWrite's colour glyph run enumerator gives before the first MoveNext, field by
- * field, and the image format of every run (ya-line's ticket 50). ya-line's own test program, run on
+ * field, and the image format of every run. ya-line's own test program, run on
  * Windows 11 to learn what it answers and under ya-line's Runtime by crates/ya-line/tests/runtime_pinned.rs;
  * not Wine code.
  *

@@ -71,7 +71,7 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 /// the store every run shares ([`managed_runtime`]): its `data/runtimes` holds a link, by
 /// identifier, to the pinned Runtime of the store. ya-line's record of the Runtimes it keeps, its
 /// install lock, and what an update removes are then the root's own: removing a link leaves the
-/// store as it is, and no test changes what another runs on (ticket 29). The pinned one alone: the
+/// store as it is, and no test changes what another runs on. The pinned one alone: the
 /// store keeps the Runtimes earlier pins installed, and an Environment keeps a Runtime it finds
 /// installed until an update, so that a test given one of those would run on a former pin.
 pub fn runtimes_from_store(bench: &Bench, root: &Path) {

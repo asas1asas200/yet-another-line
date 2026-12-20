@@ -5,7 +5,7 @@ ya-line's Prefixes have no drive for the Host's root, Wine's Z:, so that the app
 list the user's shared folders alone. Wine names a file by a drive only (ntdll_get_dos_file_name),
 so a file dragged from the Host's file manager, or copied there and pasted, from anywhere but
 drive C: came as \\?\unix\ followed by its path. LINE took such a drop, then offered to send no
-file ("Send (0)"), where a file of drive C: dropped the same way was sent (ya-line's ticket 70).
+file ("Send (0)"), where a file of drive C: dropped the same way was sent.
 
 uri_to_dos and file_list_to_drop_files now ask reachable_dos_file_name: when the name is a
 \\?\unix\ one, the file's folder is linked from C:\windows\temp\dropped, one link a file, named

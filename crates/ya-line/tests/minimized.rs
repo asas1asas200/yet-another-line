@@ -1,4 +1,4 @@
-//! A main window the application minimized, on i3 and sway, which minimize nothing (ticket 36),
+//! A main window the application minimized, on i3 and sway, which minimize nothing,
 //! with the Stand-in on the Managed runtime in both Bench kinds, one Bench each. The compositor
 //! keeps its defaults: a window opens where the user is, and takes the focus. A window of the
 //! test's own holds the focus, as the window a user types into. The Stand-in hides in its tray as

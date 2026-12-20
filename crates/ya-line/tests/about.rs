@@ -1,4 +1,4 @@
-//! `ya-line about` (ticket 32) as a user runs it: from a development build, which carries no list
+//! `ya-line about` as a user runs it: from a development build, which carries no list
 //! of the components it ships with and says so, and from a tree laid out as the AppImage is, whose
 //! list it reports component by component, or calls unreadable.
 

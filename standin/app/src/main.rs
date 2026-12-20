@@ -103,7 +103,7 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// Opens the tray menu or the file dialog after a control command was answered.
 const WM_OPEN_MENU: u32 = WM_APP + 3;
 const WM_OPEN_FILE_DIALOG: u32 = WM_APP + 4;
-/// Opens the item dialog a test asked for, after its command was answered (ticket 72).
+/// Opens the item dialog a test asked for, after its command was answered.
 const WM_ITEM_DIALOG: u32 = WM_APP + 5;
 /// Retries adding the tray icon while the shell's tray is not there yet.
 const TIMER_TRAY: usize = 1;
@@ -246,8 +246,8 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 fn main() {
-    // Started by the viewer's name, it is the viewer (ticket 52); by the call program's, the call
-    // program (ticket 61).
+    // Started by the viewer's name, it is the viewer; by the call program's, the call
+    // program.
     let me = std::env::current_exe().ok();
     let started_as = |exe: &str| {
         me.as_ref()
@@ -293,7 +293,7 @@ fn main() {
             // The strip takes no activation either.
             (STRIP_CLASS, shadow_proc),
             (MORE_CLASS, more_proc),
-            // LINE's capture overlay (ticket 71).
+            // LINE's capture overlay.
             (capture::CLASS, capture::procedure),
         ] {
             register_class(instance, class, procedure);
@@ -329,7 +329,7 @@ fn main() {
             std::process::exit(2);
         }
         with(|s| s.main = main);
-        // Files dropped onto it from the Host's file manager, as Wine hands them on (ticket 25).
+        // Files dropped onto it from the Host's file manager, as Wine hands them on.
         windows_sys::Win32::UI::Shell::DragAcceptFiles(main, 1);
         if control::start(main).is_err() {
             std::process::exit(3);
@@ -589,7 +589,7 @@ unsafe extern "system" fn main_proc(
                 0
             }
             // Counted, for a test to tell whether the right button and the wheel reach the window
-            // at its edge, where the Resize zones lie (ticket 65).
+            // at its edge, where the Resize zones lie.
             WM_RBUTTONDOWN => {
                 with(|s| s.right_clicks += 1);
                 DefWindowProcW(window, message, wparam, lparam)
@@ -600,7 +600,7 @@ unsafe extern "system" fn main_proc(
             }
             // Counted, for a test to tell whether the window hears that the work area changed, as
             // Windows' shell says when its taskbar takes another part of the screen and as Qt
-            // reads each screen's available geometry again on (ticket 73).
+            // reads each screen's available geometry again on.
             WM_SETTINGCHANGE if wparam == SPI_SETWORKAREA as usize => {
                 with(|s| s.work_area_changes += 1);
                 DefWindowProcW(window, message, wparam, lparam)
@@ -1448,7 +1448,7 @@ unsafe extern "system" fn popup_proc(
     }
 }
 
-// The More menu: a menu of the application's own, as LINE's "..." menu is (ticket 62).
+// The More menu: a menu of the application's own, as LINE's "..." menu is.
 
 /// The More menu's size: that of LINE's "..." menu.
 const MORE_MENU_SIZE: (i32, i32) = (124, 205);
@@ -2212,7 +2212,7 @@ fn rect_json(window: HWND) -> String {
 
 /// The Windows locale the Stand-in runs with, its user interface language and the code page of
 /// programs that are not Unicode, as Windows reports them: what Wine took from the locale of the
-/// Host's C library (ticket 38).
+/// Host's C library.
 fn locale() -> (String, u16, u32) {
     // LOCALE_NAME_MAX_LENGTH.
     let mut name = [0u16; 85];

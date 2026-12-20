@@ -1,5 +1,5 @@
 //! The Common Item Dialog (`IFileOpenDialog`, `IFileSaveDialog`), opened as Qt opens LINE's file
-//! dialogs (ticket 72): from the window thread, modal to the main window, with the options, the
+//! dialogs: from the window thread, modal to the main window, with the options, the
 //! file types, the folder and the name a test asks for, and an `IFileDialogEvents` that keeps what
 //! `GetResults` gives when the dialog says the user chose (`OnFileOk`), as Qt does. The dialog is
 //! Wine's own, or the desktop's file chooser through the portal on a Runtime whose common dialogs

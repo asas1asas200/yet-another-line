@@ -229,7 +229,7 @@ pub fn xwayland(cx: &Context) -> Vec<Finding> {
 
 /// Whether the outputs begin at the X screen's origin, where Wine 11.21 takes the virtual screen to
 /// begin, or the selected Runtime places windows and the pointer where the outputs are
-/// (`monitor-layouts`, ticket 68). The outputs begin at the origin when one reaches its left edge
+/// (`monitor-layouts`). The outputs begin at the origin when one reaches its left edge
 /// and one its top edge, the same one or not.
 pub fn origin_output(cx: &Context) -> Vec<Finding> {
     let display = match cx.display() {
@@ -889,7 +889,7 @@ pub fn disk_space(cx: &Context) -> Vec<Finding> {
 
 /// What goes where, by filesystem, from `(device, place, bytes, copied)` with the downloads first:
 /// downloads and data often share one, and then the installer is linked into the Prefix, so the
-/// bytes a copy would take are not needed (D209).
+/// bytes a copy would take are not needed.
 fn by_filesystem(wanted: Vec<(u64, PathBuf, u64, u64)>) -> Vec<(u64, PathBuf, u64)> {
     let mut places: Vec<(u64, PathBuf, u64)> = Vec::new();
     for (device, at, bytes, copied) in wanted {

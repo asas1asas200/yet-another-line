@@ -6,8 +6,8 @@ only output at 1920,0, Wine 11.21 has the virtual screen begin at the root windo
 pixels left of the output, whose left edge is then the virtual screen's 1920. A window that
 bypasses the window manager, a menu or a popup, opens where no output shows it, and a pointer event
 past the virtual screen's width is clamped to its edge: a click there reaches another window than
-the one under the pointer, or another part of the same one, its frame among them (ya-line's ticket
-68). Moving the output to the layout's origin was the only remedy.
+the one under the pointer, or another part of the same one, its frame among them. Moving the
+output to the layout's origin was the only remedy.
 
 Wine keeps the monitors' rects on the root window from Xinerama (xinerama_init). The virtual
 screen's top left corner is the top left corner of their bounding box, and virtual_screen_to_root

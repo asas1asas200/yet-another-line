@@ -8,7 +8,7 @@ does not flicker). Wine drew the window's surface from the X window's corner as 
 window's corner, while pointer events come in screen coordinates: what LINE drew lay 50 pixels
 right of and below where the pointer pointed at it, a region dragged out showed 50 pixels off and
 a click on a button of LINE's capture missed it, on GNOME, Xfce and the other window managers that
-honour the request (ya-line's ticket 71).
+honour the request.
 
 The driver now keeps where the last ConfigureNotify put each X window, and for a fullscreen window
 whose X window lies inside the window's rectangle, how far it lies from where the window is: the

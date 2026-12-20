@@ -1,4 +1,4 @@
-//! Fonts (ticket 23), with the Stand-in on the Managed runtime in an X11 Bench of the check
+//! Fonts, with the Stand-in on the Managed runtime in an X11 Bench of the check
 //! container, whose fonts are known: Noto Sans CJK, DejaVu, the colour emoji font Noto Color Emoji,
 //! the monochrome emoji font Symbola, and no font for Thai.
 //!
@@ -28,7 +28,7 @@
 //!   Emoji. Downloaded from the Bench's server, it stands in for Windows' emoji and symbol fonts,
 //!   and the Stand-in draws its emoji with it.
 //!
-//! - The colour emoji font (ticket 50), downloaded and readied, is shown to Wine on the recommended
+//! - The colour emoji font, downloaded and readied, is shown to Wine on the recommended
 //!   Runtime, which draws it: it stands in for Windows' emoji font, the monochrome one for the
 //!   symbol font, which emoji the colour one lacks fall back to. On the first patched revision,
 //!   which does not draw it, Wine is not shown it again, and `ya-line fonts` says so.

@@ -1,6 +1,6 @@
 /*
  * videoprobe: the WinRT calls LINE 26.7.0.4043 makes for a video it sends as a video message, in its
- * order, on the file given, and what each gives (ya-line's ticket 59). ya-line's own test program, run
+ * order, on the file given, and what each gives. ya-line's own test program, run
  * under ya-line's Runtime by crates/ya-line/tests/runtime_pinned.rs; not Wine code.
  *
  *   videoprobe PATH [SECONDS WIDTH HEIGHT PRECISION]

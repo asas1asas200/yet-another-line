@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     }
     // LINE's installer ends at once, with exit status 2, when it is started by a path on no
     // drive, the `\\?\unix\` path Wine gives a file outside the Prefix's drives; the Stand-in's
-    // ends too, so that ya-line's tests see an installer given such a path (D209).
+    // ends too, so that ya-line's tests see an installer given such a path.
     if !std::env::current_exe().is_ok_and(|exe| on_a_drive(&exe)) {
         return ExitCode::from(6);
     }
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     if std::fs::create_dir_all(&dir).is_err() {
         return ExitCode::from(2);
     }
-    // The viewer and the call program are the main program under other names (tickets 52 and 61).
+    // The viewer and the call program are the main program under other names.
     for (name, bytes) in [
         (MAIN_EXE, MAIN),
         (LAUNCHER_EXE, LAUNCHER),

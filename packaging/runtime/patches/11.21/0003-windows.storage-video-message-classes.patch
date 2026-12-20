@@ -1,7 +1,7 @@
 Add the Windows Runtime classes an application asks for when it sends a video as a video message:
 Windows.Storage.StorageFile and StorageFolder, Windows.Media.Editing.MediaClip and MediaComposition,
 and Windows.Graphics.Imaging.BitmapDecoder and BitmapEncoder with the classes they hand out and
-take, in windows.storage.dll, as LINE 26.7.0.4043 calls them (ya-line's ticket 59). Wine 11.21
+take, in windows.storage.dll, as LINE 26.7.0.4043 calls them. Wine 11.21
 declares StorageFile and StorageFolder with no statics and has neither Windows.Media.Editing nor an
 imaging codec: LINE gets REGDB_E_CLASSNOTREG for StorageFile and sends every video as a file. Given
 the first three, it asks for BitmapDecoder next, for the picture MediaComposition made, and given

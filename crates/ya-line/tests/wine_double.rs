@@ -1,4 +1,4 @@
-//! ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket 55) held to the pinned Runtime:
+//! ya-line's double of Wine (`tests/assets/wine-double.rs`) held to the pinned Runtime:
 //! without this test, a test on the double proves nothing about ya-line on Wine.
 //!
 //! In one X11 Bench, two ya-line roots provision the Stand-in from nothing, one on the double and

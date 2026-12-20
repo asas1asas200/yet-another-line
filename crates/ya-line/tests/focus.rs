@@ -1,4 +1,4 @@
-//! Popups take no focus on a desktop's own Bench (ticket 34): GNOME Shell, Xfce and KDE Plasma,
+//! Popups take no focus on a desktop's own Bench: GNOME Shell, Xfce and KDE Plasma,
 //! whose window managers ya-line gives no rules (`docs/desktops.md`). A window of the test's own
 //! has the focus, as the desktop gives it on request (`_NET_ACTIVE_WINDOW`), and keys are typed
 //! into it while the Stand-in raises six Popups, three of which close on their own while the keys

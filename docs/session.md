@@ -66,7 +66,7 @@ Session had then, one with `state=asked` as `close` ends (below), and one with `
 
 | Level | What happens | Time |
 |---|---|---|
-| `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the confirmation such a program asks for, when the profile says it asks for one (`stop.confirm`), gets Return, its default button. The stop then waits for the windows asked to go, and a moment more: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended (ticket 61). | 5 s |
+| `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the confirmation such a program asks for, when the profile says it asks for one (`stop.confirm`), gets Return, its default button. The stop then waits for the windows asked to go, and a moment more: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended. | 5 s |
 | `end-session` | `wineboot --end-session`: every program is asked to end, as when Windows shuts down. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
@@ -257,7 +257,7 @@ and ya-line sends nothing. With `native` and `both`, the Supervisor watches the 
 display maps at its top level and tells the application's Popups apart by the App profile's window
 rules, by Structural signals only (whether a window bypasses the window manager, whether it belongs
 to another, and its size). A window of a Popup's shape that maps with the pointer on it, or within
-32 pixels of it, is a menu the user opened, and no Popup (ticket 62): a menu opens beside or beneath
+32 pixels of it, is a menu the user opened, and no Popup: a menu opens beside or beneath
 the button the user just clicked, LINE's call menu 3 pixels below the pointer and its "..." menu 6
 pixels to its right, while a Popup comes on its own, and LINE's menus are like its Popups in all the
 rules see: override-redirect, owned by no window, and as thick. The margin grows with the DPI the
@@ -300,7 +300,7 @@ and skips the check otherwise (`host/notifications`).
 
 What the Popup watch decides about Popups, menus and Shadow windows, and the notification type it
 adds as a window maps, is decided apart from where it reads the display and acts on it
-(`crates/ya-line/src/popups/decide.rs`, ticket 58): the watch looks at a window, hands the look to
+(`crates/ya-line/src/popups/decide.rs`): the watch looks at a window, hands the look to
 the decisions as a value, and does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file
 in the Supervisor's environment, the watch writes each look there, a record a line in the format of
 `docs/records.md`: a window's identifier, whether it bypasses the window manager, whether it is the
@@ -356,7 +356,7 @@ application's that the application minimized. Neither compositor minimizes a win
 maps minimized, as LINE maps its main window when a message arrives while it is in its tray, is
 shown and focused, and Wine, which waits for the window manager to make it iconic, keeps it
 minimized on its side, drawn as a small caption that takes clicks at the wrong places, until the
-application starts again (journal D168). A main window, as the App profile tells it, that maps
+application starts again. A main window, as the App profile tells it, that maps
 with `WM_HINTS` that ask for the iconic state, as Wine maps a window the application shows
 minimized, and that the window manager keeps in the normal state (`WM_STATE`), is asked to close
 as the Tray bridge hides the application, with `WM_DELETE_WINDOW`: an application that lives in its
@@ -381,7 +381,7 @@ of a call plug-in is under Wine, as a main window is: i3 tiled LINE's Popup for 
 from LineCall.exe, where it did not show. The viewer of LINE's media plug-in, LineMediaPlayer.exe, in
 which a photo opens, is another such window: when i3 tiled it beside LINE's main window and so
 halved that, LINE ended the viewer about a second later, and a float asked once the viewer had
-mapped came too late (ticket 52). Both float a window of the utility type, so the watch adds
+mapped came too late. Both float a window of the utility type, so the watch adds
 `_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, which Wine does
 well before it maps it, and again whenever Wine sets the window's types anew or the window grows
 into the rule; the window's own types stay first. i3 puts the floating window at the place the
@@ -392,14 +392,14 @@ float such windows of their own accord. The session log notes the duty as the Su
 (`docs/known-issues.md`).
 
 On sway and i3, unless the setting is `false`, the Popup watch also keeps the application's windows
-out of the full screen Wine puts a window in when it covers its whole monitor (ticket 48). A
+out of the full screen Wine puts a window in when it covers its whole monitor. A
 full-screen window hides every other window of its workspace: LINE's main window, which has no
 caption, hid a chat popped out into a window of its own, Wine's file browser and a call's Popup that
 way. i3 gives a window without a caption, which asks for no decorations, no frame, and tiles it
 alone on an output without a bar or gaps over the whole output; sway gives it a title bar, but tells
 every X window it tiles that it is maximized, and Wine 11.21 maximizes a window without a caption
 over the whole monitor; ya-line's recommended Runtime, since its fourth revision, maximizes it only
-when the tile is the monitor's work area (`tiled-windows`, ticket 69). So the watch has the
+when the tile is the monitor's work area (`tiled-windows`). So the watch has the
 compositor give each main window of the application's, as the App profile tells them (owned by no
 window, and not thin), that it shows without a frame a frame of a pixel (`[id=N] border pixel 1`),
 and leaves a window it shows with a frame of its own, a title bar or a border, as it is; dialogs,
@@ -479,7 +479,7 @@ Supervisor started again, and the Shadow windows the one before it hid show agai
 application shows their windows anew.
 
 A drag from just outside the window's edge reaches what lies beneath once the Shadow windows are
-hidden. LINE resizes its windows from their Shadow windows alone (ticket 65), so the Resize zones
+hidden. LINE resizes its windows from their Shadow windows alone, so the Resize zones
 below take their place; the Stand-in's Shadow windows resize nothing.
 
 ### Resize zones
@@ -496,7 +496,7 @@ first button from one asks the window manager to resize the window from that sid
 `_NET_WM_MOVERESIZE`) as soon as the pointer moves with the button down, and the window manager
 resizes it as it would by its own frame. A tap, whose press and release come at once, as a
 touchpad's do, asks nothing: sway begins a resize asked of it after the release all the same, and
-leaves the window to follow the pointer until the next press (ticket 68). The watch grabs the first
+leaves the window to follow the pointer until the next press. The watch grabs the first
 button alone on each zone and asks no input of it, so the other buttons and the wheel reach the
 application's window beneath. Window gravity keeps the zones at their sides as the window is
 resized, and the watch places them anew for the window's new size; they hide while the window is
@@ -614,8 +614,8 @@ hands the link to the Host itself (`docs/handoff.md`).
 
 ### The Environment's locale
 
-The application runs in the language and regional conventions `environment.<name>.locale` names
-(ticket 38), whatever the Host's locale: the language of its interface, the code page of programs
+The application runs in the language and regional conventions `environment.<name>.locale` names,
+whatever the Host's locale: the language of its interface, the code page of programs
 that are not Unicode, how it writes dates and numbers. Wine takes a process's Windows locale from
 the C library's locale of the process: the user's locale and the language of the user interface
 from `LC_MESSAGES`, the system's locale, and with it the code pages, from `LC_CTYPE`. A process whose

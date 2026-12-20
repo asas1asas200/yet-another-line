@@ -232,7 +232,7 @@ cp /test/ya-line.AppImage "$app" && chmod +x "$app" || fail "the AppImage could 
 # left; but the AppImage the user downloaded and, with an App profile other than the Stand-in's,
 # what is inside the Prefixes and the folders the Shared folders lead to, whose names can be Content
 # (ADR 0006): a Prefix Wipe left still shows, by the folders it is in. Taken before ya-line first
-# runs, and again after Wipe with the settings, which is to leave it the same (ticket 30).
+# runs, and again after Wipe with the settings, which is to leave it the same.
 listing() {
     set -- -path ./Downloads/ya-line-x86_64.AppImage
     case "$profile" in

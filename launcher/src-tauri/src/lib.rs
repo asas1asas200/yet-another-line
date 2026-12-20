@@ -3,7 +3,7 @@
 //! It offers the frontend two operations, "run a command and stream its records" and "subscribe
 //! to status", and contains no product logic: which command to run and what its lines mean is
 //! decided by the frontend and by `ya-line` (ADR 0001). Besides, it reaches the two things of the
-//! desktop a page cannot, for the Diagnostic report (ticket 31): the clipboard, and the file
+//! desktop a page cannot, for the Diagnostic report: the clipboard, and the file
 //! chooser that asks where to save a text.
 
 use std::collections::HashMap;

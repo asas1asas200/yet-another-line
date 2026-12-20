@@ -150,7 +150,7 @@ pub fn desktop_entry(cx: &Context) -> Vec<Finding> {
     }]
 }
 
-/// The Environment's locale (ticket 38): the setting, and whether the Host gives the locale, as its
+/// The Environment's locale: the setting, and whether the Host gives the locale, as its
 /// C library has it, as ya-line compiled it into its data folder before, or as `localedef` can
 /// compile it there as the application starts next; else what the Host lacks for that, with the
 /// packages that give it. Nothing is compiled here, and no finding names a path.
@@ -365,7 +365,7 @@ pub struct Need {
     pub data: u64,
     /// In the data directory as well, when it is on another filesystem than the download
     /// directory: the installer runs from the Prefix, linked there where it can be and copied
-    /// where it cannot (D209).
+    /// where it cannot.
     pub copied: u64,
 }
 

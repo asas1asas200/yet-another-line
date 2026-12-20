@@ -1,4 +1,4 @@
-//! Input methods (ticket 22), with the Stand-in on the Managed runtime in both Bench kinds, one
+//! Input methods, with the Stand-in on the Managed runtime in both Bench kinds, one
 //! Bench each, with fcitx5 and, on X11, ibus with its panel, each started by the test on the
 //! Bench's display, and ya-line launched as from a desktop whose own `XMODIFIERS` names no input
 //! method:
@@ -21,8 +21,8 @@
 //!   closed: the Stand-in opens a first window and closes it before its main window, as an
 //!   application that shows a login window first does, and text typed into the main window still
 //!   commits, with the candidate window beside it: the pinned Runtime does not show the bug.
-//! - With the application in a locale the Bench lacks, which ya-line compiled into its data folder
-//!   (ticket 38), text still commits, in an X11 Bench.
+//! - With the application in a locale the Bench lacks, which ya-line compiled into its data folder,
+//!   text still commits, in an X11 Bench.
 //!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs the built
 //! Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin engines (the check
@@ -287,7 +287,7 @@ fn type_nihao(f: &Fixture, turn_on: impl Fn() -> bool) -> Typed {
         eprintln!("the text field {rect:?}, the input method's windows {shown:?}");
         // Next to the field, or as much above it as sway's title bar: under load, the input
         // method can place its window from where the application's window was before the title
-        // bar moved it down, 24 pixels higher than otherwise (ticket 57, 2026-12-19). A window at
+        // bar moved it down, 24 pixels higher than otherwise (2026-12-19). A window at
         // the application window's corner, as Wine bug 60447 puts it, stays out.
         Some(shown.iter().any(|w| {
             let (wx, wy) = (i64::from(w.x), i64::from(w.y));
@@ -460,7 +460,7 @@ fn input_methods_in_an_x11_bench() {
 }
 
 /// Text typed through fcitx5 commits with the application in the locale its settings name, one
-/// the Bench lacks, which ya-line compiled into its data folder and names in `LOCPATH` (ticket 38):
+/// the Bench lacks, which ya-line compiled into its data folder and names in `LOCPATH`:
 /// Xlib supports the locale, and Wine opens the input method in it.
 #[test]
 fn text_commits_in_a_locale_ya_line_compiled() {

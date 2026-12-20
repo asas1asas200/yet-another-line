@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release check (ticket 35, docs/checks.md): every check that answers "can this be released?",
+# The release check (docs/checks.md): every check that answers "can this be released?",
 # from the Host, which needs Docker only. A part waits only for the parts it needs before it, and
 # the parts that wait for none of each other run side by side, at most --jobs of them at once:
 # the five Fresh-install runs, the AppImage's tests, and the three desktops, each desktop's Bench
@@ -8,7 +8,7 @@
 # Each part's result is kept with the commit it ran on, and a later run on the same commit, from a
 # tree with no changes, takes up a part that passed instead of running it again. When the whole
 # check fails in ya-line's test files alone, each file that failed runs once more alone, and the
-# check passes with a warning when each passes then, never silently (docs/checks.md, ticket 57).
+# check passes with a warning when each passes then, never silently (docs/checks.md).
 # The summary says of each part whether it passed, passed with a warning, passed earlier, failed,
 # was interrupted or was not run, with its time and its log; names the test files run again alone,
 # with both logs of each; gives the time of the whole; lists what only real LINE or a person can
@@ -123,7 +123,7 @@ real_parts() {
     done
     add check "" "scripts/check-in-container scripts/check --whole"
     # The AppImages are built alone, beside the desktop images: a build takes every core, which the
-    # parts after it, Benches with waits of their own, would feel (ticket 57).
+    # parts after it, Benches with waits of their own, would feel.
     add appimages "check" "scripts/build-appimage"
     # Every desktop image, built once before the parts that run in them start side by side, each
     # of which would otherwise build its own distribution's at its start, some the same at once.
@@ -654,7 +654,7 @@ done
 
 # Each part's time limit, in seconds, 0 for none: three times what it took on 2026-12-18
 # (docs/checks.md), fifteen minutes at least, as a part that waits for what never comes must not
-# hold the release check, as a Bench test held one for four hours on 2026-12-19 (ticket 57). The
+# hold the release check, as a Bench test held one for four hours on 2026-12-19. The
 # whole check may take as long as the limits it gives its own test files allow, and three times its
 # time besides; the desktop images, never timed, an hour: from nothing, they download four
 # desktops. The self-test's parts have fifteen minutes. --limit gives every part its own instead.
@@ -852,7 +852,7 @@ failed_test_files() {
     tr -s ' ' '\n' <<<"$names"
 }
 
-# The rule for test files that fail under load (ticket 57, docs/checks.md): when the whole check
+# The rule for test files that fail under load (docs/checks.md): when the whole check
 # failed in ya-line's test files alone, each file that failed runs once more, alone, as
 # `scripts/check --test` runs it. When every one passes then, the check passed with a warning, which
 # the summary gives with both logs of each file; when one fails again, the check failed. Each file

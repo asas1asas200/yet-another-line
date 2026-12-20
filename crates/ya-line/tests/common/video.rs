@@ -1,5 +1,5 @@
 //! The video probe (`tests/assets/videoprobe.c`), which makes the calls LINE makes to send a video
-//! as a video message, in LINE's order (ticket 59), as a 64-bit and as a 32-bit program, and what it
+//! as a video message, in LINE's order, as a 64-bit and as a 32-bit program, and what it
 //! must print: the file, a clip of it, a composition holding the clip, the clip's duration, and the
 //! picture one second from the start, 500 by 280 pixels; the picture read with the decoder LINE asks
 //! for next, as it is, scaled and turned, and as a bitmap, from the picture's stream and from a

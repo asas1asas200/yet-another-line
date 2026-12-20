@@ -1,6 +1,6 @@
 # Reset levels
 
-A broken setup is fixed at the cost it deserves (ticket 30). Each level is a command and a button in
+A broken setup is fixed at the cost it deserves. Each level is a command and a button in
 the Launcher window's Maintenance tab, and each says, before it does anything, what it keeps and
 what it removes.
 
@@ -77,7 +77,7 @@ made ready, beyond what its check looks at:
   again.
 
 Nothing else is removed. Before the steps, with the application stopped, Repair clears what a
-plug-in download that did not finish left (ticket 40). LINE downloads its call and media plug-ins by
+plug-in download that did not finish left. LINE downloads its call and media plug-ins by
 itself, a while after its first start, and records the version it last ran of each in its settings
 file (`LINE.ini`); a download that did not finish leaves the version recorded with a folder that
 holds no file, LINE then never fetches that plug-in again, and a call ends in "Unable to download

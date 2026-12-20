@@ -1,7 +1,7 @@
 # Diagnostic report
 
 A user with a problem produces a text they can paste into a public bug tracker without giving
-themselves away, and a maintainer who reads it can reproduce the problem (ticket 31). `ya-line
+themselves away, and a maintainer who reads it can reproduce the problem. `ya-line
 report` prints it, and the Launcher window's Maintenance tab shows the same text, which the user
 reads before they copy or save it. ya-line sends it nowhere, and asks no server anything to make it.
 

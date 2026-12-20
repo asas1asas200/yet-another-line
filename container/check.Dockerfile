@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 # the Launcher window and the WebDriver that drives it; Benches, with a Wayland terminal, a
 # virtual keyboard and a screenshot tool for the tests that type into a native Wayland window or
 # look at what sway shows; osslsigncode and openssl, which check the LINE step's certificate and
-# signatures as an implementation apart from ya-line's (ticket 14); the distribution's Wine,
+# signatures as an implementation apart from ya-line's; the distribution's Wine,
 # which one Provisioning test runs as a System runtime; the libraries Playwright's Chromium needs;
 # fonts for the Launcher's three languages; the Docker client, for the tests that start
 # containers through the Host's Docker.

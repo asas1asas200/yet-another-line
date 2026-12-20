@@ -27,8 +27,8 @@ Either way the results land in `target/stand-in/`:
 | `stand-in-setup.exe` | The installer. It carries the other two programs, and installs the main program a second time as the viewer and a third time as the call program. |
 | `stand-in.exe` | The main program. With `--fonts FILE` it writes what it sees of the fonts to FILE, as the three font commands below answer, and ends without a window or the single-instance check, so that a test can ask outside a Session. |
 | `stand-in-launcher.exe` | Starts the main program beside it, with its own arguments, and ends. With `--helper PIPE` it is the main program's helper instead: it connects to that pipe, trying for ten seconds, and waits for one byte from it. |
-| `stand-in-viewer.exe` | Installed only: the main program under another name, which started by that name is the viewer, a program of its own as LINE's media plug-in is (ticket 52). It writes to `%LOCALAPPDATA%\YaLineStandIn\viewer` whether it could load `msvcp140_2`, as `msvcp140_2=loaded` or `msvcp140_2=missing`, then shows one window, 602 by 762 like LINE's photo viewer, a popup with a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable; it ends when that window closes. The Stand-in's App profile has Wine load no copy of `msvcp140_2` for it alone. |
-| `stand-in-call.exe` | Installed only: the main program under another name, which started by that name is the call program, a program of its own as LINE's call plug-in, `LineCall.exe`, is (ticket 61). It shows one window, 318 by 575 like LineCall's call window, a popup with a system menu and a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable. Asked to close it (`WM_CLOSE`), as its close button or the window manager's asks, it does what LineCall does: it asks "End this call?" first, in a message box that belongs to the call window, its default button OK. Confirmed, it hides the call window, and the call ends a second later, as a hang-up leaves for the other side; the program runs on, as LineCall runs from LINE's start to its end. It writes what becomes of its call to `%LOCALAPPDATA%\YaLineStandIn\call`, a word a line, each with the time it happened in milliseconds since 1970: `open` once it has shown the window; `close` when the window is asked to close; `confirmed` or `cancelled`, the answer; `ended` as the call has ended; and `end-session` when the end of a Windows session reaches it, after which it ends at once. Started with `--stay`, it asks nothing when its window is asked to close, and the call goes on. The Stand-in's App profile has a stop ask its windows to close first and confirm its confirmation (`docs/session.md`). |
+| `stand-in-viewer.exe` | Installed only: the main program under another name, which started by that name is the viewer, a program of its own as LINE's media plug-in is. It writes to `%LOCALAPPDATA%\YaLineStandIn\viewer` whether it could load `msvcp140_2`, as `msvcp140_2=loaded` or `msvcp140_2=missing`, then shows one window, 602 by 762 like LINE's photo viewer, a popup with a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable; it ends when that window closes. The Stand-in's App profile has Wine load no copy of `msvcp140_2` for it alone. |
+| `stand-in-call.exe` | Installed only: the main program under another name, which started by that name is the call program, a program of its own as LINE's call plug-in, `LineCall.exe`, is. It shows one window, 318 by 575 like LineCall's call window, a popup with a system menu and a sizing frame it draws no part of, owned by no window, which the window manager manages as resizable. Asked to close it (`WM_CLOSE`), as its close button or the window manager's asks, it does what LineCall does: it asks "End this call?" first, in a message box that belongs to the call window, its default button OK. Confirmed, it hides the call window, and the call ends a second later, as a hang-up leaves for the other side; the program runs on, as LineCall runs from LINE's start to its end. It writes what becomes of its call to `%LOCALAPPDATA%\YaLineStandIn\call`, a word a line, each with the time it happened in milliseconds since 1970: `open` once it has shown the window; `close` when the window is asked to close; `confirmed` or `cancelled`, the answer; `ended` as the call has ended; and `end-session` when the end of a Windows session reaches it, after which it ends at once. Started with `--stay`, it asks nothing when its window is asked to close, and the call goes on. The Stand-in's App profile has a stop ask its windows to close first and confirm its confirmation (`docs/session.md`). |
 
 The sources are the Rust workspace `standin/`, separate from ya-line's because it builds for
 Windows: `common` (names, places, the registry), `app` (the main program), `launcher` and `setup`.
@@ -77,8 +77,8 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
 - **A helper it trusts as LINE trusts one.** At each start the main program serves a named pipe,
   starts its launcher as a helper that connects to it, and asks Windows whether the client of the
   pipe runs the launcher's file, `NtQueryInformationProcess` with `ProcessImageFileMapping`
-  (information class 44), as LINE asks of its updater and its call plug-in before it trusts them
-  (ticket 40), and asks again of another file, its own, which the answer must tell apart. Wine
+  (information class 44), as LINE asks of its updater and its call plug-in before it trusts them,
+  and asks again of another file, its own, which the answer must tell apart. Wine
   11.21 does not answer that question, and ya-line's overlay of the pinned Runtime does
   (`docs/runtime.md`, ADR 0009). What came of it is `helper` in the state, and is written to
   `%LOCALAPPDATA%\YaLineStandIn\helper`, which a start removes first, for a run that reads files.
@@ -102,7 +102,7 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
   window, first 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens
   growing is at first, never activated and disabled, made larger or smaller, hidden and shown on
   request. Under Wine's X11 driver it is override-redirect and transient for the main window.
-- **The More menu**, a menu of its own as LINE's "..." menu is (ticket 62): a click on the More
+- **The More menu**, a menu of its own as LINE's "..." menu is: a click on the More
   button opens a borderless window of 124 by 205 pixels, the size of LINE's, beneath the button,
   its left edge at the pointer: a few pixels from the pointer, as LINE's opened 6 pixels from it.
   It is on top, never activated and owned by nothing, so that under Wine's X11 driver it bypasses
@@ -150,7 +150,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `frameless on` / `frameless off` | from the next start on, or no more, the main window has no frame, as LINE's has none: a popup with a system menu, the buttons to minimize and maximize it, and a sizing frame it draws no part of, which Wine has the window manager manage as resizable and asks no decorations for; maximized, it covers its monitor's work area, as LINE's does, not the whole monitor | |
 | `minimize` | shows the main window minimized and not activated, as X saw LINE's main window when a message arrived while LINE was in its tray | |
 | `grab X Y WIDTH HEIGHT` | grabs that part of the screen as Qt's `QScreen::grabWindow(0)` does, LINE's capture tool among its users: `BitBlt` from the screen's DC with `CAPTUREBLT` | `copied`, whether the copy succeeded; `lines`, the lines GetDIBits read; `nonblack`, its pixels that are not black; `common`, its most common colour as `#rrggbb` |
-| `capture [mark]` | captures the screen as LINE's capture tool does (ticket 71): a window over the whole screen and 50 pixels beyond it on every side, topmost, layered and transparent, with `mark` an opaque `#c03030` square over the screen's part from 100 to 200 across and down; then the screen copied as `grab` copies it, in four by four parts, and with `mark` the mark's part, from a thread of its own; the window thread goes on meanwhile | nothing |
+| `capture [mark]` | captures the screen as LINE's capture tool does: a window over the whole screen and 50 pixels beyond it on every side, topmost, layered and transparent, with `mark` an opaque `#c03030` square over the screen's part from 100 to 200 across and down; then the screen copied as `grab` copies it, in four by four parts, and with `mark` the mark's part, from a thread of its own; the window thread goes on meanwhile | nothing |
 | `capture-result` | how far the capture got | `capture`: `open`, whether its window shows; `x_window`, that window's X window; `window`, where the window is; `clicks`, where it was clicked, on the screen; `done`, whether every part is copied; `took_ms`; `parts`, each with its place and size and what `grab` tells of it; `mark`, what `grab` tells of the mark's part, or null |
 | `capture-end` | closes the capture's window | nothing |
 | `maximize` / `restore` | maximizes the main window, as the application's own maximize button does (LINE's draws its own), or restores it | |
@@ -188,9 +188,9 @@ thread carries no pointers, so another program that posts its message only wakes
 | `write-file PATH` | writes a file at PATH, a Windows path, as an application writes the file a save dialog named | |
 | `folders` | | `folders`: `drives`, the drive letters Windows lists (`["C:"]`), and `known`, the Windows paths of Desktop, Documents, Downloads, Pictures and Videos |
 | `save-download NAME` | writes a file named NAME into the Downloads folder, as an application saves a file it received | `path`, its Windows path |
-| `save-marked PATH` | writes a file at PATH, a Windows path, then its zone information, `[ZoneTransfer]` and `ZoneId=3`, to `PATH:Zone.Identifier` through CreateFileW, as LINE marks a file it saves; Wine makes that a file of its own beside it (ticket 46) | `path`, its Windows path |
+| `save-marked PATH` | writes a file at PATH, a Windows path, then its zone information, `[ZoneTransfer]` and `ZoneId=3`, to `PATH:Zone.Identifier` through CreateFileW, as LINE marks a file it saves; Wine makes that a file of its own beside it | `path`, its Windows path |
 | `open PATH` | | `opens`: whether the file at the Windows path PATH opens for reading |
-| `explore select PATH`, `explore folder PATH` | starts Wine's file browser as LINE's "Open folder" does: `CreateProcessW` with the command line `explorer /select, PATH` (or `explorer PATH`), the program a bare name found on the search path, the path unquoted (ticket 47) | `process`, its Windows process id |
+| `explore select PATH`, `explore folder PATH` | starts Wine's file browser as LINE's "Open folder" does: `CreateProcessW` with the command line `explorer /select, PATH` (or `explorer PATH`), the program a bare name found on the search path, the path unquoted | `process`, its Windows process id |
 | `dropped` | | `paths`: the files dropped onto the main window from the Host since the last time, as Windows handed them over; the main window takes drops |
 | `title TEXT` | sets the main window's title | |
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
@@ -220,7 +220,7 @@ is taken for the client's image too, or `failed:STEP` when the exchange itself d
 viewer started wrote, `msvcp140_2=loaded` or `msvcp140_2=missing`, empty until it wrote it),
 `call_program` (what the last call program started wrote, its words apart by spaces without their
 times, as `open close confirmed ended`; empty until it wrote one), and the locale it runs with, as
-Windows reports it (ticket 38): `locale`, the user's locale (`GetUserDefaultLocaleName`, such as
+Windows reports it: `locale`, the user's locale (`GetUserDefaultLocaleName`, such as
 `ja-JP`), `ui_language`, the user interface's language (`GetUserDefaultUILanguage`, a language
 identifier as a number: 1041, 0x0411, for Japanese), and `code_page`, the ANSI code page of programs
 that are not Unicode (`GetACP`: 932 for Japanese).
@@ -233,8 +233,8 @@ DPI, so `dpi` reports the DPI the Prefix is set to.
 
 ## What it imitates, and what it cannot
 
-The Stand-in imitates what LINE shows a desktop, as far as it is known before ticket 36 confirms
-it against LINE itself:
+The Stand-in imitates what LINE shows a desktop, as far as it is known before it is confirmed
+against LINE itself:
 
 | LINE does | The Stand-in |
 |---|---|
@@ -255,13 +255,13 @@ it against LINE itself:
 | updates itself, the new version taking effect at the next start | `update VERSION` and a restart |
 | runs its call plug-in, `LineCall.exe`, as a program of its own, which shows a call's window | the call program, on request |
 
-What it cannot reproduce belongs to the real-LINE layer (tickets 13 to 15 and 36):
+What it cannot reproduce belongs to the real-LINE layer:
 
 - anything of LINE's own UI toolkit: how it draws text and emoji, its own input fields and how
   they talk to an input method, how it scales, and its defects under Wine;
 - the exact window styles, sizes and placement of LINE's Popups and Shadow windows, its tray
-  icon's pictures and any states beyond idle and unread, and its menu's items, until ticket 36
-  confirms them;
+  icon's pictures and any states beyond idle and unread, and its menu's items, until they are
+  confirmed against LINE itself;
 - login, the network, LINE's content, calls, media and its embedded browser;
 - LINE's real updater, which downloads and replaces files, and its installer's own checks;
 - whatever makes real LINE exit at startup before the maintainer-supplied step is in place.

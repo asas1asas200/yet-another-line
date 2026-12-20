@@ -1,4 +1,4 @@
-//! Real LINE through ya-line (tickets 13 to 15): from a new Environment of its own, one Provision
+//! Real LINE through ya-line: from a new Environment of its own, one Provision
 //! and one Start end with LINE's login window, in both Bench kinds, i3 on X11 and sway, one Bench
 //! each. The Bench's local server serves the pinned Runtime and LINE's installer from the test
 //! assets; LINE itself, once it runs, reaches LINE's servers as it would on a user's computer. The

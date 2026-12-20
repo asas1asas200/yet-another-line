@@ -1,4 +1,4 @@
-//! A Session under its Supervisor (ticket 07), with the Stand-in on the Managed runtime: `ya-line
+//! A Session under its Supervisor, with the Stand-in on the Managed runtime: `ya-line
 //! start` provisions and returns once a main window is seen; a second start shows the running
 //! application; windows are counted by class in `ya-line status`; an application closed to its
 //! tray is a running Session that `ya-line show` brings back; the control socket; an unrelated

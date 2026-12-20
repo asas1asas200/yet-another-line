@@ -1,4 +1,4 @@
-//! ya-line's double of Wine (ticket 55, piece 3): a program named `wine` that does, at once and
+//! ya-line's double of Wine (piece 3): a program named `wine` that does, at once and
 //! without running any Windows code, what ya-line asks of Wine while it provisions an Environment
 //! of the Stand-in, so that tests of what ya-line does around Wine take a second, not a minute.
 //! Tests build it with `rustc` (`tests/common/wine_double.rs`) and choose it as a user chooses a

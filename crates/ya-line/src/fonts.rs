@@ -1,4 +1,4 @@
-//! Fonts (ticket 23). The application asks Windows for fonts by name, and a Prefix has none of
+//! Fonts. The application asks Windows for fonts by name, and a Prefix has none of
 //! Windows' own: ya-line names, in the Prefix's registry, the font that stands in for each Windows
 //! font of Chinese, Japanese, Korean and Thai, and for Windows' emoji fonts, chosen from the fonts
 //! Wine's processes see. Wine reads every font of the directories fontconfig names to it, whatever
@@ -9,8 +9,8 @@
 //! of the Environment's own folder that has no colour face and no face without outlines. For a
 //! language no font covers, and for emoji, ya-line offers an open-licence font to download into the
 //! Environment. One colour font is shown to Wine as well, the colour emoji font ya-line offers, and
-//! only on a Runtime that draws colour glyphs as Windows does (the `colour-emoji` capability,
-//! ticket 50). See `docs/fonts.md`.
+//! only on a Runtime that draws colour glyphs as Windows does (the `colour-emoji` capability).
+//! See `docs/fonts.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -119,7 +119,7 @@ pub const EMOJI_OFFER: &str = "noto-emoji";
 /// What the colour emoji font is called beside the languages, in `ya-line fonts`.
 pub const COLOUR_EMOJI: &str = "emoji-colour";
 
-/// The colour emoji font ya-line offers, for a Runtime that draws colour glyphs (ticket 50).
+/// The colour emoji font ya-line offers, for a Runtime that draws colour glyphs.
 pub const COLOUR_EMOJI_OFFER: &str = "twemoji";
 
 /// Windows' fonts for the Latin text of user interfaces: the Segoe UI family, which Wine has none
@@ -260,7 +260,7 @@ pub const OFFERS: &[Offer] = &[
         attribution: None,
     },
     // In colour: COLR version 0, the only colour format Wine 11.21 draws for the application, whose
-    // empty base glyphs ya-line outlines after the download (`crate::colr`, ticket 50). Another
+    // empty base glyphs ya-line outlines after the download (`crate::colr`). Another
     // COLR font with TrueType outlines takes this entry's place by its data alone.
     Offer {
         id: COLOUR_EMOJI_OFFER,

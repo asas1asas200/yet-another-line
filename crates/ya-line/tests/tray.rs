@@ -1,5 +1,5 @@
-//! The Tray bridge under the Supervisor (ticket 17), and the Unread indicator it observes (ticket
-//! 18), with the Stand-in on the Managed runtime in both Bench kinds, one Bench each, through the
+//! The Tray bridge under the Supervisor, and the Unread indicator it observes,
+//! with the Stand-in on the Managed runtime in both Bench kinds, one Bench each, through the
 //! desktops a user may have, one after the other:
 //!
 //! - A StatusNotifierItem host only: the Supervisor presents exactly one item, under the

@@ -3,7 +3,7 @@ Show the desktop's own file chooser, through the file chooser portal
 
 LINE, a Qt 6 application, opens its file dialogs through the Common Item Dialog (IFileOpenDialog,
 IFileSaveDialog): attaching a file in a chat showed Wine's own dialog, where the desktop has a
-dialog of its own, with its places, its recent files and its look (ya-line's ticket 72).
+dialog of its own, with its places, its recent files and its look.
 
 IFileDialog::Show now asks the portal first, from comdlg32's new Unix library, which loads D-Bus
 (libdbus) at run time: OpenFile, for files or a folder, or SaveFile, with the dialog's title, its

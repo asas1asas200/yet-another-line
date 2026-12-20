@@ -1,4 +1,4 @@
-//! `stand-in-viewer.exe`: the Stand-in's viewer (ticket 52), the main program under another name,
+//! `stand-in-viewer.exe`: the Stand-in's viewer, the main program under another name,
 //! as the installer puts it. It is a program of its own, as LINE's media plug-in is, and shows one
 //! window as large as LINE's photo viewer, managed and owned by no window, as that viewer is under
 //! Wine: sway and i3 would tile it beside the main window, and ya-line floats it. As it starts, it

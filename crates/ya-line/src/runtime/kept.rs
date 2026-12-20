@@ -1,4 +1,4 @@
-//! The Managed runtimes ya-line keeps (ticket 29): the one the setting's `recommended` stands for
+//! The Managed runtimes ya-line keeps: the one the setting's `recommended` stands for
 //! on this Host, and the one before it, as `.kept.toml` in the Runtimes directory names them. Every
 //! change to the file is made holding the Runtimes' install lock, reading it again first, so that
 //! an update, a Rollback and a Provisioning never undo one another's.

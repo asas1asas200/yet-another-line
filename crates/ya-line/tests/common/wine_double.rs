@@ -1,4 +1,4 @@
-//! ya-line's double of Wine (`tests/assets/wine-double.rs`, ticket 55): built with `rustc` into the
+//! ya-line's double of Wine (`tests/assets/wine-double.rs`): built with `rustc` into the
 //! target directory, once for its source, the Stand-in's version and the compiler, and chosen as a
 //! user chooses a Wine at a path (`ya-line runtime use PATH`). `tests/wine_double.rs` holds it to
 //! the pinned Runtime on real Wine.

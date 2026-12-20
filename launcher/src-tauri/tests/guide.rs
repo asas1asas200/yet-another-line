@@ -1,4 +1,4 @@
-//! The installation guide in the real window (ticket 37, `docs/launcher.md`), through
+//! The installation guide in the real window (`docs/launcher.md`), through
 //! `tauri-driver` in an X11 Bench with the Stand-in: on a first start the window shows the guide,
 //! and I understand and Next alone, page after page, install the Stand-in, the font the Host lacks
 //! downloaded as a step of its own, and start it; a window closed on the fourth page opens on it
