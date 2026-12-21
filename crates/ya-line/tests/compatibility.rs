@@ -1,10 +1,10 @@
 //! The Compatibility list at the command seam, in Benches whose local HTTP server
 //! stands in for the project's: what `ya-line compatibility fetch` and the Supervisor's daily fetch
 //! send, which lists they take and which they ignore, the setting that turns fetching off, and,
-//! with the Stand-in on the pinned Runtime in an X11 Bench,
-//! the application's version as it is read at each Session's start and end and judged by the list:
-//! nothing of that depends on the kind of Bench, whose Sessions `session.rs` runs in both. The
-//! Stand-in comes installed there, from the prepared Environment (`docs/checks.md`).
+//! with the Stand-in on the pinned Runtime in X11 Benches, the application's version as it is read
+//! at each Session's start and end and judged by the list: nothing of that depends on the kind of
+//! Bench, whose Sessions `session.rs` runs in both. The Stand-in comes installed there, from the
+//! prepared Environment (`docs/checks.md`).
 //!
 //! The development build fetches from an address under `.invalid` (`crates/ya-line/build.rs`),
 //! which only a mirror on this machine answers: the Bench's server, through
@@ -78,6 +78,22 @@ fn newer_list() -> String {
     )
 }
 
+/// Serves `text` as the project's list from `bench`'s server.
+fn serve(bench: &Bench, text: &str) {
+    let served = bench.www().join(LIST_PATH.trim_start_matches('/'));
+    fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
+    fs::write(served, text).expect("the list is served");
+}
+
+/// The requests for the list that `bench`'s server received.
+fn list_requests(bench: &Bench) -> Vec<Value> {
+    bench
+        .recorded(Fake::Http)
+        .into_iter()
+        .filter(|r| r["path"].as_str().is_some_and(|p| p.starts_with(LIST_PATH)))
+        .collect()
+}
+
 /// A Bench whose local server stands in for the project's, with a ya-line root inside.
 struct Server {
     bench: Bench,
@@ -129,11 +145,8 @@ impl Server {
         run.first("compatibility").clone()
     }
 
-    /// Serves `text` as the project's list.
     fn serve(&self, text: &str) {
-        let served = self.bench.www().join(LIST_PATH.trim_start_matches('/'));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        fs::write(served, text).expect("the list is served");
+        serve(&self.bench, text);
     }
 
     /// Serves no list at all.
@@ -146,12 +159,8 @@ impl Server {
         self.bench.recorded(Fake::Http)
     }
 
-    /// The requests for the list.
     fn list_requests(&self) -> Vec<Value> {
-        self.requests()
-            .into_iter()
-            .filter(|r| r["path"].as_str().is_some_and(|p| p.starts_with(LIST_PATH)))
-            .collect()
+        list_requests(&self.bench)
     }
 
     /// Runs a Supervisor with no Session until it ends by itself, and gives the session log it
@@ -408,10 +417,7 @@ fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches
     assert_eq!(s.list_requests().len(), 1);
 
     // A day after the last attempt began, it does again.
-    let attempt = fs::read_to_string(s.attempt_file()).expect("the attempt is noted");
-    let began = get_toml(&attempt, "began");
-    let day_before = Time(Time::parse(&began).expect("a time").0 - 86_400).to_string();
-    fs::write(s.attempt_file(), attempt.replace(&began, &day_before)).expect("rewritten");
+    a_day_later(&s.attempt_file());
     let log = s.supervise();
     let events = compatibility_events(&log);
     assert_eq!(events.len(), 2, "{log}");
@@ -484,68 +490,66 @@ fn a_release_build_given_no_address_never_fetches() {
     s.bench.stop().expect("the Bench stops");
 }
 
-/// Writes the application's version into the registry of `f`'s Prefix through Wine, as an update
-/// that the application installs while it runs, or while it does not, would; marked as ya-line's
-/// own programs are, so that it is no member of the Session. Waits for the program, and for the
-/// wine server it started when no Session ran, so that the registry files have it.
-fn set_version(f: &Fixture, wine: &Path, version: &str) {
-    let key = format!("HKCU\\{}", f.profile.version.registry_key);
-    let mut command = f.bench.command(wine);
-    command
-        .args(["reg", "add", &key, "/v", &f.profile.version.registry_value])
-        .args(["/t", "REG_SZ", "/d", version, "/f"])
-        .env("WINEPREFIX", f.prefix())
-        .env("WINEDEBUG", "-all")
-        .env(ya_line::procs::PROVISIONING_MARK, "1");
-    let finished = finish(command, SOON);
-    assert!(finished.status.success(), "reg add: {}", finished.stdout);
+/// A Fixture whose Bench serves a list in which the project says that the Stand-in 1.0.0 works on
+/// the pinned Runtime, that 2.0.0 does not and to wait for a fix, and nothing of 3.0.0. Its
+/// Provisioning came before the list is served, which changes nothing: no Provisioning asks for it.
+fn judged() -> Fixture {
+    let f = Fixture::prepared(Kind::X11);
+    let stand_in = json!([
+        { "version": "1.0.0", "status": { pinned(): "works" } },
+        { "version": "2.0.0", "status": { pinned(): "broken" }, "advisory": "wait" },
+    ]);
+    serve(&f.bench, &list(&after_built_in(3600), stand_in));
+    f
 }
 
-/// The `session` records with `event=version` of the session logs, the earlier ones first.
-fn version_events(f: &Fixture) -> Vec<Record> {
+/// Has the attempt to fetch the list that `attempt_file` notes be a day older.
+fn a_day_later(attempt_file: &Path) {
+    let attempt = fs::read_to_string(attempt_file).expect("the attempt is noted");
+    let began = get_toml(&attempt, "began");
+    let day_before = Time(Time::parse(&began).expect("a time").0 - 86_400).to_string();
+    fs::write(attempt_file, attempt.replace(&began, &day_before)).expect("rewritten");
+}
+
+/// What `ya-line status` tells of the application's version: the version, what the list in use says
+/// of it, and the list's advice.
+fn told_version(f: &Fixture) -> [String; 3] {
+    let status = f.status();
+    ["version", "compatibility", "advisory"]
+        .map(|key| get(&status, &format!("application.{key}")).to_owned())
+}
+
+/// The last `session` record with `event=version` of the session logs: the values of `keys`.
+fn last_noted<const N: usize>(f: &Fixture, keys: [&str; N]) -> [String; N] {
     let dir = f.root.join("state/logs/default");
-    let mut text = String::new();
-    for name in (1..10)
-        .rev()
-        .map(|i| format!("session.{i}.log"))
-        .chain(["session.log".to_owned()])
-    {
-        text.push_str(&fs::read_to_string(dir.join(name)).unwrap_or_default());
-    }
-    text.lines()
-        .filter_map(Record::parse)
-        .filter(|r| r.is("session") && r.get("event") == Some("version"))
-        .collect()
+    // The log of the Supervisor that runs, or ran last, and those of the ones before it.
+    let logs = std::iter::once("session.log".to_owned())
+        .chain((1..10).map(|i| format!("session.{i}.log")));
+    let noted = logs
+        .filter_map(|name| fs::read_to_string(dir.join(name)).ok())
+        .find_map(|log| {
+            log.lines()
+                .filter_map(Record::parse)
+                .rfind(|r| r.is("session") && r.get("event") == Some("version"))
+        })
+        .expect("a version was noted");
+    keys.map(|key| get(&noted, key).to_owned())
+}
+
+/// What `doctor` found of `code`.
+fn finding(doctor: &Run, code: &str) -> Record {
+    doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == code)
+        .unwrap_or_else(|| panic!("no {code} in:\n{}", doctor.stdout))
+        .clone()
 }
 
 #[test]
-fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
-    // From the prepared Environment: the test reads the version as Sessions start and end, the
-    // list's requests and Doctor's findings, and nothing a first install leaves. Its Provisioning
-    // comes before the list is served, which changes nothing: no Provisioning asks for the list.
-    let f = Fixture::prepared(Kind::X11);
-    let serve = |text: &str| {
-        let served = f.bench.www().join(LIST_PATH.trim_start_matches('/'));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        fs::write(served, text).expect("the list is served");
-    };
-    let list_requests = || {
-        f.bench
-            .recorded(Fake::Http)
-            .into_iter()
-            .filter(|r| r["path"] == LIST_PATH)
-            .count()
-    };
-    // The project says the Stand-in 1.0.0 works on the pinned Runtime, 2.0.0 does not and to wait
-    // for a fix, and nothing of 3.0.0.
-    serve(&list(
-        &after_built_in(3600),
-        json!([
-            { "version": "1.0.0", "status": { pinned(): "works" } },
-            { "version": "2.0.0", "status": { pinned(): "broken" }, "advisory": "wait" },
-        ]),
-    ));
-    // And its release page names a newer ya-line, which the Supervisor's daily look finds.
+fn the_first_supervisor_of_a_day_fetches_the_list_and_looks_for_a_newer_ya_line() {
+    let f = judged();
+    // The project's release page names a newer ya-line, which the Supervisor's daily look finds.
     let release = f.bench.www().join(latest_path().trim_start_matches('/'));
     fs::create_dir_all(release.parent().expect("a directory")).expect("www directories");
     fs::write(
@@ -557,16 +561,6 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
         ),
     )
     .expect("the release file is served");
-    let wine = PathBuf::from(
-        f.ya_line(&["runtime", "list"])
-            .of_kind("runtime")
-            .into_iter()
-            .find(|r| get(r, "selected") == "yes")
-            .map(|r| get(r, "path").to_owned())
-            .expect("the selected Runtime"),
-    );
-
-    // The first Supervisor fetches the list, and looks for a newer ya-line, as it starts.
     f.succeed(&["config", "set", "update.check", "true"]);
     f.succeed(&["start"]);
     eventually("the Supervisor's fetch and look to end", || {
@@ -576,96 +570,102 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
         .then_some(())
     });
     let status = f.status_until("ya-line.newest", "99.0.0");
-    assert_eq!(get(&status, "application.version"), "1.0.0");
-    assert_eq!(get(&status, "application.compatibility"), "works");
-    assert_eq!(get(&status, "application.advisory"), "");
     assert_eq!(get(&status, "ya-line.newer"), "yes");
+    assert_eq!(told_version(&f), ["1.0.0", "works", ""]);
+    f.succeed(&["stop"]);
+    assert_eq!(list_requests(&f.bench).len(), 1);
 
+    // A day later, the next Supervisor fetches again: the same list is not newer.
+    a_day_later(&f.root.join("cache/compatibility/fetch-1.toml"));
+    f.succeed(&["start"]);
+    eventually("the Supervisor's fetch to end", || {
+        f.log()
+            .contains("event=compatibility outcome=not-newer")
+            .then_some(())
+    });
+    assert_eq!(list_requests(&f.bench).len(), 2);
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn a_version_that_takes_effect_as_the_application_starts_is_read_and_judged_then() {
+    let f = judged();
+    f.succeed(&["compatibility", "fetch"]);
     // The Stand-in updates itself: the new version takes effect as it starts again.
+    f.succeed(&["start"]);
     f.ask("update 2.0.0");
     f.succeed(&["stop"]);
     f.succeed(&["start"]);
     // The status right after the start tells the version the Session runs.
-    let status = f.status();
+    assert_eq!(told_version(&f), ["2.0.0", "broken", "wait"]);
     assert_eq!(
-        (
-            get(&status, "application.version"),
-            get(&status, "application.compatibility"),
-            get(&status, "application.advisory")
+        last_noted(
+            &f,
+            ["read", "version", "previous", "compatibility", "advisory"]
         ),
-        ("2.0.0", "broken", "wait"),
-        "{}",
-        status.to_line()
-    );
-    let events = version_events(&f);
-    let last = events.last().expect("the change was noted");
-    assert_eq!(
-        (
-            get(last, "read"),
-            get(last, "version"),
-            get(last, "previous"),
-            get(last, "compatibility"),
-            get(last, "advisory")
-        ),
-        ("start", "2.0.0", "1.0.0", "broken", "wait"),
+        ["start", "2.0.0", "1.0.0", "broken", "wait"],
         "{}",
         f.log()
     );
     // Doctor, while the Session runs, tells of the version the Supervisor read, as the status
     // does: the registry files may still hold the one before.
-    let doctor = f.ya_line(&["doctor"]);
-    let running = doctor
-        .of_kind("check")
-        .into_iter()
-        .find(|r| get(r, "code") == "environment/compatibility")
-        .unwrap_or_else(|| panic!("no environment/compatibility in:\n{}", doctor.stdout))
-        .clone();
+    let running = finding(&f.ya_line(&["doctor"]), "environment/compatibility");
     assert_eq!(
         (get(&running, "version"), get(&running, "status")),
         ("2.0.0", "broken"),
         "{}",
         running.to_line()
     );
-    // Only the first Supervisor of the day fetched.
-    assert_eq!(list_requests(), 1);
-
-    // An update installed while it runs is read as the Session ends, when the wine server has
-    // written the registry out.
-    set_version(&f, &wine, "3.0.0");
+    // The list was fetched that day already: no Supervisor asked for it.
+    assert_eq!(list_requests(&f.bench).len(), 1);
     f.succeed(&["stop"]);
-    let last = version_events(&f).pop().expect("a change");
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn a_version_installed_while_the_application_runs_is_read_and_judged_as_the_session_ends() {
+    let f = judged();
+    f.succeed(&["compatibility", "fetch"]);
+    let runtimes = f.ya_line(&["runtime", "list"]);
+    let wine = runtimes
+        .of_kind("runtime")
+        .into_iter()
+        .find(|r| get(r, "selected") == "yes")
+        .map(|r| get(r, "path").to_owned())
+        .expect("the selected Runtime");
+    f.succeed(&["start"]);
+    // As an update that the application installs while it runs does, in a program of the Prefix's
+    // wine server; marked as ya-line's own programs are, so that it is no member of the Session.
+    let key = format!("HKCU\\{}", f.profile.version.registry_key);
+    let value = &f.profile.version.registry_value;
+    let mut command = f.bench.command(wine);
+    command
+        .args(["reg", "add", &key, "/v", value])
+        .args(["/t", "REG_SZ", "/d", "3.0.0", "/f"])
+        .env("WINEPREFIX", f.prefix())
+        .env("WINEDEBUG", "-all")
+        .env(ya_line::procs::PROVISIONING_MARK, "1");
+    let added = finish(command, SOON);
+    assert!(added.status.success(), "reg add: {}", added.stdout);
+    // It is read as the Session ends, when the wine server has written the registry out.
+    f.succeed(&["stop"]);
     assert_eq!(
-        (
-            get(&last, "read"),
-            get(&last, "version"),
-            get(&last, "previous"),
-            get(&last, "compatibility")
-        ),
-        ("end", "3.0.0", "2.0.0", "untested"),
+        last_noted(&f, ["read", "version", "previous", "compatibility"]),
+        ["end", "3.0.0", "1.0.0", "untested"],
         "{}",
         f.log()
     );
-    let status = f.status();
-    assert_eq!(get(&status, "application.version"), "3.0.0");
-    assert_eq!(get(&status, "application.compatibility"), "untested");
-    assert_eq!(get(&status, "application.advisory"), "");
+    assert_eq!(told_version(&f), ["3.0.0", "untested", ""]);
 
     // Doctor tells the version's status and the list's age.
     let doctor = f.ya_line(&["doctor"]);
-    let finding = |code: &str| -> Record {
-        doctor
-            .of_kind("check")
-            .into_iter()
-            .find(|r| get(r, "code") == code)
-            .unwrap_or_else(|| panic!("no {code} in:\n{}", doctor.stdout))
-            .clone()
-    };
-    let version = finding("environment/compatibility");
+    let version = finding(&doctor, "environment/compatibility");
     assert_eq!(get(&version, "result"), "unknown", "{}", version.to_line());
     assert_eq!(get(&version, "status"), "untested");
     assert_eq!(get(&version, "version"), "3.0.0");
     assert_eq!(get(&version, "runtime"), pinned());
-    let list_check = finding("environment/compatibility-list");
+    let list_check = finding(&doctor, "environment/compatibility-list");
     assert_eq!(
         get(&list_check, "result"),
         "passed",
@@ -685,19 +685,16 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
     assert_eq!(get(&list_check, "age"), age);
 
     // A version known not to work fails Doctor's check with the list's advice.
-    set_version(&f, &wine, "2.0.0");
-    eventually("the wine server to write the registry out", || {
-        ya_line::procs::of_prefix(&f.prefix())
-            .is_empty()
-            .then_some(())
-    });
-    let doctor = f.ya_line(&["doctor"]);
-    let version = doctor
-        .of_kind("check")
-        .into_iter()
-        .find(|r| get(r, "code") == "environment/compatibility")
-        .expect("the check")
-        .clone();
+    let user_reg = f.prefix().join("user.reg");
+    let registry = fs::read_to_string(&user_reg).expect("user.reg");
+    let holds = |version: &str| format!("\"{value}\"=\"{version}\"");
+    assert_eq!(registry.matches(&holds("3.0.0")).count(), 1);
+    fs::write(
+        &user_reg,
+        registry.replace(&holds("3.0.0"), &holds("2.0.0")),
+    )
+    .expect("user.reg");
+    let version = finding(&f.ya_line(&["doctor"]), "environment/compatibility");
     assert_eq!(
         (
             get(&version, "result"),
@@ -710,22 +707,6 @@ fn the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench() {
     );
     assert!(get(&version, "finding").contains("wait for a fix"));
     assert_ne!(get(&version, "remedy"), "");
-    let status = f.status();
-    assert_eq!(get(&status, "application.compatibility"), "broken");
-
-    // A day later, the next Supervisor fetches again: the same list is not newer.
-    let attempt_file = f.root.join("cache/compatibility/fetch-1.toml");
-    let attempt = fs::read_to_string(&attempt_file).expect("the attempt is noted");
-    let began = get_toml(&attempt, "began");
-    let day_before = Time(Time::parse(&began).expect("a time").0 - 86_400).to_string();
-    fs::write(&attempt_file, attempt.replace(&began, &day_before)).expect("rewritten");
-    f.succeed(&["start"]);
-    eventually("the Supervisor's fetch to end", || {
-        f.log()
-            .contains("event=compatibility outcome=not-newer")
-            .then_some(())
-    });
-    assert_eq!(list_requests(), 2);
-    f.succeed(&["stop"]);
+    assert_eq!(told_version(&f), ["2.0.0", "broken", "wait"]);
     f.bench.stop().expect("the Bench stops");
 }

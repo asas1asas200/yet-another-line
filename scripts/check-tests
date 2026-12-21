@@ -14,7 +14,9 @@ about                quick  static
 appimage             quick  static
 cli                  quick  static
 compatibility        quick  development
-    the_version_is_read_as_each_session_starts_and_ends_in_an_x11_bench
+    the_first_supervisor_of_a_day_fetches_the_list_and_looks_for_a_newer_ya_line
+    a_version_that_takes_effect_as_the_application_starts_is_read_and_judged_then
+    a_version_installed_while_the_application_runs_is_read_and_judged_as_the_session_ends
     with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches_once_a_day
 compositor           wine   development
 desktop              quick  development
