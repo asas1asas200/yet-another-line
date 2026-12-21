@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -64,7 +64,9 @@ const ORGANIZATION: &str = "Microsoft Corporation";
 const COMMON_NAME: &str = "Microsoft Windows";
 /// The program name each signature carries, as `osslsigncode -n` wrote it.
 const SIGN_NAME: &str = "Microsoft Windows";
-/// A library LINE checks: when it verifies against our certificate, the Runtime is signed.
+/// A library LINE checks, which tells for all of them: when it verifies against our certificate,
+/// the Runtime is signed. So it is put in place last ([`libraries`]), once the others are on disk
+/// ([`put_in_place`]): a run cut short leaves it as it was, and the next one starts again.
 const SENTINEL: &str = "crypt32.dll";
 /// The certificate lasts far longer than any Runtime, so re-signing reuses it.
 const DAYS: u64 = 7300;
@@ -417,9 +419,18 @@ pub fn runtime_signed(wine: &Path, cert_pem: &Path) -> bool {
 /// is signed to a draft beside it and renamed over it, so a process that has the old one mapped
 /// keeps it and a new start gets the signed one.
 pub fn sign_runtime(wine: &Path, cert: &Cert) -> Result<usize, Failure> {
+    let libraries = libraries(wine)?;
+    for library in &libraries {
+        sign_one(library, cert)?;
+    }
+    Ok(libraries.len())
+}
+
+/// The Runtime's Windows libraries, the [`SENTINEL`] last.
+fn libraries(wine: &Path) -> Result<Vec<PathBuf>, Failure> {
     let dir =
         windows_dlls(wine).ok_or_else(|| fail("the Runtime's library directory was not found"))?;
-    let mut signed = 0;
+    let mut libraries = Vec::new();
     for entry in
         fs::read_dir(&dir).map_err(|e| fail(format!("the Runtime's libraries: {}", e.kind())))?
     {
@@ -427,11 +438,11 @@ pub fn sign_runtime(wine: &Path, cert: &Cert) -> Result<usize, Failure> {
             .map_err(|e| fail(format!("a Runtime library: {}", e.kind())))?
             .path();
         if is_library(&path) {
-            sign_one(&path, cert)?;
-            signed += 1;
+            libraries.push(path);
         }
     }
-    Ok(signed)
+    libraries.sort_by_key(|path| is_sentinel(path));
+    Ok(libraries)
 }
 
 /// Signs one library of the Runtime. A failure names the library, one of Wine's, by its file name.
@@ -443,14 +454,8 @@ fn sign_one(dll: &Path, cert: &Cert) -> Result<(), Failure> {
     let image = fs::read(dll).map_err(|e| fail(format!("reading {name}: {}", e.kind())))?;
     let signed = sign_image(image, cert, SystemTime::now())
         .map_err(|why| fail(format!("signing {name}: {why}")))?;
-    let draft = draft_of(dll);
-    let result = fs::write(&draft, signed)
-        .and_then(|()| fs::rename(&draft, dll))
-        .map_err(|e| fail(format!("replacing a signed library: {}", e.kind())));
-    if result.is_err() {
-        let _ = fs::remove_file(&draft);
-    }
-    result
+    put_in_place(dll, |draft| fs::write(draft, signed))
+        .map_err(|e| fail(format!("replacing a signed library: {}", e.kind())))
 }
 
 /// `image` signed with `cert` at `at`, as `osslsigncode sign -h sha256` signs it: a signature made
@@ -817,8 +822,6 @@ pub fn prefix_current(wine: &Path, prefix: &Path) -> bool {
 /// without Wine's mark, such as a native library installed into the Prefix, is left alone. Each is
 /// copied to a draft beside the copy and renamed over it, so the copy keeps its name.
 pub fn refresh_prefix(wine: &Path, prefix: &Path) -> Result<usize, Failure> {
-    let dir =
-        windows_dlls(wine).ok_or_else(|| fail("the Runtime's library directory was not found"))?;
     let copies: HashMap<String, PathBuf> = fs::read_dir(prefix_system32(prefix))
         .map_err(|e| fail(format!("the Prefix's libraries: {}", e.kind())))?
         .filter_map(Result::ok)
@@ -830,20 +833,16 @@ pub fn refresh_prefix(wine: &Path, prefix: &Path) -> Result<usize, Failure> {
         })
         .collect();
     let mut refreshed = 0;
-    for entry in
-        fs::read_dir(&dir).map_err(|e| fail(format!("the Runtime's libraries: {}", e.kind())))?
-    {
-        let theirs = entry
-            .map_err(|e| fail(format!("a Runtime library: {}", e.kind())))?
-            .path();
+    for theirs in libraries(wine)? {
         let name = theirs
             .file_name()
             .map(|n| n.to_string_lossy().to_ascii_lowercase());
         let Some(ours) = name.and_then(|n| copies.get(&n)) else {
             continue;
         };
-        if is_library(&theirs) && is_wine_builtin(ours) && !same_contents(&theirs, ours) {
-            replace_with(ours, &theirs)?;
+        if is_wine_builtin(ours) && !same_contents(&theirs, ours) {
+            put_in_place(ours, |draft| fs::copy(&theirs, draft).map(drop))
+                .map_err(|e| fail(format!("refreshing a library of the Prefix: {}", e.kind())))?;
             refreshed += 1;
         }
     }
@@ -853,6 +852,11 @@ pub fn refresh_prefix(wine: &Path, prefix: &Path) -> Result<usize, Failure> {
 fn is_library(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+}
+
+fn is_sentinel(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case(SENTINEL))
 }
 
 /// Whether the file carries Wine's mark near its start, as Wine's own libraries do.
@@ -872,12 +876,19 @@ fn same_contents(a: &Path, b: &Path) -> bool {
     same_length && matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// Copies `source` over `target`, through a draft beside `target` renamed into place.
-fn replace_with(target: &Path, source: &Path) -> Result<(), Failure> {
-    let draft = draft_of(target);
-    let result = fs::copy(source, &draft)
-        .and_then(|_| fs::rename(&draft, target))
-        .map_err(|e| fail(format!("refreshing a library of the Prefix: {}", e.kind())));
+/// Puts what `write` writes in the place of `library`, through a draft beside it renamed over it.
+/// Before the [`SENTINEL`] is, everything written so far goes to the disk, its own draft too, so
+/// that a power cut cannot leave it in place without the others.
+fn put_in_place(library: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let draft = draft_of(library);
+    let result = write(&draft).and_then(|()| {
+        if is_sentinel(library)
+            && let Ok(handle) = fs::File::open(&draft)
+        {
+            let _ = rustix::fs::syncfs(&handle);
+        }
+        fs::rename(&draft, library)
+    });
     if result.is_err() {
         let _ = fs::remove_file(&draft);
     }
@@ -1516,6 +1527,57 @@ mod tests {
         changed[0x300] ^= 1;
         fs::write(dlls.join("crypt32.dll"), changed).unwrap();
         assert!(!runtime_signed(&wine, &cert.pem));
+    }
+
+    /// One library tells whether all are signed, so a run that stops early must not have put that
+    /// one in place already: the next run would take the work for done. Here a folder is in the way
+    /// of the draft of the library the Runtime's folder lists right after it.
+    #[test]
+    fn a_run_cut_short_is_told_from_a_finished_one_and_the_next_does_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let cert = cert_in(&dir.path().join("data"), 0);
+        let image = pe_image(0x20b, 0);
+        // Made between the others: some file systems list the file made last first, or last.
+        let names: Vec<String> = (0..6)
+            .map(|n| format!("before{n}.dll"))
+            .chain([SENTINEL.to_owned()])
+            .chain((0..6).map(|n| format!("after{n}.dll")))
+            .collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &image[..])).collect();
+        let (wine, prefix) = runtime_and_prefix(dir.path(), &files, &files);
+        let (dlls, system32) = (windows_dlls(&wine).unwrap(), prefix_system32(&prefix));
+        let listed_after_it = || {
+            let mut listed = fs::read_dir(&dlls).unwrap().map(|e| e.unwrap().path());
+            let _ = listed.find(|path| is_sentinel(path));
+            listed.next().unwrap_or_else(|| dlls.join(&names[0]))
+        };
+
+        let in_the_way = draft_of(&listed_after_it());
+        fs::create_dir(&in_the_way).unwrap();
+        assert!(sign_runtime(&wine, &cert).is_err());
+        assert!(!runtime_signed(&wine, &cert.pem));
+        fs::remove_dir(&in_the_way).unwrap();
+        assert_eq!(sign_runtime(&wine, &cert).unwrap(), names.len());
+        assert!(runtime_signed(&wine, &cert.pem));
+        for name in &names {
+            let signed = fs::read(dlls.join(name)).unwrap();
+            assert_eq!(verify_image(&signed, &cert.certificate), Ok(()), "{name}");
+        }
+
+        let in_the_way = draft_of(&system32.join(listed_after_it().file_name().unwrap()));
+        fs::create_dir(&in_the_way).unwrap();
+        assert!(refresh_prefix(&wine, &prefix).is_err());
+        assert!(!prefix_current(&wine, &prefix));
+        fs::remove_dir(&in_the_way).unwrap();
+        refresh_prefix(&wine, &prefix).unwrap();
+        assert!(prefix_current(&wine, &prefix));
+        for name in &names {
+            let (theirs, ours) = (dlls.join(name), system32.join(name));
+            assert!(same_contents(&theirs, &ours), "{name}");
+        }
+        // Also where the folder lists none after it.
+        let last = libraries(&wine).unwrap().pop().unwrap();
+        assert!(is_sentinel(&last), "{}", last.display());
     }
 
     #[test]
