@@ -595,7 +595,7 @@ impl Bench {
             return err(refusal);
         }
         procs::adopt_orphans();
-        remove_stale(&std::env::temp_dir());
+        remove_left_behind();
         let id = random_id();
         let dir = std::env::temp_dir().join(format!("{DIR_PREFIX}{id}"));
         // A GNOME Bench has no VNC server, so it cannot be watched.
@@ -1977,10 +1977,10 @@ fn lock_bench_dir(dir: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-/// Stops and removes the Benches under `parent` whose lock is free: the process that started
-/// them ended without tearing them down, for example when a test run was killed.
-fn remove_stale(parent: &Path) {
-    let Ok(entries) = fs::read_dir(parent) else {
+/// Stops and removes the Benches whose lock is free: the process that started them ended without
+/// tearing them down, for example when a test run was killed.
+pub fn remove_left_behind() {
+    let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
         return;
     };
     for entry in entries.flatten() {

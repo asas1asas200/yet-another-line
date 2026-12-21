@@ -923,12 +923,19 @@ fn teardown_stops_every_process_started_inside_and_removes_the_directory() {
     }
 }
 
-/// Runs `ya-line-bench` with `args`, its standard error read line by line until the Bench is ready;
-/// returns the process and the Bench's directory.
+/// Runs `ya-line-bench` with `args` until the Bench is ready, as [`spawn`] does.
 fn spawn_cli(args: &[&str], stdin: Stdio) -> (std::process::Child, std::path::PathBuf) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ya-line-bench"))
-        .args(args)
-        .stdin(stdin)
+    spawn(
+        Command::new(env!("CARGO_BIN_EXE_ya-line-bench"))
+            .args(args)
+            .stdin(stdin),
+    )
+}
+
+/// Runs `command`, a `ya-line-bench run`, its standard error read line by line until the Bench is
+/// ready; returns the process and the Bench's directory.
+fn spawn(command: &mut Command) -> (std::process::Child, std::path::PathBuf) {
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -1041,20 +1048,35 @@ fn the_command_runs_in_the_callers_directory() {
 }
 
 #[test]
-fn a_bench_left_behind_is_cleaned_up_by_the_next_one() {
-    let (mut child, dir) = spawn_cli(
-        &["run", "--kind", "x11", "--", "sleep", "300"],
-        Stdio::null(),
-    );
-    // Killed without a chance to tear down, as a killed test run would be.
-    send(&child, rustix::process::Signal::KILL);
-    child.wait().unwrap();
-    assert!(dir.exists());
-    assert!(!marked(&dir).is_empty());
-    let next = start(&Options::new(Kind::X11).only(&[]));
-    assert!(!dir.exists(), "{} is left", dir.display());
-    assert!(marked(&dir).is_empty(), "{:?}", marked(&dir));
-    next.stop().unwrap();
+fn a_bench_left_behind_is_cleaned_up_by_the_next_one_and_by_the_command() {
+    // A folder of their own for these Benches, so that no other test's Bench cleans them up first.
+    let own = tempfile::tempdir().unwrap();
+    let command = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ya-line-bench"));
+        command.args(args).env("TMPDIR", own.path());
+        command
+    };
+    let sleeping = || {
+        let mut sleeping = command(&["run", "--kind", "x11", "--", "sleep", "300"]);
+        spawn(sleeping.stdin(Stdio::null()))
+    };
+    for cleaner in [&["run", "--kind", "x11", "--", "true"][..], &["clean"]] {
+        let (mut living, stays) = sleeping();
+        let (mut killed, left) = sleeping();
+        // Killed without a chance to tear down, as a killed test run would be.
+        send(&killed, rustix::process::Signal::KILL);
+        killed.wait().unwrap();
+        assert!(left.exists());
+        assert!(!marked(&left).is_empty());
+        assert!(command(cleaner).output().unwrap().status.success());
+        assert!(!left.exists(), "{} is left", left.display());
+        assert!(marked(&left).is_empty(), "{:?}", marked(&left));
+        // One whose program lives is no other's to clean up.
+        assert!(stays.exists());
+        send(&living, rustix::process::Signal::TERM);
+        wait_with_timeout(&mut living);
+        assert!(!stays.exists(), "{} is left", stays.display());
+    }
 }
 
 #[test]

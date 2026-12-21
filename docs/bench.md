@@ -93,6 +93,9 @@ cargo run -p ya-line-bench -- run --kind sway --vnc
 whose port 5900 is published (`docs/fresh-install.md`): on that address and port only, every
 interface when the address is `0.0.0.0`, and still without a password.
 
+A program that is killed leaves its Bench running, as a test run ended by force does. The next Bench
+that starts stops and removes it; `cargo run -p ya-line-bench -- clean` does so at once.
+
 ## Watching a test run
 
 With `YA_LINE_BENCH_VNC` set and not empty, every Bench that a test run starts can be watched: it

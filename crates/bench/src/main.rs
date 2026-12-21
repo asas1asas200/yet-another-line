@@ -4,6 +4,7 @@
 //! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
 //! ya-line-bench windows
 //! ya-line-bench drop WINDOW X Y URI...
+//! ya-line-bench clean
 //! ```
 //!
 //! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
@@ -21,6 +22,9 @@
 //! own, as a file manager does through the XDND protocol (`bench::x11::drop_files`), and prints
 //! `accepted=yes|no finished=yes|no`: whether the window said it would take them while they were
 //! over it, and whether it said it took them after the drop.
+//!
+//! `clean` stops and removes the Benches whose program ended without tearing them down, as a test
+//! run that was killed does; the next Bench that starts does the same.
 //!
 //! With a command, it runs in the caller's working directory and the exit status is the
 //! command's. Without one, the Bench stays up until Enter is pressed at a terminal or the
@@ -43,6 +47,7 @@ const USAGE: &str =
 [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
        ya-line-bench windows
        ya-line-bench drop WINDOW X Y URI...
+       ya-line-bench clean
 fakes: notifications, sni, xembed, opener, http";
 
 /// The exit status for a failure of `ya-line-bench` itself, as `env` and `timeout` use it.
@@ -80,7 +85,11 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         Some("windows") if ours.len() == 1 => return windows(),
         Some("drop") => return drop_files(&ours[1..]),
         Some("copy") => return copy_files(&ours[1..]),
-        _ => return Err("the commands are `run`, `windows`, `drop` and `copy`".into()),
+        Some("clean") if ours.len() == 1 => {
+            bench::remove_left_behind();
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => return Err("the commands are `run`, `windows`, `drop`, `copy` and `clean`".into()),
     }
     let mut kind = None;
     let mut vnc = false;
