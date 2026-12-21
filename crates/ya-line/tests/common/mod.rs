@@ -1,8 +1,6 @@
 //! Helpers shared by the tests: run `ya-line` as a black box in disposable directories, and drive
 //! the Stand-in in a Bench (`stand_in`).
 
-#![allow(dead_code)]
-
 pub mod fixture;
 pub mod maps;
 pub mod prepared;
