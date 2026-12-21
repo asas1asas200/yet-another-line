@@ -38,8 +38,8 @@ validates `compatibility/list.json` against `compatibility/schema.json` with a J
 validator (Ajv), and checks the schema against the shared vectors
 `crates/ya-line/tests/vectors/compatibility.json`, lists that the schema and ya-line each accept or
 refuse; ya-line's reader is held to the same vectors by its unit tests
-(`crates/ya-line/src/compatibility/tests.rs`), which also check that the built-in list reads, that
-its Runtimes are the manifest's, and that it names no ya-line newer than the build that carries it.
+(`crates/ya-line/src/compatibility/tests.rs`), which also check that the built-in list reads and
+that its Runtimes are the manifest's.
 
 ### What a version's status means
 
