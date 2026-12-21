@@ -24,8 +24,10 @@ use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
 use super::{Run, ya_line_binary};
 
-/// How long one observable change may take to show.
-pub const SOON: Duration = Duration::from_secs(30);
+/// How long one observable change may take to show where nothing promises when it does: long, as a
+/// machine that runs a dozen tests with Wine at once has other work, and only a failure waits so
+/// long.
+pub const SOON: Duration = Duration::from_secs(60);
 
 pub fn target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
