@@ -144,7 +144,8 @@ pub fn delete_mark(folder: impl AsFd, name: &OsStr) -> bool {
 /// The folders whose Zone marks are deleted, as the Prefix `prefix` of the Environment in
 /// `environment_dir` reaches them now: the personal folders of its Windows user, shared or not,
 /// Downloads first, where the application saves; then the drives ya-line made of Shared folders
-/// (`docs/folders.md`). Each by its path with no link in it, once, and never the Host's root.
+/// (`docs/folders.md`). Each by its path with no link in it, once, never the Host's root nor one
+/// that gives no answer.
 pub fn roots(prefix: &Path, environment_dir: &Path) -> Vec<PathBuf> {
     let profile = folders::profile(prefix);
     let mut personal: Vec<&folders::Personal> = folders::PERSONAL.iter().collect();
@@ -152,16 +153,14 @@ pub fn roots(prefix: &Path, environment_dir: &Path) -> Vec<PathBuf> {
     let drives = folders::recorded(environment_dir)
         .into_iter()
         .map(|letter| prefix.join("dosdevices").join(format!("{letter}:")));
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for path in personal
+    let places: Vec<PathBuf> = personal
         .iter()
         .map(|p| profile.join(p.windows))
         .chain(drives)
-    {
-        let Ok(real) = std::fs::canonicalize(&path) else {
-            continue;
-        };
-        if real.is_dir() && real != Path::new("/") && !roots.contains(&real) {
+        .collect();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for real in folders::real_paths(&places).into_iter().flatten() {
+        if real != Path::new("/") && !roots.contains(&real) {
             roots.push(real);
         }
     }

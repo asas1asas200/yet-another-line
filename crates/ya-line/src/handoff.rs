@@ -375,8 +375,13 @@ fn path_of_file_link(link: &str) -> Option<PathBuf> {
 
 /// The file a `file:` link the application opened names, as the Host has it, every link followed,
 /// when ya-line may hand it to the Host's opener: a regular file in the Prefix whose directory is
-/// `prefix` or in one of the shared folders `roots`, and no program.
-pub fn file_to_open(link: &str, prefix: &Path, roots: &[PathBuf]) -> Result<PathBuf, FileRefused> {
+/// `prefix` or in one of the shared folders, and no program. `roots` gives those folders
+/// ([`shared_roots`]), and is asked for a file outside the Prefix alone, as they may give no answer.
+pub fn file_to_open(
+    link: &str,
+    prefix: &Path,
+    roots: impl FnOnce() -> Vec<PathBuf>,
+) -> Result<PathBuf, FileRefused> {
     use std::os::unix::fs::PermissionsExt as _;
     let path = path_of_file_link(link).ok_or(FileRefused::Missing)?;
     let file = std::fs::canonicalize(&path).map_err(|_| FileRefused::Missing)?;
@@ -385,7 +390,7 @@ pub fn file_to_open(link: &str, prefix: &Path, roots: &[PathBuf]) -> Result<Path
         return Err(FileRefused::Missing);
     }
     let inside = |root: &Path| std::fs::canonicalize(root).is_ok_and(|root| file.starts_with(root));
-    if !inside(prefix) && !roots.iter().any(|root| inside(root)) {
+    if !inside(prefix) && !roots().iter().any(|root| inside(root)) {
         return Err(FileRefused::Outside);
     }
     let extension = file
@@ -486,7 +491,7 @@ fn roots_with(
     prefix: &Path,
     host: &std::collections::BTreeMap<&'static str, Option<PathBuf>>,
 ) -> Vec<PathBuf> {
-    folders::folders(config, host)
+    folders::folders(Some(config), host)
         .into_iter()
         .filter(folders::Folder::linked)
         .filter_map(|folder| folder.host)
@@ -848,7 +853,7 @@ mod tests {
         write(&shared.join("notes.txt"));
         fs::set_permissions(shared.join("notes.txt"), fs::Permissions::from_mode(0o777))
             .expect("runnable");
-        let roots = [shared.clone()];
+        let roots = || vec![shared.clone()];
         let link = |path: &Path| {
             let mut uri = String::from("file://");
             for byte in path.as_os_str().as_bytes() {
@@ -860,25 +865,27 @@ mod tests {
             }
             uri
         };
-        // In the Prefix, its escapes undone.
+        // In the Prefix, its escapes undone, and without a look at the shared folders.
         assert_eq!(
-            file_to_open(&link(&cached), &prefix, &roots),
+            file_to_open(&link(&cached), &prefix, || panic!(
+                "the folders are asked for"
+            )),
             Ok(fs::canonicalize(&cached).expect("the file"))
         );
         // Through the Prefix's link into the shared folder: the file as the Host has it.
         let through = prefix.join("drive_c/users/user/Downloads/報告 2.pdf");
         assert_eq!(
-            file_to_open(&link(&through), &prefix, &roots),
+            file_to_open(&link(&through), &prefix, roots),
             Ok(fs::canonicalize(shared.join("報告 2.pdf")).expect("the file"))
         );
         assert_eq!(
-            file_to_open(&link(&elsewhere.join("other.pdf")), &prefix, &roots),
+            file_to_open(&link(&elsewhere.join("other.pdf")), &prefix, roots),
             Err(FileRefused::Outside)
         );
-        assert!(file_to_open(&link(&shared.join("notes.txt")), &prefix, &roots).is_ok());
+        assert!(file_to_open(&link(&shared.join("notes.txt")), &prefix, roots).is_ok());
         for program in ["start.desktop", "tool"] {
             assert_eq!(
-                file_to_open(&link(&shared.join(program)), &prefix, &roots),
+                file_to_open(&link(&shared.join(program)), &prefix, roots),
                 Err(FileRefused::Program),
                 "{program}"
             );
@@ -891,14 +898,14 @@ mod tests {
             "file:///bad%zz".into(),
         ] {
             assert_eq!(
-                file_to_open(&missing, &prefix, &roots),
+                file_to_open(&missing, &prefix, roots),
                 Err(FileRefused::Missing),
                 "{missing}"
             );
         }
         // `file://localhost/` names the same file.
         let local = link(&cached).replacen("file://", "file://localhost", 1);
-        assert!(file_to_open(&local, &prefix, &roots).is_ok());
+        assert!(file_to_open(&local, &prefix, roots).is_ok());
     }
 
     #[test]
@@ -989,7 +996,7 @@ mod tests {
         ] {
             let file = l.downloads.join(name);
             fs::write(&file, holds).expect("a file");
-            let judged = file_to_open(&file_uri(&file), &l.prefix, &l.roots);
+            let judged = file_to_open(&file_uri(&file), &l.prefix, || l.roots.clone());
             let expected = if opens {
                 Ok(file)
             } else {

@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::config::Config;
 
@@ -254,6 +256,91 @@ pub struct Folder {
     /// The Host's folder: the user directory or the drive's path; `None` for a personal folder the
     /// Host's settings do not locate.
     pub host: Option<PathBuf>,
+    /// What the look at the Host's folder came to; `None` when it was not looked at, as one that is
+    /// not shared is not.
+    pub look: Option<Look>,
+}
+
+/// What a look at a folder came to ([`look`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The folder is there.
+    There,
+    /// It is not there, or is no folder.
+    Missing,
+    /// Its file system gave no answer in time, as one on a server that is out of reach.
+    NoAnswer,
+}
+
+/// How long a look waits for an answer: a disk that sleeps takes seconds to wake, and a Shared
+/// folder taken for one that is not there has no place in the Prefix until the next start.
+const LOOK_LIMIT: Duration = Duration::from_secs(10);
+
+/// How long a look waits before it sees again whether its programs have ended.
+const LOOK_TICK: Duration = Duration::from_millis(5);
+
+/// Looks at the folders `paths`, all at once, for at most [`LOOK_LIMIT`]. A folder of the Host's is
+/// looked at here before anything else is asked of it: a file system that gives no answer holds
+/// whoever asks it, and may not let them end even when they are killed. So a program of its own
+/// asks for each folder, not a thread of ya-line's, which would keep ya-line itself from ending.
+pub fn look(paths: &[PathBuf]) -> Vec<Look> {
+    look_with(paths, LOOK_LIMIT, |path| {
+        let mut asking = crate::childenv::command("/bin/sh", std::iter::empty::<(&str, &str)>());
+        asking.args(["-c", r#"test -d "$1""#, "sh"]).arg(path);
+        asking
+    })
+}
+
+/// [`look`] for at most `limit`, each folder asked for by the program `asking` gives for it, which
+/// ends with 0 when the folder is there and with 1 when it is not. Of one that does neither, as
+/// when it cannot be started, ya-line looks itself: no folder is unshared for that.
+fn look_with(paths: &[PathBuf], limit: Duration, asking: impl Fn(&Path) -> Command) -> Vec<Look> {
+    let itself = |path: &Path| match path.is_dir() {
+        true => Look::There,
+        false => Look::Missing,
+    };
+    let deadline = Instant::now() + limit;
+    let programs: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            let mut program = asking(path);
+            program.stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        })
+        .collect();
+    let answers = programs.into_iter().zip(paths).map(|(program, path)| {
+        let Ok(mut program) = program else {
+            return itself(path);
+        };
+        loop {
+            match program.try_wait() {
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(LOOK_TICK),
+                Ok(None) => {
+                    let _ = program.kill();
+                    // It may end only once the file system answers, if ever.
+                    std::thread::spawn(move || program.wait());
+                    return Look::NoAnswer;
+                }
+                Ok(Some(status)) if status.success() => return Look::There,
+                Ok(Some(status)) if status.code() == Some(1) => return Look::Missing,
+                _ => return itself(path),
+            }
+        }
+    });
+    answers.collect()
+}
+
+/// The path of each of the folders `paths` with every link in it followed; `None` for one that is
+/// not there or gives no answer ([`look`]).
+pub fn real_paths(paths: &[PathBuf]) -> Vec<Option<PathBuf>> {
+    look(paths)
+        .into_iter()
+        .zip(paths)
+        .map(|(look, path)| {
+            (look == Look::There)
+                .then(|| fs::canonicalize(path).ok())
+                .flatten()
+        })
+        .collect()
 }
 
 /// Why a Host folder that is there cannot be shared into the Prefix `prefix`, if it cannot: it
@@ -283,9 +370,9 @@ pub fn profile_is_link(prefix: &Path) -> bool {
 }
 
 impl Folder {
-    /// Whether the Host's folder is there.
+    /// Whether the Host's folder is there, as the look at it found.
     pub fn exists(&self) -> bool {
-        self.host.as_ref().is_some_and(|h| h.is_dir())
+        self.look == Some(Look::There)
     }
 
     /// Whether the Prefix is to point at the Host's folder.
@@ -294,26 +381,48 @@ impl Folder {
     }
 }
 
-/// Every Shared folder: the five personal folders, shared or not, then the drives.
-pub fn folders(config: &Config, host: &BTreeMap<&'static str, Option<PathBuf>>) -> Vec<Folder> {
+/// Every Shared folder: the five personal folders, shared or not, then the drives, those that are
+/// shared looked at on the Host. One that is not is not looked at, so that a folder that gives no
+/// answer holds nothing up once it is no longer shared. Settings that cannot be read, `None`, are
+/// taken to say the defaults.
+pub fn folders(
+    config: Option<&Config>,
+    host: &BTreeMap<&'static str, Option<PathBuf>>,
+) -> Vec<Folder> {
     let mut all: Vec<Folder> = PERSONAL
         .iter()
         .map(|p| Folder {
             kind: p.id,
             letter: None,
             windows: p.windows.to_owned(),
-            shared: config.value(&setting(p)) == "true",
+            shared: config.is_none_or(|c| c.value(&setting(p)) == "true"),
             host: host.get(p.id).cloned().flatten(),
+            look: None,
         })
         .collect();
-    all.extend(drives(config).into_iter().map(|(letter, path)| Folder {
+    let drives = config.map(drives).unwrap_or_default();
+    all.extend(drives.into_iter().map(|(letter, path)| Folder {
         kind: "drive",
         letter: Some(letter),
         windows: format!("{}:", letter.to_ascii_uppercase()),
         shared: true,
         host: Some(path),
+        look: None,
     }));
+    look_at(&mut all, |folder| folder.shared);
     all
+}
+
+/// Looks at the Host's folder of each of `folders` that `wanted` names ([`look`]).
+fn look_at(folders: &mut [Folder], wanted: impl Fn(&Folder) -> bool) {
+    let (folders, paths): (Vec<&mut Folder>, Vec<PathBuf>) = folders
+        .iter_mut()
+        .filter(|folder| wanted(folder))
+        .filter_map(|folder| folder.host.clone().map(|host| (folder, host)))
+        .unzip();
+    for (folder, look) in folders.into_iter().zip(look(&paths)) {
+        folder.look = Some(look);
+    }
 }
 
 /// The Prefix's drive links, by lowercase letter, with what each points at as written.
@@ -335,19 +444,20 @@ pub fn drive_links(prefix: &Path) -> BTreeMap<char, PathBuf> {
         .collect()
 }
 
-/// The letters of the Prefix's drives that expose the Host's root.
-pub fn root_drives(prefix: &Path) -> Vec<char> {
+/// The letters of the Prefix's drives that expose the Host's root, but for the drives `ours`, which
+/// ya-line made: none of those is looked at, as it stays only for a folder that is shared and not
+/// the root.
+pub fn root_drives(prefix: &Path, ours: &BTreeSet<char>) -> Vec<char> {
     let dosdevices = prefix.join("dosdevices");
-    drive_links(prefix)
+    let (letters, targets): (Vec<char>, Vec<PathBuf>) = drive_links(prefix)
         .into_iter()
-        .filter(|(_, target)| {
-            let target = if target.is_absolute() {
-                target.clone()
-            } else {
-                dosdevices.join(target)
-            };
-            fs::canonicalize(target).is_ok_and(|t| t == Path::new("/"))
-        })
+        .filter(|(letter, _)| !ours.contains(letter))
+        .map(|(letter, target)| (letter, dosdevices.join(target)))
+        .unzip();
+    letters
+        .into_iter()
+        .zip(real_paths(&targets))
+        .filter(|(_, real)| real.as_deref() == Some(Path::new("/")))
         .map(|(letter, _)| letter)
         .collect()
 }
@@ -413,7 +523,8 @@ pub enum Change {
 /// folders `folders`; none when it is as they say. A shared folder the Host lacks gets a folder of
 /// the Prefix's own, or no drive, and Doctor says why.
 pub fn changes(environment_dir: &Path, prefix: &Path, folders: &[Folder]) -> Vec<Change> {
-    let mut changes: Vec<Change> = root_drives(prefix)
+    let ours = recorded(environment_dir);
+    let mut changes: Vec<Change> = root_drives(prefix, &ours)
         .into_iter()
         .map(Change::RemoveRootDrive)
         .collect();
@@ -430,14 +541,14 @@ pub fn changes(environment_dir: &Path, prefix: &Path, folders: &[Folder]) -> Vec
         let host = folder
             .host
             .as_ref()
-            .filter(|host| refusal(host, prefix).is_none());
-        match (host, folder.linked()) {
-            (Some(host), true) => {
+            .filter(|host| folder.linked() && refusal(host, prefix).is_none());
+        match host {
+            Some(host) => {
                 if now != InPrefix::Link(host.clone()) {
                     changes.push(Change::Link(personal.id, host.clone()));
                 }
             }
-            _ => {
+            None => {
                 if now != InPrefix::Folder {
                     changes.push(Change::Unlink(personal.id));
                 }
@@ -445,7 +556,6 @@ pub fn changes(environment_dir: &Path, prefix: &Path, folders: &[Folder]) -> Vec
         }
     }
     let links = drive_links(prefix);
-    let ours = recorded(environment_dir);
     let mut wanted = BTreeSet::new();
     for folder in folders {
         let (Some(letter), Some(host)) = (folder.letter, &folder.host) else {
@@ -722,11 +832,14 @@ fn set_aside(at: &Path) -> std::io::Result<()> {
 }
 
 /// A `folder` record for each Shared folder (`docs/records.md`): its kind, a drive's letter, its
-/// name in the Prefix, whether it is shared, the Host's folder and whether it is there, and what the
-/// Prefix `prefix` has for it now.
+/// name in the Prefix, whether it is shared, the Host's folder, whether it is there and gives an
+/// answer, and what the Prefix `prefix` has for it now. Those that are not shared are looked at
+/// here, as nothing else asks whether they are there.
 pub fn records(prefix: &Path, folders: &[Folder]) -> Vec<crate::records::Record> {
     let profile = profile(prefix);
     let links = drive_links(prefix);
+    let mut folders = folders.to_vec();
+    look_at(&mut folders, |folder| !folder.shared);
     folders
         .iter()
         .map(|folder| {
@@ -755,12 +868,20 @@ pub fn records(prefix: &Path, folders: &[Folder]) -> Vec<crate::records::Record>
                         .map_or_else(String::new, |h| h.display().to_string()),
                 )
                 .field("exists", if folder.exists() { "yes" } else { "no" })
+                .field(
+                    "answers",
+                    match folder.look {
+                        Some(Look::NoAnswer) => "no",
+                        _ => "yes",
+                    },
+                )
                 .field("prefix", in_prefix)
                 .field(
                     "refused",
                     folder
                         .host
                         .as_ref()
+                        .filter(|_| folder.exists())
                         .and_then(|host| refusal(host, prefix))
                         .unwrap_or_default(),
                 )
@@ -848,23 +969,31 @@ mod tests {
 
     fn folder(kind: &'static str, shared: bool, host: Option<PathBuf>) -> Folder {
         let personal = PERSONAL.iter().find(|p| p.id == kind);
-        Folder {
+        looked_at(Folder {
             kind,
             letter: None,
             windows: personal.map_or_else(String::new, |p| p.windows.to_owned()),
             shared,
             host,
-        }
+            look: None,
+        })
     }
 
     fn drive(letter: char, host: PathBuf) -> Folder {
-        Folder {
+        looked_at(Folder {
             kind: "drive",
             letter: Some(letter),
             windows: format!("{}:", letter.to_ascii_uppercase()),
             shared: true,
             host: Some(host),
-        }
+            look: None,
+        })
+    }
+
+    /// `folder` as [`folders`] gives it.
+    fn looked_at(mut folder: Folder) -> Folder {
+        look_at(std::slice::from_mut(&mut folder), |f| f.shared);
+        folder
     }
 
     #[test]
@@ -1151,6 +1280,86 @@ mod tests {
             ),
             [Change::Link("downloads", host)]
         );
+    }
+
+    #[test]
+    fn a_folder_that_gives_no_answer_is_given_up_at_the_limit() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let (there, file) = (dir.path().join("there"), dir.path().join("file"));
+        fs::create_dir(&there).expect("a folder");
+        fs::write(&file, "x").expect("a file");
+        let paths = [there, file, dir.path().join("gone")];
+        let looks = [Look::There, Look::Missing, Look::Missing];
+        assert_eq!(look(&paths), looks);
+        // A program that sleeps gives no answer, as one held by a file system does.
+        let begun = Instant::now();
+        let sleeping = |_: &Path| {
+            let mut program = Command::new("sleep");
+            program.arg("60");
+            program
+        };
+        assert_eq!(
+            look_with(&paths, Duration::from_millis(100), sleeping),
+            [Look::NoAnswer; 3]
+        );
+        assert!(begun.elapsed() < Duration::from_secs(30), "waited for it");
+        // No program to ask: ya-line looks itself.
+        let none = |_: &Path| Command::new("/nonexistent/program");
+        assert_eq!(look_with(&paths, LOOK_LIMIT, none), looks);
+    }
+
+    #[test]
+    fn a_shared_folder_that_gives_no_answer_is_left_out_as_one_that_is_not_there() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let (env, prefix, _) = prefix_in(dir.path());
+        let host = dir.path().join("host");
+        fs::create_dir_all(&host).expect("a host folder");
+        let mut folders = vec![
+            folder("downloads", true, Some(host.clone())),
+            drive('d', host),
+        ];
+        let first = changes(&env, &prefix, &folders);
+        apply(&env, &prefix, &folders, &first).expect("applied");
+        for folder in &mut folders {
+            folder.look = Some(Look::NoAnswer);
+        }
+        assert_eq!(
+            changes(&env, &prefix, &folders),
+            [Change::Unlink("downloads"), Change::RemoveDrive('d')]
+        );
+        for record in records(&prefix, &folders) {
+            assert_eq!(record.get("exists"), Some("no"));
+            assert_eq!(record.get("answers"), Some("no"));
+        }
+    }
+
+    #[test]
+    fn a_folder_no_longer_shared_is_looked_at_for_its_record_alone() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let paths = crate::paths::Paths::under(&dir.path().join("root"));
+        Config::edit(&paths, "folders.downloads", "false").expect("set");
+        Config::edit(&paths, "folders.drive.d", "/nonexistent/folder").expect("set");
+        let config = Config::load(&paths).expect("the settings");
+        let host = BTreeMap::from(PERSONAL.map(|p| (p.id, Some(dir.path().to_owned()))));
+        let folders = folders(Some(&config), &host);
+        for folder in &folders {
+            let look = match folder.windows.as_str() {
+                "Downloads" => None,
+                "D:" => Some(Look::Missing),
+                _ => Some(Look::There),
+            };
+            assert_eq!(folder.look, look, "{}", folder.windows);
+        }
+        for record in records(&dir.path().join("prefix"), &folders) {
+            let there = record.get("windows") != Some("D:");
+            assert_eq!(record.get("exists"), Some(if there { "yes" } else { "no" }));
+            assert_eq!(record.get("answers"), Some("yes"));
+        }
+        // Nor is the drive ya-line made of a folder it no longer shares, for where it leads.
+        let (_, prefix, dosdevices) = prefix_in(dir.path());
+        std::os::unix::fs::symlink("/", dosdevices.join("e:")).expect("e:");
+        assert_eq!(root_drives(&prefix, &BTreeSet::new()), ['e', 'z']);
+        assert_eq!(root_drives(&prefix, &BTreeSet::from(['e'])), ['z']);
     }
 
     #[test]

@@ -905,6 +905,76 @@ fn write_record(stream: &mut UnixStream, record: &Record) -> std::io::Result<()>
     stream.write_all(format!("{}\n", record.to_line()).as_bytes())
 }
 
+/// Hands the folder a file browser of Wine's was started for to the Host, as `folders.open_with`
+/// says, when it is one of the shared folders and the Host has a way to show it: ends the browser,
+/// which the watch stopped as it started, then shows the folder. Otherwise the browser goes on, and
+/// Wine shows the folder. Gives `note` with the mode, what came of it and why, never a path
+/// (ADR 0006), for the session log.
+fn hand_on(
+    found: &crate::browsers::Found,
+    config: Option<&Config>,
+    prefix: &Path,
+    note: Record,
+) -> Record {
+    use crate::handoff::{self, FolderMode, Via};
+    let mode = config.map_or(FolderMode::Native, |c| {
+        FolderMode::from_setting(&c.value(handoff::FOLDERS_SETTING))
+    });
+    let note = note.field("mode", mode.name());
+    // Wine's browser goes on and shows the folder itself.
+    let kept = |reason: &str| {
+        procs::resume_if_same(found.pid, found.start);
+        note.clone().field("result", "kept").field("reason", reason)
+    };
+    if mode == FolderMode::Wine {
+        return kept("setting");
+    }
+    let roots = config
+        .map(|c| handoff::shared_roots(c, prefix))
+        .unwrap_or_default();
+    let shown = match handoff::shown(prefix, &found.asked, &roots) {
+        Ok(shown) => shown,
+        Err(why) => return kept(why.name()),
+    };
+    let launch = crate::childenv::launch_environment();
+    // How the folder will be shown, made sure of before Wine's browser is ended.
+    let command = if mode == FolderMode::Command {
+        let line = config
+            .map(|c| c.value(handoff::FOLDERS_COMMAND_SETTING))
+            .unwrap_or_default();
+        let words = match handoff::command_for(&line, &shown) {
+            Ok(Some(words)) => words,
+            Ok(None) => return kept("no-command"),
+            Err(_) => return kept("bad-command"),
+        };
+        match handoff::program_of(&words[0], &launch) {
+            Some(program) => Some((program, words)),
+            None => return kept("no-program"),
+        }
+    } else {
+        if handoff::opener(&launch).is_none() && !handoff::file_manager_present(None) {
+            return kept("no-file-manager");
+        }
+        None
+    };
+    if !procs::end_if_same(found.pid, found.start) {
+        // It ended meanwhile: nothing shows, and nothing is handed on.
+        return kept("ended");
+    }
+    // What failed is named by what ya-line tried, never by what it said, which may hold a path.
+    let outcome = match &command {
+        Some((program, words)) => handoff::run_command(program, words)
+            .map(|()| Via::Command)
+            .map_err(|_| "command"),
+        None => handoff::show_natively(None, &shown).map_err(|_| "opener"),
+    };
+    match outcome {
+        Ok(Via::FileManager) => note.field("result", "shown").field("via", "file-manager"),
+        Ok(via) => note.field("result", "opened").field("via", via.name()),
+        Err(tried) => note.field("result", "failed").field("reason", tried),
+    }
+}
+
 /// A start that waits for its first main window.
 struct Starting {
     since: Instant,
@@ -1661,7 +1731,7 @@ impl Supervisor {
                 Flow::Continue
             }
             Request::Browser(found) => {
-                self.hand_on_folder(&found);
+                self.hand_on_folder(found);
                 Flow::Continue
             }
         }
@@ -1714,7 +1784,8 @@ impl Supervisor {
     /// Opens a file the application opened, which Wine's browser helper hands on as a `file:` link,
     /// with the Host's opener, as `files.open_with` says: only a file in the Prefix or in a
     /// shared folder, and never a program. The session log notes the mode and what came of it,
-    /// never the file (ADR 0006).
+    /// never the file (ADR 0006). It is looked at on a thread of its own, as a shared folder may
+    /// give no answer.
     fn open_file(&mut self, url: &str, waiter: &Sender<Record>) {
         use crate::handoff::{self, FileMode};
         let config = Config::load(&self.paths).ok();
@@ -1722,128 +1793,47 @@ impl Supervisor {
             FileMode::from_setting(&c.value(handoff::FILES_SETTING))
         });
         let note = event(&self.name, "open-file").field("mode", mode.name());
-        let refused = if mode == FileMode::Wine {
-            Err("setting")
-        } else {
-            let prefix = self.environment.prefix();
-            let roots = config
-                .as_ref()
-                .map(|c| handoff::shared_roots(c, &prefix))
-                .unwrap_or_default();
-            handoff::file_to_open(url, &prefix, &roots).map_err(handoff::FileRefused::name)
-        };
-        let file = match refused {
-            Ok(file) => file,
-            Err(reason) => {
-                self.log
-                    .write(&note.field("result", "refused").field("reason", reason));
-                let _ = waiter.send(codes::HANDOFF_REFUSED.record(Some(&format!(
-                    "the file is not handed to the Host: {reason}"
-                ))));
-                return;
-            }
-        };
-        match handoff::open_file(&file) {
-            Ok(()) => {
-                self.log.write(&note.field("result", "opened"));
-                let _ = waiter.send(Record::new("handoff").field("result", "opened"));
-            }
-            Err(reason) => {
-                self.log
-                    .write(&note.field("result", "failed").field("reason", &reason));
-                let _ = waiter.send(codes::HANDOFF_FAILED.record(Some(&reason)));
-            }
-        }
+        let prefix = self.environment.prefix();
+        let (url, waiter, requests) = (url.to_owned(), waiter.clone(), self.requests.clone());
+        std::thread::spawn(move || {
+            let file = if mode == FileMode::Wine {
+                Err("setting")
+            } else {
+                let roots = || config.map_or_else(Vec::new, |c| handoff::shared_roots(&c, &prefix));
+                handoff::file_to_open(&url, &prefix, roots).map_err(handoff::FileRefused::name)
+            };
+            let (note, answer) = match file.map(|file| handoff::open_file(&file)) {
+                Ok(Ok(())) => (
+                    note.field("result", "opened"),
+                    Record::new("handoff").field("result", "opened"),
+                ),
+                Ok(Err(reason)) => (
+                    note.field("result", "failed").field("reason", &reason),
+                    codes::HANDOFF_FAILED.record(Some(&reason)),
+                ),
+                Err(reason) => (
+                    note.field("result", "refused").field("reason", reason),
+                    codes::HANDOFF_REFUSED.record(Some(&format!(
+                        "the file is not handed to the Host: {reason}"
+                    ))),
+                ),
+            };
+            let _ = requests.send(Request::Note(note));
+            let _ = waiter.send(answer);
+        });
     }
 
-    /// Hands the folder a file browser of Wine's was started for to the Host, as
-    /// `folders.open_with` says, when it is one of the shared folders and the Host has a way to
-    /// show it: ends the browser, which the watch stopped as it started, then shows the folder from
-    /// a thread, since a file manager may take a while to start. Otherwise the browser goes on, and
-    /// Wine shows the folder. The session log notes the mode, what came of it and why, never a path
-    /// (ADR 0006).
-    fn hand_on_folder(&mut self, found: &crate::browsers::Found) {
-        let (pid, start, asked) = (found.pid, found.start, &found.asked);
-        use crate::handoff::{self, FolderMode, Via};
+    /// Hands the folder a file browser of Wine's was started for to the Host ([`hand_on`]), on a
+    /// thread of its own, as a shared folder may give no answer and a file manager may take a while
+    /// to start.
+    fn hand_on_folder(&mut self, found: crate::browsers::Found) {
         let config = Config::load(&self.paths).ok();
-        let mode = config.as_ref().map_or(FolderMode::Native, |c| {
-            FolderMode::from_setting(&c.value(handoff::FOLDERS_SETTING))
-        });
-        let note = event(&self.name, "open-folder").field("mode", mode.name());
-        // Wine's browser goes on and shows the folder itself.
-        let kept = |reason: &str| {
-            procs::resume_if_same(pid, start);
-            note.clone().field("result", "kept").field("reason", reason)
-        };
-        if mode == FolderMode::Wine {
-            self.log.write(&kept("setting"));
-            return;
-        }
         let prefix = self.environment.prefix();
-        let roots = config
-            .as_ref()
-            .map(|c| handoff::shared_roots(c, &prefix))
-            .unwrap_or_default();
-        let shown = match handoff::shown(&prefix, asked, &roots) {
-            Ok(shown) => shown,
-            Err(why) => {
-                self.log.write(&kept(why.name()));
-                return;
-            }
-        };
-        let launch = crate::childenv::launch_environment();
-        // How the folder will be shown, made sure of before Wine's browser is ended.
-        let command = if mode == FolderMode::Command {
-            let line = config
-                .as_ref()
-                .map(|c| c.value(handoff::FOLDERS_COMMAND_SETTING))
-                .unwrap_or_default();
-            let words = match handoff::command_for(&line, &shown) {
-                Ok(Some(words)) => words,
-                Ok(None) => {
-                    self.log.write(&kept("no-command"));
-                    return;
-                }
-                Err(_) => {
-                    self.log.write(&kept("bad-command"));
-                    return;
-                }
-            };
-            match handoff::program_of(&words[0], &launch) {
-                Some(program) => Some((program, words)),
-                None => {
-                    self.log.write(&kept("no-program"));
-                    return;
-                }
-            }
-        } else {
-            if handoff::opener(&launch).is_none() && !handoff::file_manager_present(None) {
-                self.log.write(&kept("no-file-manager"));
-                return;
-            }
-            None
-        };
-        if !procs::end_if_same(pid, start) {
-            // It ended meanwhile: nothing shows, and nothing is handed on.
-            self.log.write(&kept("ended"));
-            return;
-        }
+        let note = event(&self.name, "open-folder");
         let requests = self.requests.clone();
         std::thread::spawn(move || {
-            // What failed is named by what ya-line tried, never by what it said, which may hold a
-            // path.
-            let outcome = match &command {
-                Some((program, words)) => handoff::run_command(program, words)
-                    .map(|()| Via::Command)
-                    .map_err(|_| "command"),
-                None => handoff::show_natively(None, &shown).map_err(|_| "opener"),
-            };
-            let record = match outcome {
-                Ok(Via::FileManager) => note.field("result", "shown").field("via", "file-manager"),
-                Ok(via) => note.field("result", "opened").field("via", via.name()),
-                Err(tried) => note.field("result", "failed").field("reason", tried),
-            };
-            let _ = requests.send(Request::Note(record));
+            let note = hand_on(&found, config.as_ref(), &prefix, note);
+            let _ = requests.send(Request::Note(note));
         });
     }
 

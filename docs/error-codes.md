@@ -552,9 +552,9 @@ A video you send may go as a file rather than as a video message: the Host's GSt
 
 ### `host/shared-folders`
 
-A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
+A Shared folder cannot be shared, so the application has a folder of its own in its place, or no drive for it: it is not on the Host, its file system gives no answer, it is the Host's root or inside the Prefix, or the Prefix has a drive of its own by its letter.
 
-**What to do:** Create the folder again, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `ya-line folders share`; or stop sharing it there or with `ya-line config set folders.downloads false` (`ya-line config unset folders.drive.d` for a drive). The application sees the change from its next start.
+**What to do:** Create the folder again, or reconnect the server or disk it is on, or name your user directories with your desktop's settings or `xdg-user-dirs-update`; or share another folder, or the same one under another letter, in the Files settings or with `ya-line folders share`; or stop sharing it there or with `ya-line config set folders.downloads false` (`ya-line config unset folders.drive.d` for a drive). The application sees the change from its next start.
 
 ### `host/scale`
 

@@ -665,7 +665,12 @@ pub fn shared_folders(cx: &Context) -> Vec<Finding> {
         Ok(config) => config,
         Err(_) => return vec![Finding::unknown("the settings cannot be read")],
     };
-    let folders = crate::folders::folders(&config, &crate::folders::host_dirs());
+    // Looked at once with the Environment's folders step, which Doctor checks too.
+    let looked = || crate::folders::folders(Some(&config), &crate::folders::host_dirs());
+    let folders = match cx.survey() {
+        Ok(survey) => survey.folders.get_or_init(looked).clone(),
+        Err(_) => looked(),
+    };
     let prefix = crate::environment::Environment::new(cx.paths, cx.environment).prefix();
     let ours = crate::folders::recorded(
         &crate::environment::Environment::new(cx.paths, cx.environment).dir,
@@ -690,29 +695,25 @@ pub fn shared_folders(cx: &Context) -> Vec<Finding> {
         let Some(host) = &f.host else {
             continue;
         };
-        let what = if !f.exists() {
-            if f.letter.is_some() {
-                "its folder is not on the Host, so the drive is left out"
-            } else {
-                "its folder is not on the Host, so the application has a folder of its own"
-            }
+        let instead = match f.letter {
+            Some(_) => "so the drive is left out",
+            None => "so the application has a folder of its own",
+        };
+        let what = if f.look == Some(crate::folders::Look::NoAnswer) {
+            format!("its folder gives no answer, as one on a server out of reach, {instead}")
+        } else if !f.exists() {
+            format!("its folder is not on the Host, {instead}")
         } else if let Some(why) = crate::folders::refusal(host, &prefix) {
-            match (why, f.letter.is_some()) {
-                ("root", true) => {
-                    "its folder is the Host's root, which ya-line keeps out of the Prefix, so the drive is left out"
-                }
-                ("root", false) => {
-                    "its folder is the Host's root, which ya-line keeps out of the Prefix, so the application has a folder of its own"
-                }
-                (_, true) => "its folder is inside the Prefix, so the drive is left out",
-                (_, false) => {
-                    "its folder is inside the Prefix, so the application has a folder of its own"
-                }
-            }
+            let place = match why {
+                "root" => "the Host's root, which ya-line keeps out of the Prefix",
+                _ => "inside the Prefix",
+            };
+            format!("its folder is {place}, {instead}")
         } else if let Some(letter) = f.letter
             && crate::folders::held_by_another(&prefix, letter, host, &ours)
         {
             "the Prefix has a drive of its own by that letter, so the folder is not shared under it"
+                .to_owned()
         } else {
             continue;
         };
@@ -912,6 +913,36 @@ fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_shared_folder_that_gives_no_answer_is_told_from_one_that_is_not_there() {
+        use crate::folders::{Folder, Look};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths::under(dir.path());
+        let cx = Context::new(&paths, "default");
+        let drive = |letter: char, look| Folder {
+            kind: "drive",
+            letter: Some(letter),
+            windows: format!("{}:", letter.to_ascii_uppercase()),
+            shared: true,
+            host: Some("/srv/files".into()),
+            look: Some(look),
+        };
+        // Looked at already, for the Environment's folders step.
+        let looked = vec![drive('d', Look::NoAnswer), drive('e', Look::Missing)];
+        let survey = cx.survey().as_ref().unwrap();
+        survey.folders.set(looked).unwrap();
+        let findings = shared_folders(&cx);
+        let texts: Vec<&str> = findings.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Drive D:: its folder gives no answer, as one on a server out of reach, so the \
+                 drive is left out",
+                "Drive E:: its folder is not on the Host, so the drive is left out",
+            ]
+        );
+    }
 
     #[test]
     fn media_encoders_need_an_h264_and_an_aac_encoder_the_h264_parser_and_the_mp4_muxer() {

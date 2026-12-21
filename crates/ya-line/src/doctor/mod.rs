@@ -374,7 +374,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         code: codes::HOST_SHARED_FOLDERS,
         severity: Severity::Warning,
-        about: "Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.",
+        about: "Each Shared folder on the Host: Windows' personal folders the settings share, as the Host's user-directory settings locate them, and the folders shared as drives (`docs/folders.md`). It fails for one that is not there, gives no answer, is the Host's root or inside the Prefix, or whose letter the Prefix gives a drive of its own, naming each by its place in the Prefix; it also names the folders the application's own files were set aside in.",
         packages: &[],
         run: host::shared_folders,
     },

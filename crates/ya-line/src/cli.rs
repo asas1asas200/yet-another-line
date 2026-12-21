@@ -503,7 +503,7 @@ fn dispatch(command: Command, out: &mut Out) -> Result<(), Failure> {
             let paths = Paths::from_env()?;
             let config = Config::load(&paths)?;
             let environment = crate::environment::Environment::new(&paths, DEFAULT);
-            let folders = crate::folders::folders(&config, &crate::folders::host_dirs());
+            let folders = crate::folders::folders(Some(&config), &crate::folders::host_dirs());
             for record in crate::folders::records(&environment.prefix(), &folders) {
                 out.record(&record);
             }

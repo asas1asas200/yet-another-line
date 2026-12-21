@@ -78,14 +78,15 @@ Host, so the process itself is where ya-line learns of it, from outside LINE (AD
   outside it. So a program in the Prefix cannot have the Host show anything else. The item is
   selected in its folder; when the item is gone, its folder is shown; a shared folder itself is
   shown as the folder, so that nothing above it shows; a path that names a file to open rather than
-  a folder stays with Wine, whose explorer opens the file with its program in the Prefix.
+  a folder stays with Wine, whose explorer opens the file with its program in the Prefix. The
+  Supervisor looks at the folder, and does all that follows, on a thread of its own, since a shared
+  folder may give no answer (`docs/folders.md`) and a file manager the bus starts may take seconds.
 - Before it ends Wine's browser, the Supervisor makes sure the Host can show the folder: a file
   manager on the session bus (`org.freedesktop.FileManager1`, running or one the bus starts) or the
   Host's opener for `native`, the command's program for `command`. Otherwise it lets the browser go
   on (SIGCONT), and Wine's browser shows the folder.
 - It ends the stopped browser with SIGKILL, as Wine's `TerminateProcess` would, after checking the
-  process is still the one it read (its id and start time), then hands the folder on from a thread
-  of its own, since a file manager the bus starts may take seconds:
+  process is still the one it read (its id and start time), then hands the folder on:
   - `native`: `ShowItems` with the item's `file:` URI, or `ShowFolders` with the folder's, each byte
     other than a letter, a digit, `-`, `.`, `_`, `~` and `/` percent-encoded; when no file manager
     is on the bus or it fails, `xdg-open` with the folder, never with a file.
@@ -136,7 +137,9 @@ type with no program says that no Windows program is configured to open it. So:
   or a Java archive by its first bytes, whatever its name, as `xdg-open` goes by what a file holds
   on a desktop it does not know, such as sway, and may run a Java archive named `photos.zip`; nor a
   runnable script. A document with an execute permission, as every file on a Windows partition has,
-  opens. It gives the opener the file's path as the Host has it, in the launch environment.
+  opens. It gives the opener the file's path as the Host has it, in the launch environment. All of
+  this it does on a thread of its own, and it asks for the shared folders only when the file is not
+  in the Prefix, since one of them may give no answer (`docs/folders.md`).
 - The session log notes each file as `event=open-file mode=native|wine` with `result=opened`,
   `result=refused` with its `reason` (`setting`, `missing`, `outside`, `program`), or
   `result=failed`; never a path or a name.

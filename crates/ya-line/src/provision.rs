@@ -90,6 +90,9 @@ pub struct Context<'a> {
     /// ya-line's guess at the desktop's scale, made once for the whole run, so that every look of
     /// the scale step gives the same answer.
     pub scale_guess: std::cell::OnceCell<crate::scale::Guess>,
+    /// The Shared folders, looked at on the Host once for the whole run, so that every look of the
+    /// folders step gives the same answer, and one whose file system gives none is waited for once.
+    pub folders: std::cell::OnceCell<Vec<crate::folders::Folder>>,
     /// Whether this is a Repair: each step is applied whatever its check says, and does
     /// in full what it would do for an Environment it had never made ready, as far as it can tell
     /// what that is, beyond what its check looks at.
@@ -1698,23 +1701,12 @@ fn file_type_changes(
 #[derive(Debug)]
 pub struct FoldersStep;
 
-/// The Shared folders as the settings name them and the Host has them; settings that cannot be
-/// read are taken to say the defaults.
-fn shared_folders(cx: &Context<'_>) -> Vec<crate::folders::Folder> {
-    let host = crate::folders::host_dirs();
-    match Config::load(cx.paths) {
-        Ok(config) => crate::folders::folders(&config, &host),
-        Err(_) => crate::folders::PERSONAL
-            .iter()
-            .map(|p| crate::folders::Folder {
-                kind: p.id,
-                letter: None,
-                windows: p.windows.to_owned(),
-                shared: true,
-                host: host.get(p.id).cloned().flatten(),
-            })
-            .collect(),
-    }
+/// The Shared folders as the settings name them and the Host has them.
+fn shared_folders<'a>(cx: &'a Context<'_>) -> &'a [crate::folders::Folder] {
+    cx.folders.get_or_init(|| {
+        let config = Config::load(cx.paths).ok();
+        crate::folders::folders(config.as_ref(), &crate::folders::host_dirs())
+    })
 }
 
 impl Step for FoldersStep {
@@ -1728,7 +1720,7 @@ impl Step for FoldersStep {
         if !prefix.join("system.reg").is_file() {
             return Check::Needed("the Prefix does not exist yet".into());
         }
-        let changes = crate::folders::changes(&cx.environment.dir, &prefix, &shared_folders(cx));
+        let changes = crate::folders::changes(&cx.environment.dir, &prefix, shared_folders(cx));
         if let Some(change) = changes.first() {
             return Check::Needed(match changes.len() {
                 1 => change.to_string(),
@@ -1748,8 +1740,8 @@ impl Step for FoldersStep {
     fn apply(&self, cx: &mut Context<'_>, _out: &mut Out) -> Result<(), Failure> {
         let prefix = cx.environment.prefix();
         let folders = shared_folders(cx);
-        let changes = crate::folders::changes(&cx.environment.dir, &prefix, &folders);
-        crate::folders::apply(&cx.environment.dir, &prefix, &folders, &changes).map_err(|e| {
+        let changes = crate::folders::changes(&cx.environment.dir, &prefix, folders);
+        crate::folders::apply(&cx.environment.dir, &prefix, folders, &changes).map_err(|e| {
             Failure::new(
                 codes::PROVISION_ENVIRONMENT_UNWRITABLE,
                 format!("the Shared folders could not be set up: {e}"),
@@ -2333,6 +2325,7 @@ pub fn context<'a>(paths: &'a Paths, name: &str) -> Result<Context<'a>, Failure>
         environment,
         choice,
         scale_guess: std::cell::OnceCell::new(),
+        folders: std::cell::OnceCell::new(),
         repair: false,
         locale: std::cell::OnceCell::new(),
     })
@@ -2518,6 +2511,7 @@ fn provision_in(
         environment,
         choice,
         scale_guess: std::cell::OnceCell::new(),
+        folders: std::cell::OnceCell::new(),
         repair: applies == Applies::Every,
         locale: std::cell::OnceCell::new(),
     };
@@ -2944,6 +2938,7 @@ mod tests {
             choice,
             runtime,
             scale_guess: std::cell::OnceCell::new(),
+            folders: std::cell::OnceCell::new(),
             repair: true,
             locale: std::cell::OnceCell::new(),
         }
@@ -3172,6 +3167,7 @@ mod tests {
                 wine: None,
             },
             scale_guess: std::cell::OnceCell::new(),
+            folders: std::cell::OnceCell::new(),
             repair: false,
             locale: std::cell::OnceCell::new(),
         }
@@ -3778,6 +3774,7 @@ mod tests {
                 wine: None,
             },
             scale_guess: std::cell::OnceCell::new(),
+            folders: std::cell::OnceCell::new(),
             repair: false,
             locale: std::cell::OnceCell::new(),
         };
