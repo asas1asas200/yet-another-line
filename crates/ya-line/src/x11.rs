@@ -8,10 +8,13 @@
 //! Requests are sent in batches and their replies read afterwards, so a look at a display with a
 //! hundred windows costs a few round trips, not hundreds: the Supervisor looks often.
 
+use std::os::fd::{AsFd, BorrowedFd};
 use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection;
 use x11rb::cookie::Cookie;
-use x11rb::errors::ReplyError;
+use x11rb::errors::{ConnectionError, ReplyError};
 
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -19,7 +22,7 @@ use x11rb::protocol::xproto::{
     ConnectionExt as _, CreateWindowAux, EventMask, KeyButMask, MapState, PropMode, Window as XId,
     WindowClass,
 };
-use x11rb::rust_connection::RustConnection;
+use x11rb::rust_connection::{RustConnection, Stream};
 use x11rb::wrapper::ConnectionExt as _;
 
 /// How many levels below the root windows are looked for: a window manager's frame holds the
@@ -772,6 +775,26 @@ impl Display {
     }
 }
 
+/// Sends what `conn` has yet to send, then waits until the display says something or one of
+/// `others` can be read, for `limit` at the most, or for good without one. An event that was read
+/// already is given at once instead: a round trip, and a flush that has to wait, read the events
+/// that arrive meanwhile, and the display's socket can then be quiet while they wait to be handled.
+pub(crate) fn wait<S: Stream + AsFd>(
+    conn: &RustConnection<S>,
+    others: &[BorrowedFd<'_>],
+    limit: Option<Duration>,
+) -> Result<Option<Event>, ConnectionError> {
+    conn.flush()?;
+    if let Some(event) = conn.poll_for_event()? {
+        return Ok(Some(event));
+    }
+    let mut fds = vec![PollFd::new(conn.stream(), PollFlags::IN)];
+    fds.extend(others.iter().map(|fd| PollFd::new(fd, PollFlags::IN)));
+    let limit = limit.and_then(|limit| Timespec::try_from(limit).ok());
+    let _ = poll(&mut fds, limit.as_ref());
+    Ok(None)
+}
+
 /// The windows below `root`, level by level, where `children` gives those of a whole level: as far
 /// down as [`DEPTH`], and for the icons docked in a tray to the end of the tree. Xfce's panel runs
 /// its tray as a program of its own, so the icon there is in a socket of the tray's, in a plug of
@@ -845,6 +868,10 @@ fn exists_of(conn: &RustConnection, windows: &[XId], property: u32) -> Result<Ve
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::io::Write as _;
+    use std::os::unix::net::UnixStream;
+    use x11rb::protocol::xproto::{MAP_NOTIFY_EVENT, MapNotifyEvent, Setup};
+    use x11rb::rust_connection::DefaultStream;
 
     #[test]
     fn the_window_manager_is_named_by_a_window_that_names_itself() {
@@ -857,6 +884,36 @@ mod tests {
         assert_eq!(supporting_window(1, named(&[(1, 7)])), None);
         assert_eq!(supporting_window(1, named(&[(1, 7), (7, 9), (9, 9)])), None);
         assert_eq!(supporting_window(1, named(&[])), None);
+    }
+
+    #[test]
+    fn an_event_read_already_is_given_at_once_while_the_displays_socket_is_quiet() {
+        let (ours, mut display) = UnixStream::pair().unwrap();
+        let (stream, _) = DefaultStream::from_unix_stream(ours).unwrap();
+        let setup = Setup {
+            resource_id_mask: 0xff,
+            ..Setup::default()
+        };
+        let conn = RustConnection::for_connected_stream(stream, setup).unwrap();
+        // Two windows map at once: a look for an event reads both, and gives the first.
+        for window in [1, 2] {
+            let mapped = MapNotifyEvent {
+                response_type: MAP_NOTIFY_EVENT,
+                window,
+                ..MapNotifyEvent::default()
+            };
+            display.write_all(&<[u8; 32]>::from(mapped)).unwrap();
+        }
+        let window = |event| match event {
+            Some(Event::MapNotify(ev)) => Some(ev.window),
+            _ => None,
+        };
+        assert_eq!(window(conn.poll_for_event().unwrap()), Some(1));
+        let limit = Duration::from_secs(1);
+        assert_eq!(window(wait(&conn, &[], Some(limit)).unwrap()), Some(2));
+        // Nothing more: it waits.
+        let limit = Duration::from_millis(1);
+        assert_eq!(window(wait(&conn, &[], Some(limit)).unwrap()), None);
     }
 
     #[test]

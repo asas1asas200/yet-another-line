@@ -137,7 +137,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xfixes::ConnectionExt as _;
@@ -154,6 +153,7 @@ use crate::procs;
 use crate::profile::{Profile, WindowClass, WindowFacts};
 use crate::records::Record;
 use crate::scale::BASE_DPI;
+use crate::x11;
 use decide::{Act, Decider, Look, Place, Rules, Seen};
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
@@ -216,10 +216,7 @@ pub enum HideMinimized {
 }
 
 /// How long the watch's thread waits for the display between looks at whether it is to stop.
-const TICK: Timespec = Timespec {
-    tv_sec: 0,
-    tv_nsec: 200_000_000,
-};
+const TICK: Duration = Duration::from_millis(200);
 
 /// What the watch is started with.
 pub struct Options {
@@ -694,11 +691,11 @@ impl Watching {
             }
             self.look_at_frames_due();
             self.look_at_minimized_due();
-            if self.conn.flush().is_err() {
-                return;
+            match x11::wait(&self.conn, &[], Some(TICK)) {
+                Ok(Some(event)) => self.handle(&event),
+                Ok(None) => {}
+                Err(_) => return,
             }
-            let mut fds = [PollFd::new(self.conn.stream(), PollFlags::IN)];
-            let _ = poll(&mut fds, Some(&TICK));
         }
     }
 

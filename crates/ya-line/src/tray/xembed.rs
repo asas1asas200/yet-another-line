@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read as _;
+use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,7 @@ use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
 use super::sni::{self, Actions, Item, Observer, Pixmaps, Watching};
 use super::{CLASS, Command, Event as ItemEvent, Looks, Options, State, Waker};
+use crate::x11;
 
 /// `SYSTEM_TRAY_REQUEST_DOCK`, the opcode of an icon that asks to be docked.
 const REQUEST_DOCK: u32 = 0;
@@ -603,40 +605,22 @@ impl<'a> Tray<'a> {
                 };
                 self.handle(event);
             }
-            if self.conn.flush().is_err() {
-                return Ending::Abandon;
-            }
-            // A flush that had to wait reads what arrives meanwhile, and a batch may have left
-            // events behind: the socket can then be quiet while events wait.
-            match self.conn.poll_for_event() {
-                Ok(Some(event)) => {
-                    self.backlog.push_back(event);
-                    continue;
-                }
+            // Events a batch left behind are handled at once.
+            let limit = if self.backlog.is_empty() {
+                self.icons
+                    .values()
+                    .filter_map(|icon| icon.due)
+                    .chain(self.left_until)
+                    .min()
+                    .map(|due| due.saturating_duration_since(Instant::now()))
+            } else {
+                Some(Duration::ZERO)
+            };
+            match x11::wait(&self.conn, &[woken.as_fd()], limit) {
+                Ok(Some(event)) => self.backlog.push_back(event),
                 Ok(None) => {}
                 Err(_) => return Ending::Abandon,
             }
-            if !self.backlog.is_empty() {
-                continue;
-            }
-            let wait = self
-                .icons
-                .values()
-                .filter_map(|icon| icon.due)
-                .chain(self.left_until)
-                .min()
-                .map(|due| {
-                    let left = due.saturating_duration_since(Instant::now());
-                    Timespec {
-                        tv_sec: i64::try_from(left.as_secs()).unwrap_or(i64::MAX),
-                        tv_nsec: i64::from(left.subsec_nanos()),
-                    }
-                });
-            let mut fds = [
-                PollFd::new(self.conn.stream(), PollFlags::IN),
-                PollFd::new(&woken, PollFlags::IN),
-            ];
-            let _ = poll(&mut fds, wait.as_ref());
         }
     }
 
