@@ -404,17 +404,22 @@ pub fn show(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     }
 }
 
+/// Has the Environment's Supervisor end the Session and passes its answers on, at most for
+/// `limit`. Whether it said what came of it: one that hangs, or ends first, does not.
+fn stopped_by_supervisor(paths: &Paths, name: &str, out: &mut Out, limit: Duration) -> bool {
+    let over = |r: &Record| r.is(kind::ERROR) || r.is(STOP) && r.get("state") == Some("done");
+    connect(paths, name).is_some_and(|mut stream| {
+        send(&mut stream, "stop")
+            .and_then(|()| relay(stream, out, limit, &over))
+            .is_ok_and(|last| last.is_some_and(|record| over(&record)))
+    })
+}
+
 /// `ya-line stop`: ends the Session by the gentlest level that works, through its Supervisor when
-/// one runs, which then ends too; else, or when the Supervisor ends without finishing, here.
+/// one runs, which then ends too; else, or when the Supervisor does not see it through, here.
 pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
-    let done = |r: &Record| r.is(STOP) && r.get("state") == Some("done");
-    if let Some(mut stream) = connect(paths, name) {
-        send(&mut stream, "stop")?;
-        if let Some(record) = relay(stream, out, STOP_TIME, &done)?
-            && (done(&record) || record.is(kind::ERROR))
-        {
-            return Ok(());
-        }
+    if stopped_by_supervisor(paths, name, out, STOP_TIME) {
+        return Ok(());
     }
     let config = Config::load(paths).ok();
     let wine = config
@@ -620,13 +625,37 @@ fn ends_within(held: &rustix::fd::OwnedFd, limit: Duration) -> bool {
     }
 }
 
+/// The version of the Supervisor at the other end of `stream`: empty for one that does not name
+/// it, or that hangs and does not answer within `wait`, but still holds its end of the connection.
+/// One that closed it has ended.
+fn version_of(mut stream: UnixStream, wait: Duration) -> Result<String, Failure> {
+    send(&mut stream, "subscribe")?;
+    let mut records = Records::new(stream, wait);
+    loop {
+        match records.next()? {
+            Next::Record(record) if record.is(kind::STATUS) => {
+                let version = record.get("supervisor.version");
+                return Ok(version.unwrap_or_default().to_owned());
+            }
+            Next::Record(_) => {}
+            Next::Nothing => return Ok(String::new()),
+            Next::Closed => {
+                return Err(Failure::new(
+                    codes::SESSION_SUPERVISOR_FAILED,
+                    "the Supervisor did not answer",
+                ));
+            }
+        }
+    }
+}
+
 /// `ya-line restart-supervisor`: ends the Environment's Supervisor, whichever ya-line it runs,
 /// without ending the Session, and starts one from this ya-line's copy, which adopts the Session
-/// (docs/ session.md). It is how a Supervisor of another version is replaced after ya-line was
-/// updated. The Supervisor is ended by SIGTERM, which no version of it handles, so that it ends at
-/// once and leaves the Session as Adoption expects; it is found as the process at the other end of
-/// its control socket, and is held while it still answers there, so that no other process that came
-/// to have its id is signalled. With no Session, no Supervisor is started.
+/// (docs/session.md). It is how a Supervisor of another version is replaced after ya-line was
+/// updated, and one that hangs. The Supervisor is ended by SIGTERM, which no version of it handles,
+/// so that it ends at once and leaves the Session as Adoption expects; it is found as the process
+/// at the other end of its control socket, and is held while it still has that end open, so that no
+/// other process that came to have its id is signalled. With no Session, no Supervisor is started.
 pub fn restart_supervisor(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     let control = |reason: String| Failure::new(codes::SESSION_CONTROL_FAILED, reason);
     let failed = |reason: String| Failure::new(codes::SESSION_SUPERVISOR_FAILED, reason);
@@ -641,32 +670,13 @@ pub fn restart_supervisor(paths: &Paths, name: &str, out: &mut Out) -> Result<()
         )));
     }
     let mut previous = None;
-    if let Some(mut stream) = connect(paths, name) {
+    if let Some(stream) = connect(paths, name) {
         let pid = rustix::net::sockopt::socket_peercred(&stream)
             .map_err(|e| control(format!("the Supervisor's process could not be told: {e}")))?
             .pid;
         let held = pidfd_open(pid, PidfdFlags::empty())
             .map_err(|e| control(format!("the Supervisor's process could not be held: {e}")))?;
-        send(&mut stream, "subscribe")?;
-        let mut records = Records::new(stream, CLIENT_WAIT);
-        let status = loop {
-            match records.next()? {
-                Next::Record(record) if record.is(kind::STATUS) => break record,
-                Next::Record(_) => {}
-                Next::Nothing | Next::Closed => {
-                    return Err(Failure::new(
-                        codes::SESSION_SUPERVISOR_FAILED,
-                        "the Supervisor did not answer",
-                    ));
-                }
-            }
-        };
-        previous = Some(
-            status
-                .get("supervisor.version")
-                .unwrap_or_default()
-                .to_owned(),
-        );
+        previous = Some(version_of(stream, CLIENT_WAIT)?);
         let fail = |e: rustix::io::Errno| {
             Failure::new(
                 codes::SESSION_SUPERVISOR_FAILED,
@@ -764,6 +774,28 @@ mod tests {
                 .unwrap_or("absent")
                 .to_owned(),
         )
+    }
+
+    #[test]
+    fn a_supervisor_that_does_not_answer_leaves_the_stop_to_the_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let socket = session::socket_path(&paths, "default");
+        fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let _hangs = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let stopped = stopped_by_supervisor(&paths, "default", &mut out, Duration::ZERO);
+        assert!(!stopped && !out.errored());
+    }
+
+    #[test]
+    fn a_supervisor_that_does_not_answer_is_told_from_one_that_has_ended() {
+        let moment = Duration::from_millis(100);
+        let (stream, _hangs) = UnixStream::pair().unwrap();
+        assert_eq!(version_of(stream, moment), Ok(String::new()));
+        let (stream, ended) = UnixStream::pair().unwrap();
+        ended.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(version_of(stream, moment).is_err());
     }
 
     #[test]

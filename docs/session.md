@@ -123,7 +123,9 @@ application's window: each fails with `session/stopped`, and nothing starts the 
 left. A process is signalled only while it is still the Session's, through a process file
 descriptor, so a process id the system gave to another program meanwhile is never signalled. The
 Supervisor ends with the Session, and answers only after it has let go of the Environment, so a
-command run after `ya-line stop` returns never meets it.
+command run after `ya-line stop` returns never meets it. When it has not answered after 90 seconds,
+longer than the levels take together, the command ends the Session itself, as it does when none
+runs.
 
 ```bash
 ya-line restart
@@ -628,12 +630,13 @@ Ends the Supervisor that runs, whichever version of `ya-line` it is, and starts 
 untouched. First it puts this `ya-line`'s copy in place and runs it once (`--version`): when no new
 Supervisor could start, as from a full or read-only data directory, it fails with
 `session/supervisor-failed` and leaves the running one be. The Supervisor is found as the process at
-the other end of its control socket, held by a process file descriptor while it still answers there,
-and ended with SIGTERM, which no version of it handles, so it ends at once and leaves its locks and
-the Session as Adoption expects. It prints the new Supervisor's status and `supervisor
-state=restarted previous=VERSION version=VERSION`; with no Session running it starts none
-(`state=ended`). When the Supervisor that takes the Session over is not of this `ya-line`, as when
-an older AppImage's window adopted it at the same moment, it fails with `session/supervisor-failed`.
+the other end of its control socket, held by a process file descriptor while it still has that end
+open, and ended with SIGTERM, which no version of it handles, so it ends at once and leaves its
+locks and the Session as Adoption expects. One that hangs is ended the same way, once it has not
+answered for ten seconds. It prints the new Supervisor's status and `supervisor state=restarted
+previous=VERSION version=VERSION`; with no Session running it starts none (`state=ended`). When the
+Supervisor that takes the Session over is not of this `ya-line`, as when an older AppImage's window
+adopted it at the same moment, it fails with `session/supervisor-failed`.
 
 A start or a stop under way when it is run is cut short with its Supervisor: the start fails,
 though the application runs on under the new Supervisor, and the stop goes on without one. The
