@@ -16,6 +16,7 @@ use ya_line::records::Record;
 use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
 use super::Run;
+use super::prepared::Files;
 use super::stand_in::{SOON, assets, built, eventually, finish};
 
 /// The address the Stand-in's profile downloads its installer from.
@@ -101,20 +102,31 @@ impl Fixture {
     /// A Fixture with the Stand-in installed and its Environment ready, as `ya-line provision`
     /// reports it: a copy of the prepared Environment, made ready for this Bench
     /// ([`super::prepared`]), or, with `YA_LINE_TEST_FRESH`, one installed from nothing. For the
-    /// tests that need the Stand-in installed and look at nothing a first install leaves.
+    /// tests that need the Stand-in installed and look at nothing a first install leaves. Wine
+    /// cannot update its Prefix, whose programs and libraries are the template's.
     pub fn prepared(kind: Kind) -> Self {
         Self::prepared_with_options(&Options::new(kind))
+    }
+
+    /// [`Self::prepared`] whose Prefix has files of its own, for the tests that have it updated.
+    pub fn prepared_for_updates(kind: Kind) -> Self {
+        Self::prepared_with(&Options::new(kind), Files::Own)
     }
 
     /// [`Self::prepared`] on a Bench started with `options`. The template was made on a Bench of
     /// the same kind with the default options: what the options change, Provisioning puts right.
     pub fn prepared_with_options(options: &Options) -> Self {
+        Self::prepared_with(options, Files::Shared)
+    }
+
+    fn prepared_with(options: &Options, files: Files) -> Self {
         let fixture = Self::with_options(options);
         if !super::prepared::fresh_forced() {
             super::prepared::restore(
                 &super::prepared::store(),
                 &fixture.bench,
                 &fixture.root.join("data"),
+                files,
             );
         }
         let run = fixture.succeed(&["provision"]);
@@ -163,7 +175,8 @@ impl Fixture {
         }
     }
 
-    pub fn ya_line(&self, args: &[&str]) -> Run {
+    /// A `ya-line` with `args` in the Bench, on this root.
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut command: Command = self.bench.command(super::ya_line_binary());
         command
             .args(args)
@@ -174,12 +187,19 @@ impl Fixture {
             let file = PathBuf::from(dir).join(format!("{}.records", name.to_string_lossy()));
             command.env(ya_line::popups::RECORDS_VAR, file);
         }
-        let finished = finish(command, LONG);
-        Run::from(Output {
+        command
+    }
+
+    /// Runs a command to its end, which says by its status whether it failed, with a code.
+    pub fn ya_line(&self, args: &[&str]) -> Run {
+        let finished = finish(self.command(args), LONG);
+        let run = Run::from(Output {
             status: finished.status,
             stdout: finished.stdout.into_bytes(),
             stderr: Vec::new(),
-        })
+        });
+        run.assert_exit_matches_errors();
+        run
     }
 
     /// Runs a command that must succeed.
@@ -302,6 +322,32 @@ bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot",
     /// The session log as it is now.
     pub fn log(&self) -> String {
         fs::read_to_string(self.root.join("state/logs/default/session.log")).unwrap_or_default()
+    }
+
+    /// The Supervisor's pid, as the session log notes it.
+    pub fn supervisor_pid(&self) -> u32 {
+        self.log()
+            .lines()
+            .filter(|line| line.contains("event=supervisor"))
+            .filter_map(|line| {
+                line.split_whitespace()
+                    .find_map(|field| field.strip_prefix("pid="))
+                    .and_then(|pid| pid.parse().ok())
+            })
+            .next_back()
+            .expect("the session log names the Supervisor")
+    }
+
+    /// Has the Stand-in's next starts be as `setting` says (`login-first`, `frameless`), by the
+    /// file that its control command `SETTING on` writes, which takes a Session to ask it in
+    /// (`docs/stand-in.md`).
+    pub fn next_start(&self, setting: &str) {
+        let user = self
+            .prefix()
+            .join("drive_c/users")
+            .join(ya_line::environment::WINDOWS_USER);
+        fs::write(user.join("AppData/Local/YaLineStandIn").join(setting), "")
+            .expect("the Stand-in's folder");
     }
 
     /// Asks the Stand-in one command on a connection of its own; it must succeed.

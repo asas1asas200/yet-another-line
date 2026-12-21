@@ -288,7 +288,7 @@ fn assert_tidy(f: &Fixture, when: &str) {
 
 #[test]
 fn an_update_and_a_rollback_with_the_stand_in_running() {
-    let f = Fixture::prepared(Kind::X11);
+    let f = Fixture::prepared_for_updates(Kind::X11);
     let home = user_dirs(&f);
     let pinned = List::built_in().recommended;
 

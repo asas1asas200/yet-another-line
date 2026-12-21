@@ -11,12 +11,18 @@
 //! by the Host's fonts) and stamps the Environment fresh, as an Environment installed in that
 //! Bench is.
 //!
+//! Wine's own programs, libraries and language tables, which are nearly all of the Prefix's 630 MB,
+//! are not copied: a copy's are links to the template's files, which are read-only, as only an
+//! update of the Prefix writes them and one that wrote through a link would change the template and
+//! every other copy. A test that has its Prefix updated, as a Repair or another Runtime does, asks
+//! for files of its own ([`Files`]). On another file system than the store's, they are copied.
+//!
 //! Templates live in a store, `YA_LINE_TEST_ENVIRONMENTS` or `test-environments` in the target
 //! directory: one for each binary under test and Bench kind, replaced when its key changes. The
-//! key is what the template depends on that a copy's Provisioning would not put right: the
-//! binary and the Stand-in's installer, by their SHA-256, the Runtime its Prefix was made with,
-//! the Host's fonts and the Bench kind. Copies take the store's lock shared, so that they run side
-//! by side; making a template takes it alone, and a template is used only once it is whole.
+//! key is how the template is laid out and what it depends on that a copy's Provisioning would not
+//! put right: the binary and the Stand-in's installer, by their SHA-256, the Runtime its Prefix was
+//! made with, the Host's fonts and the Bench kind. Copies take the store's lock shared, so that they
+//! run side by side; making a template takes it alone, and a template is used only once it is whole.
 //! `YA_LINE_TEST_FRESH`, set and not empty, has every prepared Fixture install from nothing.
 
 use std::fs;
@@ -55,16 +61,34 @@ pub fn store() -> PathBuf {
         .unwrap_or_else(|| target_dir().join("test-environments"))
 }
 
+/// Whose Wine's own files in a copy's Prefix are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Files {
+    /// The template's, linked and read-only.
+    Shared,
+    /// The copy's own, which Wine can write as it updates the Prefix.
+    Own,
+}
+
+/// Where in a Prefix Wine puts its own files.
+const WINDOWS: &str = "drive_c/windows";
+
 /// What [`restore`] did.
 pub struct Restored {
     /// Whether this call made the template.
     pub made: bool,
-    /// The template copied: its `environments`, its `key`, in `bench` the directory of the Bench it
-    /// was made in, and in `made` the test that made it and how many seconds that took.
+    /// The template copied: its `environments`, in `shared` the files its copies share, laid out as
+    /// `environments` is, its `key`, in `bench` the directory of the Bench it was made in, and in
+    /// `made` the test that made it and how many seconds that took.
     pub template: PathBuf,
 }
 
 impl Restored {
+    /// Whether this call made the template or found it, for a test's own words.
+    pub fn told(&self) -> &'static str {
+        if self.made { "made" } else { "found" }
+    }
+
     /// The directory of the Bench the template was made in.
     pub fn made_in(&self) -> PathBuf {
         PathBuf::from(
@@ -75,8 +99,9 @@ impl Restored {
 
 /// Copies the template for the binary under test and `bench`'s kind from `store` into the data
 /// folder `data` (`<root>/data`, or the desktop's own), as its `environments`, which must not be
-/// there; the template is made first when the store holds none with the key that `bench` gives.
-pub fn restore(store: &Path, bench: &Bench, data: &Path) -> Restored {
+/// there, with Wine's files as `files` says; the template is made first when the store holds none
+/// with the key that `bench` gives.
+pub fn restore(store: &Path, bench: &Bench, data: &Path, files: Files) -> Restored {
     let kind = bench.kind();
     let slot = store.join(format!("{}-{}", binary_slot(), kind.name()));
     fs::create_dir_all(&slot).expect("the store");
@@ -93,7 +118,9 @@ pub fn restore(store: &Path, bench: &Bench, data: &Path) -> Restored {
         lock.lock_shared().expect("the store's lock, shared");
         if fs::read_to_string(current.join("key")).ok().as_deref() == Some(key.as_str()) {
             fs::create_dir_all(data).expect("the data folder");
-            copy(&current.join("environments"), &data.join("environments"));
+            let environments = data.join("environments");
+            copy(&current.join("environments"), &environments);
+            lay_out(&current.join("shared"), &environments, files);
             lock.unlock().expect("the store's lock let go");
             return Restored {
                 made,
@@ -111,8 +138,17 @@ pub fn restore(store: &Path, bench: &Bench, data: &Path) -> Restored {
     }
 }
 
+/// Puts a copy of the prepared Environment's Prefix at `prefix`, which must not be there, for what
+/// runs Wine in a Prefix without ya-line: the Stand-in installed, and what Provisioning set in it.
+pub fn prefix_alone(bench: &Bench, prefix: &Path) {
+    let data = prefix.with_extension("prepared");
+    restore(&store(), bench, &data, Files::Shared);
+    fs::rename(data.join("environments/default/prefix"), prefix).expect("the Prefix");
+    fs::remove_dir_all(&data).expect("the rest of the Environment goes");
+}
+
 /// Makes the template of `slot` with `key`: a Stand-in installed by `ya-line provision` in a Bench
-/// of `kind` of its own, its Environments copied once nothing runs in their Prefixes, and
+/// of `kind` of its own, its Environments taken once nothing runs in their Prefixes, and
 /// published, under the store's lock held alone, only once whole. A template a run cut short left
 /// half made is thrown away first.
 fn make(slot: &Path, kind: Kind, key: &str) {
@@ -135,7 +171,9 @@ fn make(slot: &Path, kind: Kind, key: &str) {
     );
     fs::create_dir(&draft).expect("the template's draft");
     let environments = draft.join("environments");
-    copy(&maker.root.join("data/environments"), &environments);
+    // Moved where the store is on the same file system: the Bench is thrown away.
+    let installed = maker.root.join("data/environments");
+    execute("mv", &["--"], &[&installed, &environments]);
     for environment in fs::read_dir(&environments).expect("the template's Environments") {
         let dir = environment.expect("an Environment").path();
         for name in LEFT_OUT {
@@ -148,6 +186,7 @@ fn make(slot: &Path, kind: Kind, key: &str) {
             .unwrap_or_else(|e| panic!("{} left out: {e}", path.display()));
         }
     }
+    set_apart(&environments, &draft.join("shared"));
     fs::write(
         draft.join("bench"),
         maker.bench.dir().as_os_str().as_encoded_bytes(),
@@ -185,8 +224,12 @@ fn binary_slot() -> String {
     )
 }
 
-/// The key of the template that a Fixture on `bench` may use: what the template depends on that a
-/// copy's Provisioning would not put right. The binary carries Provisioning, the App profile and
+/// How a template is laid out in its folder ([`Restored::template`]), counted up when that changes.
+const LAYOUT: u32 = 3;
+
+/// The key of the template that a Fixture on `bench` may use: how it is laid out, and what the
+/// template depends on that a copy's Provisioning would not put right. The binary carries
+/// Provisioning, the App profile and
 /// the pinned Runtime; the installer, what it installs; the Runtime is the one of the store every
 /// run shares, whose `wine.inf` a Prefix is brought up to (a Prefix of another would need
 /// bringing up first); the Host's fonts decide the font downloads, which only a first
@@ -213,7 +256,7 @@ fn key(bench: &Bench) -> String {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
     format!(
-        "{files}runtime {} {inf_time}\nfonts {fonts}\nkind {}\n",
+        "layout {LAYOUT}\n{files}runtime {} {inf_time}\nfonts {fonts}\nkind {}\n",
         runtime.display(),
         bench.kind().name()
     )
@@ -249,24 +292,78 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Copies `from` to `to`, which must not be there, whole: links stay links, and nothing is a hard
-/// link to the template, as Wine rewrites the registry's files in place. Copy-on-write where the
-/// file system has it.
+/// link to `from`, as Wine rewrites the registry's files in place. Copy-on-write where the file
+/// system has it.
 fn copy(from: &Path, to: &Path) {
     assert!(
         fs::symlink_metadata(to).is_err(),
         "{} is there already",
         to.display()
     );
-    let status = Command::new("cp")
-        .args(["-a", "--reflink=auto", "--"])
-        .arg(from)
-        .arg(to)
-        .status()
-        .expect("cp runs");
-    assert!(
-        status.success(),
-        "cp {} {}: {status}",
-        from.display(),
-        to.display()
-    );
+    execute("cp", &["-a", "--reflink=auto", "--"], &[from, to]);
+}
+
+/// Moves what the copies of the template's Environments share out of `environments` into `shared`,
+/// to the same places there, and takes away the permission to write it.
+fn set_apart(environments: &Path, shared: &Path) {
+    let mut pending: Vec<PathBuf> = fs::read_dir(environments)
+        .expect("the template's Environments")
+        .flatten()
+        .map(|environment| environment.path().join("prefix").join(WINDOWS))
+        .collect();
+    let mut moved = 0;
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).expect("a folder of Wine's").flatten() {
+            let (path, kind) = (entry.path(), entry.file_type().expect("a type"));
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file() && is_wines_own(&path) {
+                let place = shared.join(path.strip_prefix(environments).expect("inside"));
+                fs::create_dir_all(place.parent().expect("a folder")).expect("its folder");
+                fs::rename(&path, &place).expect("a file set apart");
+                let mut mode = fs::metadata(&place).expect("the file").permissions();
+                mode.set_readonly(true);
+                fs::set_permissions(&place, mode).expect("a file made read-only");
+                moved += 1;
+            }
+        }
+    }
+    assert!(moved > 1000, "only {moved} files of Wine's in the Prefix");
+}
+
+/// Whether the file at `path`, in Wine's folder, is one that only Wine's update of the Prefix
+/// writes: a program or a library, by its first bytes, or a language table.
+fn is_wines_own(path: &Path) -> bool {
+    let mut first = [0; 2];
+    path.extension().is_some_and(|extension| extension == "nls")
+        || fs::File::open(path)
+            .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut first))
+            .is_ok_and(|()| first == *b"MZ")
+}
+
+/// Puts what [`set_apart`] moved into `shared` at its places in `environments`: links to it, or
+/// copies of its own.
+fn lay_out(shared: &Path, environments: &Path, files: Files) {
+    let all = shared.join(".");
+    let linked = files == Files::Shared
+        && Command::new("cp")
+            .args(["-a", "--link", "--"])
+            .args([&all, environments])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("cp runs")
+            .success();
+    if !linked {
+        let how = ["-a", "--reflink=auto", "--remove-destination", "--"];
+        execute("cp", &how, &[&all, environments]);
+        execute("chmod", &["-R", "u+w", "--"], &[environments]);
+    }
+}
+
+/// Runs `program` with `args` and `paths`, which must succeed.
+fn execute(program: &str, args: &[&str], paths: &[&Path]) {
+    let mut command = Command::new(program);
+    command.args(args).args(paths);
+    let status = command.status().expect("the program runs");
+    assert!(status.success(), "{command:?}: {status}");
 }

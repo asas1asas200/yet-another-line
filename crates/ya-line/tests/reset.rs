@@ -475,7 +475,7 @@ fn wipe_removes_ya_lines_places_and_an_install_starts_over() {
 fn each_level_refuses_while_the_application_runs_unless_told_to_stop_it() {
     // From the prepared Environment: the test reads the levels' refusals and what `--stop` stops,
     // and nothing a first install leaves.
-    let f = Fixture::prepared(Kind::X11);
+    let f = Fixture::prepared_for_updates(Kind::X11);
     f.succeed(&["start"]);
     f.main_until("shown");
     for level in ["repair", "reinstall", "wipe"] {

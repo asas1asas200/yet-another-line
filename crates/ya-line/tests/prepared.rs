@@ -12,9 +12,12 @@
 //!   both hold the same files, but those named after paths; and nothing of the copy's ya-line
 //!   root, no file's bytes and no link's target, names the Bench the template was made in, which
 //!   the template's font configuration names.
-//! - Two first uses of an empty store at once make one template, and copies share no file with it
-//!   or with each other: one copy's registry damaged in place leaves the template and the next
-//!   copy as installed.
+//! - Two first uses of an empty store at once make one template, and what copies share with it and
+//!   with each other is read-only: one copy's registry damaged in place leaves the template and the
+//!   next copy as installed. A copy whose Prefix is to be updated shares nothing.
+//!
+//! The template of each kind has a test of its own that does no more than make it, which
+//! `scripts/check` runs before the tests on real Wine.
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
@@ -22,6 +25,7 @@ use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::time::Instant;
@@ -29,10 +33,31 @@ use std::time::Instant;
 use bench::{Kind, Options};
 use common::Run;
 use common::fixture::{Fixture, get};
-use common::prepared;
+use common::prepared::{self, Files};
 use common::stand_in::target_dir;
 use ya_line::records::Record;
 use ya_line::registry::{Hive, Value};
+
+/// Makes the template of `kind` that the other tests' Fixtures start from, if it is not there.
+fn made(kind: Kind) {
+    let f = Fixture::new(kind);
+    let data = f.root.join("data");
+    let restored = prepared::restore(&prepared::store(), &f.bench, &data, Files::Shared);
+    eprintln!("the template {}", restored.told());
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+#[ignore = "scripts/check runs it before the tests on real Wine, which make the template otherwise"]
+fn the_template_of_an_x11_bench_is_made() {
+    made(Kind::X11);
+}
+
+#[test]
+#[ignore = "scripts/check runs it before the tests on real Wine, which make the template otherwise"]
+fn the_template_of_a_sway_bench_is_made() {
+    made(Kind::Sway);
+}
 
 #[test]
 fn a_copy_made_ready_is_an_environment_installed_there_in_an_x11_bench() {
@@ -64,9 +89,21 @@ fn last_states(run: &Run) -> Vec<(String, String)> {
     states
 }
 
+/// `ya-line provision`, which leaves a fresh stamp.
+fn provisioned(f: &Fixture) -> Run {
+    let run = f.succeed(&["provision"]);
+    assert_eq!(
+        get(run.first("provision"), "stamp"),
+        "fresh",
+        "{}",
+        run.stdout
+    );
+    run
+}
+
 /// A further `ya-line provision` finds every step satisfied, and the stamp stays fresh.
 fn ready(f: &Fixture) {
-    let run = f.succeed(&["provision"]);
+    let run = provisioned(f);
     let states = last_states(&run);
     assert!(!states.is_empty(), "{}", run.stdout);
     assert!(
@@ -74,12 +111,26 @@ fn ready(f: &Fixture) {
         "{}",
         run.stdout
     );
-    assert_eq!(
-        get(run.first("provision"), "stamp"),
-        "fresh",
-        "{}",
-        run.stdout
-    );
+}
+
+/// How many files under `dir` are other files' too, by hard links, all of which must be read-only:
+/// nothing that Wine or ya-line writes is shared.
+fn shared_files(dir: &Path) -> usize {
+    let mut shared = 0;
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(at) = pending.pop() {
+        for entry in fs::read_dir(&at).expect("a folder").filter_map(Result::ok) {
+            let meta = entry.metadata().expect("what it is");
+            if meta.is_dir() {
+                pending.push(entry.path());
+            } else if meta.is_file() && meta.nlink() > 1 {
+                let path = entry.path();
+                assert!(meta.permissions().readonly(), "{}", path.display());
+                shared += 1;
+            }
+        }
+    }
+    shared
 }
 
 /// The fields of `records`, with what is the Fixture's own in each value said as a name: its
@@ -200,28 +251,31 @@ fn contains(bytes: &[u8], needle: &[u8]) -> bool {
 
 fn same_as_installed(options: &Options) {
     let kind = options.kind;
-    let installed = Fixture::with_options(options);
-    let run = installed.succeed(&["provision"]);
-    assert_eq!(
-        get(run.first("provision"), "stamp"),
-        "fresh",
-        "{}",
-        run.stdout
-    );
-
-    let copied = Fixture::with_options(options);
-    let started = Instant::now();
-    let restored = prepared::restore(&prepared::store(), &copied.bench, &copied.root.join("data"));
-    let copy_took = started.elapsed();
-    let started = Instant::now();
-    let run = copied.succeed(&["provision"]);
-    let ready_took = started.elapsed();
+    let (installed, (copied, restored, copy_took, run, ready_took)) = std::thread::scope(|s| {
+        let install = s.spawn(|| {
+            let f = Fixture::with_options(options);
+            provisioned(&f);
+            f
+        });
+        let f = Fixture::with_options(options);
+        let started = Instant::now();
+        let data = f.root.join("data");
+        let restored = prepared::restore(&prepared::store(), &f.bench, &data, Files::Shared);
+        let copy_took = started.elapsed();
+        let started = Instant::now();
+        let run = provisioned(&f);
+        let ready_took = started.elapsed();
+        (
+            install.join().expect("an Environment installed"),
+            (f, restored, copy_took, run, ready_took),
+        )
+    });
     let states = last_states(&run);
     eprintln!(
         "{kind:?}, {:?} DPI: the template {}, copied in {copy_took:?}, made ready in \
          {ready_took:?}: {states:?}",
         options.dpi,
-        if restored.made { "made" } else { "found" }
+        restored.told()
     );
     // The copy saved the install: its Provisioning made no Prefix and ran no installer.
     for step in ["runtime", "prefix", "application"] {
@@ -231,12 +285,6 @@ fn same_as_installed(options: &Options) {
             run.stdout
         );
     }
-    assert_eq!(
-        get(run.first("provision"), "stamp"),
-        "fresh",
-        "{}",
-        run.stdout
-    );
 
     ready(&installed);
     ready(&copied);
@@ -298,19 +346,13 @@ fn same_as_installed(options: &Options) {
 fn first_use(store: &Path, barrier: &Barrier) -> (bool, PathBuf, Fixture) {
     let f = Fixture::new(Kind::X11);
     barrier.wait();
-    let restored = prepared::restore(store, &f.bench, &f.root.join("data"));
-    let run = f.succeed(&["provision"]);
-    assert_eq!(
-        get(run.first("provision"), "stamp"),
-        "fresh",
-        "{}",
-        run.stdout
-    );
+    let restored = prepared::restore(store, &f.bench, &f.root.join("data"), Files::Shared);
+    provisioned(&f);
     (restored.made, restored.template, f)
 }
 
 #[test]
-fn two_first_uses_at_once_make_one_template_and_copies_share_no_file() {
+fn two_first_uses_at_once_make_one_template_and_copies_share_no_file_that_is_written() {
     let store = tempfile::Builder::new()
         .prefix("test-environments-")
         .tempdir_in(target_dir())
@@ -342,15 +384,21 @@ fn two_first_uses_at_once_make_one_template_and_copies_share_no_file() {
         b"damaged"
     );
     let next = Fixture::new(Kind::X11);
-    let restored = prepared::restore(store.path(), &next.bench, &next.root.join("data"));
+    let data = next.root.join("data");
+    let restored = prepared::restore(store.path(), &next.bench, &data, Files::Own);
     assert!(!restored.made, "the template was made again");
-    let run = next.succeed(&["provision"]);
-    assert_eq!(
-        get(run.first("provision"), "stamp"),
-        "fresh",
-        "{}",
-        run.stdout
-    );
+    provisioned(&next);
+    // The copies that asked for no files of their own share Wine's programs and libraries, where the
+    // file system can link them; the one that did shares none.
+    let linked = shared_files(&one.2.prefix());
+    assert_eq!(linked, shared_files(&other.2.prefix()));
+    assert_eq!(shared_files(&next.prefix()), 0);
+    let library = "drive_c/windows/system32/kernel32.dll";
+    let mode = |f: &Fixture| {
+        let meta = fs::metadata(f.prefix().join(library));
+        meta.expect("kernel32.dll").permissions().readonly()
+    };
+    assert_eq!((mode(&one.2), mode(&next)), (linked > 0, false));
     let status = next.status();
     assert_eq!(get(&status, "installed"), "yes", "{}", status.to_line());
     assert_eq!(get(&status, "application.version"), "1.0.0");
