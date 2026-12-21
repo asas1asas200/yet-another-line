@@ -229,8 +229,8 @@ fails when a frozen Runtime's archive or overlay changes: the change takes a new
 `ya-line5` follows `ya-line4`. A Runtime no release has carried can still change in place;
 `scripts/publish-release` refuses a release whose manifest names one the list does not freeze, and
 prints the lines that freeze it. The plain build and `ya-line1` to `ya-line4`, every Runtime the
-manifest named, were frozen on 2026-12-20, as the first release was prepared; `ya-line5` is not
-frozen yet.
+manifest named, were frozen on 2026-12-20, as the first release was prepared, and `ya-line5` on
+2026-12-22, as 1.1.0 was.
 
 A revision's overlay is built from the patches that revision carries. A patch carried from a
 revision on names it in its header, a line `Revision: N` before the change (the fourteenth to the
