@@ -14,6 +14,8 @@
 //! Needs `osslsigncode` and `openssl`, which the check container has, and the pinned Runtime's
 //! archive in the test-asset directory (`scripts/fetch-test-assets` puts it there).
 
+use crate::common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,12 +23,13 @@ use std::time::Duration;
 
 use cms::content_info::ContentInfo;
 use cms::signed_data::SignedData;
+use common::stand_in::{assets, target_dir};
 use der::asn1::{Any, OctetString, SetOfVec, UtcTime};
 use der::{Decode, DecodePem, Encode};
 use sha2::{Digest, Sha256};
 use x509_cert::Certificate;
 use ya_line::line_signing::{ensure_cert, runtime_signed, sign_runtime, windows_dlls};
-use ya_line::runtime::manifest::{BUILT_IN, Manifest};
+use ya_line::runtime::manifest::{BUILT_IN, Entry, Manifest};
 
 /// The subject the certificate has, as `openssl -subj` takes it.
 const SUBJECT: &str = "/C=US/O=Microsoft Corporation/CN=Microsoft Windows";
@@ -34,24 +37,17 @@ const SUBJECT: &str = "/C=US/O=Microsoft Corporation/CN=Microsoft Windows";
 /// small one and a large one.
 const COMPARED: [&str; 3] = ["crypt32.dll", "version.dll", "user32.dll"];
 
-/// The directory `scripts/fetch-test-assets` fills: `YA_LINE_TEST_ASSETS`, else `test-assets` in
-/// Cargo's target directory.
-fn assets() -> PathBuf {
-    if let Some(dir) = std::env::var_os("YA_LINE_TEST_ASSETS") {
-        return dir.into();
-    }
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
-        .join("test-assets")
+/// The pinned Runtime's entry in the built-in manifest.
+fn pinned() -> Entry {
+    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
+    manifest.recommended().clone()
 }
 
 /// Unpacks the pinned Runtime's 64-bit Windows libraries, the ones the LINE step signs, into
 /// `dir`, and gives the Runtime's `wine` there, from which the step finds them; `wine` itself is
 /// not unpacked.
 fn unpack_libraries(dir: &Path) -> PathBuf {
-    let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
-    let pin = manifest.recommended();
+    let pin = pinned();
     let archive = assets().join(pin.url.rsplit('/').next().expect("a file name"));
     assert!(
         archive.is_file(),
@@ -82,6 +78,25 @@ fn runtime_of(dir: &Path, from: &Path, names: &[&str]) -> PathBuf {
         fs::copy(windows_dlls(from).unwrap().join(name), dlls.join(name)).unwrap();
     }
     wine
+}
+
+/// The `wine` of a Runtime of the libraries [`COMPARED`] alone, the pinned one's, not signed: kept
+/// in Cargo's target directory once they are unpacked, as nearly all of the archive is read for
+/// them, which takes a processor ten seconds.
+fn compared_libraries() -> PathBuf {
+    let store = target_dir().join("line-signing");
+    let kept = store.join(&pinned().sha256);
+    if !kept.is_dir() {
+        fs::create_dir_all(&store).unwrap();
+        let unpacking = tempfile::tempdir_in(&store).unwrap();
+        let all = unpack_libraries(&unpacking.path().join("all"));
+        let compared = unpacking.path().join("compared");
+        runtime_of(&compared, &all, &COMPARED);
+        // Whole from the first; another run may have put its own there meanwhile.
+        let put = fs::rename(&compared, &kept);
+        assert!(kept.is_dir(), "{put:?}");
+    }
+    kept.join("bin/wine")
 }
 
 /// Runs a tool of the check container, which must succeed, and gives what it printed.
@@ -215,7 +230,7 @@ fn every_library_the_step_signs_passes_osslsigncode_and_the_authenticode_crate()
 #[test]
 fn a_library_differs_from_what_osslsigncode_makes_only_where_two_signatures_must() {
     let dir = tempfile::tempdir().unwrap();
-    let unpacked = unpack_libraries(&dir.path().join("unpacked"));
+    let unpacked = compared_libraries();
     // The certificate and key as an older ya-line made them, with `openssl`.
     let data = dir.path().join("data");
     let certs = data.join("line-signing");
