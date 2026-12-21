@@ -76,7 +76,8 @@ impl Level {
 /// then does the level, and says what it keeps and removes before and that it is done after. A
 /// reset that fails part-way leaves what the next Repair or install continues from. Repair and
 /// Reinstall install, so before the first-run notice is acknowledged they refuse before anything,
-/// the application's stop included.
+/// the application's stop included; so does a Wipe that could remove what is not ya-line's
+/// ([`check`]).
 pub fn reset(
     paths: &Paths,
     name: &str,
@@ -106,6 +107,7 @@ pub fn reset(
             }
         }
         Level::Wipe => {
+            check(paths, settings)?;
             for environment in environments(paths) {
                 stop_or_refuse(paths, &environment.name, stop, out)?;
             }
@@ -425,9 +427,28 @@ fn remove_set_aside(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     fn quiet() -> Out {
         Out::to(Box::new(std::io::sink()))
+    }
+
+    /// A `program` that sleeps in `prefix`, once the process table shows it there, or after five
+    /// seconds whatever it shows.
+    fn sleeps_in(prefix: &Path, program: &Path) -> std::process::Child {
+        let mut command = std::process::Command::new(program);
+        command.arg("120").env("WINEPREFIX", prefix);
+        let child = crate::control::spawn_written(&mut command).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let shown = || {
+            crate::procs::members_of_prefixes_starting(prefix)
+                .iter()
+                .any(|p| p.pid == child.id())
+        };
+        while !shown() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child
     }
 
     #[test]
@@ -661,11 +682,7 @@ mod tests {
         let mut made = fs::DirBuilder::new();
         made.recursive(true).mode(0o700).create(&server).unwrap();
         fs::write(server.join("lock"), "").unwrap();
-        let mut left = std::process::Command::new("sleep")
-            .arg("120")
-            .env("WINEPREFIX", &partial)
-            .spawn()
-            .unwrap();
+        let mut left = sleeps_in(&partial, Path::new("sleep"));
         let wiped = wipe(&paths, false, &mut quiet());
         let (ended, server_there) = (left.try_wait().unwrap(), server.exists());
         // The test leaves neither, whatever the Wipe did.
@@ -695,6 +712,27 @@ mod tests {
         );
         assert!(!err.reason.contains('/'), "a path in {}", err.reason);
         assert!(paths.logs().is_dir() && elsewhere.join("downloads").is_dir());
+    }
+
+    #[test]
+    fn a_wipe_that_is_refused_has_not_stopped_the_application() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let prefix = paths.environment("default").join("prefix");
+        fs::create_dir_all(&prefix).unwrap();
+        fs::write(dir.path().join("root/notes.txt"), "x").unwrap();
+        // A program of the Session is one that an executable of Wine's runs.
+        let wine = dir.path().join("wine-preloader");
+        fs::copy("/usr/bin/sleep", &wine).unwrap();
+        let mut application = sleeps_in(&prefix, &wine);
+        let ran = runs(&paths, "default");
+        let refused = reset(&paths, "default", Level::Wipe, true, false, &mut quiet());
+        let ended = application.try_wait().unwrap();
+        let _ = application.kill();
+        let _ = application.wait();
+        assert!(ran, "the program was not taken for the application");
+        assert_eq!(refused.unwrap_err().code, codes::RESET_FAILED);
+        assert!(ended.is_none(), "the application was stopped for nothing");
     }
 
     #[test]

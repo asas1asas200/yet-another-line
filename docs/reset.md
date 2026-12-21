@@ -130,8 +130,8 @@ with the files the application saved in it, and so does one set aside when it be
 `Downloads (kept)` (`docs/folders.md`); the window's dialog says so. What the application saved in
 the Shared folders stays.
 
-Wipe removes nothing, and says why (`reset/failed`), when what it would remove might not be
-ya-line's:
+Wipe removes nothing, stops no application, and says why (`reset/failed`), when what it would remove
+might not be ya-line's:
 
 - With `YA_LINE_ROOT`, the folder it names, or one of ya-line's folders in it, holds names ya-line
   does not make there: a root shared with other files.
