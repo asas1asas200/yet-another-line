@@ -32,10 +32,12 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::appimage;
 use crate::codes::{self, Code};
@@ -89,6 +91,12 @@ const SETTLE_AT_MOST: Duration = Duration::from_secs(10);
 const COMPOSITOR_QUIET: Duration = Duration::from_secs(10);
 /// How long a client may take to send its request, and to read an answer.
 const CLIENT_TIME: Duration = Duration::from_secs(10);
+/// How often the thread that serves a client looks whether it has gone, while there is nothing to
+/// tell it.
+const CLIENT_LOOK: Duration = Duration::from_secs(2);
+/// How long the control socket rests after a connection it could not take, as when no more files
+/// can be opened: the connection stays, and would be tried again at once.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 /// How often, and how far apart, a new Supervisor tries for a lock: a command that only looks
 /// whether a lock is held holds it for that moment.
 const LOCK_TRIES: u32 = 10;
@@ -171,7 +179,8 @@ pub fn report_record(name: &str, report: session::Report) -> Record {
 
 /// A request from a client, with the way back to it, or from the Tray bridge.
 enum Request {
-    Subscribe(Sender<Record>),
+    /// A client to tell each status, and what the thread that serves it holds until it has gone.
+    Subscribe(Sender<Record>, Weak<()>),
     /// A start; `true` for one that asks for no window, as start on login does.
     Start(Sender<Record>, bool),
     Show(Sender<Record>),
@@ -845,35 +854,37 @@ fn start_bridge(
 fn accept(listener: &UnixListener, requests: &Sender<Request>, serving: &Arc<AtomicUsize>) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
+            std::thread::sleep(ACCEPT_PAUSE);
             continue;
         };
         let requests = requests.clone();
         serving.fetch_add(1, Ordering::SeqCst);
-        let serving = Arc::clone(serving);
-        std::thread::spawn(move || {
+        let counted = Arc::clone(serving);
+        let served = std::thread::Builder::new().spawn(move || {
             serve(stream, &requests);
-            serving.fetch_sub(1, Ordering::SeqCst);
+            counted.fetch_sub(1, Ordering::SeqCst);
         });
+        // No thread can be made: the connection has closed with what was to serve it.
+        if served.is_err() {
+            serving.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
 /// Reads one request from a client, hands it to the Supervisor, and writes back what comes for
 /// it until the Supervisor has nothing more or the client is gone.
-fn serve(stream: UnixStream, requests: &Sender<Request>) {
+fn serve(mut stream: UnixStream, requests: &Sender<Request>) {
     let _ = stream.set_read_timeout(Some(CLIENT_TIME));
     let _ = stream.set_write_timeout(Some(CLIENT_TIME));
-    let Ok(reading) = stream.try_clone() else {
-        return;
-    };
     let mut line = String::new();
-    if BufReader::new(reading).read_line(&mut line).is_err() {
+    if BufReader::new(&stream).read_line(&mut line).is_err() {
         return;
     }
-    let mut stream = stream;
     let (answers, answer) = mpsc::channel();
+    let served = Arc::new(());
     let request = match Record::parse(line.trim_end()) {
         Some(record) if record.is(REQUEST) => match record.get("action") {
-            Some("subscribe") => Some(Request::Subscribe(answers)),
+            Some("subscribe") => Some(Request::Subscribe(answers, Arc::downgrade(&served))),
             Some("start") => Some(Request::Start(answers, record.get("hidden") == Some("yes"))),
             Some("show") => Some(Request::Show(answers)),
             Some("stop") => Some(Request::Stop(answers)),
@@ -892,11 +903,20 @@ fn serve(stream: UnixStream, requests: &Sender<Request>) {
     if requests.send(request).is_err() {
         return;
     }
-    for record in answer {
-        if write_record(&mut stream, &record).is_err() {
-            return;
+    loop {
+        match answer.recv_timeout(CLIENT_LOOK) {
+            Ok(record) if write_record(&mut stream, &record).is_ok() => {}
+            Err(RecvTimeoutError::Timeout) if !has_gone(&stream) => {}
+            _ => return,
         }
     }
+}
+
+/// Whether a client has closed its connection. One that only sends nothing more has not.
+fn has_gone(stream: &UnixStream) -> bool {
+    let mut polled = [PollFd::new(stream, PollFlags::empty())];
+    let now = Timespec::default();
+    poll(&mut polled, Some(&now)).is_ok_and(|told| told > 0)
 }
 
 /// Writes one record as one line, in one piece.
@@ -1046,7 +1066,8 @@ struct Supervisor {
     timeout: Duration,
     display: Option<Display>,
     log: SessionLog,
-    subscribers: Vec<Sender<Record>>,
+    /// The clients that are told each new status ([`Request::Subscribe`]).
+    subscribers: Vec<(Sender<Record>, Weak<()>)>,
     last: Option<Record>,
     probe: Probe,
     /// The programs this Supervisor started that have not ended yet.
@@ -1408,10 +1429,12 @@ impl Supervisor {
     }
 
     /// The Session now: its processes, and its application's windows when they can be counted.
-    fn look(&mut self) -> (Vec<procs::Process>, Option<Windows>) {
-        let members = procs::members(&self.environment.prefix());
+    /// `None` when the process table cannot be read, as while too many clients are connected: that
+    /// says nothing of the Session.
+    fn look(&mut self) -> Option<(Vec<procs::Process>, Option<Windows>)> {
+        let members = procs::look(&self.environment.prefix()).ok()?;
         if members.is_empty() {
-            return (members, Some(Windows::default()));
+            return Some((members, Some(Windows::default())));
         }
         if self.display.is_none() {
             self.display = Display::open().ok();
@@ -1427,12 +1450,12 @@ impl Supervisor {
             },
             None => None,
         };
-        (members, windows)
+        Some((members, windows))
     }
 
-    /// The status now, as subscribers and the log see it.
-    fn status(&mut self) -> (Record, Vec<procs::Process>, Option<Windows>) {
-        let (members, windows) = self.look();
+    /// The status now, as subscribers and the log see it, when the Session can be told.
+    fn status(&mut self) -> Option<(Record, Vec<procs::Process>, Option<Windows>)> {
+        let (members, windows) = self.look()?;
         let (tray, unread) = self.tray();
         let view = SessionView {
             members: members.len(),
@@ -1445,7 +1468,7 @@ impl Supervisor {
             version: Some(self.version.known.clone()),
         };
         let record = status::snapshot_with(&self.paths, &self.name, &mut self.probe, &view);
-        (record, members, windows)
+        Some((record, members, windows))
     }
 
     /// Where the application's tray icon shows: in an XEmbed tray of the Host's, which the display
@@ -1534,7 +1557,8 @@ impl Supervisor {
         if self.last.as_ref() == Some(record) {
             return;
         }
-        self.subscribers.retain(|s| s.send(record.clone()).is_ok());
+        self.subscribers
+            .retain(|(subscriber, _)| subscriber.send(record.clone()).is_ok());
         // The session log keeps neither the Unread indicator nor the counts of Popups and Shadow
         // windows, so that it does not keep when messages arrived: it goes into Diagnostic
         // reports.
@@ -1576,7 +1600,10 @@ impl Supervisor {
         if !self.awaiting_icon.is_empty() {
             self.click_kept_icon();
         }
-        let (record, members, windows) = self.status();
+        // A look that cannot tell the Session decides nothing: the next one may.
+        let Some((record, members, windows)) = self.status() else {
+            return Flow::Continue;
+        };
         self.publish(&record);
         self.tell_runtime_update(&record);
 
@@ -1696,7 +1723,7 @@ impl Supervisor {
     fn handle(&mut self, request: Request) -> Flow {
         if let Some(stopping) = &mut self.stopping {
             match request {
-                Request::Subscribe(subscriber) => self.subscribe(subscriber),
+                Request::Subscribe(subscriber, served) => self.subscribe(subscriber, served),
                 Request::Stop(waiter) => {
                     for record in &stopping.begun {
                         let _ = waiter.send(record.clone());
@@ -1720,8 +1747,8 @@ impl Supervisor {
             return Flow::Continue;
         }
         match request {
-            Request::Subscribe(subscriber) => {
-                self.subscribe(subscriber);
+            Request::Subscribe(subscriber, served) => {
+                self.subscribe(subscriber, served);
                 Flow::Continue
             }
             Request::Start(waiter, hidden) => self.start(waiter, hidden),
@@ -2229,14 +2256,19 @@ impl Supervisor {
         self.show(nobody);
     }
 
-    fn subscribe(&mut self, subscriber: Sender<Record>) {
+    /// Tells a client the status, and then each new one ([`Supervisor::publish`]). The ones that
+    /// have gone are let go here too, as the status may stay the same for days.
+    fn subscribe(&mut self, subscriber: Sender<Record>, served: Weak<()>) {
+        self.subscribers
+            .retain(|(_, served)| served.strong_count() > 0);
         let now = match &self.last {
-            Some(last) => last.clone(),
-            None => self.status().0,
+            Some(last) => Some(last.clone()),
+            None => self.status().map(|(record, ..)| record),
         };
-        if subscriber.send(now).is_ok() {
-            self.subscribers.push(subscriber);
+        if let Some(now) = now {
+            let _ = subscriber.send(now);
         }
+        self.subscribers.push((subscriber, served));
     }
 
     fn show(&mut self, waiter: Sender<Record>) {
@@ -2655,8 +2687,9 @@ impl Supervisor {
         // The Session has ended, and its wine server has written the registry out.
         let version = self.environment.installed_version(&self.profile);
         self.note_version(version, "end");
-        let (last, _, _) = self.status();
-        self.publish(&last);
+        if let Some((last, ..)) = self.status() {
+            self.publish(&last);
+        }
         self.log.write(&event(&self.name, "supervisor-end"));
         self.subscribers.clear();
         for (waiter, answer) in self.farewell.drain(..) {

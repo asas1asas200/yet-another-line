@@ -118,10 +118,11 @@ A stop that ends the Session also ends a `ya-line start` or `ya-line show` still
 application's window: each fails with `session/stopped`, and nothing starts the application again.
 `end-session` is skipped when no wine server runs or the selected Runtime has no `wine`, and
 `wineserver` when no wine server runs. What remains after `force` is reported as
-`session/stop-failed`. A process is signalled only while it is still the Session's, through a
-process file descriptor, so a process id the system gave to another program meanwhile is never
-signalled. The Supervisor ends with the Session, and answers only after it has let go of the
-Environment, so a command run after `ya-line stop` returns never meets it.
+`session/stop-failed`, and so is a process table that cannot be read, as it does not say what is
+left. A process is signalled only while it is still the Session's, through a process file
+descriptor, so a process id the system gave to another program meanwhile is never signalled. The
+Supervisor ends with the Session, and answers only after it has let go of the Environment, so a
+command run after `ya-line stop` returns never meets it.
 
 ```bash
 ya-line restart
@@ -160,13 +161,14 @@ Supervisor ends when the Session has ended: when no process of the Session remai
 it started is still on its way to becoming one. A Supervisor that finds no Session waits ten
 seconds for a `start`, then ends.
 
-It looks at the process table and the X display four times a second. Windows are the display's
-mapped windows that name a process (`_NET_WM_PID`) of the Session, made by one of the application's
-own programs (`processes.images` in the App profile, so that Wine's helpers do not count), and
-classified by the profile's window rules. A window counts while it is mapped, also on a workspace
-that is not shown, as one i3 hid with its workspace; i3 does not map a window it opens on such a
-workspace, which a start and a show request count all the same (Compositor rules). Only Structural
-signals are read (ADR 0006).
+It looks at the process table and the X display four times a second. A process table that it cannot
+read, as while it has as many files open as it may, is not taken for a Session that has ended: the
+next look decides. Windows are the display's mapped windows that name a process (`_NET_WM_PID`) of
+the Session, made by one of the application's own programs (`processes.images` in the App profile,
+so that Wine's helpers do not count), and classified by the profile's window rules. A window counts
+while it is mapped, also on a workspace that is not shown, as one i3 hid with its workspace; i3 does
+not map a window it opens on such a workspace, which a start and a show request count all the same
+(Compositor rules). Only Structural signals are read (ADR 0006).
 
 A watch of its own stops each Wine file browser that a program of the Session starts, as LINE's
 "Open folder" starts one, as soon as it starts, and the Supervisor hands the folder it was started

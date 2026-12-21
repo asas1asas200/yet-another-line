@@ -7,8 +7,11 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+
+use rustix::io::Errno;
 
 use crate::explorer;
 
@@ -32,21 +35,31 @@ pub struct Process {
 /// Every Wine process of a Prefix, the Session's and Provisioning's: its environment has
 /// `WINEPREFIX` equal to `prefix`, byte for byte, and it runs one of Wine's own executables, a
 /// loader or a wine server. A shell, ya-line itself or a Host program with that variable in its
-/// environment is none of them.
+/// environment is none of them. None when the process table cannot be read.
 pub fn of_prefix(prefix: &Path) -> Vec<Process> {
-    let wanted = prefix.as_os_str().as_bytes();
-    with_wine_prefix(|value| value == wanted)
-        .into_iter()
-        .filter(|p| runs_wine(p.pid))
-        .collect()
+    every_one_of(prefix).unwrap_or_default()
 }
 
-/// The processes of the Prefix's Session: its Wine processes that Provisioning did not start.
+/// The processes of the Prefix's Session: its Wine processes that Provisioning did not start. None
+/// when the process table cannot be read; where that must not pass for the end of the Session,
+/// [`look`] tells the two apart.
 pub fn members(prefix: &Path) -> Vec<Process> {
-    of_prefix(prefix)
-        .into_iter()
-        .filter(|p| !p.provisioning)
-        .collect()
+    look(prefix).unwrap_or_default()
+}
+
+/// The processes of the Prefix's Session as [`members`] gives them, or why they cannot be told: a
+/// process that has as many files open as it may, for one, can read nothing of the table.
+pub fn look(prefix: &Path) -> io::Result<Vec<Process>> {
+    let mut found = every_one_of(prefix)?;
+    found.retain(|p| !p.provisioning);
+    Ok(found)
+}
+
+fn every_one_of(prefix: &Path) -> io::Result<Vec<Process>> {
+    let wanted = prefix.as_os_str().as_bytes();
+    let mut found = with_wine_prefix(Path::new("/proc"), |value| value == wanted)?;
+    found.retain(|p| runs_wine(p.pid));
+    Ok(found)
 }
 
 /// Whether a process runs one of Wine's own executables: its loader (`wine`, `wine64`,
@@ -99,31 +112,44 @@ fn names_wines_own(cmdline: &[u8]) -> bool {
 /// name is Provisioning's own, and a Wine program that is just starting may run a shell first.
 pub fn members_of_prefixes_starting(start: &Path) -> Vec<Process> {
     let start = start.as_os_str().as_bytes();
-    with_wine_prefix(|value| value.starts_with(start))
+    with_wine_prefix(Path::new("/proc"), |value| value.starts_with(start)).unwrap_or_default()
 }
 
-/// The processes that have `WINEPREFIX` in their environment with a value `wanted` accepts.
-fn with_wine_prefix(wanted: impl Fn(&[u8]) -> bool) -> Vec<Process> {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    let mut found: Vec<Process> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-        .filter_map(|pid| {
-            let env = fs::read(format!("/proc/{pid}/environ")).ok()?;
-            let prefix = value_in(&env, "WINEPREFIX")?;
-            wanted(prefix).then(|| Process {
+/// The processes of the process table, a directory such as `/proc`, that have `WINEPREFIX` in their
+/// environment with a value `wanted` accepts, or why they cannot be told.
+fn with_wine_prefix(table: &Path, wanted: impl Fn(&[u8]) -> bool) -> io::Result<Vec<Process>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(table)? {
+        let entry = entry?;
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
+            continue;
+        };
+        let Some(env) = of_process(fs::read(entry.path().join("environ")))? else {
+            continue;
+        };
+        if value_in(&env, "WINEPREFIX").is_some_and(&wanted) {
+            let comm = of_process(fs::read(entry.path().join("comm")))?.unwrap_or_default();
+            found.push(Process {
                 pid,
-                comm: fs::read_to_string(format!("/proc/{pid}/comm"))
-                    .map(|c| c.trim_end().to_owned())
-                    .unwrap_or_default(),
+                comm: String::from_utf8_lossy(&comm).trim_end().to_owned(),
                 provisioning: value_in(&env, PROVISIONING_MARK).is_some(),
-            })
-        })
-        .collect();
+            });
+        }
+    }
     found.sort_by_key(|p| p.pid);
-    found
+    Ok(found)
+}
+
+/// What a file of the table told of a process: `None` when it has ended or is another user's, and
+/// an error when no process's could be read now.
+fn of_process(read: io::Result<Vec<u8>>) -> io::Result<Option<Vec<u8>>> {
+    match read {
+        Ok(content) => Ok(Some(content)),
+        Err(e) => match Errno::from_io_error(&e) {
+            Some(Errno::MFILE | Errno::NFILE | Errno::NOMEM) => Err(e),
+            _ => Ok(None),
+        },
+    }
 }
 
 /// Whether the process with this id has exactly `entry` (`NAME=value`) in its environment.
@@ -311,6 +337,22 @@ mod tests {
         }
         assert_eq!(all, want, "the others were {others:?}");
         assert_eq!(session, vec![member.id()]);
+    }
+
+    #[test]
+    fn a_table_that_cannot_be_read_is_told_from_one_that_names_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("proc");
+        let look = || with_wine_prefix(&table, |_| true);
+        assert!(look().is_err());
+        fs::create_dir(&table).unwrap();
+        assert_eq!(look().unwrap(), []);
+        // A process that has ended, or is another user's, is not one of them; that no more files
+        // can be opened says nothing of any.
+        let refused = |errno: Errno| of_process(Err(errno.into()));
+        assert_eq!(refused(Errno::SRCH).unwrap(), None);
+        assert_eq!(refused(Errno::ACCESS).unwrap(), None);
+        assert!(refused(Errno::MFILE).is_err());
     }
 
     #[test]

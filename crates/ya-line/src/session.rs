@@ -43,9 +43,9 @@ pub fn supervised(paths: &Paths, name: &str) -> bool {
 }
 
 /// Whether the Session of `prefix` has a program, and not only what Wine keeps of it for some
-/// seconds once the last one has ended.
+/// seconds once the last one has ended. One whose processes cannot be told is taken to have one.
 pub fn runs(prefix: &Path) -> bool {
-    !procs::members(prefix).iter().all(is_wines_own)
+    !procs::look(prefix).is_ok_and(|members| members.iter().all(is_wines_own))
 }
 
 /// How long [`await_end`] waits: the wine server stays three seconds for a next program, and then
@@ -430,12 +430,22 @@ fn ended_within(prefix: &Path, time: Duration) -> bool {
     wait_within(prefix, time, |members| members.is_empty())
 }
 
+/// The processes of the Session for a stop, which cannot go on without knowing them.
+fn members_to_stop(prefix: &Path) -> Result<Vec<Process>, Failure> {
+    procs::look(prefix).map_err(|e| {
+        Failure::new(
+            codes::SESSION_STOP_FAILED,
+            format!("the process table cannot be read: {e}"),
+        )
+    })
+}
+
 /// Waits until `done` holds for the processes of the Session, or the time is up; says whether
 /// it held.
 fn wait_within(prefix: &Path, time: Duration, done: impl Fn(&[Process]) -> bool) -> bool {
     let deadline = Instant::now() + time;
     loop {
-        if done(&procs::members(prefix)) {
+        if procs::look(prefix).is_ok_and(|members| done(&members)) {
             return true;
         }
         if Instant::now() >= deadline {
@@ -721,7 +731,12 @@ pub enum Report {
 /// `wineboot` that ended any other way, or could not be started, has not asked them, and there is
 /// nothing to wait for. The wine server would stay some seconds more for a next program, and Wine's
 /// own programs with it: once nothing else is left, they are ended.
-fn end_session(wine: &Path, prefix: &Path, locale: &Locale, limit: Duration) -> bool {
+fn end_session(
+    wine: &Path,
+    prefix: &Path,
+    locale: &Locale,
+    limit: Duration,
+) -> Result<bool, Failure> {
     let mut command = childenv::wine_command(wine, prefix, locale, "");
     // Without `--shutdown`, `wineboot` goes on once every program has ended, as when Windows
     // starts again: with the programs that start with Windows.
@@ -730,20 +745,23 @@ fn end_session(wine: &Path, prefix: &Path, locale: &Locale, limit: Duration) -> 
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let Ok(mut wineboot) = command.spawn() else {
-        return false;
+        return Ok(false);
     };
     let deadline = Instant::now() + limit;
     let ended = loop {
         let status = wineboot.try_wait().ok().flatten();
-        let members = procs::members(prefix);
+        let members = match members_to_stop(prefix) {
+            Ok(members) => members,
+            Err(failure) => break Err(failure),
+        };
         if !members.iter().any(is_wineserver) {
             // Wine's programs end with their server, a moment after it.
-            break ended_within(prefix, SERVER_FOLLOWERS_TIME);
+            break Ok(ended_within(prefix, SERVER_FOLLOWERS_TIME));
         }
         match status.map(|status| status.code()) {
             Some(Some(0)) if members.iter().all(is_wines_own) => break end_wineserver(prefix),
             None | Some(Some(0 | 1)) if Instant::now() < deadline => {}
-            _ => break false,
+            _ => break Ok(false),
         }
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -756,8 +774,8 @@ fn end_session(wine: &Path, prefix: &Path, locale: &Locale, limit: Duration) -> 
 /// A wine server writes the registry out and ends on SIGTERM, whichever Runtime started it. The
 /// programs it served do not always end with it: one that waits inside its own process, as Wine
 /// 11's do, does not notice that its server has gone. With the registry written, they are killed.
-fn end_wineserver(prefix: &Path) -> bool {
-    let servers: Vec<Process> = procs::members(prefix)
+fn end_wineserver(prefix: &Path) -> Result<bool, Failure> {
+    let servers: Vec<Process> = members_to_stop(prefix)?
         .into_iter()
         .filter(is_wineserver)
         .collect();
@@ -766,10 +784,10 @@ fn end_wineserver(prefix: &Path) -> bool {
         !members.iter().any(is_wineserver)
     });
     if !server_gone {
-        return false;
+        return Ok(false);
     }
-    signal_members(prefix, &procs::members(prefix), Signal::KILL);
-    ended_within(prefix, SERVER_FOLLOWERS_TIME)
+    signal_members(prefix, &members_to_stop(prefix)?, Signal::KILL);
+    Ok(ended_within(prefix, SERVER_FOLLOWERS_TIME))
 }
 
 /// Ends the Session by the gentlest level that works, each with its time limit: the windows of the
@@ -789,35 +807,35 @@ pub fn stop(
     rules: &Stop,
     report: &mut dyn FnMut(Report),
 ) -> Result<Option<Level>, Failure> {
-    let members = procs::members(prefix);
+    let members = members_to_stop(prefix)?;
     if members.is_empty() {
         return Ok(None);
     }
     if members.iter().any(is_wineserver)
         && close_first(prefix, &members, rules, report)
-        && procs::members(prefix).is_empty()
+        && members_to_stop(prefix)?.is_empty()
     {
         return Ok(Some(Level::Close));
     }
-    let members = procs::members(prefix);
+    let members = members_to_stop(prefix)?;
     if let (Some(wine), true) = (wine, members.iter().any(is_wineserver)) {
         report(Report::Trying(Level::EndSession, members.len()));
-        if end_session(wine, prefix, locale, END_SESSION_TIME) {
+        if end_session(wine, prefix, locale, END_SESSION_TIME)? {
             return Ok(Some(Level::EndSession));
         }
     }
-    let members = procs::members(prefix);
+    let members = members_to_stop(prefix)?;
     if members.iter().any(is_wineserver) {
         report(Report::Trying(Level::Wineserver, members.len()));
-        if end_wineserver(prefix) {
+        if end_wineserver(prefix)? {
             return Ok(Some(Level::Wineserver));
         }
     }
-    report(Report::Trying(Level::Force, procs::members(prefix).len()));
+    report(Report::Trying(Level::Force, members_to_stop(prefix)?.len()));
     // Again for whatever starts meanwhile, until nothing is left or the time is up.
     let deadline = Instant::now() + FORCE_TIME;
     loop {
-        let left = procs::members(prefix);
+        let left = members_to_stop(prefix)?;
         if left.is_empty() {
             return Ok(Some(Level::Force));
         }
@@ -1346,7 +1364,8 @@ mod tests {
             session.start("wine-preloader", r"C:\App\app.exe", RUNS_ON);
             let wine = session.wine(wine);
             let started = Instant::now();
-            let ended = super::end_session(&wine, &session.prefix(), &Locale::default(), ms(300));
+            let ended =
+                super::end_session(&wine, &session.prefix(), &Locale::default(), ms(300)).unwrap();
             let took = started.elapsed();
             assert!(!ended);
             assert!(took >= ms(300) && took < ms(5000), "{took:?}");

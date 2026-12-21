@@ -3,10 +3,12 @@
 
 use crate::common;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use common::stand_in::eventually;
 use common::{Run, TestDirs, listing};
@@ -407,11 +409,110 @@ fn application_has_ended(dirs: &TestDirs) -> Program {
     server
 }
 
-/// Sends the default Environment's Supervisor `request`, and gives its answers as they come.
+/// Sends the default Environment's Supervisor `request`, and gives its answers as they come. It
+/// says that it sends nothing more, as a client may that goes on reading.
 fn ask(dirs: &TestDirs, request: &str) -> impl Iterator<Item = String> + use<> {
     let mut stream = UnixStream::connect(dirs.root().join("run/default.sock")).unwrap();
     writeln!(stream, "{request}").unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     BufReader::new(stream).lines().map_while(Result::ok)
+}
+
+/// A Supervisor of the default Environment that is this test's own process, and may open `files`
+/// files. It is ended when it is dropped.
+struct Supervisor(Child);
+
+impl Supervisor {
+    fn start(dirs: &TestDirs, files: u32) -> Self {
+        let ya_line = dirs.ya_line();
+        let child = Command::new("sh")
+            .args([
+                "-c",
+                &format!("ulimit -n {files}; exec \"$0\" supervise --environment default"),
+            ])
+            .arg(ya_line.get_program())
+            .env_clear()
+            .envs(ya_line.get_envs().filter_map(|(k, v)| Some((k, v?))))
+            .spawn()
+            .unwrap();
+        let supervisor = Self(child);
+        eventually("the Supervisor to listen", || {
+            UnixStream::connect(dirs.root().join("run/default.sock")).ok()
+        });
+        supervisor
+    }
+
+    /// How many threads it runs, and how many files it has open.
+    fn holds(&self) -> (usize, usize) {
+        let count = |what| {
+            let entries = std::fs::read_dir(format!("/proc/{}/{what}", self.0.id()));
+            entries.unwrap().count()
+        };
+        (count("task"), count("fd"))
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+const SUBSCRIBE: &str = "@@request action=subscribe";
+
+/// Every `ya-line status` subscribes, reads one status and goes. The Supervisor lets go of such a
+/// client, its thread and its connection, although nothing changes that it would tell it.
+#[test]
+fn a_client_that_has_gone_leaves_nothing_with_the_supervisor() {
+    let dirs = TestDirs::new();
+    let program = Program::start(&dirs, "wineserver");
+    let supervisor = Supervisor::start(&dirs, 1024);
+    let mut stays = ask(&dirs, SUBSCRIBE);
+    stays.next().unwrap();
+    let (threads, files) = supervisor.holds();
+    for _ in 0..50 {
+        ask(&dirs, SUBSCRIBE).next().unwrap();
+    }
+    eventually("the Supervisor to let go of the clients", || {
+        let now = supervisor.holds();
+        (now.0 <= threads + 3 && now.1 <= files + 3).then_some(())
+    });
+    // The one that stayed is told still.
+    drop(program);
+    assert!(stays.any(|status| status.contains("session=stopped")));
+}
+
+/// A Supervisor that can open no more files, here as too many clients stay, cannot see what runs.
+/// It does not take that for the end of the Session, and serves clients again once some have gone.
+#[test]
+fn a_supervisor_that_can_open_no_more_files_does_not_take_that_for_the_end() {
+    let dirs = TestDirs::new();
+    let _program = Program::start(&dirs, "wineserver");
+    let _supervisor = Supervisor::start(&dirs, 64);
+    let socket = dirs.root().join("run/default.sock");
+    let mut clients = Vec::new();
+    // Until one is not served for as long as the Supervisor takes for four looks.
+    loop {
+        let mut client = UnixStream::connect(&socket).unwrap();
+        writeln!(client, "{SUBSCRIBE}").unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let served = client.read_exact(&mut [0]).is_ok();
+        clients.push(client);
+        if !served {
+            break;
+        }
+        assert!(clients.len() < 64, "it opens more files than it may");
+    }
+    assert!(socket.exists(), "the Supervisor has ended");
+    drop(clients);
+    let status = ask(&dirs, SUBSCRIBE).next().unwrap();
+    assert!(status.contains("processes=1"), "{status}");
 }
 
 /// What Wine keeps of a Session whose application has ended is not the application: there is none
