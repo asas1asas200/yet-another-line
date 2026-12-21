@@ -3,7 +3,10 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.1.0 - 2026-12-22
+
+LINE's capture tool on sway, with the Runtime `ya-line5`, and a word from ya-line when the
+Compatibility list recommends another Runtime.
 
 ### Added
 
