@@ -193,6 +193,17 @@ test('a test is run by its exact name, and must be the one that ran', () => {
   assert.equal(tests.ranWhole(help, 'it ended before its end\n'), false)
 })
 
+test('what a test on real Wine starts from is made by a test of its Bench kind, by its name', () => {
+  const maker = (file, name) => tests.makerOf({ file, id: `${file}::${name}` })
+  const [x11, sway] = ['an_x11', 'a_sway'].map(
+    (kind) => `prepared::the_template_of_${kind}_bench_is_made`,
+  )
+  assert.equal(maker('tray', 'the_icon_shows_in_an_x11_bench'), x11)
+  assert.equal(maker('tray', 'the_icon_shows_in_a_sway_bench'), sway)
+  assert.equal(maker('session', 'a_second_start_is_refused'), x11)
+  assert.equal(maker('launcher/flow', 'the_flow_in_a_sway_bench'), undefined)
+})
+
 test('a test may take four times what it took last, and never less than minutes', () => {
   assert.equal(tests.limitOf(undefined), 600)
   assert.equal(tests.limitOf(2), 300)

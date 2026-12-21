@@ -174,6 +174,17 @@ export function chosen(
   })
 }
 
+/**
+ * The test of ya-line's suite that makes what `test`, one on real Wine, may start from: the template
+ * of the prepared Environment for its Bench kind, sway's when its name says so. One whose name does
+ * not say makes the template itself, if it is not there. None for another crate's tests, which have
+ * no prepared Environment.
+ */
+export function makerOf({ file, id }) {
+  if (file.includes('/')) return undefined
+  return `prepared::the_template_of_${id.includes('sway') ? 'a_sway' : 'an_x11'}_bench_is_made`
+}
+
 /** How long `test` may take, in seconds, when it took `last` the last time it passed. */
 export function limitOf(last) {
   return last === undefined ? UNKNOWN_LIMIT : Math.max(LEAST_LIMIT, Math.ceil(last * 4))

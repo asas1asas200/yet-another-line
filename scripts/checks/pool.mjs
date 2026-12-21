@@ -1,6 +1,7 @@
 // Runs the tests side by side, each a process of its own: as many as the machine has room for.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 /** How often the pool looks whether the machine has room, in milliseconds. */
@@ -8,12 +9,12 @@ const TICK = 250
 
 /**
  * Runs `jobs`, in their order, and resolves once all ended. A job whose `ready` does not say yes
- * yet is passed over until it does. `least` run at once whatever the machine says, and more, one a
- * second and `most` in all, while `room` says that it has room: most tests wait for a window or a
- * program most of their time, so that a machine that ran one a core would stand idle, and a test on
- * real Wine takes several cores as it starts, so that many started at once would outlast each
- * other's waits. `start` runs one job and resolves as it ended; none starts once `stopped` says
- * that an interrupt came.
+ * yet is passed over until it does. `least` run at once whatever the machine says, and more, one
+ * each `apart` milliseconds and `most` in all, while `room` says that it has room: most tests wait
+ * for a window or a program most of their time, so that a machine that ran one a core would stand
+ * idle, and a test on real Wine takes several cores as it starts, so that many started at once would
+ * outlast each other's waits. `start` runs one job and resolves as it ended; none starts once
+ * `stopped` says that an interrupt came.
  */
 export async function pool(
   jobs,
@@ -45,14 +46,18 @@ export async function pool(
 
 /**
  * Whether the machine has room for one more test, asked again and again: less than `busy` of its
- * processors' time went, over the last second or more, to work that is not nice, which gives way,
- * and more than `free` bytes of its memory are available. Other work on the machine counts too.
+ * processors' time went, over the last second or more, to work that is not nice, which gives way;
+ * more than `free` bytes of its memory are available; and more than `spare` bytes are free where
+ * the tests have their Benches, as one that installs an Environment from nothing writes 630 MB
+ * there. Other work on the machine counts too.
  */
 export function machineRoom({
   busy = 0.75,
   free = 2 ** 31,
+  spare = 2 ** 32,
   stat = () => fs.readFileSync('/proc/stat', 'utf8'),
   memory = () => fs.readFileSync('/proc/meminfo', 'utf8'),
+  disk = () => fs.statfsSync(os.tmpdir()),
   now = () => performance.now(),
 } = {}) {
   let last = { at: now(), ...processors(stat()) }
@@ -65,7 +70,8 @@ export function machineRoom({
       last = { at, ...next }
     }
     const available = Number(/^MemAvailable:\s+(\d+) kB$/m.exec(memory())?.[1] ?? 0) * 1024
-    return used < busy && available > free
+    const { bavail, bsize } = disk()
+    return used < busy && available > free && bavail * bsize > spare
   }
 }
 

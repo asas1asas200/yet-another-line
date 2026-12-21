@@ -12,6 +12,11 @@ import { machineRoom, pool } from './pool.mjs'
 import { count, duration, placeOf, say, shown } from './say.mjs'
 import * as tests from './tests.mjs'
 
+/**
+ * How much of a processor's time, in milliseconds, a test takes about, on real Wine and without: no
+ * more start than the processors can work off, once the least run.
+ */
+const WORK = { wine: 10_000, quick: 4000 }
 /** A test that starts no real Wine is to take no longer than this, in seconds; longer is said. */
 const QUICK_LIMIT = 10
 /** More failures than this in one run are no matter of load: none of them runs again alone. */
@@ -48,21 +53,26 @@ export async function runTests(check) {
   const times = new Kept(path.join(target, 'check-times.json'))
   const last = ({ id }) => times.entries[id] ?? Infinity
   wanted.sort((a, b) => last(b) - last(a))
+  const makers = new Map()
+  const wantedJobs = wanted.map(jobOf)
+  const jobs = [...makers.values(), ...wantedJobs]
   const files = new Map()
-  for (const { file } of wanted)
-    files.set(file, { left: (files.get(file)?.left ?? 0) + 1, results: [] })
+  for (const { test } of jobs)
+    files.set(test.file, { left: (files.get(test.file)?.left ?? 0) + 1, results: [] })
   say(
-    `${count(wanted.length, 'test process', 'test processes')}, of ${count(files.size, 'test file')}`,
+    `${count(jobs.length, 'test process', 'test processes')}, of ${count(files.size, 'test file')}`,
   )
 
-  const wine = wanted.some((test) => tests.onWine(table, test))
-  await pool(wanted.map(jobOf), {
+  const wine = makers.size > 0 || wanted.some((test) => tests.onWine(table, test))
+  await pool(jobs, {
     least: check.jobs ?? (wine ? Math.max(2, Math.ceil(cores / 2)) : cores),
-    most: check.jobs ?? cores * 2,
+    most: check.jobs ?? cores * (wine ? 4 : 2),
+    apart: (wine ? WORK.wine : WORK.quick) / cores,
     room: machineRoom(),
     stopped,
     start: async (job) => {
       const result = await job.run()
+      job.ended = true
       if (stopped()) return
       const file = files.get(job.test.file)
       file.results.push({ ...result, job, id: job.test.id })
@@ -98,9 +108,31 @@ export async function runTests(check) {
     if (test.ignored) variable = 'YA_LINE_STATIC_BINARY'
     else if (check.shipped && table.get(test.file)?.build === 'static')
       variable = 'YA_LINE_TEST_BINARY'
+    const maker = tests.onWine(table, test) ? makerFor(test, variable) : undefined
+    return job(test, variable, () => maker?.ended ?? true)
+  }
+
+  /**
+   * The job that makes what `test`, one on real Wine, may start from: one for each build and Bench
+   * kind, before any of those tests. Left to make it themselves, the first would, and the others
+   * wait for it, idle, and then all begin at once.
+   */
+  function makerFor(test, variable) {
+    const wantedMaker = tests.makerOf(test)
+    if (!wantedMaker) return undefined
+    const id = `${wantedMaker}${variable ? ', the static build' : ''}`
+    if (!makers.has(id)) {
+      const maker = list.find((one) => one.id === wantedMaker)
+      if (!maker) throw new Error(`no test ${wantedMaker} in crates/ya-line/tests/`)
+      makers.set(id, job({ ...maker, id }, variable))
+    }
+    return makers.get(id)
+  }
+
+  function job(test, variable, ready = () => true) {
     return {
       test,
-      ready: () => !variable || built() !== undefined,
+      ready: () => (!variable || built() !== undefined) && ready(),
       run: async () => {
         if (variable && !built().passed) return { passed: false, seconds: 0, waited: STATIC_BUILD }
         const more = variable ? { [variable]: staticBinary(target) } : {}

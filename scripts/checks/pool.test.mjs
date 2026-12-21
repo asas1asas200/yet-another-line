@@ -86,16 +86,19 @@ test('after an interrupt the running ones end and no other starts', async () => 
   assert.deepEqual(ended, [1, 2])
 })
 
-test('the machine has room by its processors and its memory', () => {
+test('the machine has room by its processors, its memory and the space for Benches', () => {
   // user nice system idle iowait irq softirq steal, in ticks, summed over the processors.
   let times = [0, 0, 0, 0, 0, 0, 0, 0]
   let available = 8 * 2 ** 20
+  let blocks = 5 * 2 ** 18
   let at = 0
   const room = machineRoom({
     busy: 0.75,
     free: 2 ** 31,
+    spare: 2 ** 32,
     stat: () => `cpu  ${times.join(' ')} 0 0\ncpu0 1 2 3\n`,
     memory: () => `MemTotal:       16000000 kB\nMemAvailable:   ${available} kB\n`,
+    disk: () => ({ bavail: blocks, bsize: 4096 }),
     now: () => at,
   })
   const over = (ms, add) => {
@@ -109,4 +112,7 @@ test('the machine has room by its processors and its memory', () => {
   assert.equal(over(1000, [20, 75, 5, 0, 0, 0, 0, 0]), true, 'nice work gives way')
   available = 2 ** 20
   assert.equal(over(1000, [0, 0, 0, 100, 0, 0, 0, 0]), false, 'too little memory')
+  available = 8 * 2 ** 20
+  blocks = 2 ** 18
+  assert.equal(over(1000, [0, 0, 0, 100, 0, 0, 0, 0]), false, 'too little space')
 })
