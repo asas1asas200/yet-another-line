@@ -297,11 +297,11 @@ in the check container, with FUSE so that the image is mounted as on a desktop
   the installation guide (`docs/launcher.md`) with I understand and Next alone, driven through
   WebDriver as `guide.rs` drives the development build's: the image's `ya-line` installs the
   Stand-in, Start LINE starts it, and the main view shows.
-- The Launcher window opens on every distribution of `container/desktop/images`, Ubuntu 22.04 and
-  Arch Linux, in both kinds of Bench, for a user other than the one who built the image: its
-  window is on the screen and its page has asked `ya-line` for the status. Closed through the
-  compositor, as a person closes it, its program ends and nothing of the image stays mounted.
-  Each image is the distribution's default desktop installation with what a Bench runs
+- The Launcher window opens on every distribution of `container/desktop/images`, with GNOME, Xfce or
+  KDE Plasma installed, in both kinds of Bench, for a user other than the one who built the image:
+  its window is on the screen and its page has asked `ya-line` for the status. Closed through the
+  compositor, as a person closes it, its program ends and nothing of the image stays mounted. Each
+  image is the distribution's default desktop installation with what a Bench runs
   (`docs/fresh-install.md`); nothing of the window itself. The Benches there run from a static
   `ya-line-bench`, and `ya-line-bench windows` finds the window.
 - What is left mounted inside a Bench, such as the image of an AppImage whose program was stopped

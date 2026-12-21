@@ -17,14 +17,16 @@ A colour emoji font such as Noto Color Emoji has only bitmaps. Wine gives a Qt a
 outline metrics for such a font (`GetOutlineTextMetricsW` returns 0), and the application crashes
 on it ([Wine bug 53795], reported with LINE; the fix is a draft, unmerged). Most desktop
 distributions install one, so ya-line assumes it is there, and keeps every colour font and every
-font without outlines from Wine: emoji are monochrome (`docs/known-issues.md`).
+font without outlines from Wine, but for the one it prepares itself, on a Runtime that can draw it
+("Emoji in colour" below).
 
-A colour font made of layers over outlines (COLR) does not crash the application, but it draws
-nothing either. Seen with LINE 26.7.0.4043 on Wine 11.21: Mozilla's Twemoji, named as `Segoe UI
-Emoji` in the Prefix, left every emoji blank, with Qt's default font engine (GDI) and with its
-DirectWrite engine (`QT_QPA_PLATFORM=windows:fontengine=directwrite` in the Prefix's environment)
-alike. So colour is out of reach, and an emoji font in one colour is what shows emoji: one of the
-Host's, or the one ya-line offers (below).
+On any other Runtime, a colour font made of layers over outlines (COLR) does not crash the
+application, but it draws nothing either. Seen with LINE 26.7.0.4043 on Wine 11.21 as it is
+released: Mozilla's Twemoji, named as `Segoe UI Emoji` in the Prefix, left every emoji blank, with
+Qt's default font engine (GDI) and with its DirectWrite engine
+(`QT_QPA_PLATFORM=windows:fontengine=directwrite` in the Prefix's environment) alike. So colour is
+out of reach there, and an emoji font in one colour is what shows emoji: one of the Host's, or the
+one ya-line offers (below).
 
 A rule of fontconfig's cannot do that. Wine asks fontconfig for its directories and then reads
 fontconfig's cache of each, every font in it, with none of fontconfig's rules applied: a

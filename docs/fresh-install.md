@@ -142,6 +142,8 @@ packages of its default desktop installation:
 |---|---|---|
 | `ubuntu-22.04` | The oldest ya-line supports: glibc 2.35. | `ubuntu-desktop-minimal`, with what it recommends: the installer's minimal installation. |
 | `arch` | A current rolling one. | The `gnome` group. |
+| `xubuntu-22.04` | Xfce, whose own Bench runs in this image too (`docs/desktops.md`). | `xubuntu-core`. |
+| `kubuntu-22.04` | KDE Plasma, whose own Bench runs in this image too. | `kubuntu-desktop`. |
 
 Adding a distribution is one `distribution` line in the list when its package manager has a
 Dockerfile beside it (`apt.Dockerfile`, `pacman.Dockerfile`). Another package manager needs its
@@ -151,8 +153,8 @@ Beyond the desktop, an image holds two lists of the same file:
 
 - `bench`: what a Bench runs (Xvfb, Xvnc, i3, sway, XWayland, wayvnc). The tests need it; ya-line
   does not.
-- `ya-line`: what ya-line needs that the default desktop installation lacks. It is empty: both
-  desktops have FUSE, which the AppImage mounts with, and the libraries Wine takes from the Host.
+- `ya-line`: what ya-line needs that the default desktop installation lacks. It is empty: each of
+  the desktops has FUSE, which the AppImage mounts with, and the libraries Wine takes from the Host.
   Doctor's remedies must name each package it holds (`crates/ya-line/tests/doctor.rs`), since a
   user's machine can lack it as the default desktop does.
 

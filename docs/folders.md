@@ -202,9 +202,9 @@ user has the five user directories, Downloads under a name of its own (`Téléch
 - With the Bench user's Videos directory removed, Doctor warns that Videos is not on the Host, and
   a Session starts all the same, with a Videos folder of the Prefix's own.
 
-The sway Bench was not run: what is checked here is the Prefix and Wine's own dialog, which do not
-depend on the compositor, and a drag from a Wayland program into Wine's X11 window goes through
-XWayland, which a Bench cannot drive yet.
+`tests/folders.rs` does not run in a sway Bench: what it checks is the Prefix and Wine's own dialog,
+which do not depend on the compositor, and a drag from a Wayland program into Wine's X11 window goes
+through XWayland, which a Bench cannot drive yet.
 
 For Zone marks, the rules and the watch are unit-tested against folders of their own (`zone.rs`),
 and the Stand-in, in an X11 Bench with the same five user directories

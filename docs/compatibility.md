@@ -71,9 +71,9 @@ as the schema says is passed over.
 `ya-line compatibility` reports the list in use, in a `compatibility` record (`docs/records.md`):
 where it came from (`source`, `built-in` or `fetched`), when it was published and its age in whole
 days, the address this build fetches from, whether it fetches (`fetch`: `on`, `off`, `unavailable`
-for a build without an address, `unknown` when the setting cannot be read), the last attempt to
-fetch it (`checked`, `outcome`, `reason`), and the newest ya-line it names (`newest`, `newer`,
-`download`).
+for a build without an address, `unknown` when the setting cannot be read), and the last attempt to
+fetch it (`checked`, `outcome`, `reason`). The newest ya-line is not the list's to name: the
+`update` record gives it (`docs/update.md`).
 
 ## Fetching
 

@@ -229,6 +229,7 @@ identifier: `line` or `stand-in` (`docs/stand-in.md`). Unless it names one, the 
 LINE's and every other build the Stand-in's (`docs/app-profile.md`). LINE starts once its
 maintainer-supplied step has run (ADR 0008). `ya-line status` reports the profile in
 `application.profile` and the installed application's version in `application.version`.
+  prefix-wine.toml  which Wine the Prefix was last brought up to (the prefix step)
 
 ## Errors
 

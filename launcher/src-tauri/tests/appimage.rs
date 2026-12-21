@@ -804,13 +804,13 @@ fn window_opens(image: &str, kind: Kind) -> Result<(), String> {
     }
 }
 
-/// The Launcher window opens from the AppImage, its page loaded and talking to ya-line, on the
-/// oldest supported distribution and on a current rolling one, with nothing of the window
-/// installed there but what a desktop has, in an X11 and in a sway Bench, for a user other than
-/// the one who built it.
+/// The Launcher window opens from the AppImage, its page loaded and talking to ya-line, on every
+/// distribution of `container/desktop/images`, the oldest supported and a current rolling one among
+/// them, with nothing of the window installed there but what a desktop has, in an X11 and in a sway
+/// Bench, for a user other than the one who built it.
 #[test]
 #[ignore = "needs a built AppImage; scripts/check-appimage runs it"]
-fn the_launcher_window_opens_on_the_oldest_and_a_rolling_distribution_in_both_kinds_of_bench() {
+fn the_launcher_window_opens_on_every_distribution_in_both_kinds_of_bench() {
     let distributions = distributions();
     assert!(distributions.len() >= 2, "{distributions:?}");
     let mut failed = Vec::new();

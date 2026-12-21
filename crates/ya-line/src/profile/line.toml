@@ -1,7 +1,7 @@
 # LINE's App profile. The format is docs/app-profile.md; it has the same fields as the
 # Stand-in's. The installer's address, its silent switch, the install layout and the version probe
-# were confirmed by hand on the pinned Runtime in a Bench (crates/ya-line/tests/line_install.rs, an
-# opt-in test that reaches LINE's server). The window and tray rules are LINE's Content and are not
+# were confirmed by hand on the pinned Runtime in a Bench (crates/ya-line/tests/line.rs, an opt-in
+# test that reaches LINE's server). The window and tray rules are LINE's Content and are not
 # confirmed here: they are observed with real LINE and a test account, and marked confirmed then.
 # Each rule below says confirmed or unconfirmed.
 #

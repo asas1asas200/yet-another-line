@@ -157,6 +157,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `capture [mark]` | captures the screen as LINE's capture tool does: a window over the whole screen and 50 pixels beyond it on every side, topmost, layered and transparent, with `mark` an opaque `#c03030` square over the screen's part from 100 to 200 across and down; then the screen copied as `grab` copies it, in four by four parts, and with `mark` the mark's part, from a thread of its own; the window thread goes on meanwhile | nothing |
 | `capture-result` | how far the capture got | `capture`: `open`, whether its window shows; `x_window`, that window's X window; `window`, where the window is; `clicks`, where it was clicked, on the screen; `keys`, the virtual-key codes of the keys it heard pressed; `done`, whether every part is copied; `took_ms`; `parts`, each with its place and size and what `grab` tells of it; `mark`, what `grab` tells of the mark's part, or null |
 | `capture-end` | closes the capture's window | nothing |
+| `flash` | flashes the main window until it comes to the foreground, as an application does for something new: Wine asks the window manager for attention for it | |
 | `maximize` / `restore` | maximizes the main window, as the application's own maximize button does (LINE's draws its own), or restores it | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
@@ -213,7 +214,8 @@ maximized), `second` (`none`, `shown` or `hidden`), `popups`, `shadows` (how man
 Windows considers visible), `tray` (`idle`, `unread` or `other`), `tray_icon` (whether the icon is in the shell's
 tray), `tray_clicks` (clicks that reached the icon through the tray), `tray_double_clicks` (double
 clicks that did), `right_clicks` and `wheel_turns` (presses of the right button and turns of the
-wheel that reached the main window), `menu` (whether the tray menu is open), `menu_last` (the last
+wheel that reached the main window), `work_area_changes` (how many times Windows told the main window
+that the screen's work area changed), `menu` (whether the tray menu is open), `menu_last` (the last
 item chosen), `more_menu` (whether the More menu shows), `file_dialog` (whether it is open),
 `main_enabled` (whether the main window takes input: not while a modal dialog shows), `x_window`
 (the main window's X window, as Wine's X11 driver names it on the window),
