@@ -18,9 +18,10 @@
 //!   reads of it: `system.reg`, holding the two keys through which Wine's shell lists the Host's
 //!   root among its places, the classes of video messages the Runtime serves, and the classes Wine
 //!   names for PDF and RTF files; `user.reg` and `userdef.reg`; drive C: with the folders of the
-//!   user `USER` names and of the public profile; `dosdevices/c:` and `z:`, the Host's root; and
-//!   `.update-timestamp`, the time of the Runtime's `wine.inf`. `wineboot --update` brings the Prefix up to the Runtime again: what `--init` makes
-//!   that is missing, and the time. `wineboot --end-session` does nothing.
+//!   user `USER` names and of the public profile; and `dosdevices/c:` and `z:`, the Host's root.
+//!   Before all that it notes the time of the Runtime's `wine.inf` in `.update-timestamp`, as Wine
+//!   does, and in a Prefix that holds this time already it makes nothing; `--update` makes what is
+//!   missing in either. `wineboot --end-session` does nothing.
 //! - `reg add` (`REG_SZ`, `REG_DWORD`), `reg query` and `reg import` (UTF-16 with its byte order
 //!   mark or UTF-8; string and DWORD values, `"name"=-`, `[-KEY]`; a section makes its key, as
 //!   Wine's import does) change and read the registry's files in the wine server's format, which
@@ -350,7 +351,13 @@ fn wineboot(args: &[String]) -> u8 {
     if !init && !update {
         return 0;
     }
-    match make_prefix(&prefix) {
+    let made = note_time(&prefix).and_then(|due| {
+        if due || update {
+            make_prefix(&prefix)?;
+        }
+        Ok(())
+    });
+    match made {
         Ok(()) => 0,
         Err(e) => refuse(format!("the Prefix could not be made: {e}")),
     }
@@ -365,8 +372,22 @@ fn wine_inf_time() -> Option<u64> {
     Some(modified.duration_since(UNIX_EPOCH).ok()?.as_secs())
 }
 
-/// What `wineboot --init` makes, what is missing of it made, and the Prefix noted as brought up to
-/// this Runtime.
+/// Notes the Prefix as brought up to this Runtime, as Wine does before it does the work, and says
+/// whether the work is due: the Prefix did not hold the Runtime's time yet.
+fn note_time(prefix: &Path) -> std::io::Result<bool> {
+    let note = prefix.join(".update-timestamp");
+    let Some(time) = wine_inf_time().map(|time| format!("{time}\n")) else {
+        return Ok(true);
+    };
+    if fs::read_to_string(&note).is_ok_and(|noted| noted == time) {
+        return Ok(false);
+    }
+    fs::create_dir_all(prefix)?;
+    fs::write(note, time)?;
+    Ok(true)
+}
+
+/// What `wineboot --init` makes, what is missing of it made.
 fn make_prefix(prefix: &Path) -> std::io::Result<()> {
     let drive = prefix.join("drive_c");
     let profile = profile(prefix);
@@ -432,9 +453,6 @@ fn make_prefix(prefix: &Path) -> std::io::Result<()> {
             }
             hive.save()?;
         }
-    }
-    if let Some(time) = wine_inf_time() {
-        fs::write(prefix.join(".update-timestamp"), format!("{time}\n"))?;
     }
     Ok(())
 }

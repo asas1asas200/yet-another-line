@@ -431,6 +431,9 @@ const MENU_BUILDER: &str = "winemenubuilder.exe";
 /// which it shows when no XEmbed tray takes the application's icon (ADR 0007).
 const EXPLORER: &str = r"Software\Wine\Explorer";
 const SHOW_SYSTRAY: &str = "ShowSystray";
+/// The file in the Prefix that says an update of it has begun and not finished ([`update_prefix`]).
+/// The Prefix's time cannot say it: Wine notes the new one before it does the work.
+const UPDATE_BEGUN: &str = ".ya-line-updating";
 
 /// What Wine would add to the Host's desktop by itself, switched off: menu entries through its
 /// menu builder, and its stand-alone tray window. The ones `hive` lacks, or every one for `None`.
@@ -465,6 +468,9 @@ impl Step for PrefixStep {
         if env.system_hive().arch.as_deref() != Some("win64") {
             return Check::Needed("the Prefix is not 64-bit".into());
         }
+        if env.prefix().join(UPDATE_BEGUN).exists() {
+            return Check::Needed("an update of the Prefix did not finish".into());
+        }
         if let Some(wine) = cx.runtime.wine.as_deref()
             && wine_update_due(env, wine)
         {
@@ -497,7 +503,10 @@ impl Step for PrefixStep {
                     "the Prefix is not a 64-bit Prefix",
                 ));
             }
-            if cx.repair || wine_update_due(&cx.environment, cx.wine()?) {
+            if cx.repair
+                || prefix.join(UPDATE_BEGUN).exists()
+                || wine_update_due(&cx.environment, cx.wine()?)
+            {
                 update_prefix(cx, &prefix)?;
             }
             let hive = cx.environment.user_hive();
@@ -653,9 +662,11 @@ fn wine_update_due(environment: &Environment, wine: &Path) -> bool {
 /// program it runs there, but now, before the steps after this one are checked again, and with an
 /// empty home, as when the Prefix was made: updating it, Wine would link its empty personal
 /// folders to the Host's, which only the Shared folders decide. Then it notes the Wine it brought
-/// the Prefix up to ([`prefix_wine_file`]).
+/// the Prefix up to ([`prefix_wine_file`]). [`UPDATE_BEGUN`] is there from before the first change
+/// until all this is done.
 fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
     let wine = cx.wine()?.to_owned();
+    let begun = prefix.join(UPDATE_BEGUN);
     let home = prefix.join(".ya-line-home");
     // Places named by where they are in the Prefix: a reason goes into logs and reports.
     let fail = |what: &str, e: std::io::Error| {
@@ -664,6 +675,9 @@ fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
             format!("{what} in the Prefix: {}", e.kind()),
         )
     };
+    fs::File::create(&begun)
+        .and_then(|mark| mark.sync_all())
+        .map_err(|e| fail("the update's mark", e))?;
     fs::create_dir_all(&home).map_err(|e| fail("the empty home", e))?;
     let result = (|| {
         let mut command = cx.wine_command(prefix, "mscoree,mshtml=")?;
@@ -695,7 +709,7 @@ fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
             &prefix_wine_note(prefix, &wine, inf),
         )?;
     }
-    Ok(())
+    fs::remove_file(&begun).map_err(|e| fail("the update's mark", e))
 }
 
 /// Turns any link from the new Prefix's personal folders to a place outside it into a folder of
@@ -3874,6 +3888,92 @@ mod tests {
         fs::write(prefix.join(".update-timestamp"), "1600000000\n").unwrap();
         inf.set_modified(time + Duration::from_secs(60)).unwrap();
         assert!(wine_update_due(&environment, &wine));
+    }
+
+    /// A Wine at a path whose `wine` is a shell script of `lines` and whose `wine.inf` is of
+    /// [`INF_TIME`]. Another program puts the script there: one this process had open for writing
+    /// could not be started while another test's thread starts a program (`ETXTBSY`).
+    fn scripted_wine(dir: &Path, lines: &str) -> PathBuf {
+        let root = dir.join("own-wine");
+        let inf = root.join("share/wine/wine.inf");
+        fs::create_dir_all(inf.parent().unwrap()).unwrap();
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(INF_TIME);
+        fs::File::create(&inf).unwrap().set_modified(time).unwrap();
+        let (draft, wine) = (dir.join("wine.sh"), root.join("bin/wine"));
+        fs::write(&draft, format!("#!/bin/sh\n{lines}\n")).unwrap();
+        let installed = Command::new("install")
+            .args(["-D", "-m", "755"])
+            .args([&draft, &wine])
+            .status()
+            .unwrap();
+        assert!(installed.success(), "install: {installed}");
+        wine
+    }
+
+    /// The time [`scripted_wine`]'s `wine.inf` is of, in whole seconds.
+    const INF_TIME: u64 = 1_700_000_000;
+
+    /// A Context for `wine`, a Wine at a path, with a Prefix another Wine made ready: all that the
+    /// Prefix step looks for is there but its time.
+    fn made_by_another_wine(paths: &Paths, wine: PathBuf) -> Context<'_> {
+        let runtime = Runtime {
+            id: "own".into(),
+            source: runtime::Source::Path,
+            wine: Some(wine.clone()),
+        };
+        let mut cx = repairing(paths, Choice::Path(wine), runtime);
+        cx.repair = false;
+        let prefix = cx.environment.prefix();
+        fs::create_dir_all(&prefix).unwrap();
+        let hive = "WINE REGISTRY Version 2\n#arch=win64\n";
+        fs::write(prefix.join("system.reg"), hive).unwrap();
+        fs::write(
+            prefix.join("user.reg"),
+            format!(
+                "{hive}\n[Software\\\\Wine\\\\DllOverrides] 1\n\"{MENU_BUILDER}\"=\"\"\n\
+                 \n[Software\\\\Wine\\\\Explorer] 1\n\"{SHOW_SYSTRAY}\"=dword:00000000\n"
+            ),
+        )
+        .unwrap();
+        fs::write(prefix.join(".update-timestamp"), "1600000000\n").unwrap();
+        cx
+    }
+
+    /// Wine notes the new time in the Prefix first and does the work after, so an update that
+    /// failed, or that a kill cut short, must not be told by that time.
+    #[test]
+    fn an_update_of_the_prefix_that_did_not_finish_is_done_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let status = dir.path().join("status");
+        let wine = scripted_wine(
+            dir.path(),
+            &format!(
+                "echo {INF_TIME} > \"$WINEPREFIX/.update-timestamp\"\nexit $(cat '{}')",
+                status.display()
+            ),
+        );
+        let mut cx = made_by_another_wine(&paths, wine.clone());
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let due = Check::Needed("the Prefix was made ready by another Wine".into());
+        assert_eq!(PrefixStep.check(&cx), due);
+
+        fs::write(&status, "1").unwrap();
+        let failure = PrefixStep.apply(&mut cx, &mut out).unwrap_err();
+        assert_eq!(failure.code, codes::PROVISION_PREFIX_FAILED);
+        assert!(!wine_update_due(&cx.environment, &wine), "Wine noted it");
+        let unfinished = Check::Needed("an update of the Prefix did not finish".into());
+        assert_eq!(PrefixStep.check(&cx), unfinished);
+
+        fs::write(&status, "0").unwrap();
+        PrefixStep.apply(&mut cx, &mut out).unwrap();
+        assert_eq!(PrefixStep.check(&cx), Check::Satisfied);
+        let left: Vec<String> = fs::read_dir(cx.environment.prefix())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.starts_with(".ya-line"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[test]
