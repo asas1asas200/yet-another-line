@@ -10,6 +10,8 @@ The changes to ya-line a user can see, newest first. The format is based on
 - When the Compatibility list recommends another Runtime, the main view now says so, naming it with
   its revision, such as `Wine 11.21 (ya-line5)`, and updates to it with one button. The Runtime
   settings name the revision too.
+- ya-line tells you once in a desktop notification when the Compatibility list recommends another
+  Runtime, even when its window is not open; clicking the notification opens the window.
 
 ### Fixed
 

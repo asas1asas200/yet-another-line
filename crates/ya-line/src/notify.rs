@@ -89,6 +89,42 @@ pub fn words(language: Language, application: &str) -> Words {
     }
 }
 
+/// A Runtime the Compatibility list recommends, in `language`'s words, as the Launcher window names
+/// it: its Wine version, with the revision of ya-line's fixes that its identifier ends in, which
+/// tells two Runtimes of one Wine version apart (`kron4ek-11.21-wow64-ya-line5`: "Wine 11.21
+/// (ya-line5)").
+pub fn runtime_name(language: Language, id: &str, wine: &str) -> String {
+    let revision = id
+        .rsplit_once("-ya-line")
+        .map(|(_, number)| number)
+        .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+    match (revision, language) {
+        (None, _) => format!("Wine {wine}"),
+        (Some(number), Language::En) => format!("Wine {wine} (ya-line{number})"),
+        (Some(number), Language::Ja | Language::ZhTw) => format!("Wine {wine}（ya-line{number}）"),
+    }
+}
+
+/// What the Native notification of a Runtime update says in `language`: that the Compatibility
+/// list recommends the Runtime `runtime` names, as [`runtime_name`] gives it, and that ya-line's
+/// window updates to it; its action opens that window.
+pub fn runtime_words(language: Language, runtime: &str) -> Words {
+    let body = match language {
+        Language::En => {
+            format!("The Compatibility list recommends {runtime}. Open ya-line to update to it.")
+        }
+        Language::Ja => {
+            format!("互換性リストは {runtime} を推奨しています。ya-line を開いて更新できます。")
+        }
+        Language::ZhTw => format!("相容性清單建議使用 {runtime}。開啟 ya-line 即可更新。"),
+    };
+    Words {
+        summary: "ya-line".to_owned(),
+        body,
+        show: menu::label(language, Entry::Open, ""),
+    }
+}
+
 /// ya-line's icon, read from its PNG: its width and height, and its pixels as red, green, blue and
 /// alpha, a byte each, row by row; `None` when it cannot be read.
 pub fn icon_rgba() -> Option<(u32, u32, Vec<u8>)> {
@@ -362,6 +398,52 @@ mod tests {
             assert!(words.show.contains("Stand-in"), "{words:?}");
         }
         assert_eq!(words(Language::En, "LINE").show, "Show LINE");
+    }
+
+    #[test]
+    fn a_runtime_is_named_by_its_wine_and_its_revision_of_ya_lines_fixes() {
+        let id = "kron4ek-11.21-wow64-ya-line5";
+        assert_eq!(
+            runtime_name(Language::En, id, "11.21"),
+            "Wine 11.21 (ya-line5)"
+        );
+        assert_eq!(
+            runtime_name(Language::ZhTw, id, "11.21"),
+            "Wine 11.21（ya-line5）"
+        );
+        assert_eq!(
+            runtime_name(Language::Ja, id, "11.21"),
+            "Wine 11.21（ya-line5）"
+        );
+        assert_eq!(
+            runtime_name(Language::En, "kron4ek-11.21-wow64-ya-line12", "11.21"),
+            "Wine 11.21 (ya-line12)"
+        );
+        for plain in [
+            "kron4ek-11.21-wow64",
+            "kron4ek-11.21-wow64-ya-line",
+            "x-ya-line5b",
+        ] {
+            assert_eq!(
+                runtime_name(Language::En, plain, "11.21"),
+                "Wine 11.21",
+                "{plain}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_runtime_update_is_told_by_ya_line_with_an_action_that_opens_its_window() {
+        for language in [Language::En, Language::Ja, Language::ZhTw] {
+            let words = runtime_words(language, "Wine 11.21 (ya-line5)");
+            assert_eq!(words.summary, "ya-line");
+            assert!(words.body.contains("Wine 11.21 (ya-line5)"), "{words:?}");
+            assert_eq!(words.show, menu::label(language, Entry::Open, ""));
+        }
+        assert_eq!(
+            runtime_words(Language::En, "Wine 11.21").show,
+            "Open ya-line"
+        );
     }
 
     #[test]

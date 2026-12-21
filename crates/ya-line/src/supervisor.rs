@@ -184,6 +184,9 @@ enum Request {
     Popup,
     /// The user clicked one of the Supervisor's Native notifications.
     Notification,
+    /// The user clicked the Native notification of a Runtime update, which opens the Launcher
+    /// window.
+    RuntimeNotification,
     /// A record for the session log from a thread of the Supervisor's own, such as what came of a
     /// folder handed to the Host.
     Note(Record),
@@ -573,6 +576,13 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         version,
         daily: compatibility::fetch::Daily::new(),
         looks: crate::update::Daily::new(),
+        runtime_notice: RuntimeNotice {
+            language: menu::language(&config.value("general.language"), |variable| {
+                std::env::var(variable).ok()
+            }),
+            notifier: None,
+            asked: None,
+        },
         wine_input: input::wine_variables(&input),
         locale,
         zone: Some(zone),
@@ -1018,6 +1028,8 @@ struct Supervisor {
     daily: compatibility::fetch::Daily,
     /// The daily look for a newer version of ya-line.
     looks: crate::update::Daily,
+    /// The Native notification of a Runtime update.
+    runtime_notice: RuntimeNotice,
     /// The variables of the input method Wine is set up for, which Wine's processes alone get.
     wine_input: Vec<(&'static str, std::ffi::OsString)>,
     /// The locale every Wine process of the Session runs in ([`session_locale`]).
@@ -1145,6 +1157,27 @@ struct Duties {
     /// frame for, whose Shadow windows no longer resize it, but a main window the compositor frames;
     /// `None` for none.
     zones: Option<popups::zones::Sides>,
+}
+
+/// The Native notification of a Runtime update: the Supervisor tells, once, of the Runtime the
+/// Compatibility list recommends in place of the one in use, which the Launcher window offers to
+/// update to, whatever `notifications.mode` says, as the Launcher window may not be open
+/// (`docs/session.md`).
+struct RuntimeNotice {
+    /// The language the notification speaks, the Launcher window's.
+    language: menu::Language,
+    /// The connection to the notification service it goes through, made once it is first wanted.
+    notifier: Option<Notifier>,
+    /// The Runtime it was last asked to tell of in this Session: one attempt for each.
+    asked: Option<String>,
+}
+
+impl std::fmt::Debug for RuntimeNotice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeNotice")
+            .field("asked", &self.asked)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What `notifications.mode` asks of the Supervisor, as it started, and what serves it.
@@ -1442,6 +1475,7 @@ impl Supervisor {
         }
         let (record, members, windows) = self.status();
         self.publish(&record);
+        self.tell_runtime_update(&record);
 
         let unmapped = windows.is_some_and(|w| w.main == 0);
         let waiting = self.starting.is_some() || !self.showing.is_empty();
@@ -1574,7 +1608,10 @@ impl Supervisor {
                 }
                 // The Session is ending: what the tray asked of it is moot, and so is what
                 // arrives.
-                Request::Tray(_) | Request::Popup | Request::Notification => {}
+                Request::Tray(_)
+                | Request::Popup
+                | Request::Notification
+                | Request::RuntimeNotification => {}
                 other => self.deferred.push(other),
             }
             return Flow::Continue;
@@ -1609,6 +1646,14 @@ impl Supervisor {
                 self.log
                     .write(&event(&self.name, "notification").field("action", "show"));
                 self.show_from_tray();
+                Flow::Continue
+            }
+            Request::RuntimeNotification => {
+                let mut record = event(&self.name, "notification").field("action", "open");
+                if let Err(reason) = appimage::open_window(&self.paths) {
+                    record = record.field("failed", reason);
+                }
+                self.log.write(&record);
                 Flow::Continue
             }
             Request::Note(record) => {
@@ -1800,6 +1845,67 @@ impl Supervisor {
             };
             let _ = requests.send(Request::Note(record));
         });
+    }
+
+    /// Tells of the Runtime the status offers to update to (`runtime.update`), in one Native
+    /// notification whose click opens the Launcher window: once for each Runtime the Compatibility
+    /// list recommends, as the file the update told of names it ([`runtime::told`]), and once a
+    /// notification service serves the session bus. A notification that cannot go is not tried
+    /// again in the Session; the session log notes what came of it, by the Runtime's identifier.
+    fn tell_runtime_update(&mut self, record: &Record) {
+        let Some(id) = record.get("runtime.update").filter(|id| !id.is_empty()) else {
+            return;
+        };
+        if self.runtime_notice.asked.as_deref() == Some(id) {
+            return;
+        }
+        if runtime::told(&self.paths).as_deref() == Some(id) {
+            self.runtime_notice.asked = Some(id.to_owned());
+            return;
+        }
+        if self.notifications.service.now() != status::notifications::SERVICE {
+            return;
+        }
+        self.runtime_notice.asked = Some(id.to_owned());
+        let wine = record.get("runtime.update.version").unwrap_or_default();
+        let words = notify::runtime_words(
+            self.runtime_notice.language,
+            &notify::runtime_name(self.runtime_notice.language, id, wine),
+        );
+        if self.runtime_notice.notifier.is_none() {
+            let clicked = self.requests.clone();
+            match Notifier::start(
+                None,
+                Arc::new(move || {
+                    let _ = clicked.send(Request::RuntimeNotification);
+                }),
+            ) {
+                Ok(notifier) => self.runtime_notice.notifier = Some(notifier),
+                Err(reason) => {
+                    self.log.write(
+                        &event(&self.name, "runtime")
+                            .field("update", id)
+                            .field("told", "no")
+                            .field("reason", reason),
+                    );
+                    return;
+                }
+            }
+        }
+        let Some(notifier) = &self.runtime_notice.notifier else {
+            return;
+        };
+        let mut note = event(&self.name, "runtime").field("update", id);
+        match notifier.send(&words) {
+            Ok(_) => {
+                note = note.field("told", "yes");
+                if let Err(e) = runtime::note_told(&self.paths, id) {
+                    note = note.field("reason", format!("not noted: {}", e.kind()));
+                }
+            }
+            Err(reason) => note = note.field("told", "no").field("reason", reason),
+        }
+        self.log.write(&note);
     }
 
     /// Something arrived: a Popup mapped, or the Unread indicator turned from no to yes. In

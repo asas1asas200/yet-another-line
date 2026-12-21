@@ -25,7 +25,9 @@ An update offered is said where the user sees it, as the user would not look for
 settings: the Launcher window's main view names the Runtime by its Wine version and the revision of
 ya-line's fixes it carries, which tells two Runtimes of one Wine version apart (`Wine 11.21
 (ya-line5)`), as the Runtime settings name it, with an Update button that shows its progress, as
-theirs does.
+theirs does. And the Supervisor tells of it once in a Native notification, from ya-line, whose click
+opens the Launcher window, so that a user who starts the application from the desktop's menu,
+without the window, learns of it too (`docs/session.md`).
 
 Before any Runtime was installed as recommended, the recommended one is the list's; one installed
 by a ya-line from before the Runtimes were kept counts as the Current one. A Current runtime that is

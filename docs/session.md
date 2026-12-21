@@ -192,6 +192,20 @@ thread of its own; it reads the `compatibility.fetch` setting each time. What ea
 is noted (`event=compatibility outcome=updated|not-newer|unusable|failed|unkept reason=...`); the
 status then tells what the new list says.
 
+When the status offers a Runtime update, as a list that recommends another Runtime than the one in
+use does (`runtime.update`, `docs/runtime.md`), the Supervisor tells of it in one Native
+notification, whatever `notifications.mode` says, through the Host's notification service: from
+ya-line, under ya-line's name and icon, a sentence in the Launcher window's language that names the
+Runtime by its Wine version and revision (`Wine 11.21 (ya-line5)`), and an action, Open ya-line,
+which a click takes: it opens the Launcher window as the tray's Open ya-line does, whose main view
+offers the update. It tells of each Runtime once: the file `runtime-update.told` in ya-line's data
+directory names the last one told of, so that a Session started again says nothing more, and a list
+that recommends another Runtime later, as it is fetched while the Session runs, has that one told
+of. It tells only while a notification service serves the session bus, and tries once in a Session
+for each Runtime; the session log notes what came of it, by the Runtime's identifier
+(`event=runtime update=... told=yes|no reason=...`), and each click (`event=notification
+action=open`, with `failed` when the window could not be opened).
+
 ### The Tray bridge
 
 Unless the `tray.bridge` setting is `false`, the Supervisor starts the Tray bridge before it starts
@@ -304,7 +318,8 @@ The session log notes the mode and the service as the Supervisor starts (`event=
 mode=... service=...`), each change of the service (`event=notifications service=...`), a Popup
 watch that could not start, once until it starts again (`event=popups watch=failed`, then
 `watch=started`), or that ended (`watch=ended`), and each click on a notification
-(`event=notification action=show`); not the notifications sent, nor one that failed, and its status
+(`event=notification action=show`, or `action=open` for a Runtime update's); not the notifications
+of arrivals sent, nor one that failed, and its status
 records leave out the counts of Popups and Shadow windows, so that it does not keep when messages
 arrived. `ya-line status` says whether a notification service serves the session bus
 (`notifications`), and Doctor warns when none does while the setting asks for Native notifications,

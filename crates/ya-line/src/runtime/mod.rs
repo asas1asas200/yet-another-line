@@ -254,6 +254,29 @@ pub fn keep_current(paths: &Paths, choice: &Choice, runtime: &Runtime) -> Result
     .write(paths)
 }
 
+/// The file that names the Runtime update the Supervisor last told of in a Native notification,
+/// so that it tells of each once (`docs/session.md`).
+fn told_path(paths: &Paths) -> PathBuf {
+    paths.data.join("runtime-update.told")
+}
+
+/// The Runtime update the Supervisor last told of, by the identifier of the Runtime it offered; none
+/// when it told of none, or the file cannot be read.
+pub fn told(paths: &Paths) -> Option<String> {
+    let text = fs::read_to_string(told_path(paths)).ok()?;
+    Some(text.trim().to_owned()).filter(|id| !id.is_empty())
+}
+
+/// Notes that the Supervisor told of the update to the Runtime `id`: written beside the file and
+/// renamed into place, so that a reader never finds half of it.
+pub fn note_told(paths: &Paths, id: &str) -> std::io::Result<()> {
+    let path = told_path(paths);
+    fs::create_dir_all(&paths.data)?;
+    let partial = path.with_extension("told.new");
+    fs::write(&partial, format!("{id}\n"))?;
+    fs::rename(&partial, &path)
+}
+
 /// The Runtime the list in use recommends, when the selection would move to it with an update: the
 /// selection is the recommended Runtime or a Managed one, and that one is another.
 pub fn update_offer(paths: &Paths, config: &Config) -> Option<Entry> {

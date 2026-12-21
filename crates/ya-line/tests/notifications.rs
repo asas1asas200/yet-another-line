@@ -39,6 +39,11 @@
 //! program's notification, the Unread indicator's notification, both mode, nothing of a Popup
 //! reaching the notification service, and the Bench with no notification service.
 //!
+//! A Runtime update the Compatibility list recommends is told of, in the sway Bench, in popups mode:
+//! one Native notification, from ya-line, that names the Runtime by its revision, whose click opens
+//! the Launcher window; a Session started again tells of it no more, and a list that recommends
+//! another Runtime has that one told of, while the Session runs.
+//!
 //! The Bench's XEmbed tray is stopped first, so that the Tray bridge holds the icon and the Unread
 //! indicator is observed. The Stand-in comes installed, from the prepared Environment
 //! (`docs/checks.md`). Needs the built Stand-in and the pinned Runtime's archive, as the tray tests
@@ -569,6 +574,101 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
 
 /// In a sway Bench, the steps whose outcome sway or XWayland can change; the X11 Bench's test
 /// proves the rest (the module's comment names both).
+/// Keeps a Compatibility list where ya-line keeps the one it fetched: the built-in list, published
+/// `later_by` seconds after it, that recommends the Runtime `id`.
+fn keep_list_recommending(f: &Fixture, id: &str, later_by: u64) {
+    let built_in = ya_line::compatibility::List::built_in();
+    let mut list: Value =
+        serde_json::from_str(ya_line::compatibility::BUILT_IN).expect("the built-in list");
+    list["recommended"] = Value::from(id);
+    list["published"] =
+        Value::from(ya_line::compatibility::Time(built_in.published.0 + later_by).to_string());
+    let path = ya_line::compatibility::kept_path(&ya_line::paths::Paths::under(&f.root));
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the list's folder");
+    std::fs::write(&path, list.to_string()).expect("the list is kept");
+}
+
+/// The notifications from ya-line itself, not from the application, the service received.
+fn from_ya_line(f: &Fixture) -> Vec<Value> {
+    notified(f)
+        .into_iter()
+        .filter(|n| n["summary"] == "ya-line")
+        .collect()
+}
+
+#[test]
+fn a_recommended_runtime_is_told_of_once_and_opens_the_launcher_window_in_a_sway_bench() {
+    let f = Fixture::prepared(Kind::Sway);
+    let paths = ya_line::paths::Paths::under(&f.root);
+    let older = "kron4ek-11.21-wow64-ya-line4";
+    keep_list_recommending(&f, older, 60);
+    assert_eq!(get(&f.status(), "runtime.update"), older);
+
+    // One notification as the Session starts, which names the Runtime by its revision.
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    let told = eventually("the Runtime update told of", || {
+        from_ya_line(&f).into_iter().next()
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(from_ya_line(&f).len(), 1, "{:#?}", notified(&f));
+    let body = told["body"].as_str().unwrap_or_default();
+    assert!(body.contains("Wine 11.21 (ya-line4)"), "{told}");
+    assert!(
+        f.log()
+            .contains(&format!("event=runtime update={older} told=yes")),
+        "{}",
+        f.log()
+    );
+
+    // Its click opens the Launcher window, from the AppImage ya-line was last started from: one of
+    // the test's own, which notes that it ran, noted once the Session runs and no longer after the
+    // click, so that no start sees it.
+    let opened = f.bench.dir().join("launcher-window-opened");
+    let image = f.bench.dir().join("ya-line-x86_64.AppImage");
+    std::fs::write(&image, format!("#!/bin/sh\ntouch '{}'\n", opened.display()))
+        .expect("the AppImage of the test's own");
+    std::fs::set_permissions(&image, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("the AppImage runs");
+    let noted = paths.data.join("appimage.path");
+    std::fs::write(&noted, image.as_os_str().as_encoded_bytes()).expect("the AppImage is noted");
+    let id = u32::try_from(told["id"].as_u64().expect("an id")).expect("a number");
+    f.bench
+        .invoke_notification(id, "default")
+        .expect("the notification is clicked");
+    eventually("the Launcher window to open", || {
+        opened.exists().then_some(())
+    });
+    assert!(
+        f.log().contains("event=notification action=open"),
+        "{}",
+        f.log()
+    );
+    std::fs::remove_file(&noted).expect("the note is removed");
+
+    // Started again, the Session tells of it no more.
+    f.succeed(&["stop"]);
+    f.succeed(&["start"]);
+    f.main_until("shown");
+    std::thread::sleep(QUIET);
+    assert_eq!(from_ya_line(&f).len(), 1, "{:#?}", notified(&f));
+
+    // A list that recommends another Runtime has that one told of, the Session running.
+    let other = "kron4ek-11.21-wow64-ya-line3";
+    keep_list_recommending(&f, other, 120);
+    let next = eventually("the next Runtime update told of", || {
+        from_ya_line(&f).into_iter().nth(1)
+    });
+    assert!(
+        next["body"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Wine 11.21 (ya-line3)"),
+        "{next}"
+    );
+    f.succeed(&["stop"]);
+}
+
 #[test]
 fn notifications_follow_the_mode_in_a_sway_bench() {
     let mut f = Fixture::prepared(Kind::Sway);
