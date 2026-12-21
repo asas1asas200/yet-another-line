@@ -6,7 +6,7 @@ default-members = ["crates/ya-line", "crates/bench", "crates/fresh-install"]
 exclude = ["standin"]
 
 [workspace.package]
-version = "1.0.1"
+version = "1.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"
