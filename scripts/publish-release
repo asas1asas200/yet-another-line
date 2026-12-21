@@ -24,8 +24,8 @@
 # repository `gh` names (YA_LINE_RELEASES_URL) and fetch the Compatibility list from its default
 # branch (YA_LINE_COMPATIBILITY_URL):
 #
-# 1. --check runs scripts/release-check with those addresses, so that its first part builds the
-#    release's AppImages into target/appimage, and its other parts check them.
+# 1. --check runs scripts/release-check with those addresses, so that it builds the release's
+#    AppImages into target/appimage and checks them.
 # 2. Without an option, the AppImages in target/appimage must be of this commit and these addresses:
 #    the files published are the files the release check checked. They are named as a release names
 #    them (without the version), their release file is signed with the release key
@@ -35,8 +35,9 @@
 #    target/release/vVERSION and into the draft release vVERSION of this commit, its notes
 #    CHANGELOG.md's section. A release candidate is marked a pre-release, which ya-line never
 #    offers.
-# 3. --publish publishes the draft once the newest release check of its commit passed in every
-#    part. A release becomes the latest, which every copy of ya-line in use offers within a day.
+# 3. --publish publishes the draft once the newest release check of its commit ended and passed in
+#    every part, on the AppImages the draft holds. A release becomes the latest, which every copy of
+#    ya-line in use offers within a day.
 #
 # Each key comes from its file, or from YA_LINE_RELEASE_KEY_PEM and YA_LINE_RELEASE_KEY_ML_DSA_65_PEM,
 # its text, as a workflow gets it from a secret.
@@ -94,14 +95,22 @@ if [ "$MODE" = --publish ]; then
         2>/dev/null | sort | tail -n 1) ||
         die "no release check of ${commit:0:12} is in target/release-check"
     [ -n "$summary" ] || die "no release check of ${commit:0:12} is in target/release-check"
-    # Every row of the parts' table says it passed: now, earlier, or with a warning.
-    if awk -F'|' '/^\| Part \| Result/ { on = 1; next }
+    # The parts' table is there to its end, and every row of it says the part passed: now, earlier,
+    # or with a warning. The summary of a check that still runs, or was killed, has no table, and
+    # one of other parts tells nothing about a release.
+    awk -F'|' '/^- Parts: those of/ { bad = 1 }
+        /^\| Part \| Result/ { on = 1; next }
         on && /^\|---/ { next }
-        on && /^\|/ { if ($3 !~ /^ passed/) bad = 1; next }
-        on { on = 0 }
-        END { exit !bad }' "$summary"; then
-        die "the release check of ${commit:0:12} in $summary did not pass in every part"
-    fi
+        on && /^\|/ { rows++; if ($3 !~ /^ passed/) bad = 1; next }
+        on { on = 0; ended = 1 }
+        END { exit !(rows && ended && !bad) }' "$summary" ||
+        die "the release check of ${commit:0:12} in $summary did not end and pass in every part"
+    # The files published are the files checked.
+    checked=$(sed -n 's/^- AppImage: .*, SHA-256 //p' "$summary" | sort)
+    held=$(gh release download "$TAG" --pattern SHA256SUMS --output - |
+        sed -n 's/ .*\.AppImage$//p' | sort)
+    [ -n "$checked" ] && [ "$checked" = "$held" ] ||
+        die "the draft $TAG holds other AppImages than those the release check in $summary ran on"
     if [ "$prerelease" = yes ]; then
         gh release edit "$TAG" --draft=false --prerelease
     else
