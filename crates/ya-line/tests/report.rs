@@ -1,4 +1,5 @@
-//! The Diagnostic report with the Stand-in on the pinned Runtime in an X11 Bench:
+//! The Diagnostic report with the Stand-in in an X11 Bench, on the pinned Runtime but for the logs'
+//! folder, whose test runs on ya-line's double of Wine:
 //!
 //! - Built where the host's name, the user's name, as `USER`, `LOGNAME` and the user database give
 //!   it, and the home path are recognisable strings, in namespaces of its own (`unshare`) that keep
@@ -69,7 +70,7 @@ exec env USER="$2" LOGNAME="$2" HOME="$3" "$5" report"#;
 
 #[test]
 fn a_report_holds_no_name_of_the_user_or_the_machine_nor_a_window_title_and_asks_no_server() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::prepared(Kind::X11);
     let home = f.bench.dir().join(HOME);
     fs::create_dir_all(home.join("projects")).expect("a home");
     f.succeed(&["start"]);
@@ -135,7 +136,7 @@ fn launch_environment(entries: &[(String, String)]) -> String {
 
 #[test]
 fn the_logs_folder_is_named_and_opened_with_the_hosts_opener() {
-    let f = Fixture::new(Kind::X11);
+    let f = Fixture::on_double(Kind::X11);
     let folder = f.root.join("state/logs/default");
     // No logs yet: the folder is named, not made, and nothing is opened.
     let run = f.succeed(&["logs"]);

@@ -15,6 +15,7 @@ use std::process::Command;
 
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
+use common::prepared::{self, Files};
 use common::{Run, ya_line_binary};
 use ya_line::doctor::XWAYLAND;
 use ya_line::doctor::distro;
@@ -57,12 +58,6 @@ const ENVIRONMENT: [&str; 8] = [
 
 /// The address the Stand-in's profile downloads its installer from.
 const INSTALLER: &str = "stand-in.ya-line.invalid/stand-in-setup.exe";
-
-fn target_dir() -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
-}
 
 fn get<'a>(record: &'a Record, key: &str) -> &'a str {
     record.get(key).unwrap_or_default()
@@ -137,40 +132,23 @@ impl Fixture {
         self.run(command)
     }
 
-    /// Serves the pinned Runtime's archive and the Stand-in's installer, shares the Managed
-    /// runtimes of earlier runs, and makes sure the pinned Runtime is among them.
+    /// Serves what Provisioning downloads, shares the Managed runtimes of earlier runs, and makes
+    /// sure the pinned Runtime is among them.
     fn ready_to_provision(&self) {
-        let manifest = Manifest::parse(BUILT_IN).expect("the built-in manifest");
-        let pin = manifest.recommended();
-        let assets = std::env::var_os("YA_LINE_TEST_ASSETS")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| target_dir().join("test-assets"));
-        let archive = assets.join(pin.url.rsplit('/').next().expect("a file name"));
-        assert!(
-            archive.is_file(),
-            "{} is missing: run scripts/fetch-test-assets",
-            archive.display()
-        );
-        let served = self
-            .bench
-            .www()
-            .join(pin.url.trim_start_matches("https://"));
-        fs::create_dir_all(served.parent().expect("a directory")).expect("www directories");
-        std::os::unix::fs::symlink(&archive, &served).expect("the archive is served");
-        let built =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stand-in/stand-in-setup.exe");
-        assert!(
-            built.is_file(),
-            "{} is missing: run scripts/build-stand-in --here",
-            built.display()
-        );
-        let installer = self.bench.www().join(INSTALLER);
-        fs::create_dir_all(installer.parent().expect("a directory")).expect("www directories");
-        fs::copy(&built, &installer).expect("the installer is served");
-        common::fixture::serve_fonts(&self.bench);
+        common::fixture::serve_assets(&self.bench);
         common::stand_in::runtimes_from_store(&self.bench, &self.root);
         let update = self.run(self.command(&["runtime", "update"]));
         assert_eq!(update.status, 0, "{}", update.stdout);
+    }
+
+    /// Records an AppImage that ya-line was started from, whose menu entry Provisioning makes
+    /// (`docs/desktop.md`).
+    fn started_from_an_appimage(&self) {
+        let image = self.bench.dir().join("ya-line.AppImage");
+        fs::write(&image, "").expect("the AppImage");
+        fs::create_dir_all(self.root.join("data")).expect("the data folder");
+        let started_from = self.root.join("data/appimage.path");
+        fs::write(started_from, image.as_os_str().as_encoded_bytes()).expect("where it is");
     }
 
     /// Serves the Stand-in's installer and chooses ya-line's double of Wine as the Runtime, as a
@@ -830,10 +808,9 @@ fn the_tray_check_fails_without_a_tray_of_either_kind() {
     }
 }
 
-/// Before Provisioning every Environment check says what is missing; after it, each passes, with
-/// the Runtime's version, the stamp's state, each step and the application's version.
+/// Before Provisioning every Environment check says what is missing.
 #[test]
-fn the_environment_checks_follow_provisioning() {
+fn before_provisioning_the_environment_checks_say_what_is_missing() {
     let f = Fixture::new(&Options::new(Kind::X11));
     // An empty root: not even the Runtime is there.
     let empty = f.doctor();
@@ -845,16 +822,9 @@ fn the_environment_checks_follow_provisioning() {
         .expect("the Runtime's step");
     assert_eq!(get(runtime_step, "result"), "failed", "{}", empty.stdout);
     // With the Runtime installed, only the Prefix and the application are missing, and the menu
-    // entry of the AppImage ya-line was started from (`docs/desktop.md`).
+    // entry of the AppImage ya-line was started from.
     f.ready_to_provision();
-    let image = f.bench.dir().join("ya-line.AppImage");
-    std::fs::write(&image, "").expect("the AppImage");
-    std::fs::create_dir_all(f.root.join("data")).expect("the data folder");
-    std::fs::write(
-        f.root.join("data/appimage.path"),
-        image.as_os_str().as_encoded_bytes(),
-    )
-    .expect("where the AppImage is");
+    f.started_from_an_appimage();
     let before = f.doctor();
     assert_eq!(before.status, 0, "{}", before.stdout);
     assert_result(
@@ -907,7 +877,20 @@ fn the_environment_checks_follow_provisioning() {
         "passed",
         "the one this ya-line carries",
     );
+}
 
+/// After Provisioning each Environment check passes, with the Runtime's version, the stamp's
+/// state, each step and the application's version. The Environment is the prepared one
+/// (`docs/checks.md`), which this Provisioning makes ready.
+#[test]
+fn after_provisioning_every_environment_check_passes() {
+    let f = Fixture::new(&Options::new(Kind::X11));
+    f.ready_to_provision();
+    f.started_from_an_appimage();
+    if !prepared::fresh_forced() {
+        let data = f.root.join("data");
+        prepared::restore(&prepared::store(), &f.bench, &data, Files::Shared);
+    }
     let provision = f.run(f.command(&["provision"]));
     assert_eq!(provision.status, 0, "{}", provision.stdout);
     // The blockers passed, so Provisioning printed no check record.

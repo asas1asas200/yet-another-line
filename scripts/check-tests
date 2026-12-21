@@ -23,7 +23,7 @@ desktop              quick  development
     the_entry_runs_the_appimage_its_windows_match_and_it_shows_the_running_application
     start_on_login_starts_the_application_hidden_and_opens_no_window
 doctor               quick  static
-    the_environment_checks_follow_provisioning
+    after_provisioning_every_environment_check_passes
 doctor_containers    quick  development
 file_chooser         wine   development
 focus                wine   development
@@ -50,7 +50,8 @@ provision            quick  static
     a_run_killed_while_naming_the_fonts_is_finished_by_the_next
     a_run_killed_while_the_installer_runs_is_finished_by_the_next
 records_vectors      quick  development
-report               wine   static
+report               quick  static
+    a_report_holds_no_name_of_the_user_or_the_machine_nor_a_window_title_and_asks_no_server
 reset                quick  development
     one_repair_puts_back_every_steps_work_and_what_no_check_sees
     reinstall_replaces_the_program_and_keeps_the_data_byte_for_byte
