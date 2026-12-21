@@ -67,7 +67,7 @@ Session had then, one with `state=asked` as `close` ends (below), and one with `
 | Level | What happens | Time |
 |---|---|---|
 | `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the confirmation such a program asks for, when the profile says it asks for one (`stop.confirm`), gets Return, its default button. The stop then waits for the windows asked to go, and a moment more: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended. | 5 s |
-| `end-session` | `wineboot --end-session`: every program is asked to end, as when Windows shuts down. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
+| `end-session` | `wineboot --end-session --shutdown`: every program is asked to end, as when Windows shuts down, and none that starts with Windows is started again. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
 

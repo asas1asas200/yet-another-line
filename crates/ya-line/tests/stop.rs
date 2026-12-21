@@ -4,7 +4,8 @@
 //! stop asks to close first and which asks for a confirmation, as LineCall asks "End this call?":
 //!
 //! - Not in a call, no window of the call program shows: a stop asks nothing to close and waits for
-//!   nothing, and the end of the session ends the Session.
+//!   nothing, and the end of the session ends the Session, although the Stand-in is one of the
+//!   programs that start with Windows: Wine starts none of them again after it.
 //! - In a call, `ya-line stop` asks the call program's window to close (`level=close`), as its
 //!   close button would. The call program asks for a confirmation, in a window that belongs to the
 //!   call window; the stop presses Return in it, its default button, and the call program hides its
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bench::Kind;
 use common::fixture::{Fixture, get};
-use common::stand_in::eventually;
+use common::stand_in::{SOON, eventually, finish};
 use ya_line::records::Record;
 
 /// The call program's image name.
@@ -98,6 +99,27 @@ fn call_window_shown(f: &Fixture) -> bool {
                     && ya_line::procs::image(pid).is_some_and(|i| i.eq_ignore_ascii_case(CALL))
             })
     })
+}
+
+/// Has the Stand-in start with Windows, by a value of the user's `Run` key, as an application's own
+/// setting does. ya-line starts the application itself, so only `wineboot` reads the key.
+fn start_with_windows(f: &Fixture) {
+    let list = f.succeed(&["runtime", "list"]);
+    let runtimes = list.of_kind("runtime");
+    let selected = runtimes.iter().find(|r| get(r, "selected") == "yes");
+    let mut command = f
+        .bench
+        .command(get(selected.expect("a selected Runtime"), "path"));
+    command
+        .args(["reg", "add"])
+        .arg(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run")
+        .args(["/v", "Stand-in", "/d"])
+        .arg(r"C:\users\user\AppData\Local\YaLineStandIn\bin\stand-in-launcher.exe")
+        .arg("/f")
+        .env("WINEPREFIX", f.prefix())
+        .env("WINEDEBUG", "-all");
+    let finished = finish(command, SOON);
+    assert!(finished.status.success(), "reg add: {}", finished.stdout);
 }
 
 /// Starts the Stand-in and its call program, `stay` passed on when asked, and waits until the call
@@ -284,9 +306,11 @@ fn wrote(f: &Fixture, first: &[&str]) -> bool {
 fn exercise(kind: Kind) {
     let f = Fixture::prepared(kind);
 
-    // Not in a call: nothing is asked to close, and nothing waited for.
+    // Not in a call: nothing is asked to close, and nothing waited for. The end of the session does
+    // not start the programs that start with Windows.
     f.succeed(&["start"]);
     f.main_until("shown");
+    start_with_windows(&f);
     let stopped = Stopped::run(&f);
     let what = seen(&f, &stopped);
     assert_eq!(stopped.levels("trying"), ["end-session"], "{what}");

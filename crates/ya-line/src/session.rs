@@ -725,8 +725,10 @@ pub fn stop(
     if let (Some(wine), true) = (wine, server_runs) {
         report(Report::Trying(Level::EndSession, members.len()));
         let mut command = childenv::wine_command(wine, prefix, locale, "");
+        // Without `--shutdown`, `wineboot` goes on once every program has ended, as when Windows
+        // starts again: with the programs that start with Windows.
         command
-            .args(["wineboot", "--end-session"])
+            .args(["wineboot", "--end-session", "--shutdown"])
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let child = command.spawn();
@@ -790,10 +792,17 @@ pub fn stop(
 
 #[cfg(test)]
 mod tests {
-    use super::value_in_answer;
+    use super::{Level, Report, value_in_answer};
     use std::collections::{HashMap, HashSet};
+    use std::fs;
+    use std::io::Read as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::process::CommandExt as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
 
+    use crate::locale::Locale;
     use crate::procs::Process;
     use crate::profile::{Profile, Stop};
     use crate::x11::Window;
@@ -1120,6 +1129,112 @@ mod tests {
         let closed = super::await_closing(&screen, &[call], &before, true, QUICK);
         assert!(started.elapsed() >= QUICK.limit);
         assert_eq!(closed.left, 1);
+    }
+
+    /// A Session of Host programs in the place of Wine's: copies of the shell under the names of
+    /// Wine's executables, which is what the process table tells of them.
+    struct Programs {
+        dir: tempfile::TempDir,
+        running: Vec<Child>,
+    }
+
+    impl Programs {
+        fn new() -> Self {
+            Self {
+                dir: tempfile::tempdir().unwrap(),
+                running: Vec::new(),
+            }
+        }
+
+        fn prefix(&self) -> PathBuf {
+            self.dir.path().join("prefix")
+        }
+
+        /// The program `name`, a copy of `file`. `cp` makes it: a descriptor this process had open
+        /// on it for writing, passed on to a program that another test starts at that moment, would
+        /// keep it from being started.
+        fn program(&self, name: &str, file: &Path) -> PathBuf {
+            let program = self.dir.path().join(name);
+            if !program.exists() {
+                let copied = Command::new("cp").arg(file).arg(&program).status().unwrap();
+                assert!(copied.success());
+            }
+            program
+        }
+
+        /// Starts the shell's `script` in the Prefix as Wine's `executable`, whose command line
+        /// begins with `image`, and waits until it says that it runs, by a line. Returns its
+        /// process id.
+        fn start(&mut self, executable: &str, image: &str, script: &str) -> u32 {
+            let mut child = Command::new(self.program(executable, Path::new("/bin/sh")))
+                .arg0(image)
+                .args(["-c", script])
+                .env("WINEPREFIX", self.prefix())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = [0];
+            child
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut line)
+                .unwrap();
+            self.running.push(child);
+            self.running.last().unwrap().id()
+        }
+
+        /// Ends the Session with the program `text` as the Runtime's `wine`: the level that ended
+        /// it, and those tried.
+        fn stop(&self, text: &str) -> (Option<Level>, Vec<Level>) {
+            let file = self.dir.path().join("text");
+            fs::write(&file, text).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            let mut tried = Vec::new();
+            let ended = super::stop(
+                Some(&self.program("wine", &file)),
+                &self.prefix(),
+                &Locale::default(),
+                &Stop::default(),
+                &mut |report| {
+                    if let Report::Trying(level, _) = report {
+                        tried.push(level);
+                    }
+                },
+            );
+            (ended.unwrap(), tried)
+        }
+    }
+
+    impl Drop for Programs {
+        fn drop(&mut self) {
+            for child in &mut self.running {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// What a program of a Session does that runs until it is ended, or this process has: it waits
+    /// for its input to close.
+    const RUNS_ON: &str = "echo; read line";
+
+    #[test]
+    fn the_end_of_session_asks_wineboot_to_start_nothing_after_it() {
+        let mut session = Programs::new();
+        let server = session.start("wineserver", "wineserver", RUNS_ON);
+        let asked = session.dir.path().join("asked");
+        let wine = format!(
+            "#!/bin/sh\necho \"$*\" > {}\nkill {server}\n",
+            asked.display()
+        );
+        let ended = session.stop(&wine);
+        assert_eq!(ended, (Some(Level::EndSession), vec![Level::EndSession]));
+        assert_eq!(
+            fs::read_to_string(asked).unwrap(),
+            "wineboot --end-session --shutdown\n"
+        );
     }
 
     #[test]
