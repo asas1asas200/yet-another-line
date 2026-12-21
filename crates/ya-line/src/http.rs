@@ -30,6 +30,24 @@ pub fn refused(code: u16, text: &str, url: &str, mirror: Option<&str>) -> String
     }
 }
 
+/// Why nothing answered a request for `url`, as a reason: the host and what failed. The client's
+/// own message has what the logs and the Diagnostic report are not to hold: the whole address, with
+/// the credentials a mirror's can carry, and a proxy's, when its name does not resolve.
+pub fn unanswered(e: &ureq::Transport, url: &str) -> String {
+    unanswered_by(e, url, |name| std::env::var(name).ok())
+}
+
+/// [`unanswered`], given a way to read environment variables.
+fn unanswered_by(e: &ureq::Transport, url: &str, var: impl Fn(&str) -> Option<String>) -> String {
+    let host = host_of(url);
+    if e.kind() == ureq::ErrorKind::Dns && proxy_for(url, var).is_some() {
+        return format!("{host}: the proxy's name could not be resolved");
+    }
+    let said = e.to_string();
+    let address = e.url().map(|url| format!("{url}: ")).unwrap_or_default();
+    format!("{host}: {}", said.strip_prefix(&address).unwrap_or(&said))
+}
+
 /// The address to fetch: the mirror's when one is set. A mirror is HTTPS, or plain HTTP on this
 /// machine. An address whose host is under `.invalid`, which no network resolves (RFC 6761), as
 /// the Stand-in's installer's and a development build's Compatibility list's are, is fetched from
@@ -247,6 +265,34 @@ mod tests {
             refused(404, "Not Found", url, Some("http://127.0.0.1:8080/")),
             "the mirror YA_LINE_DOWNLOAD_MIRROR names (127.0.0.1) answered 404 Not Found for \
              github.com"
+        );
+    }
+
+    #[test]
+    fn a_failure_names_neither_the_proxy_nor_the_credentials_of_a_mirror() {
+        let url = "https://user:secret@files.example/x";
+        let proxy = "http://proxy.corp.example:3128";
+        // What fails when no name resolves, with the proxy and without.
+        let failure = |agent: ureq::AgentBuilder| {
+            let agent = agent
+                .try_proxy_from_env(false)
+                .resolver(|_: &str| Err(std::io::Error::other("no such name")))
+                .build();
+            match agent.get(url).call() {
+                Err(ureq::Error::Transport(e)) => e,
+                other => panic!("{other:?}"),
+            }
+        };
+        let proxied = ureq::AgentBuilder::new().proxy(ureq::Proxy::new(proxy).unwrap());
+        assert_eq!(
+            unanswered_by(&failure(proxied), url, |name| {
+                (name == "https_proxy").then(|| proxy.to_owned())
+            }),
+            "files.example: the proxy's name could not be resolved"
+        );
+        assert_eq!(
+            unanswered_by(&failure(ureq::AgentBuilder::new()), url, |_| None),
+            "files.example: Dns Failed: resolve dns name 'files.example:443': no such name"
         );
     }
 

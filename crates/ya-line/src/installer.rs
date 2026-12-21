@@ -179,7 +179,7 @@ fn download(installer: &Installer, part: &Path, out: &mut Out) -> Result<String,
                     mirror.as_deref(),
                 )));
             }
-            Err(e) => return Err(failed(e.to_string())),
+            Err(ureq::Error::Transport(e)) => return Err(failed(http::unanswered(&e, &url))),
         };
         if !(300..400).contains(&response.status()) {
             break response;

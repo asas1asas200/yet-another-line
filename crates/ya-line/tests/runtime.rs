@@ -762,6 +762,25 @@ fn an_unreachable_server_is_a_download_failure() {
     );
     let error = run.first("error");
     assert!(get(error, "reason").contains("404"), "{}", run.stdout);
+
+    // A mirror nothing answers at, whose address holds credentials: the reason holds none of them.
+    let run = Run::from(
+        f.command(&["runtime", "update"])
+            .env("YA_LINE_DOWNLOAD_MIRROR", "http://user:secret@127.0.0.1:1")
+            .output()
+            .expect("ya-line runs"),
+    );
+    assert_eq!(
+        run.error_codes(),
+        ["runtime/download-failed"],
+        "{}",
+        run.stdout
+    );
+    let reason = get(run.first("error"), "reason");
+    assert!(
+        reason.starts_with("127.0.0.1: Connection Failed"),
+        "{reason}"
+    );
     let _ = std::io::stdout().flush();
     f.bench.stop().unwrap();
 }

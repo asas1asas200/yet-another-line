@@ -203,7 +203,7 @@ fn transfer(
                 mirror,
             )));
         }
-        Err(e) => return Err(codes.failed(e.to_string())),
+        Err(ureq::Error::Transport(e)) => return Err(codes.failed(http::unanswered(&e, url))),
     };
     // What the server says it sends: all of it arriving short of the download's size is the whole
     // of another file, not a transfer cut short.

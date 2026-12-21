@@ -582,7 +582,9 @@ Runtime, by an update or a list that recommends another, is downloaded as by the
   Stand-in's installer's, is fetched from a mirror only: without one, the download fails at once,
   and no resolver is asked for the name.
 - A download that cannot be written to the cache directory fails with `download/cache-failed`,
-  one that fails on the way with `runtime/download-failed`.
+  one that fails on the way with `runtime/download-failed`. The reason, which goes into the logs and
+  the Diagnostic report, names the host and what failed, never a proxy's address nor the credentials
+  a mirror's can hold.
 
 ## Unpacking
 
