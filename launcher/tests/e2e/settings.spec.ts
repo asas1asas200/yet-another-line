@@ -2821,6 +2821,9 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('wipe-confirm-text')).toHaveText(
         t('settings.maintenance.confirm.text'),
       )
+      await expect(page.getByTestId('wipe-confirm-files')).toHaveText(
+        t('settings.maintenance.confirm.files'),
+      )
       await page.getByTestId('wipe-cancel').click()
       await expect(page.getByTestId('wipe-confirm-text')).toHaveCount(0)
       expect(await count(page, 'reset wipe')).toBe(0)

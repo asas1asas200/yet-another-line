@@ -337,7 +337,8 @@ Maintenance holds the reset levels (`docs/reset.md`): Repair, Reinstall and Wipe
 sentence on what it keeps and removes and a button that runs `ya-line reset`. While the application
 runs, the tab says so; whenever the status does not say it is stopped or not installed, each button
 says it stops it first and runs the level with `--stop`. Wipe asks a second time, in a dialog that
-says what goes and that it cannot be undone, with a box to tick for the settings to go too
+says what goes, the files the application saved in a folder of its own rather than a Shared folder
+among it, and that it cannot be undone, with a box to tick for the settings to go too
 (`--settings`) and a button that says what it removes, everything or all but the settings; until
 then nothing is done. While a level runs, the buttons are disabled, say why, and its progress
 shows; a level done says so, a Wipe with whether the settings are kept, and only until ya-line

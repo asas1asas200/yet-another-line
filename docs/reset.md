@@ -24,7 +24,7 @@ parts:
 
 | Name | What it is |
 |---|---|
-| `environments` | the Environments, each with its Prefix, fonts and caches |
+| `environments` | the Environments, each with its Prefix, fonts and caches, and the files the application saved in the Prefix's own personal folders, the `(kept)` ones included |
 | `application` | the application's program files and the record of its install |
 | `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history, all but `stale-plugins` |
 | `stale-plugins` | in the application's data, what a download of a plug-in the application fetches by itself left when it did not finish: the plug-in's record in its settings file, and its folders that hold no file (`plugins` of its App profile) |
@@ -122,6 +122,11 @@ never what they lead to. Each place is renamed aside before it is removed, so th
 leaves nothing under ya-line's names that claims to be ready, and the next Wipe removes what was set
 aside, the settings' too; the next install continues from what is left. A place that cannot be
 removed stops the Wipe with `reset/failed`, naming the place, not its path.
+
+A personal folder of the Prefix's own, one that is not shared or that the Host has none for, goes
+with the files the application saved in it, and so does one set aside when it became shared, such as
+`Downloads (kept)` (`docs/folders.md`); the window's dialog says so. What the application saved in
+the Shared folders stays.
 
 Wipe removes nothing, and says why (`reset/failed`), when what it would remove might not be
 ya-line's:

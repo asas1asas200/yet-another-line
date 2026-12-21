@@ -855,6 +855,7 @@
       "confirm": {
         "title": "Wipe?",
         "text": "The application and its data, your login among them, are removed from this computer. This cannot be undone.",
+        "files": "Files it saved in a folder of its own, not in a shared folder, are removed too.",
         "settings": "Also remove my settings",
         "cancel": "Cancel",
         "buttonAll": "Remove everything",

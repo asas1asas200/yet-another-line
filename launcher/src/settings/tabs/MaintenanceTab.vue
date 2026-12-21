@@ -303,6 +303,9 @@ async function wipe(): Promise<void> {
           <p class="text-body-medium mb-2" data-testid="wipe-confirm-text">
             {{ t('settings.maintenance.confirm.text') }}
           </p>
+          <p class="text-body-medium mb-2" data-testid="wipe-confirm-files">
+            {{ t('settings.maintenance.confirm.files') }}
+          </p>
           <v-checkbox
             v-model="alsoSettings"
             :label="t('settings.maintenance.confirm.settings')"

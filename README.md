@@ -416,8 +416,9 @@ When something goes wrong:
 Wipe, in the Maintenance settings, removes everything ya-line put on the computer: LINE and its
 data on this computer, your login among them, the Runtimes, the fonts ya-line downloaded, its logs,
 and LINE's menu entry and start on login. Tick "Also remove my settings" to remove those too. It
-leaves what LINE saved into your Shared folders, such as your Downloads. From a shell, with LINE
-stopped first if it runs:
+leaves what LINE saved into your Shared folders, such as your Downloads while it is shared; what
+LINE saved into a folder of its own goes too. The Files settings say which folders are shared. From
+a shell, with LINE stopped first if it runs:
 
 ```bash
 ./ya-line-x86_64.AppImage reset wipe --settings --stop

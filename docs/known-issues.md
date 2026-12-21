@@ -284,7 +284,8 @@ is shared after LINE saved files into its own, is set aside with what it holds, 
 "Open folder" under one starts nothing and turns back into "Save" (seen with LINE 26.7.0.4043).
 
 What to do: press "Save" again, which saves the file into the Shared folder. The folder set aside
-keeps the earlier copies; the Files settings and Doctor name it (`host/shared-folders`).
+keeps the earlier copies until a Wipe, which removes them; the Files settings and Doctor name it
+(`host/shared-folders`).
 
 ## Files outside the Shared folders still reach the application
 
