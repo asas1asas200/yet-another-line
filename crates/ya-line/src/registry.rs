@@ -212,7 +212,9 @@ fn closing_quote(text: &str) -> Option<usize> {
     None
 }
 
-/// Undoes the wine server's escapes: `\\`, `\"`, `\n`, `\r`, `\t`, `\0` and `\xHHHH`.
+/// Undoes the wine server's escapes: `\\`, `\"`, `\n`, `\r`, `\t`, `\0` and `\xHHHH`, which is one
+/// UTF-16 unit: a character outside the Basic Multilingual Plane comes as two of them in a row, and
+/// half of such a pair alone is read as U+FFFD.
 fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -225,15 +227,16 @@ fn unescape(text: &str) -> String {
             Some('t') => out.push('\t'),
             Some('0') => out.push('\0'),
             Some('x') => {
-                let digits = after.as_str();
-                let count = digits
-                    .bytes()
-                    .take(4)
-                    .take_while(u8::is_ascii_hexdigit)
-                    .count();
-                let unit = u32::from_str_radix(&digits[..count], 16).ok();
-                out.extend(unit.and_then(char::from_u32));
-                after = digits[count..].chars();
+                let mut units = Vec::new();
+                let mut next = Some(after.as_str());
+                while let Some(text) = next {
+                    let digits = text.bytes().take(4).take_while(u8::is_ascii_hexdigit);
+                    let (hex, left) = text.split_at(digits.count());
+                    units.extend(u16::from_str_radix(hex, 16).ok());
+                    after = left.chars();
+                    next = left.strip_prefix(r"\x");
+                }
+                out.push_str(&String::from_utf16_lossy(&units));
             }
             Some(other) => out.push(other),
             None => out.push('\\'),
@@ -324,6 +327,23 @@ mod tests {
         assert!(hive.has_key(r"software\empty"));
         assert_eq!(hive.values(r"Software\Empty").count(), 0);
         assert_eq!(hive.keys.len(), 2, "{:?}", hive.keys);
+    }
+
+    #[test]
+    fn a_character_the_server_writes_as_two_units_is_read_as_one() {
+        let hive = Hive::parse(
+            r#"[Software\\\xd842\xdfb7\x7530] 1734213742
+"\xd842\xdfb7\x7530"="Z:\\home\\\xd842\xdfb7\x7530\\bin"
+"Half"="\xd842."
+"#,
+        );
+        let key = "Software\\\u{20bb7}\u{7530}";
+        assert_eq!(
+            hive.text(key, "\u{20bb7}\u{7530}"),
+            Some("Z:\\home\\\u{20bb7}\u{7530}\\bin")
+        );
+        // Windows allows half a character in a name.
+        assert_eq!(hive.text(key, "Half"), Some("\u{fffd}."));
     }
 
     #[test]
