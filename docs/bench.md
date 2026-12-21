@@ -261,10 +261,11 @@ itself. Once the program serving the display has ended, those three fail without
 display's number may already be another Bench's.
 
 A command that runs in a Bench, as a test inside a container does, lists the same windows of the
-display `DISPLAY` names with `ya-line-bench windows`, one a line, by those signals only:
+display `DISPLAY` names with `ya-line-bench windows`, one a line, by those signals only; on a
+desktop, it tells which of an application's windows show, and where, without a title:
 
 ```text
-id=0x400003 pid=412 class=ya-line-launcher viewable=yes width=520 height=600
+id=0x400003 pid=412 class=ya-line-launcher viewable=yes width=520 height=600 x=380 y=100 override-redirect=no transient-for= type=NORMAL
 ```
 
 `ya-line-bench drop WINDOW X Y URI...` drops files the same way from a command in a Bench: onto the

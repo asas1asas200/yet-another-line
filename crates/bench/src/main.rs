@@ -315,15 +315,27 @@ fn copy_files(args: &[String]) -> Result<ExitCode, String> {
 fn windows() -> Result<ExitCode, String> {
     let display = std::env::var("DISPLAY").map_err(|_| "DISPLAY is not set".to_owned())?;
     let windows = bench::x11::windows(&display).map_err(|e| e.to_string())?;
+    let yes = |on: bool| if on { "yes" } else { "no" };
     for w in windows {
         println!(
-            "id={:#x} pid={} class={} viewable={} width={} height={}",
+            "id={:#x} pid={} class={} viewable={} width={} height={} x={} y={} \
+             override-redirect={} transient-for={} type={}",
             w.id,
             w.pid.map(|p| p.to_string()).unwrap_or_default(),
             w.class.unwrap_or_default(),
-            if w.viewable { "yes" } else { "no" },
+            yes(w.viewable),
             w.width,
-            w.height
+            w.height,
+            w.x,
+            w.y,
+            yes(w.override_redirect),
+            w.transient_for
+                .map(|t| format!("{t:#x}"))
+                .unwrap_or_default(),
+            w.window_type
+                .as_deref()
+                .map(|t| t.trim_start_matches("_NET_WM_WINDOW_TYPE_"))
+                .unwrap_or_default()
         );
     }
     Ok(ExitCode::SUCCESS)
