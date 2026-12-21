@@ -267,14 +267,18 @@ pub fn update_offer(paths: &Paths, config: &Config) -> Option<Entry> {
 }
 
 /// [`update_offer`] given the choice, the identifier `recommended` stands for (for that choice)
-/// and what [`offered`] gives now.
+/// and what [`offered`] gives now. A patched Runtime whose overlay this build does not carry is not
+/// offered, as its install would be refused (`runtime/overlay-missing`): a list fetched from the
+/// project can recommend a revision only a newer ya-line carries, which that ya-line offers.
 fn offer_from(choice: &Choice, recommended: &str, offered: &Manifest) -> Option<Entry> {
     let in_use = match choice {
         Choice::Recommended => recommended,
         Choice::Managed(id) => id.as_str(),
         Choice::System | Choice::Path(_) => return None,
     };
-    (offered.recommended != in_use).then(|| offered.recommended().clone())
+    let offer = offered.recommended();
+    let installable = !offer.patched || offer.overlay.is_some();
+    (offered.recommended != in_use && installable).then(|| offer.clone())
 }
 
 fn managed(paths: &Paths, id: &str) -> Runtime {
@@ -1683,6 +1687,34 @@ mod tests {
             Some("wine-b".into())
         );
         assert_eq!(update_offer(&paths, &config(&paths, "wine-b")), None);
+    }
+
+    #[test]
+    fn a_patched_runtime_this_build_has_no_overlay_for_is_not_offered() {
+        let runtime = |id: &str, digit: &str| {
+            format!(
+                "\n[[runtime]]\nid = \"{id}\"\nwine = \"1.0\"\nurl = \"https://downloads.example/{id}.tar.xz\"\n\
+                 sha256 = \"{}\"\nsize = 1000\nroot = \"{id}\"\n",
+                digit.repeat(64)
+            )
+        };
+        let manifest = Manifest::parse(&format!(
+            "schema = 1\nrecommended = \"wine-b\"\n{}{}",
+            runtime("wine-a", "0"),
+            runtime("wine-b", "1")
+        ))
+        .unwrap();
+        let a = Choice::Managed("wine-a".into());
+        assert_eq!(
+            offer_from(&a, "", &manifest).map(|e| e.id),
+            Some("wine-b".into())
+        );
+        // As a list fetched from the project names a revision only a newer ya-line carries.
+        let mut patched = manifest.clone();
+        for entry in patched.runtimes.iter_mut().filter(|e| e.id == "wine-b") {
+            entry.patched = true;
+        }
+        assert_eq!(offer_from(&a, "", &patched), None);
     }
 
     #[test]

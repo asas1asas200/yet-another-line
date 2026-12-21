@@ -11,7 +11,9 @@ from the project, says which Managed runtime the project recommends today. The R
 applications run on moves to it only when the user agrees: the setting's `recommended`
 stands for the **Current runtime**, the one ya-line installed as recommended last, and a list that
 recommends another one offers it as an update, with its size, and downloads nothing until it is
-taken. The **Previous runtime**, the one the last update or Rollback moved away from, stays
+taken; a patched Runtime whose overlay this build does not carry is not offered, as a list fetched
+from the project can recommend a revision only a newer ya-line carries, and that ya-line offers it.
+The **Previous runtime**, the one the last update or Rollback moved away from, stays
 installed, so that going back needs no download. Runtimes other than these two are removed after
 an update, but never the one it installed, the one the settings select, or one a Session that runs
 now was started on (with a Supervisor or without one); nothing is removed while a Provisioning runs,
