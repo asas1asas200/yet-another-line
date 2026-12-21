@@ -343,7 +343,7 @@ size = 155840
 
 [[runtime.overlay]]
 path = "lib/wine/x86_64-unix/winex11.so"
-sha256 = "b5d9cc0f88ddfc299251a5973f56a965972719c728449230cac47edbcebce2a5"
+sha256 = "6cb58b464524449f01ef86b8259b7f0650fee81db3f619d1033c540ed61005a5"
 size = 503792
 
 [[runtime.overlay]]

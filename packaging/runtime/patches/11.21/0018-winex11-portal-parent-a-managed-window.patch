@@ -1,0 +1,56 @@
+Ask the screenshot portal with a window the window manager manages as the question's parent.
+
+Revision: 5
+
+The driver gives the portal, as the parent of the question it may ask, the top-level window of the
+process that shows over the others. It took the topmost one that Windows considers shown, and
+LINE's topmost windows are the thin ones along the edges of its windows that draw their shadows:
+they bypass the window manager, ya-line hides them (docs/session.md), and Wine maps none that lies
+off the screen. Under sway the question's parent, asked as LINE's capture window was about to show,
+was one of these, not LINE's main window; and a copy made with no window of LINE's over the others,
+as a screen shared in a call is copied, would have had the question belong to a window that does
+not show.
+
+The driver now takes the topmost window of the process that the window manager manages, one that
+does not bypass it, as a dialog belongs to no other window: it counts before the window manager
+shows it, so that where the window manager manages LINE's capture window, as GNOME's does, the
+question still shows over that window, which may not show yet as the copies begin.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv), after the seventeenth patch. ya-line builds winex11.so with
+this patch from its fifth revision on, kron4ek-11.21-wow64-ya-line5.
+
+--- a/dlls/winex11.drv/screenshot.c
++++ b/dlls/winex11.drv/screenshot.c
+@@ -300,12 +300,19 @@ static void remove_picture( const char *file, time_t asked )
+ 
+ /* The top-level window of this process that shows over the others, and its X window, over which
+  * the portal's own dialog shows if it asks the user: an application's capture shows a window over
+- * the whole screen before it copies the screen. Not skip, a window that does not show yet. */
++ * the whole screen before it copies the screen. Not skip, a window that does not show yet. One the
++ * window manager manages, as a dialog belongs to no other: a window that Windows considers shown
++ * may bypass the window manager, hidden by another client or off the screen, where Wine maps no
++ * such window, as the thin topmost windows along another window's edge that draw its shadow, above
++ * it, may all be. A managed window counts before the window manager shows it, as a capture's
++ * window may not show yet as its copies begin. */
+ static Window portal_parent( HWND *parent, HWND skip )
+ {
+     HWND hwnd = NtUserGetWindowRelative( NtUserGetDesktopWindow(), GW_CHILD );
++    XWindowAttributes attr;
+     Window window;
+     DWORD pid;
++    BOOL managed;
+ 
+     for (; hwnd; hwnd = NtUserGetWindowRelative( hwnd, GW_HWNDNEXT ))
+     {
+@@ -313,6 +320,10 @@ static Window portal_parent( HWND *parent, HWND skip )
+         NtUserGetWindowThread( hwnd, &pid );
+         if (pid != GetCurrentProcessId()) continue;
+         if (!(window = X11DRV_get_whole_window( hwnd ))) continue;
++        X11DRV_expect_error( gdi_display, any_error, NULL );
++        managed = XGetWindowAttributes( gdi_display, window, &attr ) && !attr.override_redirect;
++        if (X11DRV_check_error()) managed = FALSE;
++        if (!managed) continue;
+         *parent = hwnd;
+         return window;
+     }

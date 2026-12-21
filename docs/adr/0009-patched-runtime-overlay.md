@@ -203,4 +203,6 @@ it activates. A seventeenth patch has activation make a window managed only as i
 one that shows already stays override-redirect, where it is, as Windows leaves a window it
 activates. It keeps Wine's choice of the window to activate: Windows is documented to pass over a
 window with `WS_EX_NOACTIVATE` then, which LINE's shadow windows are not, and no public source says
-whether it passes over a tool window.
+whether it passes over a tool window. The same windows, topmost, were the parent the twelfth patch
+gave the screenshot portal's question; an eighteenth patch gives it a window the window manager
+manages.

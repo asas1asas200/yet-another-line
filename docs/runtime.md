@@ -136,7 +136,7 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 | `work-area` | A maximized window does not stay maximized once a panel or a dock has changed: Wine reads the work areas as a process starts and when the outputs change, and LINE's maximize goes over the old one, which the window manager does not keep. | Wine's `winex11.so` follows the work areas the window manager publishes, and tells every window, as Windows does when its taskbar moves (the eighth patch). |
 | `pasted-files` | Files copied in a file manager cannot be pasted into a chat: LINE takes pasted files for their names as text or for a picture, and sends only files dropped on it. | Wine's `winex11.so` drops the files where Ctrl+V would paste them (the tenth patch). |
 | `file-chooser` | The file dialogs are Wine's own, not the desktop's: LINE opens the Common Item Dialog, which Wine draws itself. | Wine's `comdlg32.dll` and `comdlg32.so` show the desktop's own file chooser through its file chooser portal, where the desktop has one (the eleventh patch); `folders.dialogs` at `wine` keeps Wine's. |
-| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it. On `ya-line4`, sway's capture still shows black: sway shows LINE's overlay, fullscreen, alone, and the portal's picture holds that, as does the screen the user chooses a part of; and where the screens do not begin at the top-left corner of the desktop, as sway's need not, the part chosen comes stretched and out of place; and after a capture, one of the thin windows that draw the shadow of LINE's window can stay in the middle of sway's screen, as Wine hands it to the window manager when it moves the activation to it. | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches); since `ya-line5`, where the window manager shows a fullscreen window alone, as sway's does, it takes the portal's picture before LINE's overlay shows and shows the overlay over the other windows, without the window manager (the fourteenth and sixteenth patches), and it copies the part of the picture where the screens are, wherever they begin (the fifteenth patch); it keeps a window that shows from the window manager when it activates it (the seventeenth patch). |
+| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it. On `ya-line4`, sway's capture still shows black: sway shows LINE's overlay, fullscreen, alone, and the portal's picture holds that, as does the screen the user chooses a part of; and where the screens do not begin at the top-left corner of the desktop, as sway's need not, the part chosen comes stretched and out of place; and after a capture, one of the thin windows that draw the shadow of LINE's window can stay in the middle of sway's screen, as Wine hands it to the window manager when it moves the activation to it. | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches); since `ya-line5`, where the window manager shows a fullscreen window alone, as sway's does, it takes the portal's picture before LINE's overlay shows and shows the overlay over the other windows, without the window manager (the fourteenth and sixteenth patches), and it copies the part of the picture where the screens are, wherever they begin (the fifteenth patch); it keeps a window that shows from the window manager when it activates it (the seventeenth patch), and asks the portal with a window the window manager manages as the parent of its question (the eighteenth). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has those and `video-messages`,
@@ -195,7 +195,7 @@ Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x
 `windows.storage.dll`, `windows.media.dll`, `wintypes.dll` and `winegstreamer.dll` for both
 architectures, with `winegstreamer.so`; the fourth, `ya-line4`, carries the third's files and Wine's
 X11 driver, `winex11.so`; the fifth, `ya-line5`, which ya-line recommends, carries the same files,
-its `winex11.so` built with the fourteenth to the seventeenth patches as well. An Environment on an
+its `winex11.so` built with the fourteenth to the eighteenth patches as well. An Environment on an
 earlier revision moves to a later one by an update, and back by a Rollback. `ya-line3` was amended
 in place three times on 2026-12-19, before it was published, to add the decoder, then what saves the
 picture, then the video's re-encoding: its `windows.storage.dll` pins changed each time, the last
@@ -203,8 +203,9 @@ added the other libraries. `ya-line4` was amended in place four times on 2026-12
 published: for the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed;
 for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for
 the twelfth and the thirteenth, its `winex11.so` pin changed again. `ya-line5` was amended in place
-three times before it was published: on 2026-12-21 for the fifteenth patch, then for the
-sixteenth, and on 2026-12-22 for the seventeenth: its `winex11.so` pin changed each time. A Runtime installed under an identifier with files that are no
+four times before it was published: on 2026-12-21 for the fifteenth patch, then for the sixteenth,
+and on 2026-12-22 for the seventeenth, then for the eighteenth: its `winex11.so` pin changed each
+time. A Runtime installed under an identifier with files that are no
 longer the ones the manifest names for it, as its record names them, is installed again: by
 `ya-line runtime update`, and by the Runtime's step of the next Provisioning, a start's among them
 (`docs/provisioning.md`); until then ya-line claims none of its fixes, its capabilities `unknown`. A
@@ -226,10 +227,10 @@ frozen yet.
 
 A revision's overlay is built from the patches that revision carries. A patch carried from a
 revision on names it in its header, a line `Revision: N` before the change (the fourteenth to the
-seventeenth name `5`), and goes into the overlays of that revision and of the later ones alone; a
+eighteenth name `5`), and goes into the overlays of that revision and of the later ones alone; a
 patch that names none goes into every overlay. So a frozen revision's files are built again as they
 were frozen, byte for byte, while a later revision changes a file they share: `ya-line4`'s
-`winex11.so`, built without the fourteenth to the seventeenth patches, is the one frozen.
+`winex11.so`, built without the fourteenth to the eighteenth patches, is the one frozen.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video: `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -447,6 +448,18 @@ activates is left as Wine has it: Microsoft documents that Windows passes over a
 passes over a tool window. Under sway, the active window then stays the hidden shadow window until
 the user or LINE activates another, as it did before this patch, when sway gave it the keyboard's
 focus.
+
+The eighteenth patch (`0018`, from the fifth revision on) asks the portal with a window the window
+manager manages as the parent of its question. The driver took the topmost window of the process
+that Windows considers shown, and LINE's shadow windows, topmost, came first, while ya-line hides
+them and Wine maps none that lies off the screen: under sway, asked as LINE's capture window was
+about to show, the question's parent was one of them, not LINE's main window, and a copy made with
+no window of LINE's over the others, as a screen shared in a call is copied, would have had the
+question belong to a window that does not show. It is now the topmost window of the process that
+the window manager manages, one that does not bypass it, as a dialog belongs to no other window,
+counted before the window manager shows it: LINE's main window under sway, and its capture window
+where the window manager manages that, as GNOME's does, though it may not show yet as the copies
+begin.
 
 The `ntdll.so` patch:
 Wine 11.21 does
