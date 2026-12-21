@@ -58,9 +58,11 @@ const why = computed(() => {
   return ''
 })
 
-const failure = computed(() =>
-  runtimes?.state.actionFailure ? failureText(runtimes.state.actionFailure, t, te) : '',
-)
+/** Why the update failed; another change that failed is the Runtime settings' to say. */
+const failure = computed(() => {
+  const failed = runtimes?.state.actionFailure
+  return failed?.action === 'update' ? failureText(failed.failure, t, te) : ''
+})
 </script>
 
 <template>

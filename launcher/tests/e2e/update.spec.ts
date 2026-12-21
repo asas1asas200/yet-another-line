@@ -286,6 +286,12 @@ for (const language of LANGUAGES) {
       await open(page, {
         status: [runtimeOffered()],
         responses: {
+          'runtime use /opt/no-wine': {
+            lines: [
+              '@@error code=runtime/not-found message="There is no such Runtime." reason="there is no Wine at /opt/no-wine"',
+            ],
+            exitCode: 1,
+          },
           'runtime update': {
             lines: [
               '@@error code=runtime/download-failed message="The Runtime could not be downloaded." reason="connection refused"',
@@ -294,6 +300,17 @@ for (const language of LANGUAGES) {
           },
         },
       })
+      // A Wine the settings could not select says so there, and nothing beside Update.
+      await page.getByTestId('open-settings').click()
+      await page.getByTestId('tab-runtime').click()
+      await page.getByTestId('runtime-path').locator('input').fill('/opt/no-wine')
+      await page.getByTestId('runtime-path-use').click()
+      await expect(page.getByTestId('runtime-failure')).toHaveText(
+        t('error.codes.runtime/not-found.message'),
+      )
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('runtime-update-install')).toBeEnabled()
+      await expect(page.getByTestId('runtime-update-error')).toHaveCount(0)
       await page.getByTestId('runtime-update-install').click()
       await expect(page.getByTestId('runtime-update-error')).toHaveText(
         t('error.codes.runtime/download-failed.message'),

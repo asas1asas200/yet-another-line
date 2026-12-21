@@ -23,6 +23,9 @@ export interface RuntimeEntry {
   size: number | undefined
 }
 
+/** What the window does to the Runtime the application runs on. */
+export type RuntimeAction = 'update' | 'rollback' | 'use'
+
 export interface RuntimesState {
   /** The Runtimes; undefined until ya-line has reported them, and after a report that failed. */
   runtimes: RuntimeEntry[] | undefined
@@ -30,12 +33,12 @@ export interface RuntimesState {
   loading: boolean
   /** Why the last report failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
-  /** What is being done now: `update`, `rollback` or `use`; null while nothing is. */
-  busy: string | null
+  /** What is being done now; null while nothing is. */
+  busy: RuntimeAction | null
   /** The update's progress, once it has reported any. */
   progress: ProgressView | null
-  /** Why the last change failed; null when it did not. */
-  actionFailure: Omit<Failure, 'activity'> | null
+  /** The last change, with why it failed; null when it did not. */
+  actionFailure: { action: RuntimeAction; failure: Omit<Failure, 'activity'> } | null
   /** A change was made while the application ran, which it sees once it restarts. */
   readonly restart: boolean
 }
@@ -121,8 +124,8 @@ export function createRuntimes(adapter: Adapter): Runtimes {
   /**
    * Runs a command that changes the Runtime; on success notes the change and asks ya-line again.
    */
-  async function change(busy: string, args: string[]): Promise<boolean> {
-    state.busy = busy
+  async function change(action: RuntimeAction, args: string[]): Promise<boolean> {
+    state.busy = action
     state.progress = null
     state.actionFailure = null
     let ok = false
@@ -138,9 +141,9 @@ export function createRuntimes(adapter: Adapter): Runtimes {
         }
       })
       ok = !error && exitCode === 0
-      if (!ok) state.actionFailure = { error, exitCode }
+      if (!ok) state.actionFailure = { action, failure: { error, exitCode } }
     } catch {
-      state.actionFailure = { error: null, exitCode: null }
+      state.actionFailure = { action, failure: { error: null, exitCode: null } }
     }
     state.busy = null
     state.progress = null

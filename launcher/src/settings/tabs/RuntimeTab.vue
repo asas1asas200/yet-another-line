@@ -164,7 +164,7 @@ const failure = computed(() =>
   runtimes.state.failure ? failureText(runtimes.state.failure, t, te) : '',
 )
 const actionFailure = computed(() =>
-  runtimes.state.actionFailure ? failureText(runtimes.state.actionFailure, t, te) : '',
+  runtimes.state.actionFailure ? failureText(runtimes.state.actionFailure.failure, t, te) : '',
 )
 
 const pathValid = computed(() => path.value.startsWith('/') && !/[\n\r]/.test(path.value))
