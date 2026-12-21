@@ -939,7 +939,12 @@
       "checkAgain": "Check again",
       "copy": "Copy",
       "copied": "Copied",
-      "copyFailed": "The command could not be copied: select it and copy it yourself."
+      "copyFailed": "The command could not be copied: select it and copy it yourself.",
+      "result": {
+        "passed": "Passed",
+        "failed": "Failed",
+        "unknown": "Unknown"
+      }
     },
     "languages": {
       "title": "Languages",

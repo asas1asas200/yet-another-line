@@ -265,6 +265,11 @@ for (const language of LANGUAGES) {
       await expect(failure.getByText('@@')).toHaveCount(0)
       await expect(step(page, 'application')).toHaveAttribute('data-state', 'failed')
       await expect(step(page, 'runtime')).toHaveAttribute('data-state', 'satisfied')
+      // Each step's icon says its state to a screen reader.
+      for (const [id, state] of Object.entries({ application: 'failed', runtime: 'satisfied' })) {
+        const icon = step(page, id).getByRole('img', { name: t(`stepState.${state}`) })
+        await expect(icon).toBeVisible()
+      }
       await expect(page.getByTestId('action-primary')).toHaveText(t('action.install'))
 
       const retry = failure.getByTestId('retry')

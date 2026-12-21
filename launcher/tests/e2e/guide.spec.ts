@@ -305,6 +305,10 @@ for (const language of LANGUAGES) {
       await page.getByTestId('computer-details').click()
       const listed = page.getByTestId('computer-check')
       await expect(listed).toHaveCount(LISTED.length)
+      // Each check's icon says its result to a screen reader.
+      await expect(
+        listed.getByRole('img', { name: t('guide.computer.result.passed') }),
+      ).toHaveCount(LISTED.length)
       for (const code of LISTED) {
         await expect(page.locator(`[data-testid=computer-check][data-code="${code}"]`)).toHaveText(
           t(`doctor.${code}.name`),

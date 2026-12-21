@@ -25,7 +25,8 @@ import { failureText } from '../composables/failureText'
  * Your computer: Doctor's checks of the Host, but those another page shows. When no blocker
  * failed, one line says the computer is ready, and Details lists every check; each check that
  * failed shows what is wrong and its remedy, in the window's language, with the command that
- * installs what is missing and Copy. Check again asks ya-line again.
+ * installs what is missing and Copy. Check again asks ya-line again. In Details a check's icon says
+ * its result to a screen reader, from which Vuetify hides an icon unless `aria-hidden` is given.
  */
 const props = defineProps<{
   adapter: Adapter
@@ -58,6 +59,11 @@ function name(check: DoctorCheck): string {
 function words(check: DoctorCheck, part: 'message' | 'remedy'): string {
   const key = `error.codes.${check.code}.${part}`
   return te(key) ? t(key) : ''
+}
+
+function resultLabel(check: DoctorCheck): string {
+  const key = `guide.computer.result.${check.result}`
+  return te(key) ? t(key) : check.result
 }
 
 function icon(check: DoctorCheck): { icon: string; color: string } {
@@ -173,7 +179,14 @@ async function copy(command: string): Promise<void> {
           :data-result="check.result"
         >
           <template #prepend>
-            <v-icon :icon="icon(check).icon" :color="icon(check).color" size="small" />
+            <v-icon
+              :icon="icon(check).icon"
+              :color="icon(check).color"
+              size="small"
+              role="img"
+              aria-hidden="false"
+              :aria-label="resultLabel(check)"
+            />
           </template>
           <v-list-item-title class="text-body-medium">{{ name(check) }}</v-list-item-title>
         </v-list-item>

@@ -8,7 +8,8 @@ import ProgressLine from './ProgressLine.vue'
 /**
  * The Provisioning steps of an install or a start, each by name, and the progress of the one
  * under way. Progress that comes before any step, such as waiting for another installation,
- * stands on its own above them.
+ * stands on its own above them. A step's icon says its state to a screen reader, from which Vuetify
+ * hides an icon unless `aria-hidden` is given.
  */
 const props = defineProps<{ flow: FlowState }>()
 const { t, te } = useI18n()
@@ -61,6 +62,7 @@ const applying = computed(() => props.flow.steps.find((step) => step.state === '
           :icon="icon(step).icon"
           :color="icon(step).color"
           role="img"
+          aria-hidden="false"
           :aria-label="stateLabel(step)"
         />
       </template>

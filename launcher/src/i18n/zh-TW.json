@@ -939,7 +939,12 @@
       "checkAgain": "再檢查一次",
       "copy": "複製",
       "copied": "已複製",
-      "copyFailed": "無法複製指令，請自行選取後複製。"
+      "copyFailed": "無法複製指令，請自行選取後複製。",
+      "result": {
+        "passed": "通過",
+        "failed": "未通過",
+        "unknown": "未知"
+      }
     },
     "languages": {
       "title": "語言",
