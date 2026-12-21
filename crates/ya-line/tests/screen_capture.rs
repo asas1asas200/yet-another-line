@@ -8,8 +8,9 @@
 //!
 //! In a sway Bench that carries a fake portal (`bench::fakes::portal`):
 //!
-//! - The capture asks the portal once, not interactively, with the capture's window as its
-//!   parent. Each part holds what the portal's picture holds there.
+//! - The capture asks the portal once, not interactively, before the capture's window shows, as
+//!   sway shows a fullscreen window alone: with the window that shows already, the main window,
+//!   as its parent. Each part holds what the portal's picture holds there.
 //! - A copy as the capture's window closes, as LINE copies the part chosen, takes the same picture,
 //!   the portal unasked.
 //! - A picture twice the screen's size, as a desktop scaled to 200% gives, maps the same way.
@@ -17,6 +18,13 @@
 //! - Refused: the parts are what the root window shows, one question for the sixteen.
 //! - Copies made over and over, as a screen shared in a call is copied, ask once, then read the
 //!   root window. A capture after a pause asks again.
+//!
+//! In a sway Bench with sway's own portal (`bench::Options::desktop_portal`), whose
+//! xdg-desktop-portal-wlr takes pictures with grim of what sway shows: the parts over the
+//! Stand-in's maximized main window hold its colour, though sway shows the capture's window,
+//! fullscreen, alone, black beneath it; sway fits the capture's window to the screen, and what the
+//! window draws is where it is on the X window and takes the clicks there; and the picture's file
+//! is gone once read.
 //!
 //! In an X11 Bench with the same portal, the copy reads the root window as before and the portal
 //! hears nothing; the window manager fits the capture's window to the screen, and what the window
@@ -41,6 +49,7 @@ use bench::fakes::portal::Choice;
 use bench::{Fake, Kind, Options};
 use common::fixture::Fixture;
 use common::stand_in::eventually;
+use common::virtual_pointer::{BTN_LEFT, VirtualPointer};
 use serde_json::{Value, json};
 
 /// The colours of the fake portal's picture, a quarter of the screen each.
@@ -201,16 +210,19 @@ fn the_capture_copies_the_screen_through_the_portal_in_a_sway_bench() {
     start(&f);
     let portal = f.bench.portal().expect("the Bench's portal");
     let size = f.bench.screen_size().expect("the Bench's screen");
+    let main = f.ask("state")["x_window"]
+        .as_u64()
+        .expect("the main window's X window");
 
-    // The picture at the screen's size: one request for the sixteen parts, the capture's window
-    // its parent.
+    // The picture at the screen's size: one request for the sixteen parts, asked before the
+    // capture's window shows, over the main window.
     let shot = f.bench.dir().join("screen at 100%.png");
     picture(&shot, size.0, size.1);
     portal.answer_with(Some(Choice::Picture {
         uri: file_uri(&shot),
     }));
     let before = requests(&f).len();
-    let window = begin_capture(&f, false);
+    begin_capture(&f, false);
     let capture = copied(&f);
     let asked = requests(&f);
     assert_eq!(asked.len(), before + 1, "{asked:?}");
@@ -218,7 +230,7 @@ fn the_capture_copies_the_screen_through_the_portal_in_a_sway_bench() {
     assert_eq!(request["method"], "Screenshot", "{request}");
     assert_eq!(
         request["parent_window"],
-        format!("x11:{window:x}"),
+        format!("x11:{main:x}"),
         "{request}"
     );
     assert_eq!(request["interactive"], false, "{request}");
@@ -373,6 +385,141 @@ fn the_capture_reads_the_x_server_and_shows_where_it_draws_in_an_x11_bench() {
     assert_eq!(requests(&f), Vec::<Value>::new(), "the portal was asked");
     assert!(shot.exists(), "the picture's file is gone");
     assert_drawn_where_shown(&f, &capture, window);
+    f.ask("capture-end");
+    f.succeed(&["stop"]);
+}
+
+/// Where sway's own portal, xdg-desktop-portal-wlr, has grim write its picture: outside the Bench,
+/// as the portal names no other place.
+const WLR_PICTURE: &str = "/tmp/out.png";
+
+/// The colour of a pixel of `pixels` at `x`, `y`, as `#rrggbb`.
+fn colour_at(pixels: &bench::x11::Pixels, x: i64, y: i64) -> String {
+    let index = usize::try_from(y * i64::from(pixels.width) + x).expect("a pixel inside");
+    let (r, g, b) = pixels.rgb[index];
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+#[test]
+fn the_capture_sees_the_screen_through_sway_s_own_portal() {
+    let f = Fixture::prepared_with_options(&Options::new(Kind::Sway).desktop_portal());
+    start(&f);
+    f.ask("maximize");
+    std::thread::sleep(Duration::from_secs(2));
+    let main = f.ask("state")["x_window"]
+        .as_u64()
+        .expect("the main window's X window") as u32;
+    let windows = f.bench.x11_windows().expect("the X windows");
+    let shown = windows
+        .iter()
+        .find(|w| w.id == main)
+        .expect("the main window among the X windows")
+        .clone();
+    eprintln!("the main window: {shown:?}");
+    let before = pictures_under(&f.bench.home());
+
+    // The picture is sway's, taken before the capture's window showed: the main window's white.
+    let window = begin_capture(&f, true);
+    let capture = copied(&f);
+    let inside: Vec<Value> = parts(&capture)
+        .into_iter()
+        .filter(|p| {
+            let (x, y) = (number(p, "x"), number(p, "y"));
+            let (w, h) = (number(p, "width"), number(p, "height"));
+            x >= i64::from(shown.x)
+                && y >= i64::from(shown.y)
+                && x + w <= i64::from(shown.x) + i64::from(shown.width)
+                && y + h <= i64::from(shown.y) + i64::from(shown.height)
+        })
+        .collect();
+    assert!(
+        inside.len() >= 4,
+        "too few parts over the main window: {capture}"
+    );
+    for part in inside {
+        assert_eq!(part["common"], "#ffffff", "{part}");
+    }
+
+    // The capture's window keeps its rectangle, 50 pixels beyond the screen, where sway fits its X
+    // window to the screen: the X window holds the mark where the window drew it on the screen,
+    // and nothing where the window's corner would put it on the X window's. (What sway shows of
+    // the window can keep a part of what the window drew before sway fitted it, a frame the X
+    // window no longer holds; LINE's window shows nothing then.)
+    let size = f.bench.screen_size().expect("the Bench's screen");
+    assert_eq!(
+        capture["window"],
+        json!([
+            -MARGIN,
+            -MARGIN,
+            i64::from(size.0) + MARGIN,
+            i64::from(size.1) + MARGIN
+        ]),
+        "{capture}"
+    );
+    let placed = f
+        .bench
+        .x11_windows()
+        .expect("the X windows")
+        .into_iter()
+        .find(|w| u64::from(w.id) == window)
+        .expect("the capture's X window");
+    eprintln!("the capture's X window: {placed:?}");
+    let pixels = f
+        .bench
+        .pixels(placed.id)
+        .expect("the capture's window's pixels");
+    let (left, top) = (i64::from(placed.x), i64::from(placed.y));
+    for (x, y) in [
+        (MARK_AT, MARK_AT),
+        (MARK_AT + MARK_SIZE / 2, MARK_AT + MARK_SIZE / 2),
+        (MARK_AT + MARK_SIZE - 1, MARK_AT + MARK_SIZE - 1),
+    ] {
+        assert_eq!(
+            colour_at(&pixels, x - left, y - top),
+            MARK,
+            "the mark is not where the window drew it, at {x},{y}"
+        );
+    }
+    let off = MARK_AT + MARK_SIZE + MARGIN / 2;
+    assert_ne!(
+        colour_at(&pixels, off - left, off - top),
+        MARK,
+        "the mark is drawn from the X window's corner"
+    );
+
+    // A press on the mark, through sway's own pointer, lands on it.
+    let var = |name: &str| {
+        f.bench
+            .var(name)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default()
+    };
+    let socket = var("XDG_RUNTIME_DIR").join(var("WAYLAND_DISPLAY"));
+    let mut pointer = VirtualPointer::connect(&socket, size.0, size.1)
+        .unwrap_or_else(|e| panic!("a virtual pointer on sway's seat: {e}"));
+    let at = MARK_AT + MARK_SIZE / 2;
+    pointer
+        .put(at as i32, at as i32)
+        .expect("the pointer moves");
+    std::thread::sleep(Duration::from_millis(300));
+    pointer.button(BTN_LEFT, true).expect("the press");
+    std::thread::sleep(Duration::from_millis(100));
+    pointer.button(BTN_LEFT, false).expect("the release");
+    let clicks = eventually("the capture's window to hear the click", || {
+        let capture = f.ask("capture-result")["capture"].clone();
+        capture["clicks"]
+            .as_array()
+            .filter(|c| !c.is_empty())
+            .cloned()
+    });
+    assert_eq!(clicks, vec![json!([at, at])], "the click landed elsewhere");
+
+    // The picture was read and removed.
+    assert!(
+        !Path::new(WLR_PICTURE).exists(),
+        "the portal's picture is left"
+    );
+    assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
     f.ask("capture-end");
     f.succeed(&["stop"]);
 }

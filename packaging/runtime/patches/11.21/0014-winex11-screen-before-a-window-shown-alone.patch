@@ -1,0 +1,246 @@
+Take the picture of the screen before a window that covers the whole screen shows, where the window
+manager shows a fullscreen window alone, as wlroots' does under sway.
+
+Revision: 5
+
+LINE shows its capture overlay, a layered, topmost window over the whole screen with every pixel
+transparent, and then copies the screen beneath it (the twelfth patch). Wine asks the window
+manager to make the overlay fullscreen, as it covers its monitor, and sway shows a fullscreen window
+alone: it hides every other window of the workspace and draws black beneath it. The portal's
+picture, taken as the copies began, after the overlay showed, held black and what the overlay drew,
+and so did LINE's capture.
+
+The driver now takes the picture before such a window shows, where the window manager shows a
+fullscreen window alone: wlroots' does, and it names itself "wlroots wm" (_NET_SUPPORTING_WM_CHECK,
+_NET_WM_NAME). As a layered, topmost popup window that covers the whole virtual screen and that Wine
+puts in fullscreen is about to be mapped, the portal is asked from the window's thread, before the
+map, with the topmost window of the process that shows already as the parent. The picture then
+serves the copies made under the window, and the copy made as the window closes, as one a copy asked
+for does; a refusal leaves the copies of that run to the root window, the portal not asked again.
+Elsewhere, as under GNOME, which shows what lies beneath a fullscreen window where the window lets
+it through, the picture is taken as the copies begin, as before. What the window draws itself is
+not in a picture taken before it shows: a window that is transparent when the copies are made, as
+LINE's is, loses nothing.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv), after the twelfth and thirteenth patches. ya-line builds
+winex11.so with this patch from its fifth revision on, kron4ek-11.21-wow64-ya-line5.
+
+--- a/dlls/winex11.drv/screenshot.c
++++ b/dlls/winex11.drv/screenshot.c
+@@ -151,6 +151,48 @@
+     return xwayland;
+ }
+ 
++static int any_error( Display *display, XErrorEvent *event, void *arg )
++{
++    return 1;
++}
++
++/* Whether the window manager shows a fullscreen window alone, with nothing of what lies beneath it,
++ * as the one wlroots gives its compositors does, which names itself "wlroots wm": sway draws black
++ * beneath such a window, so that a picture of the screen taken while an application's transparent
++ * capture window shows, fullscreen, holds nothing but black and what that window draws. Called with
++ * the lock held. */
++static BOOL fullscreen_shown_alone(void)
++{
++    static const char wlroots[] = "wlroots wm";
++    static int alone = -1;
++    unsigned long count, remaining;
++    unsigned char *data;
++    Atom check, type;
++    Window wm = 0;
++    int format;
++
++    if (alone != -1) return alone;
++    alone = 0;
++    if (!(check = XInternAtom( gdi_display, "_NET_SUPPORTING_WM_CHECK", True ))) return FALSE;
++    X11DRV_expect_error( gdi_display, any_error, NULL );
++    if (!XGetWindowProperty( gdi_display, DefaultRootWindow( gdi_display ), check, 0, 1, False, XA_WINDOW,
++                             &type, &format, &count, &remaining, &data ))
++    {
++        if (type == XA_WINDOW && format == 32 && count == 1) wm = *(unsigned long *)data;
++        XFree( data );
++    }
++    if (wm && !XGetWindowProperty( gdi_display, wm, x11drv_atom(_NET_WM_NAME), 0, 16, False,
++                                   x11drv_atom(UTF8_STRING), &type, &format, &count, &remaining, &data ))
++    {
++        alone = type == x11drv_atom(UTF8_STRING) && format == 8 && count == strlen( wlroots ) &&
++                !memcmp( data, wlroots, count );
++        XFree( data );
++    }
++    X11DRV_check_error();
++    TRACE( "the window manager %s a fullscreen window alone\n", alone ? "shows" : "does not show" );
++    return alone;
++}
++
+ static BOOL load_png(void)
+ {
+     static int loaded = -1;
+@@ -250,8 +292,8 @@
+ 
+ /* The top-level window of this process that shows over the others, and its X window, over which
+  * the portal's own dialog shows if it asks the user: an application's capture shows a window over
+- * the whole screen before it copies the screen. */
+-static Window portal_parent( HWND *parent )
++ * the whole screen before it copies the screen. Not skip, a window that does not show yet. */
++static Window portal_parent( HWND *parent, HWND skip )
+ {
+     HWND hwnd = NtUserGetWindowRelative( NtUserGetDesktopWindow(), GW_CHILD );
+     Window window;
+@@ -259,7 +301,7 @@
+ 
+     for (; hwnd; hwnd = NtUserGetWindowRelative( hwnd, GW_HWNDNEXT ))
+     {
+-        if (!NtUserIsWindowVisible( hwnd )) continue;
++        if (hwnd == skip || !NtUserIsWindowVisible( hwnd )) continue;
+         NtUserGetWindowThread( hwnd, &pid );
+         if (pid != GetCurrentProcessId()) continue;
+         if (!(window = X11DRV_get_whole_window( hwnd ))) continue;
+@@ -437,8 +479,8 @@
+ }
+ 
+ /* Asks the portal for a picture of the screen; TRUE once it answered, with the picture's path, or
+- * none when the user refused it, and the window it was asked over. */
+-static BOOL ask_portal( char **picture, HWND *parent_hwnd )
++ * none when the user refused it, and the window it was asked over, which is not skip. */
++static BOOL ask_portal( char **picture, HWND *parent_hwnd, HWND skip )
+ {
+     static LONG count;
+     DBusConnection *connection;
+@@ -482,7 +524,7 @@
+     if (!(call = p_dbus_message_new_method_call( portal_name, portal_path, "org.freedesktop.portal.Screenshot",
+                                                  "Screenshot" )))
+         goto done;
+-    if ((window = portal_parent( parent_hwnd ))) snprintf( parent, sizeof(parent), "x11:%lx", window );
++    if ((window = portal_parent( parent_hwnd, skip ))) snprintf( parent, sizeof(parent), "x11:%lx", window );
+     else parent[0] = 0;
+     p_dbus_message_iter_init_append( call, &iter );
+     arg = parent;
+@@ -537,7 +579,7 @@
+ 
+ #else
+ 
+-static BOOL ask_portal( char **picture, HWND *parent_hwnd )
++static BOOL ask_portal( char **picture, HWND *parent_hwnd, HWND skip )
+ {
+     *picture = NULL;
+     *parent_hwnd = 0;
+@@ -548,8 +590,10 @@
+ #endif /* SONAME_LIBDBUS_1 */
+ 
+ /* Takes a new picture of the screen, or none when the user refused it or the portal did not
+- * answer; called with the lock held. */
+-static void take_screen(void)
++ * answer; called with the lock held. With showing, the window about to show that the copies to
++ * come are made under, the picture is taken before it shows and serves them until it stops
++ * showing. */
++static void take_screen( HWND showing )
+ {
+     time_t asked = time( NULL );
+     char *picture = NULL;
+@@ -559,7 +603,8 @@
+     screen.pixels = NULL;
+     __atomic_store_n( &screen_parent, NULL, __ATOMIC_RELEASE );
+     screen.asked = TRUE;
+-    ask_portal( &picture, &parent );
++    ask_portal( &picture, &parent, showing );
++    if (showing) parent = showing;
+     screen.time = NtGetTickCount();
+     if (!picture)
+     {
+@@ -589,6 +634,35 @@
+     return now - __atomic_load_n( &screen_parent_hidden, __ATOMIC_ACQUIRE ) <= SCREEN_KEEP;
+ }
+ 
++/***********************************************************************
++ *           screen_window_showing
++ *
++ * A window that covers the whole screen is about to show, layered and topmost, as an application
++ * shows a transparent one over the screen before it copies the screen beneath it: where the window
++ * manager shows a fullscreen window alone, the picture is taken now, before the window shows, and
++ * serves the copies made under it as a picture asked for by a copy does (X11DRV_ScreenImage).
++ */
++void screen_window_showing( HWND hwnd, const RECT *rect )
++{
++    const char *copy = getenv( "WINE_SCREEN_COPY" );
++    RECT virtual = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++
++    if (portal_missing || root_window != DefaultRootWindow( gdi_display ) || (copy && !strcmp( copy, "root" )))
++        return;
++    if (rect->left > virtual.left || rect->top > virtual.top || rect->right < virtual.right ||
++        rect->bottom < virtual.bottom)
++        return;
++    pthread_mutex_lock( &screen_mutex );
++    if (under_xwayland() && fullscreen_shown_alone())
++    {
++        TRACE( "window %p is about to show over the screen\n", hwnd );
++        take_screen( hwnd );
++        /* the copies made under it belong to the run the picture was asked in */
++        screen.last_copy = NtGetTickCount();
++    }
++    pthread_mutex_unlock( &screen_mutex );
++}
++
+ /***********************************************************************
+  *           X11DRV_ScreenImage
+  *
+@@ -619,7 +693,7 @@
+     }
+     now = NtGetTickCount();
+     if (now - screen.last_copy > SCREEN_QUIET) screen.asked = FALSE; /* a run of copies of its own */
+-    if (!screen_serves( now ) && !screen.asked) take_screen();
++    if (!screen_serves( now ) && !screen.asked) take_screen( 0 );
+     screen.last_copy = NtGetTickCount();
+     if (!screen_serves( screen.last_copy ))
+     {
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -3327,6 +3327,22 @@
+ }
+ 
+ 
++/* Whether this change maps the window, from the withdrawn state, as X11DRV_WindowPosChanged
++ * decides below. */
++static BOOL window_pos_maps( HWND hwnd, UINT style, UINT ex_style, const struct window_rects *rects )
++{
++    struct x11drv_win_data *data;
++    BOOL ret;
++
++    if (!(data = get_win_data( hwnd ))) return FALSE;
++    ret = data->whole_window && data->desired_state.wm_state == WithdrawnState &&
++          get_desired_wm_state( style, rects ) == NormalState &&
++          !((ex_style & WS_EX_LAYERED) && !data->layered && !IsRectEmpty( &rects->window ));
++    release_win_data( data );
++    return ret;
++}
++
++
+ /***********************************************************************
+  *		WindowPosChanged   (X11DRV.@)
+  */
+@@ -3338,6 +3354,14 @@
+     struct window_rects old_rects;
+     BOOL is_managed, was_fullscreen, activate = !(swp_flags & SWP_NOACTIVATE), fullscreen = !!(swp_flags & WINE_SWP_FULLSCREEN);
+ 
++    /* a window about to show over the whole screen, layered and topmost, as an application shows
++     * a transparent one to copy the screen beneath it: the screen as it is before it shows, where
++     * the window manager would show it alone (screenshot.c) */
++    if (fullscreen && (ex_style & WS_EX_LAYERED) && (ex_style & WS_EX_TOPMOST) &&
++        (new_style & (WS_POPUP | WS_CHILD)) == WS_POPUP &&
++        window_pos_maps( hwnd, new_style, ex_style, new_rects ))
++        screen_window_showing( hwnd, &new_rects->window );
++
+     if ((is_managed = is_window_managed( hwnd, swp_flags, fullscreen ))) make_owner_managed( hwnd );
+ 
+     if (!(data = get_win_data( hwnd ))) return;
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -729,6 +729,7 @@
+ extern XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int height,
+                                    const XVisualInfo *vis );
+ extern void screen_window_changed( HWND hwnd, BOOL shown );
++extern void screen_window_showing( HWND hwnd, const RECT *rect );
+ extern Window get_dummy_parent(void);
+ 
+ extern BOOL window_is_reparenting( HWND hwnd );

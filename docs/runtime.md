@@ -128,11 +128,12 @@ Runtime supplies them (ADR 0009). Each is a capability the manifest declares:
 | `work-area` | A maximized window does not stay maximized once a panel or a dock has changed: Wine reads the work areas as a process starts and when the outputs change, and LINE's maximize goes over the old one, which the window manager does not keep. | Wine's `winex11.so` follows the work areas the window manager publishes, and tells every window, as Windows does when its taskbar moves (the eighth patch). |
 | `pasted-files` | Files copied in a file manager cannot be pasted into a chat: LINE takes pasted files for their names as text or for a picture, and sends only files dropped on it. | Wine's `winex11.so` drops the files where Ctrl+V would paste them (the tenth patch). |
 | `file-chooser` | The file dialogs are Wine's own, not the desktop's: LINE opens the Common Item Dialog, which Wine draws itself. | Wine's `comdlg32.dll` and `comdlg32.so` show the desktop's own file chooser through its file chooser portal, where the desktop has one (the eleventh patch); `folders.dialogs` at `wine` keeps Wine's. |
-| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it. | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches). |
+| `screen-capture` | The capture tool sees no screen on Wayland, and what it draws lies off the pointer: Xwayland draws no screen on the root window LINE copies, and LINE's overlay, larger than the screen, is drawn 50 pixels from where the window manager shows it. On `ya-line4`, sway's capture still shows black: sway shows LINE's overlay, fullscreen, alone, and the portal's picture holds that. | Wine's `winex11.so` copies the screen through the desktop's screenshot portal under Xwayland, and draws a fullscreen window larger than its monitor where the window manager shows it (the twelfth and thirteenth patches); since `ya-line5`, where the window manager shows a fullscreen window alone, as sway's does, it takes the portal's picture before LINE's overlay shows (the fourteenth patch). |
 
 `kron4ek-11.21-wow64-ya-line1` has `calls`, `kron4ek-11.21-wow64-ya-line2` has `calls` and
 `colour-emoji`, `kron4ek-11.21-wow64-ya-line3` has those and `video-messages`,
-`kron4ek-11.21-wow64-ya-line4` has all ten, and the plain build none. The classes
+`kron4ek-11.21-wow64-ya-line4` and `kron4ek-11.21-wow64-ya-line5` have all ten, `ya-line5`'s
+capture under sway as well, and the plain build none. The classes
 answer the calls LINE 26.7.0.4043 was traced making, in that order: on `ya-line3` it read the file,
 the clip, its duration and the picture, then asked for `BitmapDecoder`, and, given the decoder, for
 `StorageFolder`, most likely to save the picture; `ya-line3` serves both since it was amended
@@ -176,7 +177,7 @@ releases on GitHub. It was chosen because:
 It starts a Windows program in both Bench kinds (`crates/ya-line/tests/runtime_pinned.rs`). The
 other options considered are in section 1.5 of the research document.
 
-### The patched pins: `kron4ek-11.21-wow64-ya-line1` to `-ya-line4`
+### The patched pins: `kron4ek-11.21-wow64-ya-line1` to `-ya-line5`
 
 The same archive, with files of ya-line's in place of the archive's, built from Wine 11.21's source
 with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): the first revision,
@@ -184,15 +185,16 @@ with that release's patches in `packaging/runtime/patches/11.21/` (ADR 0009): th
 Wine's `dwrite.dll` for both of the Runtime's Windows architectures (`lib/wine/x86_64-windows/` and
 `lib/wine/i386-windows/`); the third, `ya-line3`, carries the same files and Wine's
 `windows.storage.dll`, `windows.media.dll`, `wintypes.dll` and `winegstreamer.dll` for both
-architectures, with `winegstreamer.so`; the fourth, `ya-line4`, which ya-line recommends, carries
-the third's files and Wine's X11 driver, `winex11.so`. An Environment on an earlier revision moves
-to a later one by an update, and back by a Rollback. `ya-line3` was amended in place three times on
-2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
-video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
-libraries. `ya-line4` was amended in place four times on 2026-12-20, before it was published: for
-the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed; for the
-eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for the
-twelfth and the thirteenth, its `winex11.so` pin changed again. A Runtime installed under an
+architectures, with `winegstreamer.so`; the fourth, `ya-line4`, carries the third's files and
+Wine's X11 driver, `winex11.so`; the fifth, `ya-line5`, which ya-line recommends, carries the same
+files, its `winex11.so` built with the fourteenth patch as well. An Environment on an earlier
+revision moves to a later one by an update, and back by a Rollback. `ya-line3` was amended in place
+three times on 2026-12-19, before it was published, to add the decoder, then what saves the
+picture, then the video's re-encoding: its `windows.storage.dll` pins changed each time, the last
+added the other libraries. `ya-line4` was amended in place four times on 2026-12-20, before it was
+published: for the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed;
+for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for
+the twelfth and the thirteenth, its `winex11.so` pin changed again. A Runtime installed under an
 identifier with files that are no longer the ones the manifest names for it, as its record names
 them, is installed again: by `ya-line runtime update`, and by the Runtime's step of the next
 Provisioning, a start's among them (`docs/provisioning.md`); until then ya-line claims none of its
@@ -206,16 +208,18 @@ alone. `crates/ya-line/src/runtime/frozen.txt` lists each frozen Runtime with th
 those files, the SHA-256 of a line for its archive's SHA-256 and one for each overlay file's path,
 SHA-256 and size; its address, its capabilities and its overlay's source are not part of it. A test
 fails when a frozen Runtime's archive or overlay changes: the change takes a new identifier, as
-`ya-line5` would follow `ya-line4`. A Runtime no release has carried can still change in place;
+`ya-line5` follows `ya-line4`. A Runtime no release has carried can still change in place;
 `scripts/publish-release` refuses a release whose manifest names one the list does not freeze, and
 prints the lines that freeze it. The plain build and `ya-line1` to `ya-line4`, every Runtime the
-manifest names, were frozen on 2026-12-20, as the first release was prepared.
+manifest named, were frozen on 2026-12-20, as the first release was prepared; `ya-line5` is not
+frozen yet.
 
 A revision's overlay is built from the patches that revision carries. A patch carried from a
-revision on names it in its header, a line `Revision: N` before the change, and goes into the
-overlays of that revision and of the later ones alone; a patch that names none goes into every
-overlay. So a frozen revision's files are built again as they were frozen, byte for byte, while a
-later revision changes a file they share.
+revision on names it in its header, a line `Revision: N` before the change (the fourteenth names
+`5`), and goes into the overlays of that revision and of the later ones alone; a patch that names
+none goes into every overlay. So a frozen revision's files are built again as they were frozen,
+byte for byte, while a later revision changes a file they share: `ya-line4`'s `winex11.so`, built
+without the fourteenth patch, is the one frozen.
 
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video: `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
@@ -366,6 +370,23 @@ showed off from it and a click on a button of the capture missed (on GNOME and X
 The window's surface, its shape and the regions an Expose names are now drawn that far off, so that
 what the window draws shows where it is, and what lies beyond the monitor is not seen, as on
 Windows.
+
+The fourteenth patch (`0014`, from the fifth revision on) takes the portal's picture before LINE's
+capture window shows, where the window manager shows a fullscreen window alone. LINE shows its
+overlay, transparent, over the whole screen, and then copies the screen beneath it; Wine asks for
+the overlay to be fullscreen, and sway shows a fullscreen window alone, hiding every other window
+of its workspace and drawing black beneath it. The portal's picture, taken as the copies began,
+held black and what the overlay drew: on sway, LINE's capture showed black on `ya-line4`. Where the
+window manager is wlroots', which names itself `wlroots wm` and is sway's, the driver now asks the
+portal as a layered, topmost popup window that covers the whole screen and that Wine puts in
+fullscreen is about to be mapped, from the window's thread, before the map, with the topmost window
+that shows already as the parent; the picture serves the copies made under the window and the copy
+made as it closes, one question a capture as before. Elsewhere, as under GNOME, which shows what
+lies beneath a transparent fullscreen window, the picture is taken as the copies begin, as before.
+A picture taken before the window shows holds nothing the window draws, which LINE's, transparent,
+does not miss. Proven with the Stand-in in a sway Bench with sway's own portal
+(`crates/ya-line/tests/screen_capture.rs`): on `ya-line4` every part of its capture was black, on
+`ya-line5` each held the screen.
 
 The `ntdll.so` patch:
 Wine 11.21 does

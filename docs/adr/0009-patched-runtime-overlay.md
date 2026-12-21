@@ -159,3 +159,25 @@ test fails when they change, and a change takes a new identifier. `scripts/publi
 a release whose manifest names a Runtime the list does not freeze. Every Runtime the manifest named
 was frozen as the first release was prepared. The overlay's patches now apply with no fuzz, so
 that one that no longer fits a release's source stops the build rather than land elsewhere.
+
+## Amendment, 2026-12-21: a fifth revision, for the capture under sway
+
+On sway, LINE's capture still showed black on `ya-line4`: LINE shows its capture window,
+transparent, over the whole screen before it copies the screen, Wine puts that window in fullscreen,
+and sway shows a fullscreen window alone, black beneath it, so the portal's picture held black.
+GNOME, where the twelfth patch was proven, shows what lies beneath. A fourteenth patch, in
+`winex11.so` alone, takes the picture before such a window shows where the window manager is
+wlroots', as sway's is. `ya-line4` is frozen, so the change takes the fifth revision,
+`kron4ek-11.21-wow64-ya-line5`, which carries `ya-line4`'s files with that driver. It is carried
+on the terms of the others: written with a language model, not offered to Wine.
+
+A revision now carries the patches up to its own: a patch names the first revision that carries it
+in its header (`Revision: N`), and the overlay's build leaves it out of earlier revisions, so that
+`ya-line4`'s frozen driver is built again byte for byte beside `ya-line5`'s. A patch that names no
+revision goes into every overlay, as each did before.
+
+A Runtime installed with other files than the manifest names for its identifier, as a build of
+ya-line from before a revision was frozen installed one, is installed again by the next
+Provisioning: its stamp names the overlay it went in with, and the Runtime's step compares it, where
+before only `ya-line runtime update` did, and a start kept such a Runtime while it reported the
+fixes of the one the manifest names.

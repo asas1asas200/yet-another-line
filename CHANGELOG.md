@@ -7,6 +7,10 @@ The changes to ya-line a user can see, newest first. The format is based on
 
 ### Fixed
 
+- On sway, LINE's capture tool showed and sent a black screen: sway shows LINE's capture window,
+  which covers the screen, alone, with black beneath it, and the picture of the screen held that.
+  The recommended Runtime's fifth revision, `ya-line5`, takes the picture before that window shows,
+  so the capture holds your screen. The Runtime settings offer it as an update.
 - A Runtime installed by an earlier build of ya-line under the same name, with other files than
   this build's, was kept as it was: a `ya-line4` installed before 1.0.0 lacked the fixes for the
   file chooser, dropped and pasted files, the work area and the capture, while ya-line said it had
