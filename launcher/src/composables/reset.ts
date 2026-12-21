@@ -12,8 +12,10 @@ export interface ResetState {
   running: ResetLevel | null
   /** Its progress, once it has reported any. */
   progress: ProgressView | null
-  /** The level done last, when it was done. */
+  /** The level done last, when it was done; a Wipe until ya-line installs again. */
   done: ResetLevel | null
+  /** Whether the reset run last was to remove the settings too, as a Wipe may. */
+  settings: boolean
   /**
    * How many Wipes went through: what shows the settings is made anew after each, so that it asks
    * ya-line again.
@@ -30,6 +32,11 @@ export interface Reset {
    * the settings too. Resolves to true when it was done.
    */
   run(level: ResetLevel, stop: boolean, settings?: boolean): Promise<boolean>
+  /**
+   * Takes the application's state as the status says it: once ya-line installs again, not
+   * everything a Wipe removed is gone, so that the Wipe is no longer said.
+   */
+  noteState(state: string | undefined): void
 }
 
 const resets = new WeakMap<Adapter, Reset>()
@@ -52,6 +59,7 @@ export function createReset(adapter: Adapter): Reset {
     running: null,
     progress: null,
     done: null,
+    settings: false,
     wipes: 0,
     failure: null,
   })
@@ -62,6 +70,7 @@ export function createReset(adapter: Adapter): Reset {
       state.running = level
       state.progress = null
       state.done = null
+      state.settings = settings
       state.failure = null
       const args = ['reset', level]
       if (stop) args.push('--stop')
@@ -93,6 +102,11 @@ export function createReset(adapter: Adapter): Reset {
       state.running = null
       state.progress = null
       return state.done === level
+    },
+    noteState(said) {
+      if (state.done === 'wipe' && ['provisioning', 'stopped', 'running'].includes(said ?? '')) {
+        state.done = null
+      }
     },
   }
 }

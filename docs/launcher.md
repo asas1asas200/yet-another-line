@@ -340,8 +340,9 @@ says it stops it first and runs the level with `--stop`. Wipe asks a second time
 says what goes and that it cannot be undone, with a box to tick for the settings to go too
 (`--settings`) and a button that says what it removes, everything or all but the settings; until
 then nothing is done. While a level runs, the buttons are disabled, say why, and its progress
-shows; a level done says so, and one that failed shows the error code's message. The levels also
-wait, and say why, while ya-line installs the application or a change of the Runtime runs.
+shows; a level done says so, a Wipe with whether the settings are kept, and only until ya-line
+installs again; one that failed shows the error code's message. The levels also wait, and say why,
+while ya-line installs the application or a change of the Runtime runs.
 
 A reset, a change of the Runtime and the download of a font belong to the window rather than to the
 Settings: closed and opened again, the Settings show one still under way, and its end.

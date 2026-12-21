@@ -17,6 +17,7 @@ import GuideCard from './guide/GuideCard.vue'
 import SettingsView from './settings/SettingsView.vue'
 import { createFlow, type Activity } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
+import { resetFor } from './composables/reset'
 import { changesSoFar, noteApplicationRestarted, noteApplicationState } from './composables/setting'
 import { createYaLineState, followStatus, readSetting, runCommand } from './composables/ya-line'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
@@ -77,6 +78,13 @@ watch(
   () => [yaLine.status.state, flow.state.busy.start || flow.state.busy.restartApplication] as const,
   ([state, starting]) => noteApplicationState(state, starting),
   { immediate: true },
+)
+// Maintenance says that a Wipe removed everything only until ya-line installs again.
+watch(
+  () => yaLine.status.state,
+  (state) => {
+    if (adapter.value) resetFor(adapter.value).noteState(state)
+  },
 )
 
 // The guide decides where it shows once it has read its place and a status has said the state.

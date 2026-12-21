@@ -2832,7 +2832,9 @@ for (const lang of LANGUAGES) {
       )
       await page.getByTestId('wipe-confirmed').click()
       await expect.poll(() => count(page, 'reset wipe')).toBe(1)
-      await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.wipe.done'))
+      await expect(page.getByTestId('reset-done')).toHaveText(
+        t('settings.maintenance.wipe.doneKept'),
+      )
       expect(await count(page, 'reset wipe --settings')).toBe(0)
       // With them, asked for, and the button says so.
       await page.getByTestId('reset-wipe-button').click()
@@ -2844,6 +2846,9 @@ for (const lang of LANGUAGES) {
       await expect.poll(() => count(page, 'reset wipe --settings')).toBe(1)
       expect(await count(page, 'reset wipe')).toBe(1)
       await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.wipe.done'))
+      // Once ya-line installs again, not everything is removed any more.
+      await pushStatus(page, STATUS.provisioning)
+      await expect(page.getByTestId('reset-done')).toHaveCount(0)
       // The other tabs ask ya-line anew.
       await page.getByTestId('tab-general').click()
       await expect(startSwitch(page)).toBeEnabled()

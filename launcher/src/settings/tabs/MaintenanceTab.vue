@@ -91,6 +91,13 @@ function why(level: ResetLevel): string {
 }
 
 const failure = computed(() => (reset.state.failure ? failureText(reset.state.failure, t, te) : ''))
+/** What the level done last did; of a Wipe, whether the settings are kept. '' when none was done. */
+const done = computed(() => {
+  const level = reset.state.done
+  if (!level) return ''
+  const kept = level === 'wipe' && !reset.state.settings
+  return t(`settings.maintenance.${level}.${kept ? 'doneKept' : 'done'}`)
+})
 
 const confirming = ref(false)
 const alsoSettings = ref(false)
@@ -127,14 +134,14 @@ async function wipe(): Promise<void> {
       {{ failure }}
     </v-alert>
     <v-alert
-      v-if="reset.state.done"
+      v-if="done"
       type="success"
       variant="tonal"
       density="compact"
       class="mb-4"
       data-testid="reset-done"
     >
-      {{ t(`settings.maintenance.${reset.state.done}.done`) }}
+      {{ done }}
     </v-alert>
     <p v-if="runs" class="text-body-medium mb-4" data-testid="reset-runs">
       {{ t('settings.maintenance.runs') }}
