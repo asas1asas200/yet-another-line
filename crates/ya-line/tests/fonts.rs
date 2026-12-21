@@ -16,7 +16,8 @@
 //!   Environment, checked against its checksum, and nothing lands among the Host's fonts; the next
 //!   Session draws Thai with it.
 //! - Without ya-line's configuration, Wine sees the colour emoji font, and Windows gives no outline
-//!   metrics for it: what crashes a Qt application.
+//!   metrics for it: what crashes a Qt application. Wine keeps it registered, by a name the fonts
+//!   step knows it by.
 //! - Installing downloads Noto Sans Thai, the one font the Host's fonts leave to download, from
 //!   the Bench's server, checked against its checksum, and the fonts step names it in the same run;
 //!   an Environment made ready before asks for nothing again. With `fonts.download` off, nothing is
@@ -51,6 +52,7 @@ use common::stand_in::{assets, finish};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use ya_line::paths::Paths;
+use ya_line::registry::{Hive, Value::Text};
 use ya_line::runtime::Choice;
 use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
@@ -496,6 +498,13 @@ fn fonts_in_an_x11_bench() {
     assert!(
         failures.iter().any(|n| n == "Noto Color Emoji"),
         "{failures:?}"
+    );
+    let hive = Hive::read(&f.prefix().join("user.reg")).expect("user.reg");
+    let registered = hive.value(r"Software\Wine\Fonts\External Fonts", "Noto Color Emoji");
+    let links = ya_line::fonts::wine_fonts(&environment(&f));
+    assert!(
+        matches!(registered, Some(Text(font)) if ya_line::fonts::is_hidden(font, &links)),
+        "{registered:?}"
     );
     f.bench.stop().expect("the Bench stops");
 }

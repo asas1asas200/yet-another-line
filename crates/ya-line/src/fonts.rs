@@ -735,14 +735,32 @@ fn link(dir: &Path, wanted: &BTreeMap<PathBuf, PathBuf>) -> std::io::Result<()> 
 }
 
 /// The Unix path a font Wine registered names, when it names one on the Host: Wine writes the
-/// fonts it found through fontconfig with their DOS path, through the drive of the Host's root
-/// (`Z:\usr\share\fonts\...`) or, without one, as `\\?\unix\usr\share\fonts\...`.
-pub fn host_path_of(registered: &str) -> Option<String> {
-    let rest = registered.strip_prefix(r"\\?\unix").or_else(|| {
-        let (drive, rest) = registered.split_at_checked(2)?;
-        drive.eq_ignore_ascii_case("z:").then_some(rest)
-    })?;
+/// fonts it found through fontconfig with their path through the drive of the Host's root
+/// (`Z:\usr\share\fonts\...`) or, without one, as in a Prefix ya-line made, by its own name for a
+/// Host path, `\??\unix\usr\share\fonts\...`, which older Wines write `\\?\unix\...`.
+fn host_path_of(registered: &str) -> Option<String> {
+    let rest = [r"\??\unix", r"\\?\unix"]
+        .iter()
+        .find_map(|name| registered.strip_prefix(name))
+        .or_else(|| {
+            let (drive, rest) = registered.split_at_checked(2)?;
+            drive.eq_ignore_ascii_case("z:").then_some(rest)
+        })?;
     rest.starts_with('\\').then(|| rest.replace('\\', "/"))
+}
+
+/// Whether a font Wine registered is one of the Host's that it is not shown, but would go on
+/// loading from its registry: a Prefix that booted without ya-line's configuration, before it
+/// existed or in a `wine` run of its own, registered those of the Host's own directories. Through
+/// the configuration Wine registers those in `links` ([`wine_fonts`]), each by the link's own path,
+/// not where it leads, and its own, those of its `share/wine/fonts` (Tahoma, Marlett and the
+/// others), which it registers again at every start. One whose file is gone it drops by itself.
+pub fn is_hidden(registered: &str, links: &Path) -> bool {
+    host_path_of(registered).is_some_and(|font| {
+        let font = Path::new(&font);
+        let wines_own = font.parent().is_some_and(|dir| dir.ends_with("wine/fonts"));
+        !font.starts_with(links) && !wines_own && font.exists()
+    })
 }
 
 /// What Wine's processes of the Environment whose directory is `environment_dir` see of the fonts:
@@ -1454,22 +1472,50 @@ mod tests {
     }
 
     #[test]
-    fn a_registered_font_names_its_host_path_through_the_root_drive_or_unix() {
+    fn a_registered_font_names_its_host_path_through_the_root_drive_or_wines_name_for_it() {
         assert_eq!(
             host_path_of(r"Z:\usr\share\fonts\noto\NotoColorEmoji.ttf").as_deref(),
             Some("/usr/share/fonts/noto/NotoColorEmoji.ttf")
         );
         assert_eq!(host_path_of(r"z:\opt\a.ttf").as_deref(), Some("/opt/a.ttf"));
-        assert_eq!(
-            host_path_of(r"\\?\unix\usr\share\fonts\a.ttc").as_deref(),
-            Some("/usr/share/fonts/a.ttc")
-        );
+        for name in [r"\??\unix", r"\\?\unix"] {
+            assert_eq!(
+                host_path_of(&format!(r"{name}\usr\share\fonts\a.ttc")).as_deref(),
+                Some("/usr/share/fonts/a.ttc")
+            );
+        }
         assert_eq!(
             host_path_of("tahoma.ttf"),
             None,
             "a font of the Prefix's own"
         );
         assert_eq!(host_path_of(r"C:\windows\Fonts\a.ttf"), None);
+    }
+
+    #[test]
+    fn a_registered_font_is_hidden_when_it_is_the_hosts_own_and_still_there() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let links = wine_fonts(&dir.path().join("environment"));
+        let registered = |font: &Path| {
+            let font = font.display().to_string().replace('/', r"\");
+            format!(r"\??\unix{font}")
+        };
+        let hosts_own = dir.path().join("usr/share/fonts/a.ttf");
+        let wines_own = dir.path().join("runtime/share/wine/fonts/tahoma.ttf");
+        let linked = links.join("1f/a.ttf");
+        for font in [&hosts_own, &wines_own, &linked] {
+            std::fs::create_dir_all(font.parent().expect("a folder")).expect("the folder");
+            std::fs::write(font, "").expect("a font");
+        }
+        assert!(is_hidden(&registered(&hosts_own), &links));
+        assert!(!is_hidden(&registered(&wines_own), &links));
+        assert!(!is_hidden(&registered(&linked), &links));
+        assert!(
+            !is_hidden("arial.ttf", &links),
+            "a font of the Prefix's own"
+        );
+        std::fs::remove_file(&hosts_own).expect("removed");
+        assert!(!is_hidden(&registered(&hosts_own), &links));
     }
 
     #[test]

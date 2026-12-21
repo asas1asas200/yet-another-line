@@ -57,10 +57,12 @@ answer from fontconfig, the links stay as they are, and Doctor says why.
 A Prefix that booted without the configuration, one made before it existed or a `wine` run of its
 own, registered the Host's fonts with Wine (`Software\Microsoft\Windows NT\CurrentVersion\Fonts`
 under `HKEY_LOCAL_MACHINE`, `Software\Wine\Fonts\External Fonts` under `HKEY_CURRENT_USER`), and
-Wine would load them from there ever after. The fonts step removes every one that is not a link
-there is now, or one of Wine's own fonts in the Runtime's `share/wine/fonts` (Tahoma, Marlett,
-Symbol, Wingdings, Webdings), which Wine registers again at every start. Doctor checks that no colour or bitmap-only font is among the fonts Wine is shown, as
-Wine reads them (`host/fonts`).
+Wine would load them from there ever after: by their path through a drive (`Z:\usr\share\fonts\...`)
+or, as no drive of a Prefix ya-line made leads there, by Wine's own name for a Host path
+(`\??\unix\usr\share\fonts\...`). The fonts step removes every one but the links and Wine's own
+fonts, those of its `share/wine/fonts` (Tahoma, Marlett, Symbol, Wingdings, Webdings), which Wine
+registers again at every start; one whose file is gone Wine drops by itself. Doctor checks that no
+colour or bitmap-only font is among the fonts Wine is shown, as Wine reads them (`host/fonts`).
 
 ## Which font stands in for which
 

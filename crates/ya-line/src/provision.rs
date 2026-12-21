@@ -983,23 +983,9 @@ const REPLACEMENTS: &str = r"Software\Wine\Fonts\Replacements";
 const REGISTERED_FONTS: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 const EXTERNAL_FONTS: &str = r"Software\Wine\Fonts\External Fonts";
 
-/// The fonts Wine registered that it is not shown, by key and value name: a Prefix that booted
-/// without ya-line's configuration, before it existed or in a `wine` run of its own, registered
-/// fonts of the Host's own directories, and a link that changed leaves the old one registered; Wine
-/// would go on loading them from its registry. Through the configuration Wine registers the links
-/// and its own fonts, those of the Runtime's `share/wine/fonts` (Tahoma, Marlett and the others),
-/// which it registers again at every start.
+/// The fonts Wine registered that it is not shown ([`fonts::is_hidden`]), by key and value name.
 fn hidden_registered_fonts(cx: &Context<'_>) -> Vec<(&'static str, String)> {
     let links = fonts::wine_fonts(&cx.environment.dir);
-    // Wine's own fonts are found through the Runtime's real path: a Managed runtime may be reached
-    // through a link.
-    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let wine_own = cx
-        .runtime
-        .wine
-        .as_deref()
-        .and_then(|wine| wine.parent()?.parent())
-        .map(|root| canonical(&root.join("share/wine/fonts")));
     let mut hidden = Vec::new();
     for (key, hive) in [
         (REGISTERED_FONTS, cx.environment.system_hive()),
@@ -1007,16 +993,7 @@ fn hidden_registered_fonts(cx: &Context<'_>) -> Vec<(&'static str, String)> {
     ] {
         for (name, value) in hive.values(key) {
             let Value::Text(data) = value else { continue };
-            let Some(path) = fonts::host_path_of(data) else {
-                continue;
-            };
-            let path = Path::new(&path);
-            // A link's own path, not where it leads, is what Wine registers for it.
-            let shown = path.starts_with(&links)
-                || wine_own
-                    .as_ref()
-                    .is_some_and(|own| canonical(path).starts_with(own));
-            if !shown || !path.exists() {
+            if fonts::is_hidden(data, &links) {
                 hidden.push((key, name.to_owned()));
             }
         }
