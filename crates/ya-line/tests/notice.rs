@@ -6,6 +6,9 @@
 
 use crate::common;
 
+use std::io::{BufRead, BufReader};
+use std::process::Stdio;
+
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::get;
 use common::stand_in::eventually;
@@ -165,6 +168,39 @@ fn the_notice_comes_back_after_a_wipe_that_removes_the_settings() {
         ["notice/unacknowledged"],
         "{}",
         run.stdout
+    );
+}
+
+#[test]
+fn an_install_that_waited_for_a_wipe_of_the_settings_asks_for_the_notice_again() {
+    let dirs = TestDirs::new();
+    assert_eq!(dirs.run(&["notice", "--acknowledge"]).status, 0);
+    // The test stands for the Wipe: it holds the Environment's lock until everything is removed,
+    // the lock's file and the settings too.
+    let environment = dirs.root().join("data/environments/default");
+    std::fs::create_dir_all(&environment).unwrap();
+    let wipe = std::fs::File::create(environment.join(".provision.lock")).unwrap();
+    wipe.lock().unwrap();
+    let mut install = dirs
+        .ya_line()
+        .arg("provision")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(install.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    let first = lines.next().unwrap_or_default();
+    assert!(first.contains("step=wait"), "it did not wait: {first}");
+    for place in ["config", "data"] {
+        std::fs::remove_dir_all(dirs.root().join(place)).unwrap();
+    }
+    drop(wipe);
+    let rest: Vec<String> = lines.collect();
+    install.wait().unwrap();
+    assert!(
+        rest.iter().any(|l| l.contains("notice/unacknowledged")),
+        "{rest:?}"
     );
 }
 

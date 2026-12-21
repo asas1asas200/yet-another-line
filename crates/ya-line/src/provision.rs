@@ -2453,13 +2453,9 @@ fn provision_when(
     // Nothing is installed before the user has read the first-run notice.
     crate::notice::require(paths, out)?;
     let environment = Environment::new(paths, name);
-    fs::create_dir_all(&environment.dir).map_err(|e| {
-        Failure::new(
-            codes::PROVISION_ENVIRONMENT_UNWRITABLE,
-            format!("{}: {e}", environment.dir.display()),
-        )
-    })?;
     let _lock = lock(&environment, out)?;
+    // A Wipe it waited for may have removed the settings, and the acknowledgement with them.
+    crate::notice::require(paths, out)?;
     // What is left of a Session whose application has ended goes by itself.
     crate::session::await_end(paths, &environment, out);
     // The Session's programs are not waited for: they end only when the application is stopped.
@@ -2668,29 +2664,11 @@ fn write_stamp(cx: &Context<'_>, applied: bool) -> Result<Stamp, Failure> {
 
 /// One Provisioning of an Environment at a time; another reports that it waits, and waits.
 pub(crate) fn lock(environment: &Environment, out: &mut Out) -> Result<fs::File, Failure> {
-    let path = environment.provision_lock();
-    let fail = |e: std::io::Error| {
-        Failure::new(
-            codes::PROVISION_ENVIRONMENT_UNWRITABLE,
-            format!("{}: {e}", path.display()),
-        )
-    };
-    // Opened without truncating, so a run that changes nothing leaves even the lock untouched.
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(fail)?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => {
-            Progress::new(progress::Step::Wait, 0).set(0, out);
-            file.lock().map_err(fail)?;
-        }
-        Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
-    }
-    Ok(file)
+    runtime::download::one_at_a_time(
+        &environment.provision_lock(),
+        codes::PROVISION_ENVIRONMENT_UNWRITABLE,
+        out,
+    )
 }
 
 #[cfg(test)]

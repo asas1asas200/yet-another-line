@@ -157,4 +157,5 @@ What Wipe leaves:
   libraries stay.
 
 A ya-line command run while Wipe runs, such as a start from a terminal, may make its own places
-again.
+again. An install waits for the Wipe and then starts from nothing: when the settings went, with the
+first-run notice (`docs/notice.md`).

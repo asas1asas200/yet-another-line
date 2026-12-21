@@ -182,6 +182,45 @@ pub fn lock_held(path: &Path) -> bool {
         .is_ok_and(|file| matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
 }
 
+/// Takes the lock file at `path` for as long as the returned file lives, making it and its folder
+/// when they are not there. While another holds it, `wait` waits on it, or gives up. Whoever held
+/// it may have been a Wipe, which removes the file with its folder: the lock of a file that is no
+/// longer the one at `path` keeps nobody away, so then it is taken anew. The file is opened without
+/// truncating it, so that a run that changes nothing leaves even the lock untouched.
+pub(crate) fn lock_file(
+    path: &Path,
+    mut wait: impl FnMut(&fs::File) -> std::io::Result<()>,
+) -> std::io::Result<fs::File> {
+    loop {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => wait(&file)?,
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+        if is_at(&file, path) {
+            return Ok(file);
+        }
+    }
+}
+
+/// Whether the open `file` is the one at `path` now.
+fn is_at(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let which = |meta: fs::Metadata| (meta.dev(), meta.ino());
+    let there = fs::metadata(path).map(which);
+    file.metadata()
+        .map(which)
+        .is_ok_and(|open| there.is_ok_and(|there| there == open))
+}
+
 /// Writes a file of the Environment whole or not at all: into `<name>.<pid>` beside it, synced,
 /// then renamed into place. A run killed meanwhile leaves the temporary file, which the next
 /// Provisioning removes.
@@ -382,6 +421,29 @@ mod tests {
             env.host_path(r"%LOCALAPPDATA%\LINE\bin").unwrap(),
             users.join(WINDOWS_USER).join("AppData/Local/LINE/bin")
         );
+    }
+
+    #[test]
+    fn a_lock_whose_file_a_wipe_removed_meanwhile_is_taken_anew() {
+        let (dir, env) = environment();
+        let path = env.dir.join("default/.provision.lock");
+        let wipe = lock_file(&path, fs::File::lock).unwrap();
+        let (says, waits) = std::sync::mpsc::channel();
+        let there = path.clone();
+        let waiting = std::thread::spawn(move || {
+            lock_file(&there, |file| {
+                says.send(()).unwrap();
+                file.lock()
+            })
+        });
+        waits.recv().unwrap();
+        fs::remove_dir_all(dir.path().join("default")).unwrap();
+        drop(wipe);
+        let held = waiting.join().unwrap().unwrap();
+        // The next one finds it held, not a file of its own that nobody holds.
+        assert!(lock_held(&path));
+        drop(held);
+        assert!(!lock_held(&path));
     }
 
     #[test]

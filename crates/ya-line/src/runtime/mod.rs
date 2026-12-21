@@ -953,17 +953,16 @@ fn remove_unkept(paths: &Paths, kept: &Kept, installed_now: &str) {
 /// Holds the Runtimes' install lock, waiting for another holder, for as long as the file lives:
 /// installs, removals and every change to the kept record take it.
 pub(crate) fn install_lock(paths: &Paths) -> Result<fs::File, Failure> {
-    let runtimes = paths.runtimes();
-    fs::create_dir_all(&runtimes).map_err(|e| unpack_failed(&runtimes, &e))?;
-    let path = runtimes.join(LOCK);
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|e| unpack_failed(&path, &e))?;
-    lock.lock().map_err(|e| unpack_failed(&path, &e))?;
-    Ok(lock)
+    install_lock_with(paths, fs::File::lock)
+}
+
+/// [`install_lock`], with `wait` waiting for another holder.
+fn install_lock_with(
+    paths: &Paths,
+    wait: impl FnMut(&fs::File) -> std::io::Result<()>,
+) -> Result<fs::File, Failure> {
+    let path = paths.runtimes().join(LOCK);
+    crate::environment::lock_file(&path, wait).map_err(|e| unpack_failed(&path, &e))
 }
 
 fn unpack_failed(path: &Path, e: &std::io::Error) -> Failure {

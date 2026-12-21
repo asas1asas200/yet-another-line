@@ -183,30 +183,26 @@ const LAUNCH_LOCK_TIME: Duration = Duration::from_secs(1);
 /// asks its Supervisor to start the application, so only a Provisioning that came in between holds
 /// it.
 fn hold_environment(environment: &Environment) -> Result<std::fs::File, Failure> {
-    let busy = |why: String| Failure::new(codes::SESSION_ENVIRONMENT_BUSY, why);
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(environment.provision_lock())
-        .map_err(|e| busy(format!("the Environment's lock: {}", e.kind())))?;
     let deadline = Instant::now() + LAUNCH_LOCK_TIME;
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(busy(
-                    "a Provisioning or a reset is changing the Environment".into(),
-                ));
-            }
-            Err(std::fs::TryLockError::Error(e)) => {
-                return Err(busy(format!("the Environment's lock: {}", e.kind())));
+    let held = crate::environment::lock_file(&environment.provision_lock(), |lock| {
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+            match lock.try_lock() {
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                other => return other.map_err(std::io::Error::from),
             }
         }
-    }
+        Err(std::io::ErrorKind::WouldBlock.into())
+    });
+    held.map_err(|e| {
+        let why = match e.kind() {
+            std::io::ErrorKind::WouldBlock => {
+                "a Provisioning or a reset is changing the Environment".into()
+            }
+            kind => format!("the Environment's lock: {kind}"),
+        };
+        Failure::new(codes::SESSION_ENVIRONMENT_BUSY, why)
+    })
 }
 
 /// Starts the application's entry point under the Runtime's Wine, with the clean child

@@ -91,30 +91,15 @@ impl Codes {
     }
 }
 
-/// Holds the lock at `path` for as long as the file given lives. While another process holds it,
-/// this one reports that it waits ([`Step::Wait`]), and waits. A lock that cannot be made or taken
-/// fails with `code`.
+/// Holds the lock at `path` for as long as the file given lives ([`crate::environment::lock_file`]).
+/// While another process holds it, this one reports that it waits ([`Step::Wait`]), and waits. A
+/// lock that cannot be made or taken fails with `code`.
 pub fn one_at_a_time(path: &Path, code: Code, out: &mut Out) -> Result<File, Failure> {
-    let failed =
-        |path: &Path, e: std::io::Error| Failure::new(code, format!("{}: {e}", path.display()));
-    let folder = path.parent().unwrap_or(Path::new("/"));
-    fs::create_dir_all(folder).map_err(|e| failed(folder, e))?;
-    // Opened without truncating, so that a run that changes nothing leaves even the lock untouched.
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(path)
-        .map_err(|e| failed(path, e))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => {
-            Progress::new(Step::Wait, 0).set(0, out);
-            lock.lock().map_err(|e| failed(path, e))?;
-        }
-        Err(fs::TryLockError::Error(e)) => return Err(failed(path, e)),
-    }
-    Ok(lock)
+    crate::environment::lock_file(path, |lock| {
+        Progress::new(Step::Wait, 0).set(0, out);
+        lock.lock()
+    })
+    .map_err(|e| Failure::new(code, format!("{}: {e}", path.display())))
 }
 
 /// Downloads into `dir` and verifies the result; returns the complete file. A complete file left
