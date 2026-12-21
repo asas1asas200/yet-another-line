@@ -549,9 +549,9 @@ pin is moved in `compatibility/list.json` too.
 |---|---|
 | `<data>/runtimes/<id>/` | A Managed runtime. Its `ya-line-runtime.toml` records the identifier, the Wine version it answered with when installed, and the archive's checksum and address. A directory without that file is not a Runtime. |
 | `<data>/runtimes/<id>/ya-line-runtime.files` | What the Runtime holds, file by file, as ya-line installed it, or as LINE's step signed it since: every folder, every link with where it leads, every file with its mode, size and SHA-256. Repair compares the Runtime with it, and installs the Runtime again when anything differs (`docs/reset.md`); a Runtime an older ya-line installed has none, and Repair installs it again to have one. |
-| `<data>/runtimes/.partial-<id>-<pid>/` | A Runtime being unpacked. It is renamed to `<id>` only when complete; when an older `<id>` is there, the two change places in one step and the old one is then removed. One left by an interrupted install is removed by the next `update`. |
+| `<data>/runtimes/.partial-<id>-<pid>/` | A Runtime being unpacked. It is renamed to `<id>` only when complete; when an older `<id>` is there, the two change places in one step and the old one is then removed. One left by an interrupted install is removed by the next `update` or Provisioning. |
 | `<data>/runtimes/.lock` | Held while an install runs, and while an update removes the Runtimes no longer kept; a second install waits. |
-| `<data>/runtimes/.kept.toml` | The Current runtime (`current`) and the Previous one (`previous`), by identifier. A temporary `.kept.toml.<pid>` left by a write cut short is removed by the next install. |
+| `<data>/runtimes/.kept.toml` | The Current runtime (`current`) and the Previous one (`previous`), by identifier. A temporary `.kept.toml.<pid>` left by a write cut short is removed by the next `update` or Provisioning. |
 | `<cache>/downloads/` | Archives being downloaded (`.part`) or downloaded but not yet unpacked. An archive is removed once its Runtime is installed. |
 
 `<data>` and `<cache>` are ya-line's XDG data and cache directories, or `data` and `cache` under

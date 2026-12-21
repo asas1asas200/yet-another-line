@@ -1226,7 +1226,19 @@ fn unpack_into(
     }
 }
 
-/// Removes what interrupted installs left behind.
+/// Removes what interrupted installs left behind, unless an install is under way, for which it
+/// does not wait. Where no Runtime was ever installed, it makes nothing.
+pub(crate) fn remove_interrupted(paths: &Paths) {
+    let runtimes = paths.runtimes();
+    let under_way = |_: &fs::File| Err(std::io::ErrorKind::WouldBlock.into());
+    if runtimes.join(LOCK).is_file()
+        && let Ok(_lock) = install_lock_with(paths, under_way)
+    {
+        remove_leftovers(&runtimes);
+    }
+}
+
+/// Removes what interrupted installs left behind; the caller holds the install lock.
 fn remove_leftovers(runtimes: &Path) {
     let Ok(dir) = fs::read_dir(runtimes) else {
         return;

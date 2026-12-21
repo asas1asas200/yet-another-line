@@ -28,16 +28,18 @@ then the command prints the notice and fails with `notice/unacknowledged`, havin
 `--acknowledge` records the acknowledgement and goes on. So does every Provisioning, a start's, a
 Repair's and a Reinstall's too.
 
-Doctor's blocker checks run first, once the command holds the Environment's lock
+Once the command holds the Environment's lock, it removes what an interrupted run left half made
+(below), so that this does not count as used disk space. Then Doctor's blocker checks run
 (`docs/doctor.md`): a Host that cannot run the application, such as one without an X display, the
 libraries Wine needs or the disk space Provisioning still needs, stops the command before it
 downloads or installs anything. Each blocker that failed is reported as its `check` record, and the
 command fails with the first one's code, its reason carrying the command that installs what is
-missing when that is the remedy. Then it reports each step's check as a `step` record, then for each step it applies `applying` and
-`applied`, with `progress` records while it works, and ends with a `provision` record that names
-the stamp's state. When a step fails, its `step` record says `failed` with the reason, the error
-record follows, and nothing after that step runs. Running the command again picks up where it
-stopped: a killed run leaves nothing that the next run does not finish or remove.
+missing when that is the remedy. Then it reports each step's check as a `step` record, then for each
+step it applies `applying` and `applied`, with `progress` records while it works, and ends with a
+`provision` record that names the stamp's state. When a step fails, its `step` record says `failed`
+with the reason, the error record follows, and nothing after that step runs. Running the command
+again picks up where it stopped: a killed run leaves nothing that the next run does not finish or
+remove.
 
 One Provisioning of an Environment runs at a time: another reports a `wait` step and waits for it.
 While the application runs (`docs/session.md`), `ya-line provision` changes nothing and fails with
@@ -51,8 +53,10 @@ not the `prefix` step needs applying: its programs are found in the process tabl
 Prefix's name, so that one which had not yet made its directory is ended too, and the search is
 repeated until it finds nothing; the folder in `/tmp` in which Wine kept its server goes with it.
 What a killed run left of a file it was writing into the Environment's folder, `<name>.<pid>` beside
-the file, is removed too; what it left beside a file elsewhere, such as ya-line's copy of itself,
-the settings or a menu entry, goes when that file is next written.
+the file, is removed too, and so are a Runtime half unpacked, unless another run is installing one
+now, and an installer half downloaded; what is there of a Runtime's archive stays, as its download
+goes on from there. What a killed run left beside a file elsewhere, such as ya-line's copy of
+itself, the settings or a menu entry, goes when that file is next written.
 
 Before the checks, and again before each step that changes the Prefix, the engine waits up to
 twenty seconds for the Prefix's Wine programs to end (one an interrupted run left could still be

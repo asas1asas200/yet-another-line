@@ -2478,15 +2478,19 @@ fn provision_in(
     let environment = environment.clone();
     // Wine's processes keep their caches there (`childenv::CACHE`), Provisioning's too.
     let _ = fs::create_dir_all(environment.dir.join(crate::childenv::CACHE));
+    // What an interrupted run left half made goes first, whether or not a step needs applying now,
+    // so that it does not count as used disk space: a Prefix, a file of the Environment's, a
+    // Runtime, an installer.
+    remove_partial_prefixes(&environment);
+    crate::environment::remove_drafts(&environment.dir, |_| true);
+    runtime::remove_interrupted(paths);
+    installer::remove_interrupted(&paths.downloads());
     // A Host that cannot run the application stops Provisioning before it downloads or installs
     // anything (Doctor's blockers). They look once this run holds the lock, so a run that waited
     // for another sees what that one left, not what it was still making.
     crate::doctor::blockers(paths, name, out)?;
-    // Whatever an interrupted run left goes first, whether or not a step needs applying now: a
-    // Prefix it was making, its temporary files, and the programs it left running in the Prefix,
-    // which could still be changing what the checks are about to read.
-    remove_partial_prefixes(&environment);
-    crate::environment::remove_drafts(&environment.dir, |_| true);
+    // The programs an interrupted run left running in the Prefix could still be changing what the
+    // checks are about to read.
     wait_until_idle(&environment.prefix(), IDLE_TIMEOUT, out)?;
     // The empty home a Prefix update cut short left, now that nothing runs in the Prefix.
     let _ = fs::remove_dir_all(environment.prefix().join(".ya-line-home"));

@@ -299,11 +299,13 @@ fn assert_ready(f: &Fixture) {
     assert_eq!(get(&status, "application.version"), "1.0.0");
     assert_eq!(get(&status, "runtime.state"), "ready");
     assert_eq!(get(&status, "stamp"), "fresh");
-    let leftovers: Vec<String> = fs::read_dir(f.environment())
-        .expect("the Environment")
+    // Nothing an interrupted run left half made: neither a Prefix nor an installer.
+    let leftovers: Vec<String> = [f.environment(), f.root.join("cache/downloads/stand-in")]
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).expect("the folder"))
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("prefix.partial-"))
+        .filter(|n| n.starts_with("prefix.partial-") || n.contains(".part-"))
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }

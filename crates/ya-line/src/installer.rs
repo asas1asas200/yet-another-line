@@ -88,7 +88,6 @@ pub fn fetch_anew(installer: &Installer, dir: &Path, out: &mut Out) -> Result<Fe
     fs::create_dir_all(dir).map_err(|e| cache_failed(dir, &e))?;
     let name = file_name(&installer.url);
     let complete = dir.join(&name);
-    remove_abandoned_parts(dir, &name);
     let part = dir.join(format!("{name}.part-{}", std::process::id()));
     let result = download(installer, &part, out);
     let sha256 = match result {
@@ -105,17 +104,20 @@ pub fn fetch_anew(installer: &Installer, dir: &Path, out: &mut Out) -> Result<Fe
     })
 }
 
-/// Removes the partial downloads of `name` whose process has ended.
-fn remove_abandoned_parts(dir: &Path, name: &str) {
-    let start = format!("{name}.part-");
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
+/// Removes the partial downloads interrupted runs left in `downloads`, where the installer of each
+/// App profile has a folder: those whose process has ended.
+pub(crate) fn remove_interrupted(downloads: &Path) {
+    let entries = |dir: &Path| {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
     };
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries(downloads).flat_map(|profile| entries(&profile.path())) {
         let file = entry.file_name().to_string_lossy().into_owned();
         let pid = file
-            .strip_prefix(&start)
-            .and_then(|p| p.parse::<u32>().ok());
+            .rsplit_once(".part-")
+            .and_then(|(_, pid)| pid.parse().ok());
         if pid.is_some_and(|pid| !crate::procs::alive(pid)) {
             let _ = fs::remove_file(entry.path());
         }

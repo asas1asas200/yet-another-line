@@ -16,7 +16,7 @@ use std::process::Command;
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
 use common::prepared::{self, Files};
-use common::{Run, Silent, ya_line_binary};
+use common::{Run, Silent, TestDirs, ya_line_binary};
 use ya_line::doctor::XWAYLAND;
 use ya_line::doctor::distro;
 use ya_line::records::Record;
@@ -967,6 +967,39 @@ fn provision_stops_at_a_failed_blocker_before_it_changes_anything() {
         }
     }
     f.bench.stop().expect("the Bench stops");
+}
+
+/// What an interrupted run left half made is gone by the time a blocker stops `ya-line provision`,
+/// so that it does not count as used disk space. A Runtime's stays while another run installs one,
+/// which nothing waits for.
+#[test]
+fn what_an_interrupted_run_left_goes_before_the_blockers_look() {
+    let dirs = TestDirs::new();
+    // No process has an id above 2^22.
+    let [prefix, draft, installer, runtime] = [
+        "data/environments/default/prefix.partial-4194305",
+        "data/environments/default/installed.toml.4194305",
+        "cache/downloads/stand-in/setup.exe.part-4194305",
+        "data/runtimes/.partial-wine-4194305",
+    ]
+    .map(|left| dirs.root().join(left));
+    for folder in [&prefix, &runtime] {
+        fs::create_dir_all(folder).expect("a folder half made");
+    }
+    for file in [&draft, &installer] {
+        fs::create_dir_all(file.parent().expect("a folder")).expect("its folder");
+        fs::write(file, "half").expect("a file half written");
+    }
+    let provision = || {
+        let run = dirs.run(&["provision", "--acknowledge"]);
+        assert_eq!(run.error_codes(), ["host/display"], "{}", run.stdout);
+        [&prefix, &draft, &installer, &runtime].map(|left| left.exists())
+    };
+    let installing = fs::File::create(dirs.root().join("data/runtimes/.lock")).expect("the lock");
+    installing.lock().expect("held as by another install");
+    assert_eq!(provision(), [false, false, false, true]);
+    drop(installing);
+    assert_eq!(provision(), [false; 4]);
 }
 
 /// A configuration ya-line cannot read leaves what Provisioning needs unknown, so the disk check
