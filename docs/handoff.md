@@ -131,10 +131,11 @@ type with no program says that no Windows program is configured to open it. So:
   values kept, and the class goes.
 - The Supervisor hands the file on only when it is a regular file in the Prefix or in a folder
   shared with the Host, every link followed, and no program: not of a type the Host runs rather
-  than shows (`.desktop`, scripts, Windows programs and the like), nor a runnable file that is a
-  binary or a script by its first bytes; a document with an execute permission, as every file on a
-  Windows partition has, opens. It gives the opener the file's path as the Host has it, in the
-  launch environment.
+  than shows (`.desktop`, scripts, Windows programs and the like); nor a binary, a Windows program
+  or a Java archive by its first bytes, whatever its name, as `xdg-open` goes by what a file holds
+  on a desktop it does not know, such as sway, and may run a Java archive named `photos.zip`; nor a
+  runnable script. A document with an execute permission, as every file on a Windows partition has,
+  opens. It gives the opener the file's path as the Host has it, in the launch environment.
 - The session log notes each file as `event=open-file mode=native|wine` with `result=opened`,
   `result=refused` with its `reason` (`setting`, `missing`, `outside`, `program`), or
   `result=failed`; never a path or a name.

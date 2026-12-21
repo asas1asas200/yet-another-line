@@ -392,25 +392,40 @@ pub fn file_to_open(link: &str, prefix: &Path, roots: &[PathBuf]) -> Result<Path
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    if PROGRAM_TYPES.contains(&extension.as_str())
-        || (meta.permissions().mode() & 0o111 != 0 && runs(&file))
-    {
+    let runnable = meta.permissions().mode() & 0o111 != 0;
+    if PROGRAM_TYPES.contains(&extension.as_str()) || runs(&file, runnable) {
         return Err(FileRefused::Program);
     }
     Ok(file)
 }
 
-/// Whether the runnable file `file` is a program the Host would run: a binary or a script. A
-/// document can have an execute permission too, as every file on a Windows partition has, and is
-/// not refused for it.
-fn runs(file: &Path) -> bool {
+/// Whether `file` is a program the Host would run, by its first bytes: a binary, a Windows program
+/// or a Java archive, whatever its name and permissions, as some of the Host's openers go by what a
+/// file holds; or a script, when it is `runnable`. A document can have an execute permission too, as
+/// every file on a Windows partition has, and is not refused for it.
+fn runs(file: &Path, runnable: bool) -> bool {
     use std::io::Read as _;
-    let mut start = [0u8; 4];
-    let read = fs::File::open(file)
-        .and_then(|mut f| f.read(&mut start))
-        .unwrap_or(0);
-    let start = &start[..read];
-    start.starts_with(b"\x7fELF") || start.starts_with(b"#!")
+    // As far as the first header of a zip archive can reach, and the two bytes after it.
+    let limit = 30 + u64::from(u16::MAX) + 2;
+    let mut start = Vec::new();
+    let _ = fs::File::open(file).and_then(|f| f.take(limit).read_to_end(&mut start));
+    // A text can begin with the two letters of a Windows program, but holds no NUL.
+    let windows = start.starts_with(b"MZ") && start.contains(&0);
+    let script = runnable && start.starts_with(b"#!");
+    start.starts_with(b"\x7fELF") || windows || script || java_archive(&start)
+}
+
+/// Whether what begins with `start` is a Java archive, as `file` tells one from any other zip
+/// archive: its first entry is the manifest or the manifest's folder, or has Java's mark after its
+/// name.
+fn java_archive(start: &[u8]) -> bool {
+    let Some(header) = start.get(..30).filter(|h| h.starts_with(b"PK\x03\x04")) else {
+        return false;
+    };
+    let name_end = 30 + usize::from(u16::from_le_bytes([header[26], header[27]]));
+    let name = start.get(30..name_end);
+    matches!(name, Some(b"META-INF/" | b"META-INF/MANIFEST.MF"))
+        || start.get(name_end..name_end + 2) == Some(b"\xfe\xca")
 }
 
 /// Opens `file` with the Host's opener, in the environment ya-line was launched with and nothing
@@ -945,6 +960,42 @@ mod tests {
         Asked::Browse {
             root: root.to_owned(),
             selection: selection.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_program_is_told_by_its_first_bytes_whatever_its_name_and_mode() {
+        let l = layout();
+        // A zip archive's first header, which tells a Java archive from any other.
+        let zip = |name: &str, extra: &[u8]| {
+            let mut bytes = b"PK\x03\x04".to_vec();
+            bytes.extend([0; 22]);
+            for length in [name.len(), extra.len()] {
+                bytes.extend(u16::try_from(length).expect("a short one").to_le_bytes());
+            }
+            [&bytes, name.as_bytes(), extra].concat()
+        };
+        for (name, holds, opens) in [
+            ("album.zip", zip("photo 1.jpg", b""), true),
+            ("book.epub", zip("META-INF/container.xml", b""), true),
+            ("photos.zip", zip("META-INF/", b""), false),
+            ("scans.zip", zip("META-INF/MANIFEST.MF", b""), false),
+            ("report.docx", zip("a.class", b"\xfe\xca\0\0"), false),
+            ("cut.zip", b"PK\x03\x04".to_vec(), true),
+            ("list.txt", b"MZ 1, MZ 2\n".to_vec(), true),
+            ("photo.jpg", b"MZ\x90\0\x03\0".to_vec(), false),
+            ("clip.mp4", b"\x7fELF".to_vec(), false),
+            ("script.txt", b"#!/bin/sh\n".to_vec(), true),
+        ] {
+            let file = l.downloads.join(name);
+            fs::write(&file, holds).expect("a file");
+            let judged = file_to_open(&file_uri(&file), &l.prefix, &l.roots);
+            let expected = if opens {
+                Ok(file)
+            } else {
+                Err(FileRefused::Program)
+            };
+            assert_eq!(judged, expected, "{name}");
         }
     }
 
