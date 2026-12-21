@@ -407,6 +407,11 @@ pub fn result_json() -> String {
     )
 }
 
+/// The overlay, while a capture is open; 0 otherwise.
+pub fn overlay() -> usize {
+    capture().overlay
+}
+
 /// Closes the overlay. Called on the window thread, which the overlay belongs to.
 pub fn end() {
     let overlay = std::mem::take(&mut capture().overlay);

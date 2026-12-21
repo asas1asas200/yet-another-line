@@ -48,7 +48,9 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Controls::{cmb13, edt1};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus, VK_ESCAPE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetActiveWindow, IsWindowEnabled, SetFocus, VK_ESCAPE,
+};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW, ShellExecuteW,
@@ -59,21 +61,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EndMenu, EnumThreadWindows, FLASHW_ALL, FLASHW_TIMERNOFG, FLASHWINFO, FindWindowW,
     FlashWindowEx, GW_OWNER, GWL_STYLE, GetClassNameW, GetClientRect, GetCursorPos, GetDlgItem,
     GetMessageW, GetPropW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, HICON, HMENU, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic, IsWindowVisible,
-    IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
-    MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
-    RegisterWindowMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE, SW_MAXIMIZE, SW_RESTORE,
-    SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW, SetCursor,
-    SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowTextW, ShowWindow,
+    GetWindowTextW, HICON, HMENU, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDCANCEL, IDOK, IsIconic,
+    IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MA_NOACTIVATE, MF_SEPARATOR, MF_STRING,
+    MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE,
+    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetCursor, SetDlgItemTextW,
+    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
-    WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
-    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT,
+    WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE,
+    WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -1544,12 +1548,13 @@ unsafe extern "system" fn more_proc(
 
 // Shadow windows.
 
-/// Creates the four Shadow windows of `target`, hidden: borderless, layered, owned by their window
-/// so they follow it, and disabled. They take the pointer, as LINE's may to resize their window by
-/// its edge: Wine 11 gives a `WS_EX_TRANSPARENT` window an empty input shape, which a Shadow
-/// window of LINE's cannot be counted on to have. `WS_EX_NOACTIVATE` alone does not keep Wine from
-/// activating one when another window closes (its choice of the next window to activate passes
-/// over disabled windows only), and an activated window becomes a managed one.
+/// Creates the four Shadow windows of `target`, hidden, with the styles of LINE's: borderless
+/// popups with the child style too, layered, topmost tool windows, owned by their window so they
+/// follow it, and enabled. They take the pointer, as LINE's may to resize their window by its
+/// edge: Wine 11 gives a `WS_EX_TRANSPARENT` window an empty input shape, which a Shadow window of
+/// LINE's does not have. Topmost, they lie above every window of the application's in Windows'
+/// stacking, its main window included, and enabled, they are what Wine finds first when it looks
+/// for a window to activate as the active window closes, as it finds LINE's.
 fn ensure_shadows(target: HWND) {
     if with(|s| s.shadows.contains_key(&(target as usize))) {
         return;
@@ -1561,10 +1566,10 @@ fn ensure_shadows(target: HWND) {
         // SAFETY: the class name outlives the call.
         *slot = unsafe {
             CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 class.as_ptr(),
                 null(),
-                WS_POPUP | WS_DISABLED,
+                WS_POPUP | WS_CHILD | WS_CLIPSIBLINGS,
                 0,
                 0,
                 1,
@@ -1575,6 +1580,20 @@ fn ensure_shadows(target: HWND) {
                 null(),
             )
         };
+        // Made with the child style, a window is put at the bottom of the stacking whatever its
+        // extended style asks; LINE's Shadow windows are topmost, as a window is made so after.
+        // SAFETY: the window was just made on this thread.
+        unsafe {
+            SetWindowPos(
+                *slot,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
     with(|s| s.shadows.insert(target as usize, made));
 }
@@ -1625,6 +1644,17 @@ unsafe extern "system" fn shadow_proc(
     unsafe {
         match message {
             WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            // Activated, as Wine activates one when a topmost window that had the activation
+            // closes, a Shadow window has its window's Shadow windows drawn anew, itself among
+            // them, as LINE's are: Wine made one of LINE's that it had activated a managed window,
+            // which takes a change of its place or of its picture while it is the active window.
+            WM_ACTIVATE if (wparam & 0xffff) as u32 != WA_INACTIVE => {
+                let owner = GetWindow(window, GW_OWNER);
+                if !owner.is_null() {
+                    update_shadows(owner);
+                }
+                0
+            }
             _ => DefWindowProcW(window, message, wparam, lparam),
         }
     }
@@ -2283,9 +2313,25 @@ fn state() -> Answer {
     } else {
         "hidden"
     };
+    // SAFETY: asks for the window of this thread's that has the activation.
+    let active = unsafe { GetActiveWindow() };
+    let active_role = if active.is_null() {
+        "none"
+    } else if active == main {
+        "main"
+    } else if active == second {
+        "second"
+    } else if shadows.contains(&active) {
+        "shadow"
+    } else if active as usize == capture::overlay() {
+        "capture"
+    } else {
+        "other"
+    };
     Answer::new()
         .text("version", &version)
         .text("main", if is_visible(main) { "shown" } else { "hidden" })
+        .text("active", active_role)
         .flag("minimized", is_minimized(main))
         .flag("maximized", is_maximized(main))
         .text("second", second_state)

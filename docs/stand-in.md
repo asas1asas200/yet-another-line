@@ -89,15 +89,19 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
   that keep the place they asked for.
 - **Shadow windows**: four borderless layered windows along the edges of the main window, of the
   second window and of each Popup, 12 pixels wide, owned by their window, taking the pointer as
-  LINE's may to resize their window by its edge (Wine 11 lets the pointer through a window with
-  `WS_EX_TRANSPARENT`, which LINE's cannot be counted on to have), never activated and disabled,
-  drawn as a gradient that is darkest next to the window.
+  LINE's do to resize their window by its edge (Wine 11 lets the pointer through a window with
+  `WS_EX_TRANSPARENT`, which LINE's have not), never activated by the Stand-in, drawn as a gradient
+  that is darkest next to the window. Their styles are those of LINE's: popups with the child style
+  too, `WS_EX_LAYERED`, `WS_EX_TOOLWINDOW` and `WS_EX_TOPMOST`, enabled, without
+  `WS_EX_NOACTIVATE`. Topmost, they lie above every other window of the Stand-in's in Windows'
+  stacking, and enabled, one of them is what Wine activates when a topmost window that had the
+  activation closes, as the capture's window does. Activated, one has its window's Shadow windows
+  drawn anew, itself among them, as LINE's are: Wine made one of LINE's that it had activated a
+  managed window, which it does to the active window as its place or picture changes.
   They follow their window's rectangle as Windows sees it and hide with it. Under Wine's X11 driver
   they are override-redirect and transient for their window; Wine leaves one unmapped while it lies
-  wholly off the screen. They are disabled because Wine, choosing which window to activate when
-  another closes, passes over disabled windows but not over `WS_EX_NOACTIVATE` ones, and a window
-  Wine activates becomes a managed one. Under sway, Windows' rectangle of a tiled window can stay at
-  its maximized size while sway shows it smaller, and the Shadow windows follow Windows' rectangle.
+  wholly off the screen. Under sway, Windows' rectangle of a tiled window can stay at its maximized
+  size while sway shows it smaller, and the Shadow windows follow Windows' rectangle.
 - **The strip**, on request: a borderless window the main window owns, in the middle of the main
   window, first 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens
   growing is at first, never activated and disabled, made larger or smaller, hidden and shown on
@@ -202,10 +206,11 @@ thread carries no pointers, so another program that posts its message only wakes
 | `update VERSION` | schedules VERSION for the next start | `pending` |
 | `exit` | ends the Stand-in after answering, within three seconds | |
 
-`state` answers with `version`, `main` (`shown` or `hidden`), `minimized` (whether Windows considers
-the main window minimized, shown or not), `maximized` (whether it considers it maximized), `second`
-(`none`, `shown` or `hidden`), `popups`, `shadows` (how many Shadow windows Windows considers
-visible), `tray` (`idle`, `unread` or `other`), `tray_icon` (whether the icon is in the shell's
+`state` answers with `version`, `main` (`shown` or `hidden`), `active` (which of its windows has
+the activation: `main`, `second`, `shadow`, `capture`, `other`, or `none`), `minimized` (whether
+Windows considers the main window minimized, shown or not), `maximized` (whether it considers it
+maximized), `second` (`none`, `shown` or `hidden`), `popups`, `shadows` (how many Shadow windows
+Windows considers visible), `tray` (`idle`, `unread` or `other`), `tray_icon` (whether the icon is in the shell's
 tray), `tray_clicks` (clicks that reached the icon through the tray), `tray_double_clicks` (double
 clicks that did), `right_clicks` and `wheel_turns` (presses of the right button and turns of the
 wheel that reached the main window), `menu` (whether the tray menu is open), `menu_last` (the last
@@ -259,9 +264,11 @@ What it cannot reproduce belongs to the real-LINE layer:
 
 - anything of LINE's own UI toolkit: how it draws text and emoji, its own input fields and how
   they talk to an input method, how it scales, and its defects under Wine;
-- the exact window styles, sizes and placement of LINE's Popups and Shadow windows, its tray
-  icon's pictures and any states beyond idle and unread, and its menu's items, until they are
-  confirmed against LINE itself;
+- the exact window styles, sizes and placement of LINE's Popups, the sizes, number and placement
+  of its Shadow windows (LINE draws a window's shadow with eight, one along each side and one at
+  each corner), its tray icon's pictures and any states beyond idle and unread, and its menu's
+  items, until they are confirmed against LINE itself, as the styles of its Shadow windows were,
+  from their structure alone;
 - login, the network, LINE's content, calls, media and its embedded browser;
 - LINE's real updater, which downloads and replaces files, and its installer's own checks;
 - whatever makes real LINE exit at startup before the maintainer-supplied step is in place.
