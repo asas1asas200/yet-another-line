@@ -21,6 +21,12 @@ or when the settings cannot be read. What is not removed goes at a later update.
 the record of what is kept is made holding the install lock and reading the record again first, so
 that an update, a Rollback and a start never undo one another's.
 
+An update offered is said where the user sees it, as the user would not look for it in the Runtime
+settings: the Launcher window's main view names the Runtime by its Wine version and the revision of
+ya-line's fixes it carries, which tells two Runtimes of one Wine version apart (`Wine 11.21
+(ya-line5)`), as the Runtime settings name it, with an Update button that shows its progress, as
+theirs does.
+
 Before any Runtime was installed as recommended, the recommended one is the list's; one installed
 by a ya-line from before the Runtimes were kept counts as the Current one. A Current runtime that is
 gone is installed again when a list still names it, and replaced by the recommended one otherwise.

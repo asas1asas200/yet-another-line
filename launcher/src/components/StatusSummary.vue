@@ -89,8 +89,8 @@ const runtime = computed<Shown>(() => {
 
 /**
  * What more there is to say of the selected Runtime: that the application runs on another until
- * it restarts, that the Compatibility list cannot know one the user chose (the system's Wine or
- * one at a path), or the update it recommends.
+ * it restarts, or that the Compatibility list cannot know one the user chose (the system's Wine or
+ * one at a path). The update the list recommends has a notice of its own (`RuntimeUpdateNotice`).
  */
 const runtimeNotes = computed<string[]>(() => {
   const status = props.yaLine.status
@@ -102,11 +102,6 @@ const runtimeNotes = computed<string[]>(() => {
   }
   if (['system', 'path'].includes(status['runtime.source'] ?? '')) {
     notes.push(t('status.summary.runtimeUnlisted'))
-  }
-  if (status['runtime.update']) {
-    notes.push(
-      t('status.summary.runtimeUpdate', { version: status['runtime.update.version'] ?? '' }),
-    )
   }
   return notes
 })

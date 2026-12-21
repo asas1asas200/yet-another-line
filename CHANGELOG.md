@@ -5,6 +5,12 @@ The changes to ya-line a user can see, newest first. The format is based on
 
 ## Unreleased
 
+### Added
+
+- When the Compatibility list recommends another Runtime, the main view now says so, naming it with
+  its revision, such as `Wine 11.21 (ya-line5)`, and updates to it with one button. The Runtime
+  settings name the revision too.
+
 ### Fixed
 
 - On sway, LINE's capture tool showed black while you chose a part of the screen, and sent black:

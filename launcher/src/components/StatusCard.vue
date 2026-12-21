@@ -14,6 +14,7 @@ import ErrorAlert from './ErrorAlert.vue'
 import FailureAlert from './FailureAlert.vue'
 import FirstRunNotice from './FirstRunNotice.vue'
 import RestartNotice from './RestartNotice.vue'
+import RuntimeUpdateNotice from './RuntimeUpdateNotice.vue'
 import UpdateNotice from './UpdateNotice.vue'
 import StatusSummary from './StatusSummary.vue'
 import StepList from './StepList.vue'
@@ -23,7 +24,7 @@ import SupervisorNotice from './SupervisorNotice.vue'
  * The main view: the status summary, the first-run notice while the status says it is not
  * acknowledged, the
  * Compatibility list's advice for a version known not to work, the news of a newer ya-line, the
- * restart notice while settings changed as the application ran wait for its restart, the
+ * Runtime the Compatibility list recommends in place of the one in use, the restart notice while settings changed as the application ran wait for its restart, the
  * steps of an installation under way, what failed, and the actions. Until the language is settled
  * it shows only that it is loading, so that nothing appears in another language first; while the
  * window does not yet know whether the installation guide shows instead (`waiting`), it offers no
@@ -98,6 +99,12 @@ const showSteps = computed(
         />
         <UpdateNotice
           v-if="!yaLine.lost && yaLine.status['ya-line.newer'] === 'yes'"
+          class="mt-4"
+          :ya-line="yaLine"
+          :adapter="adapter ?? null"
+        />
+        <RuntimeUpdateNotice
+          v-if="!yaLine.lost && yaLine.status['runtime.update']"
           class="mt-4"
           :ya-line="yaLine"
           :adapter="adapter ?? null"

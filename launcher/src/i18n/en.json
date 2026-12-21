@@ -28,7 +28,6 @@
       "systemWine": "The system's Wine {version}",
       "pathWine": "Wine {version}, at a path you chose",
       "runtimeUnlisted": "Not on the Compatibility list",
-      "runtimeUpdate": "Wine {version} is recommended: update it in the Runtime settings.",
       "runtimeNextStart": "The application runs on the Runtime it started with until it restarts.",
       "compatibility": "Compatibility"
     },
@@ -59,6 +58,13 @@
         "unwritable": "The folder the AppImage is in cannot be written, so ya-line cannot update itself there: move the AppImage to a folder of your own, or download the new version from its page.",
         "other": "ya-line cannot update itself here: download the new version from its page."
       }
+    },
+    "runtimeUpdate": {
+      "text": "The Compatibility list recommends {runtime}.",
+      "update": "Update ({size})",
+      "updateNoSize": "Update",
+      "updateKept": "Update (already downloaded)",
+      "updating": "Updating…"
     }
   },
   "notice": {
@@ -794,7 +800,7 @@
         "screenCapture": "the capture tool sees no screen on Wayland, and what it draws lies off the pointer"
       },
       "otherLacks": "ya-line cannot tell whether the system's Wine or a Wine at a path has its fixes for the application: without them, {list}. The recommended Runtime has them.",
-      "offer": "The Compatibility list recommends Wine {version}. Nothing is downloaded until you update.",
+      "offer": "The Compatibility list recommends {runtime}. Nothing is downloaded until you update.",
       "update": "Update ({size})",
       "updating": "Updating…",
       "rollbackHint": "The Runtime from before the last update is kept, so going back needs no download.",

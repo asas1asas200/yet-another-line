@@ -2245,7 +2245,7 @@ for (const lang of LANGUAGES) {
       )
       await expect(page.getByTestId('runtime-unlisted')).toHaveCount(0)
       await expect(page.getByTestId('runtime-offer')).toContainText(
-        t('settings.runtime.offer', { version: '11.22' }),
+        t('settings.runtime.offer', { runtime: t('status.summary.wine', { version: '11.22' }) }),
       )
       await expect(page.getByTestId('runtime-update')).toHaveText(
         t('settings.runtime.update', { size: formatBytes(85000000, lang.locale) }),
@@ -2260,10 +2260,12 @@ for (const lang of LANGUAGES) {
       expect(await count(page, 'runtime update')).toBe(0)
       await page.getByTestId('runtime-update').click()
       await reached(page, 'update')
-      await expect(page.getByTestId('progress')).toHaveAttribute('data-done', '42500000')
+      // The main view's notice, behind the settings, follows the same update.
+      const progress = page.getByTestId('panel-runtime').getByTestId('progress')
+      await expect(progress).toHaveAttribute('data-done', '42500000')
       await expect(page.getByTestId('runtime-update')).toBeDisabled()
       await release(page, 'update')
-      await expect(page.getByTestId('progress')).toHaveCount(0)
+      await expect(progress).toHaveCount(0)
       expect(await count(page, 'runtime update')).toBe(1)
       await expect(page.getByTestId('runtime-kept-kron4ek-11.22-wow64')).toContainText(
         t('settings.runtime.current'),

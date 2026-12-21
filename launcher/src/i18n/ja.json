@@ -28,7 +28,6 @@
       "systemWine": "システムの Wine {version}",
       "pathWine": "指定したパスの Wine {version}",
       "runtimeUnlisted": "互換性リストにありません",
-      "runtimeUpdate": "Wine {version} が推奨されています。「ランタイム」の設定で更新できます。",
       "runtimeNextStart": "アプリケーションは再起動するまで、起動したときのランタイムで動作します。",
       "compatibility": "互換性"
     },
@@ -59,6 +58,13 @@
         "unwritable": "AppImage のあるフォルダーに書き込めないため、ya-line はそこで自分を更新できません。AppImage を自分のフォルダーに移すか、新しいバージョンのページからダウンロードしてください。",
         "other": "ya-line はここで自分を更新できません。新しいバージョンのページからダウンロードしてください。"
       }
+    },
+    "runtimeUpdate": {
+      "text": "互換性リストは {runtime} を推奨しています。",
+      "update": "更新（{size}）",
+      "updateNoSize": "更新",
+      "updateKept": "更新（ダウンロード済み）",
+      "updating": "更新しています…"
     }
   },
   "notice": {
@@ -794,7 +800,7 @@
         "screenCapture": "スクリーンショット機能に Wayland では画面が映らず、描かれる位置もポインターからずれます"
       },
       "otherLacks": "システムの Wine やパスで指定する Wine に、アプリケーション向けの ya-line の修正があるかどうかは判断できません。修正がないと、次のようになります。{list}。推奨のランタイムには修正があります。",
-      "offer": "互換性リストは Wine {version} を推奨しています。更新するまで何もダウンロードしません。",
+      "offer": "互換性リストは {runtime} を推奨しています。更新するまで何もダウンロードしません。",
       "update": "更新（{size}）",
       "updating": "更新しています…",
       "rollbackHint": "前回の更新前のランタイムを残しているため、戻すときはダウンロードしません。",

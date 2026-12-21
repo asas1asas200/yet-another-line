@@ -100,7 +100,11 @@ const startedWithAnother = computed(
 const offer = computed(() => {
   if (!status.value['runtime.update']) return undefined
   const size = Number(status.value['runtime.update.size'] ?? '')
-  const version = status.value['runtime.update.version'] ?? ''
+  const version = managedText(
+    t,
+    status.value['runtime.update'] ?? '',
+    status.value['runtime.update.version'] ?? '',
+  )
   // Kept already, as after a Rollback: the update downloads nothing.
   if (size === 0 && status.value['runtime.update.size'] !== '') {
     return { version, label: t('settings.runtime.updateKept') }
@@ -237,7 +241,7 @@ onMounted(() => {
 
     <div v-if="offer" class="mt-4" data-testid="runtime-offer">
       <p class="text-body-medium mb-2">
-        {{ t('settings.runtime.offer', { version: offer.version }) }}
+        {{ t('settings.runtime.offer', { runtime: offer.version }) }}
       </p>
       <v-tooltip :text="busy" :disabled="!busy" location="bottom">
         <template #activator="{ props: activator }">

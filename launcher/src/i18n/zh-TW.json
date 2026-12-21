@@ -28,7 +28,6 @@
       "systemWine": "系統的 Wine {version}",
       "pathWine": "您指定路徑的 Wine {version}",
       "runtimeUnlisted": "不在相容性清單上",
-      "runtimeUpdate": "建議使用 Wine {version}：可在「執行環境」設定中更新。",
       "runtimeNextStart": "應用程式重新啟動前，仍在啟動時的執行環境上執行。",
       "compatibility": "相容性"
     },
@@ -59,6 +58,13 @@
         "unwritable": "AppImage 所在的資料夾無法寫入，所以 ya-line 無法在那裡自行更新：請把 AppImage 移到您自己的資料夾，或從新版的頁面下載。",
         "other": "ya-line 無法在這裡自行更新：請從新版的頁面下載。"
       }
+    },
+    "runtimeUpdate": {
+      "text": "相容性清單建議使用 {runtime}。",
+      "update": "更新（{size}）",
+      "updateNoSize": "更新",
+      "updateKept": "更新（已下載）",
+      "updating": "正在更新…"
     }
   },
   "notice": {
@@ -794,7 +800,7 @@
         "screenCapture": "截圖工具在 Wayland 上看不到畫面，畫出來的位置也會偏離游標"
       },
       "otherLacks": "ya-line 無法判斷系統的 Wine 或指定路徑的 Wine 是否有它為應用程式做的修正：沒有這些修正，{list}。建議的執行環境有這些修正。",
-      "offer": "相容性清單建議使用 Wine {version}。在您更新之前，不會下載任何東西。",
+      "offer": "相容性清單建議使用 {runtime}。在您更新之前，不會下載任何東西。",
       "update": "更新（{size}）",
       "updating": "正在更新…",
       "rollbackHint": "上次更新前的執行環境仍保留著，所以回復時不必下載。",

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { FakeScenario } from '../../src/adapter/fake'
+import { formatBytes } from '../../src/format/bytes'
 import {
   LANGUAGES,
   STATUS,
@@ -16,7 +17,9 @@ import {
  * Updates of ya-line in the Launcher window, in each language (`docs/update.md`): the notice of a
  * newer release, with Update, its progress and the window of the new version, or the release's page
  * alone where the AppImage cannot be replaced; the look the window makes as it opens while the
- * application does not run; and the updates in the General settings.
+ * application does not run; and the updates in the General settings. And the notice of the Runtime
+ * the Compatibility list recommends in place of the one in use (`docs/runtime.md`), named by its
+ * revision, with Update and its progress.
  */
 
 const newer = (fields: Record<string, string> = {}) =>
@@ -29,6 +32,25 @@ const newer = (fields: Record<string, string> = {}) =>
     'runtime.version': '11.21',
     'ya-line.newest': '9.9.9',
     'ya-line.newer': 'yes',
+    ...fields,
+  })
+
+/** The status of an application that runs on `ya-line4` while the list recommends `ya-line5`. */
+const runtimeOffered = (fields: Record<string, string> = {}) =>
+  statusLine({
+    state: 'running',
+    session: 'running',
+    supervisor: 'running',
+    installed: 'yes',
+    stamp: 'fresh',
+    'application.version': '9.5.0',
+    'runtime.id': 'kron4ek-11.21-wow64-ya-line4',
+    'runtime.source': 'managed',
+    'runtime.state': 'ready',
+    'runtime.version': '11.21',
+    'runtime.update': 'kron4ek-11.21-wow64-ya-line5',
+    'runtime.update.version': '11.21',
+    'runtime.update.size': '97860312',
     ...fields,
   })
 
@@ -195,6 +217,89 @@ for (const language of LANGUAGES) {
       await expect(error.getByTestId('error-reason')).toContainText('fuse: device not found')
       await expect(page.getByTestId('update-installed')).toHaveCount(0)
       await expect(page.getByTestId('update-install')).toBeEnabled()
+    })
+
+    test('the recommended Runtime is said by its revision; Update installs it with its progress', async ({
+      page,
+    }) => {
+      await open(page, {
+        status: [runtimeOffered()],
+        responses: {
+          'runtime update': {
+            script: [
+              { out: '@@progress step=download done=48930156 total=97860312' },
+              { hold: 'update' },
+              { out: '@@progress step=unpack done=0 total=0' },
+              {
+                out: '@@runtime id=kron4ek-11.21-wow64-ya-line5 source=managed installed=yes selected=yes recommended=yes version=11.21',
+              },
+            ],
+          },
+          'runtime list': { lines: [] },
+        },
+      })
+      // ya-line4 and ya-line5 are both Wine 11.21: the revision tells them apart.
+      const runtime = t('status.summary.wineRevision', { version: '11.21', revision: 'ya-line5' })
+      await expect(page.getByTestId('runtime-update-text')).toHaveText(
+        t('status.runtimeUpdate.text', { runtime }),
+      )
+      const update = page.getByTestId('runtime-update-install')
+      await expect(update).toHaveText(
+        t('status.runtimeUpdate.update', { size: formatBytes(97860312, language.locale) }),
+      )
+      await expect(page.getByTestId('runtime-note')).toHaveCount(0)
+      // Nothing is downloaded until Update is pressed.
+      expect(await count(page, 'runtime update')).toBe(0)
+      await update.click()
+      await reached(page, 'update')
+      await expect(page.getByTestId('progress')).toHaveAttribute('data-done', '48930156')
+      await expect(update).toBeDisabled()
+      await release(page, 'update')
+      await expect(page.getByTestId('progress')).toHaveCount(0)
+      expect(await count(page, 'runtime update')).toBe(1)
+      // Made while the application runs: it takes the Runtime as it starts again.
+      await expect(page.getByTestId('restart-notice')).toBeVisible()
+      // Once the status offers no update, the notice goes.
+      await pushStatus(
+        page,
+        runtimeOffered({
+          'runtime.update': '',
+          'runtime.update.version': '',
+          'runtime.update.size': '',
+        }),
+      )
+      await expect(page.getByTestId('runtime-update-notice')).toHaveCount(0)
+    })
+
+    test('a recommended Runtime kept already is updated to without a download', async ({
+      page,
+    }) => {
+      await open(page, { status: [runtimeOffered({ 'runtime.update.size': '0' })] })
+      await expect(page.getByTestId('runtime-update-install')).toHaveText(
+        t('status.runtimeUpdate.updateKept'),
+      )
+    })
+
+    test('a Runtime update that fails says why, and Update can be pressed again', async ({
+      page,
+    }) => {
+      await open(page, {
+        status: [runtimeOffered()],
+        responses: {
+          'runtime update': {
+            lines: [
+              '@@error code=runtime/download-failed message="The Runtime could not be downloaded." reason="connection refused"',
+            ],
+            exitCode: 1,
+          },
+        },
+      })
+      await page.getByTestId('runtime-update-install').click()
+      await expect(page.getByTestId('runtime-update-error')).toHaveText(
+        t('error.codes.runtime/download-failed.message'),
+      )
+      await expect(page.getByTestId('runtime-update-install')).toBeEnabled()
+      await expect(page.getByTestId('runtime-update-notice')).toBeVisible()
     })
 
     test('the window looks for a newer release as it opens while the application does not run', async ({

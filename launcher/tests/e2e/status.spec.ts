@@ -280,8 +280,12 @@ for (const lang of LANGUAGES) {
         }),
       )
       await expect(runtime).toContainText(t('status.summary.wine', { version: '11.21' }))
-      await expect(page.getByTestId('runtime-note')).toHaveText(
-        t('status.summary.runtimeUpdate', { version: '11.22' }),
+      // The update the list recommends has a notice of its own, not a note.
+      await expect(page.getByTestId('runtime-note')).toHaveCount(0)
+      await expect(page.getByTestId('runtime-update-text')).toHaveText(
+        t('status.runtimeUpdate.text', {
+          runtime: t('status.summary.wine', { version: '11.22' }),
+        }),
       )
       // Updated while the application runs: it runs on the Runtime it started with until then.
       await pushStatus(
