@@ -24,7 +24,9 @@
 //! Stand-in's maximized main window hold its colour, though sway shows the capture's window,
 //! fullscreen, alone, black beneath it; sway fits the capture's window to the screen, and what the
 //! window draws is where it is on the X window and takes the clicks there; and the picture's file
-//! is gone once read.
+//! is gone once read. With the output away from the layout's origin, where Xwayland's root window
+//! begins all the same, and the screen in more than one colour, each part holds what sway showed
+//! there.
 //!
 //! In an X11 Bench with the same portal, the copy reads the root window as before and the portal
 //! hears nothing; the window manager fits the capture's window to the screen, and what the window
@@ -393,6 +395,21 @@ fn the_capture_reads_the_x_server_and_shows_where_it_draws_in_an_x11_bench() {
 /// as the portal names no other place.
 const WLR_PICTURE: &str = "/tmp/out.png";
 
+/// The tests that run sway's own portal take turns: each portal writes its picture at the one
+/// place, [`WLR_PICTURE`], which the driver removes once it read it, and a test running beside
+/// another found the picture of the other's, or none.
+static WLR_PORTAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A sway Bench with sway's own portal and the compositor's configuration ending with `lines`,
+/// prepared, and the test's turn with sway's portal, which it holds while the Fixture lives.
+fn with_sway_s_own_portal(lines: &[&str]) -> (std::sync::MutexGuard<'static, ()>, Fixture) {
+    let turn = WLR_PORTAL.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::prepared_with_options(
+        &Options::new(Kind::Sway).desktop_portal().compositor(lines),
+    );
+    (turn, f)
+}
+
 /// The colour of a pixel of `pixels` at `x`, `y`, as `#rrggbb`.
 fn colour_at(pixels: &bench::x11::Pixels, x: i64, y: i64) -> String {
     let index = usize::try_from(y * i64::from(pixels.width) + x).expect("a pixel inside");
@@ -400,9 +417,75 @@ fn colour_at(pixels: &bench::x11::Pixels, x: i64, y: i64) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+/// A picture of what sway shows, as grim takes it: its size, and its pixels, `0xRRGGBB` each.
+struct Shown {
+    width: u32,
+    height: u32,
+    pixels: Vec<u32>,
+}
+
+impl Shown {
+    /// The most common colour over the part at `x`, `y` of `width` by `height`, as `#rrggbb`, and
+    /// the share of the part it covers.
+    fn common(&self, x: i64, y: i64, width: i64, height: i64) -> (String, f64) {
+        let mut counts = std::collections::HashMap::new();
+        for row in y..y + height {
+            for col in x..x + width {
+                let index =
+                    usize::try_from(row * i64::from(self.width) + col).expect("a pixel inside");
+                *counts.entry(self.pixels[index]).or_insert(0_u32) += 1;
+            }
+        }
+        let (colour, count) = counts
+            .into_iter()
+            .max_by_key(|(_, count)| *count)
+            .expect("a part of some size");
+        (
+            format!("#{colour:06x}"),
+            f64::from(count) / (width * height) as f64,
+        )
+    }
+}
+
+/// What sway shows, taken with grim in the Bench, into the file `name` there.
+fn sway_picture(f: &Fixture, name: &str) -> Shown {
+    let path = f.bench.dir().join(name);
+    let out = f
+        .bench
+        .command("grim")
+        .arg(&path)
+        .output()
+        .expect("grim runs");
+    assert!(out.status.success(), "grim: {out:?}");
+    let file = fs::File::open(&path).expect("grim's picture");
+    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .expect("grim's picture's header");
+    let mut data = vec![0; reader.output_buffer_size().expect("the picture's size")];
+    let frame = reader
+        .next_frame(&mut data)
+        .expect("grim's picture's pixels");
+    assert_eq!(frame.bit_depth, png::BitDepth::Eight, "grim's picture");
+    let channels = match frame.color_type {
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        other => panic!("grim's picture is {other:?}"),
+    };
+    data.truncate(frame.buffer_size());
+    let pixels = data
+        .chunks_exact(channels)
+        .map(|p| u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+        .collect();
+    Shown {
+        width: frame.width,
+        height: frame.height,
+        pixels,
+    }
+}
+
 #[test]
 fn the_capture_sees_the_screen_through_sway_s_own_portal() {
-    let f = Fixture::prepared_with_options(&Options::new(Kind::Sway).desktop_portal());
+    let (_turn, f) = with_sway_s_own_portal(&[]);
     start(&f);
     f.ask("maximize");
     std::thread::sleep(Duration::from_secs(2));
@@ -520,6 +603,63 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
         "the portal's picture is left"
     );
     assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
+    f.ask("capture-end");
+    f.succeed(&["stop"]);
+}
+
+/// Where the next test's sway puts its output on its layout: away from the layout's origin, where
+/// Xwayland's root window begins all the same, as a configuration places an output right of and
+/// below another one that is not connected.
+const OUTPUT_AT: (i64, i64) = (1600, 600);
+
+/// The gaps sway leaves around a workspace's windows, where its black background shows: the screen
+/// is not one colour, and a part copied from another place of it does not match.
+const GAPS: i64 = 200;
+
+/// With the output away from the layout's origin, and the screen in more than one colour.
+#[test]
+fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off_the_origin() {
+    let position = format!("output HEADLESS-1 position {} {}", OUTPUT_AT.0, OUTPUT_AT.1);
+    let gaps = format!("gaps outer {GAPS}");
+    let (_turn, f) = with_sway_s_own_portal(&[&position, &gaps, "default_border none"]);
+    start(&f);
+    std::thread::sleep(Duration::from_secs(2));
+    // grim's picture is the portal's: the output, which is the whole screen, from its corner.
+    let before = sway_picture(&f, "before the capture.png");
+    let (width, height) = (i64::from(before.width), i64::from(before.height));
+
+    begin_capture(&f, false);
+    let capture = copied(&f);
+    assert_eq!(
+        capture["window"],
+        json!([-MARGIN, -MARGIN, width + MARGIN, height + MARGIN]),
+        "{capture}"
+    );
+
+    // Each part holds what sway showed there before the capture, where the screen shows one colour
+    // over the part.
+    let mut wrong = Vec::new();
+    let mut colours = std::collections::BTreeSet::new();
+    for part in parts(&capture) {
+        let (x, y) = (number(&part, "x"), number(&part, "y"));
+        let (w, h) = (number(&part, "width"), number(&part, "height"));
+        let (colour, share) = before.common(x, y, w, h);
+        if share < 0.9 {
+            continue;
+        }
+        colours.insert(colour.clone());
+        if part["common"] != colour.as_str() {
+            wrong.push(format!(
+                "the part at {x},{y} holds {}, where sway showed {colour}",
+                part["common"]
+            ));
+        }
+    }
+    assert!(
+        colours.len() >= 2,
+        "the screen shows too few colours to tell parts apart: {colours:?}; the capture: {capture}"
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}\nthe capture: {capture}");
     f.ask("capture-end");
     f.succeed(&["stop"]);
 }

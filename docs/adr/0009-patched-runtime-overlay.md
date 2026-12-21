@@ -181,3 +181,9 @@ ya-line from before a revision was frozen installed one, is installed again by t
 Provisioning: its stamp names the overlay it went in with, and the Runtime's step compares it, where
 before only `ya-line runtime update` did, and a start kept such a Runtime while it reported the
 fixes of the one the manifest names.
+
+The fifth revision was then amended in place, before it was published, as LINE's capture still
+failed under sway. Where sway's output did not begin at its layout's origin, the part chosen came
+stretched and out of place: the twelfth patch took the portal's picture for one of the root window,
+which begins at that origin. A fifteenth patch maps a copy onto the picture by the monitors'
+bounding box.

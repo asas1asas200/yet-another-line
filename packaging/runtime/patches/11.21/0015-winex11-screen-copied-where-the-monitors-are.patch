@@ -1,0 +1,96 @@
+Copy the part of the screen that the portal's picture holds where the monitors are, not where the
+root window is: the picture covers the monitors' bounding box.
+
+Revision: 5
+
+The twelfth patch gives a copy of the screen the part of the portal's picture beneath it, the
+picture taken to cover the root window and the copy's coordinates taken for the root window's.
+Neither holds where the compositor places no output at the origin of its layout, as sway places
+one wherever its configuration says (the fifth patch): the root window begins at the layout's
+origin all the same, while the portal's picture, which xdg-desktop-portal-wlr has grim take of
+every output, covers the outputs' bounding box only, and the screen's DC addresses the virtual
+screen from its top left corner, the bounding box's. With the only output at 1920,0, 2560 by 1440,
+the root window is 4480 by 1440 and the picture 2560 by 1440: each copy took the part of the
+picture that lay at four sevenths of its place across, and LINE's capture showed the left four
+sevenths of the screen stretched across it, the part the user chose out of place.
+
+A copy now maps the virtual screen, from its top left corner, onto the picture, which covers it at
+the desktop's scale. Where the monitors begin at the root window's origin and fill it, as under
+GNOME, whose portal's picture is the stage that the root window covers, nothing changes.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv), after the twelfth patch. ya-line builds winex11.so with this
+patch from its fifth revision on, kron4ek-11.21-wow64-ya-line5.
+
+--- a/dlls/winex11.drv/screenshot.c
++++ b/dlls/winex11.drv/screenshot.c
+@@ -666,16 +666,18 @@ void screen_window_showing( HWND hwnd, const RECT *rect )
+ /***********************************************************************
+  *           X11DRV_ScreenImage
+  *
+- * An image of the part of the screen at x, y (root window coordinates), as vis shows its pixels,
+- * from the desktop's screenshot portal, when the root window shows nothing of the screen
+- * (Xwayland); NULL to read the root window as before: elsewhere, in a virtual desktop, with
+- * WINE_SCREEN_COPY=root, with no portal, and in a run of copies whose one picture no longer serves
+- * or never came.
++ * An image of the part of the screen at x, y (the screen's DC's coordinates, the virtual screen's
++ * from its top left corner), as vis shows its pixels, from the desktop's screenshot portal, when
++ * the root window shows nothing of the screen (Xwayland); NULL to read the root window as before:
++ * elsewhere, in a virtual desktop, with WINE_SCREEN_COPY=root, with no portal, and in a run of
++ * copies whose one picture no longer serves or never came.
+  */
+ XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int height, const XVisualInfo *vis )
+ {
+     const char *copy = getenv( "WINE_SCREEN_COPY" );
+-    unsigned int root_width, root_height, row, col, *pixels, *line;
++    RECT virtual = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++    int virtual_width = virtual.right - virtual.left, virtual_height = virtual.bottom - virtual.top;
++    unsigned int row, col, *pixels, *line;
+     XImage *image;
+     char *data;
+     ULONGLONG now;
+@@ -684,6 +686,7 @@ XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int heigh
+     if (portal_missing || root_window != DefaultRootWindow( gdi_display ) || (copy && !strcmp( copy, "root" )))
+         return NULL;
+     if (!width || !height || width > 32768 || height > 32768) return NULL;
++    if (virtual_width <= 0 || virtual_height <= 0) return NULL;
+ 
+     pthread_mutex_lock( &screen_mutex );
+     if (!under_xwayland())
+@@ -700,8 +703,6 @@ XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int heigh
+         pthread_mutex_unlock( &screen_mutex );
+         return NULL;
+     }
+-    root_width = DisplayWidth( gdi_display, DefaultScreen( gdi_display ) );
+-    root_height = DisplayHeight( gdi_display, DefaultScreen( gdi_display ) );
+     if (!(data = malloc( (size_t)height * width * 4 )) ||
+         !(image = XCreateImage( gdi_display, vis->visual, vis->depth, ZPixmap, 0, data, width, height, 32, 0 )))
+     {
+@@ -720,19 +721,21 @@ XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned int heigh
+            vis->red_mask == 0xff0000 && vis->green_mask == 0xff00 && vis->blue_mask == 0xff;
+     for (row = 0; row < height; row++)
+     {
+-        int root_y = y + (int)row;
++        int virtual_y = y + (int)row;
+ 
+         line = (unsigned int *)(data + row * image->bytes_per_line);
+         for (col = 0; col < width; col++)
+         {
+-            int root_x = x + (int)col;
++            int virtual_x = x + (int)col;
+             unsigned int pixel = 0;
+ 
+-            /* the picture is the root window's area, at the desktop's scale */
+-            if (root_x >= 0 && root_y >= 0 && root_x < root_width && root_y < root_height)
++            /* the picture is the monitors' bounding box, the virtual screen, at the desktop's
++             * scale: not the root window, which begins at the origin of the compositor's layout,
++             * whether or not a monitor is there */
++            if (virtual_x >= 0 && virtual_y >= 0 && virtual_x < virtual_width && virtual_y < virtual_height)
+             {
+-                pixels = screen.pixels + (size_t)((unsigned long long)root_y * screen.height / root_height) * screen.width;
+-                pixel = pixels[(unsigned long long)root_x * screen.width / root_width] & 0xffffff;
++                pixels = screen.pixels + (size_t)((unsigned long long)virtual_y * screen.height / virtual_height) * screen.width;
++                pixel = pixels[(unsigned long long)virtual_x * screen.width / virtual_width] & 0xffffff;
+             }
+             if (fast) line[col] = pixel;
+             else
