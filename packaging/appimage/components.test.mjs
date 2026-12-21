@@ -408,14 +408,14 @@ test('a carried archive the manifest does not name, or texts of another Wine, fa
 
 test("an overlay of ya-line's is listed in either variant as Wine, with its texts and its source", () => {
   // The manifest names a patched Runtime with its overlay, and ya-line's source keeps the patches.
-  const patched = (extra = {}) =>
+  const patched = (extra = {}, id = 'patched') =>
     setting({
       apply({ appdir, checkout }) {
-        lay(appdir, { 'usr/share/ya-line/runtime-overlay/patched/lib/wine/x86_64-unix/ntdll.so': 'built' })
+        lay(appdir, { [`usr/share/ya-line/runtime-overlay/${id}/lib/wine/x86_64-unix/ntdll.so`]: 'built' })
         lay(checkout, {
           'packaging/runtime/patches/11.21/0001-a.patch': 'a patch\n',
           'crates/ya-line/src/runtime/manifest.toml':
-            'schema = 1\nrecommended = "patched"\n\n[[runtime]]\nid = "patched"\nwine = "11.21"\n' +
+            `schema = 1\nrecommended = "${id}"\n\n[[runtime]]\nid = "${id}"\nwine = "11.21"\n` +
             'url = "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz"\n' +
             'sha256 = "archive"\nsize = 3\n' +
             'overlay_source = "https://dl.winehq.org/wine/source/11.x/wine-11.21.tar.xz"\n' +
@@ -442,6 +442,10 @@ test("an overlay of ya-line's is listed in either variant as Wine, with its text
   })
   assert.deepEqual(components(both).problems, [])
   assert.equal(list(both.appdir).at(-1)[1], 'Wine (ntdll, dwrite, patched by ya-line)')
+  // A revision's overlay names its revision too, as a later one can hold the same libraries.
+  const revision = patched({}, 'kron4ek-11.21-wow64-ya-line5')
+  assert.deepEqual(components(revision).problems, [])
+  assert.equal(list(revision.appdir).at(-1)[1], 'Wine (ntdll, patched by ya-line, ya-line5)')
   const licences = path.join(options.appdir, 'usr/share/ya-line/licences/runtime/wine-11.21')
   assert.equal(fs.readFileSync(path.join(licences, 'COPYING.LIB'), 'utf8'), 'LGPL 2.1\n')
   assert.equal(fs.readFileSync(path.join(licences, 'LICENSE'), 'utf8'), 'Wine is free software\n')

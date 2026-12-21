@@ -211,6 +211,12 @@ fails when a frozen Runtime's archive or overlay changes: the change takes a new
 prints the lines that freeze it. The plain build and `ya-line1` to `ya-line4`, every Runtime the
 manifest names, were frozen on 2026-12-20, as the first release was prepared.
 
+A revision's overlay is built from the patches that revision carries. A patch carried from a
+revision on names it in its header, a line `Revision: N` before the change, and goes into the
+overlays of that revision and of the later ones alone; a patch that names none goes into every
+overlay. So a frozen revision's files are built again as they were frozen, byte for byte, while a
+later revision changes a file they share.
+
 The `windows.storage.dll` patch (`0003`) adds the Windows Runtime classes LINE asks for, in this
 order, when it sends a video: `Windows.Storage.StorageFile` (`GetFileFromPathAsync`, and
 the file's name, path, type, content type, attributes and date), and
@@ -376,9 +382,10 @@ moves the pin back to a plain build.
   configured as the pinned build was, with its prefix, so that the paths Wine keeps in the library
   are the build's. It builds each file the overlay names: a Unix library
   (`lib/wine/x86_64-unix/NAME.so`, stripped) or a Windows library
-  (`lib/wine/{x86_64,i386}-windows/NAME.dll`, linked with no time in its header). Two builds give
-  the same bytes; what was built is checked against the manifest, and a file that is not the one it
-  pins fails the build, which prints each file as the manifest names it.
+  (`lib/wine/{x86_64,i386}-windows/NAME.dll`, linked with no time in its header), from the
+  patches its revision carries (above). Two builds give the same bytes; what was built is checked
+  against the manifest, and a file that is not the one it pins fails the build, which prints each
+  file as the manifest names it.
 - Both AppImages carry each overlay in `usr/share/ya-line/runtime-overlay/<id>/`, each file at its
   path in the Runtime; their build builds it again and fails unless it is the one the manifest pins
   (`docs/appimage.md`). `YA_LINE_RUNTIME_OVERLAY` names another folder of the same layout: the tests

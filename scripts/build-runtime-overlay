@@ -6,7 +6,10 @@
 # library (lib/wine/x86_64-unix/NAME.so) and a Windows library
 # (lib/wine/{x86_64,i386}-windows/NAME.dll), stripped, a Windows one with no timestamp in it, into
 # OUT/<id>/ at the path the manifest names, the layout YA_LINE_RUNTIME_OVERLAY and the AppImage's
-# usr/share/ya-line/runtime-overlay have. An overlay whose files in OUT are already the ones the
+# usr/share/ya-line/runtime-overlay have. A patch whose header names the revision that first
+# carries it (a line `Revision: N`) goes into the overlay of that revision, the Runtime whose
+# identifier ends in `-ya-lineN`, and of the later ones alone, so that an earlier revision, which a
+# release froze, is built from the patches it was built from (docs/runtime.md). An overlay whose files in OUT are already the ones the
 # manifest pins is kept. What was built is checked against the manifest: a file that is not the one
 # it pins fails the build. Each file is printed as the manifest names it, `path= sha256= size=`, so
 # that a new overlay's entry is written from what this prints.
@@ -44,7 +47,7 @@ target_of() {
 if [ "${1:-}" = --here ]; then
     # Inside the container: the source at /assets, the checkout at /src, the overlay to /out.
     : "${WINE:?the Wine release}" "${SOURCE_FILE:?the file of the source}"
-    : "${FILES:?the paths of the overlay}"
+    : "${FILES:?the paths of the overlay}" "${REVISION:?the revision of the overlay}"
     # One fixed path, so that two builds compile the same names.
     work=/tmp/overlay
     rm -rf "$work"
@@ -58,8 +61,12 @@ if [ "${1:-}" = --here ]; then
     fi
     # In their names' order, each exactly as written: with no fuzz, a patch that no longer fits the
     # release's source stops the build, rather than land a few lines off, where it changes
-    # something else.
+    # something else. A patch a later revision first carries stays out.
     for patch in "${patches[@]}"; do
+        first=$(sed -n '/^--- /q; s/^Revision: \([0-9][0-9]*\)$/\1/p' "$patch")
+        if [ -n "$first" ] && [ "$first" -gt "$REVISION" ]; then
+            continue
+        fi
         patch -p1 --quiet --forward --fuzz=0 <"$patch"
     done
     # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
@@ -161,13 +168,20 @@ while read -r kind id wine source sum; do
         docker build -q --label "ya-line.recipe=$recipe" -t "$IMAGE" \
             -f packaging/runtime/overlay.Dockerfile packaging/runtime >/dev/null
     fi
+    if [[ ! $id =~ -ya-line([0-9]+)$ ]]; then
+        echo "$id names an overlay, and no revision of ya-line's fixes: its identifier must end" \
+            "in -ya-lineN" >&2
+        exit 1
+    fi
+    revision=${BASH_REMATCH[1]}
     rm -rf "$dir"
     mkdir -p "$dir"
     echo "Building the overlay of $id from ${source##*/}"
     # The compile has no network: what it uses was fetched and checked before.
     files=$(awk -v id="$id" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | tr '\n' ' ')
     docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e WINE="$wine" \
-        -e SOURCE_FILE="${source##*/}" -e FILES="$files" -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" \
+        -e SOURCE_FILE="${source##*/}" -e FILES="$files" -e REVISION="$revision" \
+        -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" \
         -v "$dir:/out" \
         -w /src "$IMAGE" bash scripts/build-runtime-overlay --here </dev/null
     # What was built, as the manifest names it, and whether it is what the manifest pins.

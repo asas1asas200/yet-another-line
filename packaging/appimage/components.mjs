@@ -292,7 +292,9 @@ export function components({
       problems.push(`${id}: an overlay whose patches ya-line's source does not keep in ${patchDir}`)
       continue
     }
-    // Named by the libraries it holds: `ntdll` for the first revision, `ntdll, dwrite` after it.
+    // Named by the libraries it holds, `ntdll` for the first revision, `ntdll, dwrite` after it, and
+    // by its revision, as a later one can hold the same libraries built with more patches.
+    const revision = id.match(/-(ya-line\d+)$/)?.[1]
     const libraries = [
       ...new Set(
         filesOf(path.join(appdir, OVERLAY, id)).map((file) =>
@@ -302,7 +304,7 @@ export function components({
     ].sort((a, b) => (a === 'ntdll' ? -1 : b === 'ntdll' ? 1 : a.localeCompare(b)))
     add(
       'runtime',
-      `Wine (${libraries.join(', ')}, patched by ya-line)`,
+      `Wine (${libraries.join(', ')}, patched by ya-line${revision ? `, ${revision}` : ''})`,
       entry.wine,
       'LGPL-2.1-or-later',
       `${entry.overlay_source}, with the patches in ${patchDir} of ya-line's source`,
