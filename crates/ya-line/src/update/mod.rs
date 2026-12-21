@@ -134,7 +134,8 @@ pub fn page_url(address: &str, version: &Version) -> String {
     format!("{}/tag/v{version}", address.trim_end_matches('/'))
 }
 
-fn dir(paths: &Paths) -> PathBuf {
+/// ya-line's folder for what its looks for a newer release keep, in its cache.
+pub(crate) fn dir(paths: &Paths) -> PathBuf {
     paths.cache.join("update")
 }
 

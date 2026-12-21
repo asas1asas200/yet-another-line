@@ -225,13 +225,15 @@ fn known(paths: &Paths, place: &Path, name: &str) -> Option<bool> {
         &[
             "environments",
             "runtimes",
+            "runtime-update.told",
             "bin",
             "appimage.path",
             "line-signing",
+            "locales",
             "desktop",
         ]
     } else if place == paths.cache {
-        &["downloads", "compatibility"]
+        &["downloads", "compatibility", "update"]
     } else if place == paths.state {
         &["logs"]
     } else if place == paths.runtime {
@@ -571,6 +573,44 @@ mod tests {
         assert!(err.reason.contains("data folder"), "{}", err.reason);
         assert!(paths.data.join("thesis.odt").is_file());
         assert!(paths.downloads().is_dir());
+    }
+
+    #[test]
+    fn under_a_root_wipe_removes_every_place_ya_line_makes_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        let paths = Paths::under(&root);
+        // Each named by the function that makes it: a name `known` lacks makes every Wipe refuse.
+        let folders = [
+            paths.environment("default"),
+            paths.runtimes(),
+            crate::line_signing::cert_dir(&paths.data),
+            crate::locale::compiled_dir(&paths),
+            paths.downloads(),
+            crate::update::dir(&paths),
+            crate::session::log_dir(&paths, "default"),
+        ];
+        let files = [
+            paths.config_file(),
+            crate::control::copy_path(&paths),
+            crate::handoff::handler(&paths),
+            crate::appimage::record_path(&paths),
+            crate::desktop::icon_path(&paths),
+            crate::compatibility::kept_path(&paths),
+            crate::session::lock_path(&paths, "default"),
+            crate::session::socket_path(&paths, "default"),
+        ];
+        for folder in &folders {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for file in &files {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        crate::runtime::note_told(&paths, "some-runtime").unwrap();
+        wipe(&paths, true, &mut quiet()).unwrap();
+        let left = fs::read_dir(&root).unwrap().count();
+        assert_eq!(left, 0, "something is left in the root");
     }
 
     #[test]

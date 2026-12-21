@@ -29,9 +29,9 @@ parts:
 | `app-data` | the application's data folders (`files.data` of its App profile): its user's login and history, all but `stale-plugins` |
 | `stale-plugins` | in the application's data, what a download of a plug-in the application fetches by itself left when it did not finish: the plug-in's record in its settings file, and its folders that hold no file (`plugins` of its App profile) |
 | `installer` | the installer kept since the install |
-| `downloads` | the other files ya-line downloaded and keeps: a Runtime's archive, the compatibility list, and what an update of ya-line that did not finish left beside the AppImage |
+| `downloads` | the other files ya-line downloaded and keeps: a Runtime's archive, the compatibility list, the release file of the last look for a newer ya-line, and what an update of ya-line that did not finish left beside the AppImage |
 | `runtimes` | the Managed runtimes |
-| `ya-line-files` | ya-line's own files in its data folder: its copy of itself, the link handler, where the AppImage is, LINE's signing certificate |
+| `ya-line-files` | ya-line's own files in its data folder: its copy of itself, the link handler, where the AppImage is, LINE's signing certificate, the locales it compiled, the Runtime update it last told of |
 | `settings` | the configuration file |
 | `logs` | ya-line's logs, the session logs among them |
 | `runtime-files` | the Supervisors' sockets and locks |
