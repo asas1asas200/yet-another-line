@@ -16,7 +16,7 @@ use std::process::Command;
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
 use common::prepared::{self, Files};
-use common::{Run, ya_line_binary};
+use common::{Run, Silent, ya_line_binary};
 use ya_line::doctor::XWAYLAND;
 use ya_line::doctor::distro;
 use ya_line::records::Record;
@@ -328,44 +328,6 @@ fn the_display_check_fails_without_a_display_that_answers() {
     assert_result(&run, "host/display", "failed", ":4242");
     assert_eq!(run.error_codes(), ["host/display"], "{}", run.stdout);
     f.bench.stop().expect("the Bench stops");
-}
-
-/// A listener that takes connections and never answers, as a display or a bus that hangs would.
-struct Silent {
-    /// The TCP port of a silent display; 0 for a silent bus.
-    port: u16,
-}
-
-impl Silent {
-    /// A TCP port for X display `N`, 6000 + N, that answers nothing.
-    fn display() -> Self {
-        for number in 100..400 {
-            if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 6000 + number)) {
-                std::thread::spawn(move || {
-                    let mut held = Vec::new();
-                    for stream in listener.incoming().flatten() {
-                        held.push(stream);
-                    }
-                });
-                return Self {
-                    port: 6000 + number,
-                };
-            }
-        }
-        panic!("no free port for a silent display");
-    }
-
-    /// A Unix socket that answers nothing, for a bus address.
-    fn bus(path: &Path) -> Self {
-        let listener = std::os::unix::net::UnixListener::bind(path).expect("a socket");
-        std::thread::spawn(move || {
-            let mut held = Vec::new();
-            for stream in listener.incoming().flatten() {
-                held.push(stream);
-            }
-        });
-        Self { port: 0 }
-    }
 }
 
 /// The run of a ya-line whose output the test read as it came.

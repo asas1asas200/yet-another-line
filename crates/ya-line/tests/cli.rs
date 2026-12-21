@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use common::stand_in::eventually;
-use common::{Run, TestDirs, listing};
+use common::{Run, Silent, TestDirs, listing};
 
 #[test]
 fn version_prints_the_version() {
@@ -421,21 +421,28 @@ fn ask(dirs: &TestDirs, request: &str) -> impl Iterator<Item = String> + use<> {
     BufReader::new(stream).lines().map_while(Result::ok)
 }
 
+/// The `ya-line` of these directories, run by the program that `through` names with its arguments.
+fn ya_line_through(dirs: &TestDirs, through: &[&str]) -> Command {
+    let ya_line = dirs.ya_line();
+    let mut command = Command::new(through[0]);
+    command
+        .args(&through[1..])
+        .arg(ya_line.get_program())
+        .env_clear()
+        .envs(ya_line.get_envs().filter_map(|(k, v)| Some((k, v?))));
+    command
+}
+
 /// A Supervisor of the default Environment that is this test's own process, and may open `files`
-/// files. It is ended when it is dropped.
+/// files, with `variables` in its environment too. It is ended when it is dropped.
 struct Supervisor(Child);
 
 impl Supervisor {
-    fn start(dirs: &TestDirs, files: u32) -> Self {
-        let ya_line = dirs.ya_line();
-        let child = Command::new("sh")
-            .args([
-                "-c",
-                &format!("ulimit -n {files}; exec \"$0\" supervise --environment default"),
-            ])
-            .arg(ya_line.get_program())
-            .env_clear()
-            .envs(ya_line.get_envs().filter_map(|(k, v)| Some((k, v?))))
+    fn start(dirs: &TestDirs, files: u32, variables: &[(&str, &str)]) -> Self {
+        let limited = format!("ulimit -n {files}; exec \"$0\" \"$@\"");
+        let child = ya_line_through(dirs, &["sh", "-c", &limited])
+            .args(["supervise", "--environment", "default"])
+            .envs(variables.iter().copied())
             .spawn()
             .unwrap();
         let supervisor = Self(child);
@@ -470,7 +477,7 @@ const SUBSCRIBE: &str = "@@request action=subscribe";
 fn a_client_that_has_gone_leaves_nothing_with_the_supervisor() {
     let dirs = TestDirs::new();
     let program = Program::start(&dirs, "wineserver");
-    let supervisor = Supervisor::start(&dirs, 1024);
+    let supervisor = Supervisor::start(&dirs, 1024, &[]);
     let mut stays = ask(&dirs, SUBSCRIBE);
     stays.next().unwrap();
     let (threads, files) = supervisor.holds();
@@ -492,7 +499,7 @@ fn a_client_that_has_gone_leaves_nothing_with_the_supervisor() {
 fn a_supervisor_that_can_open_no_more_files_does_not_take_that_for_the_end() {
     let dirs = TestDirs::new();
     let _program = Program::start(&dirs, "wineserver");
-    let _supervisor = Supervisor::start(&dirs, 64);
+    let _supervisor = Supervisor::start(&dirs, 64, &[]);
     let socket = dirs.root().join("run/default.sock");
     let mut clients = Vec::new();
     // Until one is not served for as long as the Supervisor takes for four looks.
@@ -513,6 +520,41 @@ fn a_supervisor_that_can_open_no_more_files_does_not_take_that_for_the_end() {
     drop(clients);
     let status = ask(&dirs, SUBSCRIBE).next().unwrap();
     assert!(status.contains("processes=1"), "{status}");
+}
+
+/// The name of an X display that takes connections and never answers, as one that hangs does.
+fn silent_display() -> String {
+    format!("127.0.0.1:{}", Silent::display().port - 6000)
+}
+
+/// A display that never answers holds no stop up: LINE's call windows cannot be asked to close
+/// then, and the stop goes on to the next level.
+#[test]
+fn a_stop_does_not_wait_for_a_display_that_never_answers() {
+    let dirs = TestDirs::new();
+    let mut program = Program::start(&dirs, "wineserver");
+    let stop = ya_line_through(&dirs, &["timeout", "10"])
+        .arg("stop")
+        .env("DISPLAY", silent_display())
+        .output()
+        .unwrap();
+    let stop = Run::from(stop);
+    assert_eq!(stop.status, 0, "{}", stop.stdout);
+    let last = stop.of_kind("stop").pop().unwrap();
+    assert_eq!(last.get("level"), Some("wineserver"), "{}", stop.stdout);
+    assert!(program.0.try_wait().unwrap().is_some());
+}
+
+/// Such a display holds no Supervisor up either, which says of the windows and the tray that it
+/// cannot tell.
+#[test]
+fn a_supervisor_answers_while_its_display_does_not() {
+    let dirs = TestDirs::new();
+    let _program = Program::start(&dirs, "wineserver");
+    let _supervisor = Supervisor::start(&dirs, 1024, &[("DISPLAY", &silent_display())]);
+    let status = ask(&dirs, SUBSCRIBE).next().expect("an answer in time");
+    assert!(status.contains("windows.main=unknown"), "{status}");
+    assert!(status.contains("tray=unknown"), "{status}");
 }
 
 /// What Wine keeps of a Session whose application has ended is not the application: there is none

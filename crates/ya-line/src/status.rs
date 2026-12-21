@@ -14,7 +14,7 @@ use crate::records::{Record, kind};
 use crate::registry::{Identity, identity};
 use crate::runtime;
 use crate::session::{self, Windows};
-use crate::x11::Display;
+use crate::x11::{Display, SOON};
 
 /// The overall states, as the `state` key reports them.
 pub mod state {
@@ -161,7 +161,7 @@ impl Probe {
     /// is made anew at the next look.
     fn tray(&mut self, bridge: bool) -> &'static str {
         if self.display.is_none() {
-            self.display = within(Display::open);
+            self.display = Display::open_within(SOON).ok();
         }
         let owner = self.display.as_ref().map(Display::tray_owner);
         if matches!(owner, Some(Err(_))) {
@@ -206,12 +206,11 @@ impl Probe {
     }
 }
 
-/// How long a status may wait for a connection to the X display or the session bus.
+/// How long a status may wait for a connection to the session bus.
 const CONNECT_LIMIT: Duration = Duration::from_secs(2);
 
-/// What `connect` gives, unless it fails or takes longer than [`CONNECT_LIMIT`]: a display or bus
-/// that does not answer must not hold a status up. One that answers too late is left to its
-/// thread.
+/// What `connect` gives, unless it fails or takes longer than [`CONNECT_LIMIT`]: a bus that does
+/// not answer must not hold a status up. One that answers too late is left to its thread.
 fn within<T: Send + 'static>(connect: fn() -> Result<T, String>) -> Option<T> {
     let (answer, answered) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -258,7 +257,7 @@ pub fn look(paths: &Paths, name: &str) -> SessionView {
         Some(Windows::default())
     } else {
         Config::load(paths).ok().and_then(|config| {
-            let display = Display::open().ok()?;
+            let display = Display::open_within(SOON).ok()?;
             Windows::count(&display, &members, &environment.profile(&config)).ok()
         })
     };

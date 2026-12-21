@@ -23,7 +23,7 @@ use crate::paths::Paths;
 use crate::procs::{self, Process, is_wines_own, is_wineserver};
 use crate::profile::{Profile, Show, Stop, WindowClass, WindowFacts};
 use crate::progress::{Progress, Step};
-use crate::x11::{Display, Window};
+use crate::x11::{Display, SOON, Window};
 
 /// The lock the live Supervisor of an Environment holds.
 pub fn lock_path(paths: &Paths, name: &str) -> PathBuf {
@@ -673,9 +673,9 @@ fn await_closing(
 /// presses Return in the confirmations they ask for when `rules` says they do, and waits for the
 /// windows to go, then a moment more for what the programs do then to leave, at most
 /// [`CLOSE_TIME`] in all: a call plug-in that hangs up tells the other side, which it cannot once
-/// it has been ended. Says whether it asked a window. Without an X display (`DISPLAY`), or without
-/// such a window, nothing is asked and nothing waited for. `report` hears of the level once there
-/// is a window to ask, and of what came of it.
+/// it has been ended. Says whether it asked a window. Without an X display (`DISPLAY`) that
+/// answers, or without such a window, nothing is asked and nothing waited for. `report` hears of
+/// the level once there is a window to ask, and of what came of it.
 fn close_first(
     prefix: &Path,
     members: &[Process],
@@ -685,7 +685,7 @@ fn close_first(
     if rules.close_first.is_empty() {
         return false;
     }
-    let Ok(display) = Display::open() else {
+    let Ok(display) = Display::open_within(SOON) else {
         return false;
     };
     let windows = display.windows().unwrap_or_default();

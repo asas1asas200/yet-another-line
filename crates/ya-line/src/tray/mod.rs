@@ -19,9 +19,10 @@ mod xembed;
 
 use std::io::Write as _;
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 /// The `WM_CLASS` of the bridge's windows, instance and class: another bridge, Doctor and
 /// `ya-line status` tell a bridge's tray from a tray of the Host's by it.
@@ -29,6 +30,10 @@ pub const CLASS: &[u8] = b"tray-bridge\0ya-line\0";
 
 /// The setting that switches the Tray bridge on and off.
 pub const SETTING: &str = "tray.bridge";
+
+/// How long the bridge's thread may take to start, and to end: one that waits for an X display that
+/// does not answer is left to itself, and ends once the display answers.
+const LIMIT: Duration = Duration::from_secs(5);
 
 /// A connection to the session bus for [`host_registered`], whose calls do not wait long.
 pub fn session_bus() -> Result<zbus::blocking::Connection, String> {
@@ -163,6 +168,8 @@ impl Waker {
 pub struct Bridge {
     shared: Arc<Mutex<State>>,
     waker: Arc<Waker>,
+    /// What the thread told as it started; it closes as the thread ends.
+    settled: Receiver<Result<(), String>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -170,6 +177,10 @@ impl Bridge {
     /// Connects to the display and starts the bridge's thread. Returns once the bridge holds the
     /// selection or stands by for another tray.
     pub fn start(options: Options) -> Result<Self, String> {
+        Self::start_within(options, LIMIT)
+    }
+
+    fn start_within(options: Options, limit: Duration) -> Result<Self, String> {
         let (stream, woken) =
             UnixStream::pair().map_err(|e| format!("cannot make the bridge's wake pipe: {e}"))?;
         woken
@@ -187,17 +198,22 @@ impl Bridge {
                 .spawn(move || xembed::run(options, &shared, &waker, &inbox, &woken, &ready))
                 .map_err(|e| format!("cannot start the Tray bridge: {e}"))?
         };
-        match settled.recv() {
+        match settled.recv_timeout(limit) {
             Ok(Ok(())) => Ok(Self {
                 shared,
                 waker,
+                settled,
                 thread: Some(thread),
             }),
             Ok(Err(e)) => {
                 let _ = thread.join();
                 Err(e)
             }
-            Err(_) => {
+            Err(RecvTimeoutError::Timeout) => {
+                waker.send(Command::Stop);
+                Err("the X display did not answer in time".into())
+            }
+            Err(RecvTimeoutError::Disconnected) => {
                 let _ = thread.join();
                 Err("the Tray bridge ended as it started".into())
             }
@@ -225,7 +241,7 @@ impl Bridge {
 
     /// Gives the selection up, gives the icons back to Wine, and ends; returns what it did last.
     pub fn stop(mut self) -> State {
-        self.halt(Command::Stop);
+        self.halt(Command::Stop, LIMIT);
         self.state()
     }
 
@@ -233,19 +249,65 @@ impl Bridge {
     /// selection and the icons still held, and the X server puts the icons on the root window,
     /// unmapped.
     pub fn abandon(mut self) {
-        self.halt(Command::Abandon);
+        self.halt(Command::Abandon, LIMIT);
     }
 
-    fn halt(&mut self, how: Command) {
+    fn halt(&mut self, how: Command, limit: Duration) {
         if let Some(thread) = self.thread.take() {
             self.waker.send(how);
-            let _ = thread.join();
+            if self.settled.recv_timeout(limit) != Err(RecvTimeoutError::Timeout) {
+                let _ = thread.join();
+            }
         }
     }
 }
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        self.halt(Command::Stop);
+        self.halt(Command::Stop, LIMIT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::x11::tests::{A_MOMENT, in_time, silent_display};
+
+    #[test]
+    fn a_bridge_on_a_display_that_does_not_answer_is_given_up() {
+        let (_listener, display) = silent_display();
+        let options = Options {
+            display: Some(display),
+            bus: None,
+            id: "ya-line-test".into(),
+            title: "Test".into(),
+            accept: Box::new(|_| false),
+            take_over: false,
+            environment: "test".into(),
+            menu: Vec::new(),
+            events: None,
+            looks: None,
+        };
+        let started = in_time(move || Bridge::start_within(options, A_MOMENT));
+        assert_eq!(started.unwrap_err(), "the X display did not answer in time");
+    }
+
+    #[test]
+    fn a_bridge_whose_display_answers_no_more_does_not_hold_its_end_up() {
+        let (stream, _woken) = UnixStream::pair().unwrap();
+        let (commands, _inbox) = channel();
+        let (ready, settled) = channel();
+        let (_answers, answer) = channel::<()>();
+        let mut bridge = Bridge {
+            shared: Arc::default(),
+            waker: Arc::new(Waker { commands, stream }),
+            settled,
+            // It waits for as long as the test runs.
+            thread: Some(std::thread::spawn(move || {
+                let _ready = ready;
+                let _ = answer.recv();
+            })),
+        };
+        in_time(move || bridge.halt(Command::Stop, A_MOMENT));
     }
 }

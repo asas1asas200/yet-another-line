@@ -7,27 +7,178 @@
 //!
 //! Requests are sent in batches and their replies read afterwards, so a look at a display with a
 //! hundred windows costs a few round trips, not hundreds: the Supervisor looks often.
+//!
+//! A display that takes the connection and then answers nothing, as one whose X server hangs, holds
+//! nobody up for long: each wait for it has a limit ([`Limited`]).
 
+use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, sockopt};
 use x11rb::connection::Connection;
 use x11rb::cookie::Cookie;
-use x11rb::errors::{ConnectionError, ReplyError};
-
+use x11rb::errors::{ConnectError, ConnectionError, ReplyError};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ButtonPressEvent, ClientMessageEvent,
     ConnectionExt as _, CreateWindowAux, EventMask, KeyButMask, MapState, PropMode, Window as XId,
     WindowClass,
 };
-use x11rb::rust_connection::{RustConnection, Stream};
+use x11rb::reexports::x11rb_protocol::parse_display::{ConnectAddress, parse_display};
+use x11rb::reexports::x11rb_protocol::xauth::{Family, get_auth};
+use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
+use x11rb::utils::RawFdContainer;
 use x11rb::wrapper::ConnectionExt as _;
 
 /// How many levels below the root windows are looked for: a window manager's frame holds the
 /// client window, and some frames are nested. A docked icon can lie deeper: see [`below`].
 const DEPTH: usize = 3;
+
+/// How long a display may take to take a connection up: longer than anyone waits who asks one on a
+/// thread of its own, as Doctor does, so that such a thread ends as well.
+const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+/// How long whoever holds something up meanwhile waits for a display to take a connection up.
+pub const SOON: Duration = Duration::from_secs(2);
+/// How long a display may take for an answer once it has taken the connection up. Another program
+/// may hold the X server for itself for a while (`GrabServer`), as one that takes a picture of a
+/// part of the screen does while its user chooses it.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// A connection to an X display on which each wait has a limit.
+pub(crate) type Conn = RustConnection<Limited>;
+
+/// The stream of a [`Conn`]: x11rb's own, which waits for the display without end, with a limit.
+/// After one wait in vain the connection counts as broken, so that whoever asks the display several
+/// things waits for it once.
+#[derive(Debug)]
+pub(crate) struct Limited {
+    stream: DefaultStream,
+    /// How long a wait may take, in milliseconds; 0 once one was in vain.
+    limit: AtomicU64,
+}
+
+impl Limited {
+    fn new(stream: DefaultStream, limit: Duration) -> Self {
+        let stream = Self {
+            stream,
+            limit: AtomicU64::new(0),
+        };
+        stream.allow(limit);
+        stream
+    }
+
+    /// Lets each wait from now on take `limit`.
+    fn allow(&self, limit: Duration) {
+        let millis = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
+        self.limit.store(millis, Ordering::SeqCst);
+    }
+
+    /// How long a wait may take, unless one was in vain.
+    fn allowed(&self) -> io::Result<Duration> {
+        match self.limit.load(Ordering::SeqCst) {
+            0 => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "it did not answer in time",
+            )),
+            millis => Ok(Duration::from_millis(millis)),
+        }
+    }
+}
+
+impl Stream for Limited {
+    fn poll(&self, mode: PollMode) -> io::Result<()> {
+        let mut flags = PollFlags::empty();
+        flags.set(PollFlags::IN, mode.readable());
+        flags.set(PollFlags::OUT, mode.writable());
+        let deadline = Instant::now() + self.allowed()?;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let left = Timespec::try_from(left).unwrap_or_default();
+            match poll(&mut [PollFd::new(self, flags)], Some(&left)) {
+                Ok(0) => {
+                    self.allow(Duration::ZERO);
+                    return self.allowed().map(|_| ());
+                }
+                Ok(_) => return Ok(()),
+                Err(Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    fn read(&self, buf: &mut [u8], fds: &mut Vec<RawFdContainer>) -> io::Result<usize> {
+        self.allowed()?;
+        self.stream.read(buf, fds)
+    }
+
+    fn write(&self, buf: &[u8], fds: &mut Vec<RawFdContainer>) -> io::Result<usize> {
+        self.allowed()?;
+        self.stream.write(buf, fds)
+    }
+
+    fn write_vectored(
+        &self,
+        bufs: &[io::IoSlice<'_>],
+        fds: &mut Vec<RawFdContainer>,
+    ) -> io::Result<usize> {
+        self.allowed()?;
+        self.stream.write_vectored(bufs, fds)
+    }
+}
+
+impl AsFd for Limited {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        AsFd::as_fd(&self.stream)
+    }
+}
+
+/// Connects to the display of that name, the one `DISPLAY` names for `None`, as [`x11rb::connect`]
+/// does. It has `limit` to take the connection up, and [`ANSWER_LIMIT`] for each answer after that.
+pub(crate) fn connect(name: Option<&str>, limit: Duration) -> Result<(Conn, usize), ConnectError> {
+    let parsed = parse_display(name)?;
+    let screen = usize::from(parsed.screen);
+    let mut failure = ConnectError::UnknownError;
+    for address in parsed.connect_instruction() {
+        let (stream, (family, peer)) = match open_stream(&address, limit) {
+            Ok(opened) => opened,
+            Err(e) => {
+                failure = e.into();
+                continue;
+            }
+        };
+        let (name, data) = get_auth(family, &peer, parsed.display)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let stream = Limited::new(stream, limit);
+        let conn = RustConnection::connect_to_stream_with_auth_info(stream, screen, name, data)?;
+        conn.stream().allow(ANSWER_LIMIT);
+        return Ok((conn, screen));
+    }
+    Err(failure)
+}
+
+/// A stream to the display at `address`, with what its access control goes by. A display that takes
+/// no connection up has room for a few that wait, and one more would wait for that room without
+/// end: it waits for `limit`.
+fn open_stream(
+    address: &ConnectAddress<'_>,
+    limit: Duration,
+) -> io::Result<(DefaultStream, (Family, Vec<u8>))> {
+    let ConnectAddress::Socket(path) = address else {
+        return DefaultStream::connect(address);
+    };
+    let flags = SocketFlags::CLOEXEC;
+    let socket = rustix::net::socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
+    sockopt::set_socket_timeout(&socket, sockopt::Timeout::Send, Some(limit))?;
+    rustix::net::connect(&socket, &SocketAddrUnix::new(path.as_str())?)?;
+    DefaultStream::from_unix_stream(UnixStream::from(socket))
+}
 
 /// One client window, as the X server shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +208,7 @@ pub struct Window {
 
 /// A connection to the X display.
 pub struct Display {
-    conn: RustConnection,
+    conn: Conn,
     screen: usize,
     root: XId,
     pid_atom: u32,
@@ -120,16 +271,22 @@ fn failed(e: impl std::fmt::Display) -> String {
 impl Display {
     /// Connects to the display `DISPLAY` names.
     pub fn open() -> Result<Self, String> {
-        Self::connect(None)
+        Self::connect(None, CONNECT_LIMIT)
+    }
+
+    /// Connects to the display `DISPLAY` names when it takes the connection up within `limit`, as
+    /// for whoever holds something up meanwhile ([`SOON`]).
+    pub fn open_within(limit: Duration) -> Result<Self, String> {
+        Self::connect(None, limit)
     }
 
     /// Connects to the display of that name, such as `:1`.
     pub fn open_on(name: &str) -> Result<Self, String> {
-        Self::connect(Some(name))
+        Self::connect(Some(name), CONNECT_LIMIT)
     }
 
-    fn connect(name: Option<&str>) -> Result<Self, String> {
-        let (conn, screen) = x11rb::connect(name).map_err(failed)?;
+    fn connect(name: Option<&str>, limit: Duration) -> Result<Self, String> {
+        let (conn, screen) = connect(name, limit).map_err(failed)?;
         let root = conn
             .setup()
             .roots
@@ -828,12 +985,12 @@ fn supporting_window(root: u32, check: impl Fn(u32) -> Option<u32>) -> Option<u3
 
 /// The first 32-bit value of a property of each window, `None` where it has none.
 fn card32_of(
-    conn: &RustConnection,
+    conn: &Conn,
     windows: &[XId],
     property: u32,
     kind: u32,
 ) -> Result<Vec<Option<u32>>, String> {
-    let cookies: Vec<Cookie<'_, RustConnection, _>> = windows
+    let cookies: Vec<Cookie<'_, Conn, _>> = windows
         .iter()
         .map(|w| conn.get_property(false, *w, property, kind, 0, 1))
         .collect::<Result<_, _>>()
@@ -849,8 +1006,8 @@ fn card32_of(
 }
 
 /// Whether each window has a property, whatever its type.
-fn exists_of(conn: &RustConnection, windows: &[XId], property: u32) -> Result<Vec<bool>, String> {
-    let cookies: Vec<Cookie<'_, RustConnection, _>> = windows
+fn exists_of(conn: &Conn, windows: &[XId], property: u32) -> Result<Vec<bool>, String> {
+    let cookies: Vec<Cookie<'_, Conn, _>> = windows
         .iter()
         .map(|w| conn.get_property(false, *w, property, AtomEnum::ANY, 0, 0))
         .collect::<Result<_, _>>()
@@ -865,13 +1022,76 @@ fn exists_of(conn: &RustConnection, windows: &[XId], property: u32) -> Result<Ve
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::io::Write as _;
-    use std::os::unix::net::UnixStream;
+    use std::net::TcpListener;
     use x11rb::protocol::xproto::{MAP_NOTIFY_EVENT, MapNotifyEvent, Setup};
-    use x11rb::rust_connection::DefaultStream;
+
+    /// The limit of a wait that is in vain.
+    pub(crate) const A_MOMENT: Duration = Duration::from_millis(100);
+
+    /// A display that takes connections and never answers, and its name.
+    pub(crate) fn silent_display() -> (TcpListener, String) {
+        let silent = (100..400).find_map(|n| {
+            let listener = TcpListener::bind(("127.0.0.1", 6000 + n)).ok()?;
+            Some((listener, format!("127.0.0.1:{n}")))
+        });
+        silent.expect("a free port for a display")
+    }
+
+    /// What `ask` gives, unless it still waits after ten seconds.
+    pub(crate) fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> T {
+        let (answer, answered) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answer.send(ask()));
+        answered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("it waits without end")
+    }
+
+    #[test]
+    fn a_display_that_takes_the_connection_and_never_answers_is_given_up() {
+        let (_listener, name) = silent_display();
+        let opened = in_time(move || Display::connect(Some(&name), A_MOMENT));
+        let why = opened.unwrap_err();
+        assert_eq!(why, "the X display: it did not answer in time");
+    }
+
+    #[test]
+    fn a_display_with_no_room_for_one_more_connection_is_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("X1");
+        let (family, kind) = (AddressFamily::UNIX, SocketType::STREAM);
+        let listener = rustix::net::socket(family, kind, None).unwrap();
+        rustix::net::bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+        rustix::net::listen(&listener, 0).unwrap();
+        // The only place for one that waits.
+        let _waits = UnixStream::connect(&path).unwrap();
+        let address = ConnectAddress::Socket(path.to_str().unwrap().to_owned());
+        assert!(in_time(move || open_stream(&address, A_MOMENT)).is_err());
+    }
+
+    #[test]
+    fn a_connection_that_waited_in_vain_counts_as_broken() {
+        let (ours, mut display) = UnixStream::pair().unwrap();
+        let (stream, _) = DefaultStream::from_unix_stream(ours).unwrap();
+        let stream = Limited::new(stream, A_MOMENT);
+        let read = |stream: &Limited| {
+            stream.poll(PollMode::Readable)?;
+            stream.read(&mut [0; 1], &mut Vec::new())
+        };
+        display.write_all(b"a").unwrap();
+        assert_eq!(read(&stream).unwrap(), 1);
+        let (stream, waited) = in_time(move || {
+            let waited = read(&stream);
+            (stream, waited)
+        });
+        assert_eq!(waited.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        // An answer that comes late does not mend it.
+        display.write_all(b"b").unwrap();
+        assert!(stream.read(&mut [0; 1], &mut Vec::new()).is_err());
+    }
 
     #[test]
     fn the_window_manager_is_named_by_a_window_that_names_itself() {

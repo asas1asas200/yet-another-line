@@ -126,6 +126,44 @@ impl TestDirs {
     }
 }
 
+/// A listener that takes connections and never answers, as a display or a bus that hangs would.
+pub struct Silent {
+    /// The TCP port of a silent display; 0 for a silent bus.
+    pub port: u16,
+}
+
+impl Silent {
+    /// A TCP port for X display `N`, 6000 + N, that answers nothing.
+    pub fn display() -> Self {
+        for number in 100..400 {
+            if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 6000 + number)) {
+                std::thread::spawn(move || {
+                    let mut held = Vec::new();
+                    for stream in listener.incoming().flatten() {
+                        held.push(stream);
+                    }
+                });
+                return Self {
+                    port: 6000 + number,
+                };
+            }
+        }
+        panic!("no free port for a silent display");
+    }
+
+    /// A Unix socket that answers nothing, for a bus address.
+    pub fn bus(path: &Path) -> Self {
+        let listener = std::os::unix::net::UnixListener::bind(path).expect("a socket");
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming().flatten() {
+                held.push(stream);
+            }
+        });
+        Self { port: 0 }
+    }
+}
+
 /// Puts `bytes` at `path` as a program that anyone may run. The test process never holds `path`
 /// open for writing: a program a test writes and then runs can fail to start with `ETXTBSY`
 /// ("Text file busy") when another test's thread forks while the file is open, since the child

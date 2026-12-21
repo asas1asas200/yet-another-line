@@ -105,7 +105,8 @@ requests: `level=close state=asked`, with `windows`, how many it asked, `confirm
 confirmations it pressed Return in, and `left`, how many of the windows asked still showed. `close`
 is skipped, and nothing is waited for, when the App profile names no such program, none of their
 windows shows, no wine server runs to carry the programs' requests, or no X display can be reached:
-a stop out of a call takes no longer than before.
+a stop out of a call takes no longer than before. A display that takes the connection and answers
+nothing, as one that hangs, is given two seconds.
 
 The wine server would stay some seconds after the last program, for a next one, and a stop does not
 wait for it: ended by SIGTERM it writes the same registry as when it ends by itself. As long as
@@ -169,6 +170,14 @@ so that Wine's helpers do not count), and classified by the profile's window rul
 while it is mapped, also on a workspace that is not shown, as one i3 hid with its workspace; i3 does
 not map a window it opens on such a workspace, which a start and a show request count all the same
 (Compositor rules). Only Structural signals are read (ADR 0006).
+
+An X display that hangs, and takes a connection without ever answering, holds neither the Supervisor
+nor a command up for long. The Supervisor waits two seconds for a connection to it, tries again only
+every ten seconds, and tells the windows and the tray as `unknown` meanwhile; one it is connected to
+gets five seconds for an answer. As it starts, it waits longer, as it decides then what it does for
+the Session: ten seconds for a start, as at a login the display may only come up, and three for a
+Session it adopts. When the display does not answer by then, the Supervisor runs without the Tray
+bridge (`event=tray bridge=failed`), and starts the Popup watch once the display answers.
 
 A watch of its own stops each Wine file browser that a program of the Session starts, as LINE's
 "Open folder" starts one, as soon as it starts, and the Supervisor hands the folder it was started

@@ -58,7 +58,7 @@ use crate::runtime;
 use crate::session::{self, Level, Windows};
 use crate::status::{self, Probe, SessionView};
 use crate::tray::{self, Bridge, menu};
-use crate::x11::{Display, TrayOwner};
+use crate::x11::{Display, SOON, TrayOwner};
 use crate::zone;
 
 /// The setting that limits how long starting may take before a main window is seen.
@@ -89,6 +89,13 @@ const SETTLE_AT_MOST: Duration = Duration::from_secs(10);
 /// How long the Supervisor asks the compositor nothing more after a question it did not answer:
 /// one that hangs takes a second a question.
 const COMPOSITOR_QUIET: Duration = Duration::from_secs(10);
+/// How long the X display may take to answer a new Supervisor that adopts a Session, whose
+/// application runs on it: longer than at a look, as what the Supervisor does for the Session is
+/// decided once, such as whether the Tray bridge runs.
+const DISPLAY_START: Duration = Duration::from_secs(3);
+/// How long the Supervisor leaves a display alone that it could not connect to: with one that
+/// hangs, each try holds up whoever asks the Supervisor something.
+const DISPLAY_QUIET: Duration = Duration::from_secs(10);
 /// How long a client may take to send its request, and to read an answer.
 const CLIENT_TIME: Duration = Duration::from_secs(10);
 /// How often the thread that serves a client looks whether it has gone, while there is nothing to
@@ -422,11 +429,25 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .field("pid", std::process::id().to_string())
             .field("adopted", if adopted { "yes" } else { "no" }),
     );
+    // Before whatever else connects to it, so that one that does not answer is waited for once. A
+    // Supervisor that adopts nothing is there for a start, which waits longer: at a login the
+    // display may only come up.
+    let display = if adopted {
+        Display::open_within(DISPLAY_START)
+    } else {
+        Display::open()
+    };
     // Before the application starts, so that Wine finds a tray for its icon: without one it
     // would keep the icon hidden.
-    let bridge = start_bridge(&config, &environment, &profile, name, from_tray, &mut log);
-    let display = Display::open().ok();
-    let (compositor, rules) = start_compositor(&config, display.as_ref(), name, &mut log);
+    let bridge = start_bridge(
+        &config,
+        &environment,
+        &profile,
+        &display,
+        from_tray,
+        &mut log,
+    );
+    let (compositor, rules) = start_compositor(&config, display.as_ref().ok(), name, &mut log);
     // On sway, the Popup watch keeps the application's override-redirect windows from the
     // keyboard's focus while the rules are on.
     let no_focus = rules
@@ -490,6 +511,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     let clear_attention = Mode::from_setting(&config.value(notify::SETTING)).native()
         && display
             .as_ref()
+            .ok()
             .and_then(Display::window_manager)
             .is_some_and(|wm| wm == GNOME_SHELL);
     log.write(&event(name, "attention").field("clear", if clear_attention { "on" } else { "off" }));
@@ -497,7 +519,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         &config,
         &environment,
         &profile,
-        name,
+        &display,
         &from_notifications,
         Duties {
             no_focus,
@@ -531,7 +553,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         due: adopted,
     };
     // The input method Wine is set up for: its variables go to Wine's processes alone.
-    let desktop = input::look(display.as_ref());
+    let desktop = input::look(display.as_ref().ok());
     let input = input::chosen(Some(&config), &desktop);
     log.write(
         &event(name, "input")
@@ -555,7 +577,8 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
         wine,
         runtime_id,
         timeout,
-        display,
+        display_quiet: display.is_err().then(|| Instant::now() + DISPLAY_QUIET),
+        display: display.ok(),
         log,
         subscribers: Vec::new(),
         last: None,
@@ -677,11 +700,12 @@ fn start_notifications(
     config: &Config,
     environment: &Environment,
     profile: &Profile,
-    name: &str,
+    display: &Result<Display, String>,
     requests: &Sender<Request>,
     duties: Duties,
     log: &mut SessionLog,
 ) -> Notifications {
+    let name = &environment.name;
     let mode = Mode::from_setting(&config.value(notify::SETTING));
     let language = menu::language(&config.value("general.language"), |variable| {
         std::env::var(variable).ok()
@@ -776,7 +800,7 @@ fn start_notifications(
             records: std::env::var_os(popups::RECORDS_VAR).map(std::path::PathBuf::from),
         })
     };
-    match start_watch() {
+    match on_display(display, &start_watch) {
         Ok(watch) => {
             notifications.watch = Some(watch);
             notifications.retry.tried(true, Instant::now());
@@ -795,6 +819,16 @@ fn start_notifications(
     notifications
 }
 
+/// What `start` gives, which connects to the display itself. It does not start on one that could
+/// not be reached, which it would wait for again.
+fn on_display<T>(
+    display: &Result<Display, String>,
+    start: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    display.as_ref().map_err(Clone::clone)?;
+    start()
+}
+
 /// Starts the Tray bridge unless it is switched off (ADR 0007). It holds the icons of this
 /// Session's processes only, presents them under the application's name with a menu in the
 /// Launcher window's language, takes the tray selection over from a bridge of this Environment's
@@ -805,10 +839,11 @@ fn start_bridge(
     config: &Config,
     environment: &Environment,
     profile: &Profile,
-    name: &str,
+    display: &Result<Display, String>,
     requests: Sender<Request>,
     log: &mut SessionLog,
 ) -> Option<Bridge> {
+    let name = &environment.name;
     if config.value(tray::SETTING) != "true" {
         log.write(&event(name, "tray").field("bridge", "off"));
         return None;
@@ -833,7 +868,7 @@ fn start_bridge(
         })),
         looks: Some(looks_by(profile.clone())),
     };
-    match Bridge::start(options) {
+    match on_display(display, || Bridge::start(options)) {
         Ok(bridge) => {
             log.write(&event(name, "tray").field("bridge", "started"));
             Some(bridge)
@@ -1065,6 +1100,8 @@ struct Supervisor {
     runtime_id: String,
     timeout: Duration,
     display: Option<Display>,
+    /// Until when the Supervisor leaves alone a display it could not connect to.
+    display_quiet: Option<Instant>,
     log: SessionLog,
     /// The clients that are told each new status ([`Request::Subscribe`]).
     subscribers: Vec<(Sender<Record>, Weak<()>)>,
@@ -1428,6 +1465,21 @@ impl Supervisor {
         self.end();
     }
 
+    /// Connects to the display when the Supervisor has no connection to it, unless it could not
+    /// connect a moment ago.
+    fn reach_display(&mut self) {
+        let quiet = self
+            .display_quiet
+            .is_some_and(|until| Instant::now() < until);
+        if self.display.is_some() || quiet {
+            return;
+        }
+        self.display = Display::open_within(SOON).ok();
+        if self.display.is_none() {
+            self.display_quiet = Some(Instant::now() + DISPLAY_QUIET);
+        }
+    }
+
     /// The Session now: its processes, and its application's windows when they can be counted.
     /// `None` when the process table cannot be read, as while too many clients are connected: that
     /// says nothing of the Session.
@@ -1436,9 +1488,7 @@ impl Supervisor {
         if members.is_empty() {
             return Some((members, Some(Windows::default())));
         }
-        if self.display.is_none() {
-            self.display = Display::open().ok();
-        }
+        self.reach_display();
         let windows = match &self.display {
             Some(display) => match Windows::count(display, &members, &self.profile) {
                 Ok(windows) => Some(windows),
@@ -1475,9 +1525,7 @@ impl Supervisor {
     /// tells, or at a StatusNotifierItem host, which the bridge tells; and the Unread indicator,
     /// which the bridge tells while it holds the icon.
     fn tray(&mut self) -> (&'static str, &'static str) {
-        if self.display.is_none() {
-            self.display = Display::open().ok();
-        }
+        self.reach_display();
         let owner = self.display.as_ref().map(Display::tray_owner);
         if matches!(owner, Some(Err(_))) {
             self.display = None;
@@ -2113,7 +2161,7 @@ impl Supervisor {
     /// has the Popup watch hide the Popups only while Native notifications can go in their place
     /// (native mode, a connection to the service, the service there and the last notification
     /// gone), and starts a watch that ended, as when its display failed, or that could not start,
-    /// again.
+    /// again while the display can be reached.
     fn follow_notifications(&mut self) {
         let service = self.notifications.service.now();
         if self.notifications.delivery.follow(service) {
@@ -2133,6 +2181,7 @@ impl Supervisor {
             .is_some_and(|watch| !watch.ended());
         let now = Instant::now();
         if let Some(start_watch) = &self.notifications.start_watch
+            && self.display.is_some()
             && self.notifications.retry.due(running, now)
         {
             if self.notifications.watch.is_some() {
@@ -2417,9 +2466,9 @@ impl Supervisor {
             self.ask_to_show(waiter);
             return Flow::Continue;
         }
-        if self.display.is_none() {
-            self.display = Display::open().ok();
-        }
+        // A start is worth a try, whatever came of the last one.
+        self.display_quiet = None;
+        self.reach_display();
         let launched = if self.display.is_none() {
             Err(Failure::new(
                 codes::SESSION_NO_DISPLAY,

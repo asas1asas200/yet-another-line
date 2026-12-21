@@ -147,7 +147,6 @@ use x11rb::protocol::xproto::{
     ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, Cursor, EventMask, GrabMode, MapState,
     ModMask, PropMode, StackMode, Window, WindowClass as XClass,
 };
-use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::compositor::Compositor;
@@ -307,9 +306,11 @@ fn failed(e: impl std::fmt::Display) -> String {
 }
 
 impl Watch {
-    /// Starts the watch on its own connection to the display, listening before it returns.
+    /// Starts the watch on its own connection to the display, listening before it returns. A
+    /// display that does not answer fails it soon, as whoever starts it waits for it.
     pub fn start(options: Options) -> Result<Self, String> {
-        let (conn, screen) = x11rb::connect(options.display.as_deref()).map_err(failed)?;
+        let (conn, screen) =
+            crate::x11::connect(options.display.as_deref(), crate::x11::SOON).map_err(failed)?;
         let root = conn
             .setup()
             .roots
@@ -479,7 +480,7 @@ struct ManagedFacts {
 }
 
 struct Watching {
-    conn: RustConnection,
+    conn: crate::x11::Conn,
     /// The screen of the display it watches, whose cursor theme the Resize zones take.
     screen: usize,
     root: Window,
