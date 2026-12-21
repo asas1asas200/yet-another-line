@@ -1,0 +1,151 @@
+Show a window that covers the whole screen, layered and topmost, over the others without the
+window manager, where the window manager shows a fullscreen window alone, as wlroots' does under
+sway.
+
+Revision: 5
+
+LINE shows its capture overlay, a layered, topmost popup window over the whole screen and beyond
+it, for the user to choose a part of the screen beneath it. Wine gives such a window to the window
+manager, as an activated window, and asks for it fullscreen, as it covers its monitor; sway shows a
+fullscreen window alone, hides every other window of the workspace and draws black beneath it. The
+user chose a part of the screen over black. (The fourteenth patch has the picture that the capture
+copies taken before the window shows, which holds the screen; the user saw none of it.)
+
+The driver now keeps such a window from the window manager, override-redirect, where the window
+manager shows a fullscreen window alone: a popup window that covers the whole virtual screen,
+layered and topmost, under the window manager that names itself "wlroots wm", the one wlroots gives
+its compositors. It shows over the others, which stay shown beneath it, where it is, beyond the
+screen as on Windows, and takes the pointer there; keys pressed while another window of the
+process has the keyboard's focus reach it as Windows sends them, to the active window. Nothing that
+would have it managed otherwise does, activation, a system menu or a window it owns, so that it
+does not become managed as it shows, nor as a window it owns shows. The window manager is found
+once in a process. Elsewhere, and for every other window, nothing changes.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv), after the fourteenth patch. ya-line builds winex11.so with
+this patch from its fifth revision on, kron4ek-11.21-wow64-ya-line5.
+
+--- a/dlls/winex11.drv/screenshot.c
++++ b/dlls/winex11.drv/screenshot.c
+@@ -156,24 +156,20 @@ static int any_error( Display *display, XErrorEvent *event, void *arg )
+     return 1;
+ }
+ 
+-/* Whether the window manager shows a fullscreen window alone, with nothing of what lies beneath it,
+- * as the one wlroots gives its compositors does, which names itself "wlroots wm": sway draws black
+- * beneath such a window, so that a picture of the screen taken while an application's transparent
+- * capture window shows, fullscreen, holds nothing but black and what that window draws. Called with
+- * the lock held. */
+-static BOOL fullscreen_shown_alone(void)
++static BOOL alone;
++
++/* Finds whether the window manager names itself "wlroots wm" (_NET_SUPPORTING_WM_CHECK,
++ * _NET_WM_NAME); see fullscreen_shown_alone. */
++static void find_window_manager(void)
+ {
+     static const char wlroots[] = "wlroots wm";
+-    static int alone = -1;
+     unsigned long count, remaining;
+     unsigned char *data;
+     Atom check, type;
+     Window wm = 0;
+     int format;
+ 
+-    if (alone != -1) return alone;
+-    alone = 0;
+-    if (!(check = XInternAtom( gdi_display, "_NET_SUPPORTING_WM_CHECK", True ))) return FALSE;
++    if (!(check = XInternAtom( gdi_display, "_NET_SUPPORTING_WM_CHECK", True ))) return;
+     X11DRV_expect_error( gdi_display, any_error, NULL );
+     if (!XGetWindowProperty( gdi_display, DefaultRootWindow( gdi_display ), check, 0, 1, False, XA_WINDOW,
+                              &type, &format, &count, &remaining, &data ))
+@@ -190,6 +186,18 @@ static BOOL fullscreen_shown_alone(void)
+     }
+     X11DRV_check_error();
+     TRACE( "the window manager %s a fullscreen window alone\n", alone ? "shows" : "does not show" );
++}
++
++/* Whether the window manager shows a fullscreen window alone, with nothing of what lies beneath it,
++ * as the one wlroots gives its compositors does, which names itself "wlroots wm": sway draws black
++ * beneath such a window, so that while an application's transparent capture window shows,
++ * fullscreen, the user sees nothing but black and what that window draws, and so does a picture of
++ * the screen. Found once in a process. */
++BOOL fullscreen_shown_alone(void)
++{
++    static pthread_once_t once = PTHREAD_ONCE_INIT;
++
++    pthread_once( &once, find_window_manager );
+     return alone;
+ }
+ 
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -430,12 +430,29 @@ static struct x11drv_win_data *alloc_win_data( Display *display, HWND hwnd )
+ }
+ 
+ 
++/* Whether a window at rect, with these styles, covers the whole screen, layered and topmost, as an
++ * application shows a transparent window over the screen to copy the screen beneath it, and to
++ * have the user choose a part of it there, under a window manager that shows a fullscreen window
++ * alone, as wlroots' does: the user would see nothing but black beneath it. */
++static BOOL is_screen_overlay( DWORD style, DWORD ex_style, const RECT *rect )
++{
++    RECT virtual;
++
++    if ((style & (WS_POPUP | WS_CHILD)) != WS_POPUP) return FALSE;
++    if ((ex_style & (WS_EX_LAYERED | WS_EX_TOPMOST)) != (WS_EX_LAYERED | WS_EX_TOPMOST)) return FALSE;
++    virtual = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
++    if (rect->left > virtual.left || rect->top > virtual.top || rect->right < virtual.right ||
++        rect->bottom < virtual.bottom)
++        return FALSE;
++    return fullscreen_shown_alone();
++}
++
+ /***********************************************************************
+  *		is_window_managed
+  *
+  * Check if a given window should be managed
+  */
+-static BOOL is_window_managed( HWND hwnd, UINT swp_flags, BOOL fullscreen )
++static BOOL is_window_managed( HWND hwnd, UINT swp_flags, BOOL fullscreen, const RECT *rect )
+ {
+     DWORD style, ex_style;
+ 
+@@ -444,6 +461,10 @@ static BOOL is_window_managed( HWND hwnd, UINT swp_flags, BOOL fullscreen )
+     /* child windows are not managed */
+     style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+     if ((style & (WS_CHILD|WS_POPUP)) == WS_CHILD) return FALSE;
++    /* a window over the whole screen, layered and topmost, is not managed where the window manager
++     * would show it alone: it shows over the others, override-redirect, as on Windows, whatever
++     * else would have it managed below */
++    if (is_screen_overlay( style, NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ), rect )) return FALSE;
+     /* activated windows are managed */
+     if (!(swp_flags & (SWP_NOACTIVATE|SWP_HIDEWINDOW))) return TRUE;
+     if (hwnd == get_active_window()) return TRUE;
+@@ -2499,7 +2520,7 @@ static void create_whole_window( struct x11drv_win_data *data )
+     if (data->vis.visualid != default_visual.visualid)
+         data->whole_colormap = XCreateColormap( data->display, root_window, data->vis.visual, AllocNone );
+ 
+-    data->managed = is_window_managed( data->hwnd, SWP_NOACTIVATE, FALSE );
++    data->managed = is_window_managed( data->hwnd, SWP_NOACTIVATE, FALSE, &data->rects.window );
+     mask = get_window_attributes( data, &attr ) | CWOverrideRedirect;
+     attr.override_redirect = !data->managed;
+ 
+@@ -3362,7 +3383,7 @@ void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+         window_pos_maps( hwnd, new_style, ex_style, new_rects ))
+         screen_window_showing( hwnd, &new_rects->window );
+ 
+-    if ((is_managed = is_window_managed( hwnd, swp_flags, fullscreen ))) make_owner_managed( hwnd );
++    if ((is_managed = is_window_managed( hwnd, swp_flags, fullscreen, &new_rects->window ))) make_owner_managed( hwnd );
+ 
+     if (!(data = get_win_data( hwnd ))) return;
+     if (is_managed) window_set_managed( data, TRUE );
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -730,6 +730,7 @@ extern XImage *X11DRV_ScreenImage( int x, int y, unsigned int width, unsigned in
+                                    const XVisualInfo *vis );
+ extern void screen_window_changed( HWND hwnd, BOOL shown );
+ extern void screen_window_showing( HWND hwnd, const RECT *rect );
++extern BOOL fullscreen_shown_alone(void);
+ extern Window get_dummy_parent(void);
+ 
+ extern BOOL window_is_reparenting( HWND hwnd );

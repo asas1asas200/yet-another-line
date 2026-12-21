@@ -187,3 +187,11 @@ failed under sway. Where sway's output did not begin at its layout's origin, the
 stretched and out of place: the twelfth patch took the portal's picture for one of the root window,
 which begins at that origin. A fifteenth patch maps a copy onto the picture by the monitors'
 bounding box.
+
+And the user chose the part to capture over black, sway showing the capture window fullscreen and
+alone still. A sixteenth patch keeps a window that covers the whole screen, layered and topmost,
+from wlroots' window manager, override-redirect, so that it shows over the others rather than
+alone. It keeps the window from the window manager rather than ask for it not fullscreen: Wine lets
+the window manager size a window that covers its monitor, and sway would tile such a window, or
+float it and fit it to the screen, where an override-redirect window stays where it is, as on
+Windows.

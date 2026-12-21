@@ -95,9 +95,13 @@ and KDE Plasma, on X11, the copy holds what their compositor shows, the portal u
 the window manager fits the window to the screen, and what the window draws shows where it is and
 takes the clicks there. GNOME 42, Ubuntu 22.04's, asks each time a capture copies the screen.
 On sway, with sway's own portal (passed on 2026-12-21 in a sway Bench,
-`bench::Options::desktop_portal`), the copy holds the screen too, on the recommended Runtime's
-fifth revision: sway shows the fullscreen capture window alone, black beneath it, so the picture
-is taken before the window shows, and the portal asks nothing. On `ya-line4` it held black there.
+`bench::Options::desktop_portal`), on the recommended Runtime's fifth revision, the capture window
+shows over the other windows without sway, which would show it fullscreen and alone, black beneath
+it; the copy holds the screen, the picture taken before the window shows, and the portal asks
+nothing; what the window draws shows where it is and takes the clicks there, and a key pressed on
+sway's seat reaches it, though sway keeps the keyboard's focus on the window that had it. With the
+output away from the layout's origin, each part of the copy holds what sway showed there. On
+`ya-line4` the copy held black, and so did the screen while the capture window showed.
 Without a compositor, on X11 (i3 with none), LINE's capture window shows black where it is
 transparent, and its capture shows its own window.
 

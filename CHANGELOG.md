@@ -7,10 +7,11 @@ The changes to ya-line a user can see, newest first. The format is based on
 
 ### Fixed
 
-- On sway, LINE's capture tool showed and sent a black screen: sway shows LINE's capture window,
-  which covers the screen, alone, with black beneath it, and the picture of the screen held that.
-  The recommended Runtime's fifth revision, `ya-line5`, takes the picture before that window shows,
-  so the capture holds your screen. The Runtime settings offer it as an update.
+- On sway, LINE's capture tool showed black while you chose a part of the screen, and sent black:
+  sway shows LINE's capture window, which covers the screen, alone, with black beneath it. The
+  recommended Runtime's fifth revision, `ya-line5`, shows that window over your other windows, so
+  you choose over your screen, and takes the picture before it shows, so the capture holds your
+  screen. The Runtime settings offer it as an update.
 - Where the screens do not begin at the top-left corner of the desktop, as sway places a screen
   wherever its configuration says, LINE's capture sent the part you chose stretched and out of
   place. `ya-line5` copies the part where it is.

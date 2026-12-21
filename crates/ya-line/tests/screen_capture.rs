@@ -8,9 +8,9 @@
 //!
 //! In a sway Bench that carries a fake portal (`bench::fakes::portal`):
 //!
-//! - The capture asks the portal once, not interactively, before the capture's window shows, as
-//!   sway shows a fullscreen window alone: with the window that shows already, the main window,
-//!   as its parent. Each part holds what the portal's picture holds there.
+//! - The capture asks the portal once, not interactively, before the capture's window shows, where
+//!   the window manager is wlroots', as sway's is: with the window that shows already, the main
+//!   window, as its parent. Each part holds what the portal's picture holds there.
 //! - A copy as the capture's window closes, as LINE copies the part chosen, takes the same picture,
 //!   the portal unasked.
 //! - A picture twice the screen's size, as a desktop scaled to 200% gives, maps the same way.
@@ -20,13 +20,14 @@
 //!   root window. A capture after a pause asks again.
 //!
 //! In a sway Bench with sway's own portal (`bench::Options::desktop_portal`), whose
-//! xdg-desktop-portal-wlr takes pictures with grim of what sway shows: the parts over the
-//! Stand-in's maximized main window hold its colour, though sway shows the capture's window,
-//! fullscreen, alone, black beneath it; sway fits the capture's window to the screen, and what the
-//! window draws is where it is on the X window and takes the clicks there; and the picture's file
-//! is gone once read. With the output away from the layout's origin, where Xwayland's root window
-//! begins all the same, and the screen in more than one colour, each part holds what sway showed
-//! there.
+//! xdg-desktop-portal-wlr takes pictures with grim of what sway shows: the capture's window shows
+//! over the others without sway, which would show it fullscreen, alone, over black. It stays where
+//! it is, 50 pixels beyond the screen, and sway shows the Stand-in's maximized main window beneath
+//! it, whose colour the parts over it hold; what the window draws is where it is and takes the
+//! clicks there, and a key pressed on sway's own seat reaches it; and the picture's file is gone
+//! once read. With the output away from the layout's origin, where Xwayland's root window begins
+//! all the same, and the screen in more than one colour, each part holds what sway showed there,
+//! and sway shows it still while the capture's window shows.
 //!
 //! In an X11 Bench with the same portal, the copy reads the root window as before and the portal
 //! hears nothing; the window manager fits the capture's window to the screen, and what the window
@@ -483,6 +484,19 @@ fn sway_picture(f: &Fixture, name: &str) -> Shown {
     }
 }
 
+/// Waits for the X window `window` to show, and for the compositor to draw it.
+fn until_shown(f: &Fixture, window: u64) {
+    eventually("the capture's window to show", || {
+        f.bench
+            .x11_windows()
+            .unwrap_or_default()
+            .into_iter()
+            .any(|w| u64::from(w.id) == window && w.viewable)
+            .then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(1));
+}
+
 #[test]
 fn the_capture_sees_the_screen_through_sway_s_own_portal() {
     let (_turn, f) = with_sway_s_own_portal(&[]);
@@ -501,9 +515,12 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
     eprintln!("the main window: {shown:?}");
     let before = pictures_under(&f.bench.home());
 
-    // The picture is sway's, taken before the capture's window showed: the main window's white.
+    // The picture is sway's, taken before the capture's window showed: the main window's white. And
+    // while the capture's window shows, over the others, sway shows the main window beneath it.
     let window = begin_capture(&f, true);
     let capture = copied(&f);
+    until_shown(&f, window);
+    let during = sway_picture(&f, "during the capture.png");
     let inside: Vec<Value> = parts(&capture)
         .into_iter()
         .filter(|p| {
@@ -521,13 +538,19 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
     );
     for part in inside {
         assert_eq!(part["common"], "#ffffff", "{part}");
+        let (x, y) = (number(&part, "x"), number(&part, "y"));
+        let (w, h) = (number(&part, "width"), number(&part, "height"));
+        let (seen, _) = during.common(x, y, w, h);
+        assert_eq!(
+            seen, "#ffffff",
+            "while the capture's window shows, sway does not show the main window beneath it at \
+             {x},{y}"
+        );
     }
 
-    // The capture's window keeps its rectangle, 50 pixels beyond the screen, where sway fits its X
-    // window to the screen: the X window holds the mark where the window drew it on the screen,
-    // and nothing where the window's corner would put it on the X window's. (What sway shows of
-    // the window can keep a part of what the window drew before sway fitted it, a frame the X
-    // window no longer holds; LINE's window shows nothing then.)
+    // The capture's window keeps its rectangle, 50 pixels beyond the screen, and so does its X
+    // window, which sway does not manage: it holds the mark where the window drew it on the screen,
+    // and nothing where the window's corner would put it.
     let size = f.bench.screen_size().expect("the Bench's screen");
     assert_eq!(
         capture["window"],
@@ -547,6 +570,16 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
         .find(|w| u64::from(w.id) == window)
         .expect("the capture's X window");
     eprintln!("the capture's X window: {placed:?}");
+    assert_eq!(
+        (placed.x, placed.y, placed.width, placed.height),
+        (
+            -MARGIN as i32,
+            -MARGIN as i32,
+            size.0 + 2 * MARGIN as u32,
+            size.1 + 2 * MARGIN as u32
+        ),
+        "the capture's X window is not where the window is"
+    );
     let pixels = f
         .bench
         .pixels(placed.id)
@@ -597,6 +630,26 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
     });
     assert_eq!(clicks, vec![json!([at, at])], "the click landed elsewhere");
 
+    // A key pressed on sway's own seat reaches the capture's window, as LINE's capture closes on
+    // Escape: the window has the keyboard, though sway gives the keyboard's focus to no window it
+    // does not manage that ya-line marks a notification. sway now and then loses the first key a
+    // new virtual keyboard sends: a Shift first. wtype sends its keys with a keymap of its own, and
+    // the window hears another key than the one sent: any key it hears is one that reached it.
+    let typed = f
+        .bench
+        .command("wtype")
+        .args(["-k", "Shift_L", "-s", "200", "-k", "Escape"])
+        .output()
+        .expect("wtype runs");
+    assert!(typed.status.success(), "{typed:?}");
+    eventually("the capture's window to hear the key", || {
+        let capture = f.ask("capture-result")["capture"].clone();
+        capture["keys"]
+            .as_array()
+            .filter(|keys| !keys.is_empty())
+            .map(|_| ())
+    });
+
     // The picture was read and removed.
     assert!(
         !Path::new(WLR_PICTURE).exists(),
@@ -628,16 +681,21 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off
     let before = sway_picture(&f, "before the capture.png");
     let (width, height) = (i64::from(before.width), i64::from(before.height));
 
-    begin_capture(&f, false);
+    // With the mark: a window with every pixel transparent never shows under sway, and hides
+    // nothing either; with the mark, the capture's window is one that shows.
+    let window = begin_capture(&f, true);
     let capture = copied(&f);
     assert_eq!(
         capture["window"],
         json!([-MARGIN, -MARGIN, width + MARGIN, height + MARGIN]),
         "{capture}"
     );
+    until_shown(&f, window);
+    let during = sway_picture(&f, "during the capture.png");
 
-    // Each part holds what sway showed there before the capture, where the screen shows one colour
-    // over the part.
+    // Each part holds what sway showed there before the capture, and sway shows it still while the
+    // capture's window shows over it, transparent but for its mark: where the screen shows one
+    // colour over the part, as the mark does not over its own.
     let mut wrong = Vec::new();
     let mut colours = std::collections::BTreeSet::new();
     for part in parts(&capture) {
@@ -652,6 +710,13 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off
             wrong.push(format!(
                 "the part at {x},{y} holds {}, where sway showed {colour}",
                 part["common"]
+            ));
+        }
+        let (seen, _) = during.common(x, y, w, h);
+        if seen != colour {
+            wrong.push(format!(
+                "while the capture's window shows, sway shows {seen} at {x},{y}, where it showed \
+                 {colour}"
             ));
         }
     }
