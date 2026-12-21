@@ -41,6 +41,7 @@ notice               quick  static
 notifications        wine   static
 open_folder          wine   development
 paths                quick  development
+popups               quick  development
 prepared             wine   development
 provision            quick  static
     provision_makes_an_empty_root_ready_and_a_second_run_changes_nothing

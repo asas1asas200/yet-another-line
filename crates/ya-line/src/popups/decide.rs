@@ -103,7 +103,7 @@ pub struct Seen {
 pub enum Look {
     /// A window mapped at the top level, with whether the owner asks for the Popups to be hidden as
     /// it does. `seen` is `None` when the window was gone before it could be read, `pointer` when
-    /// the pointer is not on the watch's screen.
+    /// the pointer was over none of the windows of the watch's screen.
     Mapped {
         window: u32,
         override_redirect: bool,

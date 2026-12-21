@@ -278,13 +278,16 @@ rules see: override-redirect, owned by no window, and as thick. The margin grows
 Prefix has the application draw at (`docs/scale.md`), to 64 pixels at 200 percent, as the
 application's buttons and menus do. The Supervisor asks the display where the pointer is as such a
 window maps, as it asks the window's size and place: Structural signals, never the window's pixels
-(ADR 0006). A menu is never hidden, and nothing arrives with it, in any mode. One the application
-shows again within two seconds of hiding it, as when it moves it while it is open, is the same menu
-wherever the pointer is by then; a later map is told anew. So a Popup that maps while the pointer
-rests on its place, or that near, as when the pointer is in the corner of the screen where Popups
-slide in, shows as the application's own Popup, and nothing arrives; and a menu that opens farther
-from the pointer, as one opened from the keyboard may, is taken for a Popup. Something arrives when
-a Popup maps or when the Unread indicator turns
+(ADR 0006). The pointer counts while it is over a window of the display's, as it is when the user
+clicks in one; under a Wayland compositor the display hears of it nowhere else, and goes on naming
+the place where it left, which makes no menu of a Popup that maps there. A menu is never hidden, and
+nothing arrives with it, in any mode. One the application shows again within two seconds of hiding
+it, as when it moves it while it is open, is the same menu wherever the pointer is by then; a later
+map is told anew. So a Popup that maps while the pointer rests on its place, or that near, over a
+window of the display's, as when the pointer is in the corner of the screen where Popups slide in,
+shows as the application's own Popup, and nothing arrives; and a menu that opens farther from the
+pointer, as one opened from the keyboard may, is taken for a Popup. Something arrives when a Popup
+maps or when the Unread indicator turns
 from no to yes; the first arrival of a burst, which lasts while arrivals come less than ten seconds
 apart, sends one Native notification through the Host's notification service
 (`org.freedesktop.Notifications`): the application's name, one fixed sentence in the Launcher

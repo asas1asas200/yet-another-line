@@ -23,8 +23,8 @@ LICENSE                                NONE
 crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor stop provision reset viewer
 crates/ya-line/src/tray/               tray tray_bridge tray_double_click doctor session
 crates/ya-line/src/notify.rs           notifications doctor
-crates/ya-line/src/popups.rs           compositor shadows notifications minimized resize_zones viewer
-crates/ya-line/src/popups/             compositor shadows notifications minimized resize_zones viewer
+crates/ya-line/src/popups.rs           popups compositor shadows notifications minimized resize_zones viewer
+crates/ya-line/src/popups/             popups compositor shadows notifications minimized resize_zones viewer
 crates/ya-line/src/compositor.rs       compositor shadows minimized session resize_zones viewer
 crates/ya-line/src/scale.rs            scale provision reset doctor prepared
 crates/ya-line/src/fonts.rs            fonts provision reset doctor prepared

@@ -20,7 +20,9 @@
 //! Structural signal, as the window's size and place are. A menu is neither hidden nor told of,
 //! and one that maps again within a moment of hiding, as one the application moves while it is
 //! open may, is the same menu still. A Popup that maps where the pointer happens to rest is taken
-//! for a menu, and shows.
+//! for a menu, and shows. The pointer counts while it is over a window of the display's, as it is
+//! when the user clicks in one: under a Wayland compositor the display hears of it nowhere else,
+//! goes on naming the place where it left, and has it over a window that maps there.
 //!
 //! While its owner asks, it hides each Shadow window of the application's as it maps, and those
 //! that show as it begins: the frames the application draws around its windows would
@@ -316,11 +318,15 @@ impl Watch {
             .ok_or("the X display has no such screen")?;
         conn.change_window_attributes(
             root,
-            &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
+            &ChangeWindowAttributesAux::new().event_mask(
+                EventMask::SUBSTRUCTURE_NOTIFY | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW,
+            ),
         )
         .map_err(failed)?
         .check()
         .map_err(failed)?;
+        let pointer = conn.query_pointer(root).map_err(failed)?;
+        let on_root = pointer.reply().map_err(failed)?.child == x11rb::NONE;
         let atom = |name: &[u8]| -> Result<u32, String> {
             Ok(conn
                 .intern_atom(false, name)
@@ -388,6 +394,7 @@ impl Watch {
                     decider,
                     records,
                     began: Instant::now(),
+                    on_root,
                     hide_told: false,
                     followed: HashSet::new(),
                     managed: HashSet::new(),
@@ -515,6 +522,9 @@ struct Watching {
     records: Option<fs::File>,
     /// When it began, which its records count their times from.
     began: Instant,
+    /// Whether the pointer is over none of the display's windows, as the display last told: the
+    /// place it names then may be one the pointer left long ago.
+    on_root: bool,
     /// Whether the owner asked for the Popups to be hidden, as the decisions were last told.
     hide_told: bool,
     /// The override-redirect windows whose properties it follows, to keep them from sway's
@@ -755,6 +765,10 @@ impl Watching {
             {
                 self.look_at_managed(ev.window, false);
             }
+            Event::EnterNotify(ev) if ev.event == self.root => {
+                self.on_root = ev.child == x11rb::NONE;
+            }
+            Event::LeaveNotify(ev) if ev.event == self.root => self.on_root = false,
             Event::MapNotify(ev) if ev.event == self.root => {
                 self.look_at_mapped(ev.window, ev.override_redirect);
             }
@@ -1998,9 +2012,12 @@ impl Watching {
         let hide = self.options.hide.load(Ordering::SeqCst);
         let pointer = self.conn.query_pointer(self.root).ok();
         let facts = self.facts(window);
+        // The display tells of a map before it tells that the pointer is over the window that
+        // mapped, so that `on_root` is how the pointer was as it mapped.
         let pointer = pointer.and_then(|c| c.reply().ok()).and_then(|r| {
-            r.same_screen
-                .then_some((i32::from(r.root_x), i32::from(r.root_y)))
+            let over_no_other = r.child == x11rb::NONE || r.child == window;
+            let left = self.on_root && over_no_other;
+            (r.same_screen && !left).then_some((i32::from(r.root_x), i32::from(r.root_y)))
         });
         let seen = facts.map(|facts| self.seen(&facts));
         self.look(Look::Mapped {

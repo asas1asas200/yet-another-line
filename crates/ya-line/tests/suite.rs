@@ -27,6 +27,7 @@ mod notice;
 mod notifications;
 mod open_folder;
 mod paths;
+mod popups;
 mod prepared;
 mod provision;
 mod records_vectors;
