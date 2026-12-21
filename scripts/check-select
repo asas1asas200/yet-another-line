@@ -8,12 +8,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MAP=scripts/check-map
+# The test files no line of the map names, as only a change that selects every file, or one of the
+# file itself, affects them: `focus` runs in the desktops' images alone, and `paths` and `update`
+# are of parts of ya-line whose every change selects every file.
+BY_ALL=(focus paths update)
 
-# The test files there are.
+# The test files there are: the modules of the suite, which is no test file itself.
 all_files() {
     for file in crates/ya-line/tests/*.rs; do
         basename "$file" .rs
-    done
+    done | grep -vx suite
 }
 
 # The map's lines, without comments: PREFIX FILE...
@@ -24,7 +28,7 @@ entries() {
 # What one changed path selects: names, ALL or nothing.
 select_path() {
     local path=$1 best="" best_files="ALL" prefix files
-    if [[ $path =~ ^crates/ya-line/tests/([a-z0-9_]+)\.rs$ ]]; then
+    if [[ $path =~ ^crates/ya-line/tests/([a-z0-9_]+)\.rs$ && ${BASH_REMATCH[1]} != suite ]]; then
         echo "${BASH_REMATCH[1]}"
         return
     fi
@@ -40,6 +44,7 @@ select_path() {
 if [ "${1:-}" = --self-test ]; then
     status=0
     known=" $(all_files | tr '\n' ' ') "
+    named=" ${BY_ALL[*]} "
     # Every name the map gives is a test file.
     while read -r prefix files; do
         for name in $files; do
@@ -51,16 +56,31 @@ if [ "${1:-}" = --self-test ]; then
             } ;;
             esac
         done
+        named+="$files "
     done < <(entries)
+    # Every test file is named: a new one no line names runs for no change of what it tests alone.
+    for name in $known; do
+        [[ $named == *" $name "* ]] || {
+            echo "check-map: no line names $name: give it to each path it tests" >&2
+            status=1
+        }
+    done
     # A path the map does not know, or under a line naming ALL, selects every file; writing alone none.
-    for path in somewhere/new.rs crates/ya-line/src/session.rs crates/bench/src/lib.rs; do
+    for path in somewhere/new.rs crates/ya-line/src/session.rs crates/bench/src/lib.rs \
+        crates/ya-line/tests/suite.rs scripts/checks/tests.mjs scripts/check-tests; do
         [ "$(select_path "$path" | sort -u)" = ALL ] || {
             echo "check-map: $path does not select every file" >&2
             status=1
         }
     done
-    [ -z "$(select_path docs/runtime.md)" ] || {
-        echo "check-map: docs/runtime.md selects test files" >&2
+    for path in docs/runtime.md scripts/check-appimage; do
+        [ -z "$(select_path "$path")" ] || {
+            echo "check-map: $path selects test files" >&2
+            status=1
+        }
+    done
+    [[ " $(select_path crates/ya-line/src/popups/zones.rs | tr '\n' ' ')" == *" resize_zones "* ]] || {
+        echo "check-map: a change of the Resize zones does not select their test file" >&2
         status=1
     }
     [ "$(select_path crates/ya-line/tests/fonts.rs)" = fonts ] || {

@@ -2,7 +2,9 @@
 # `scripts/check --changed` (docs/checks.md). Each line: a path prefix, then the test files a change
 # under it can affect, ALL for every one, NONE for none. The longest prefix that matches a changed
 # path decides; a path no line matches selects every file, and so does any line naming ALL. A
-# changed test file selects itself. The whole check runs every file whatever this says.
+# changed test file selects itself, and each test file is named by a line below, or by
+# scripts/check-select among those a narrower area than all of ya-line does not select. The whole
+# check runs every file whatever this says.
 
 # Writing that no program reads.
 docs/                                  NONE
@@ -18,18 +20,18 @@ CONTRIBUTING.md                        NONE
 LICENSE                                NONE
 
 # ya-line's areas that a few files exercise.
-crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor stop
+crates/ya-line/src/profile/            compositor shadows tray tray_bridge tray_double_click notifications minimized stand_in input scale fonts handoff session line doctor stop provision reset viewer
 crates/ya-line/src/tray/               tray tray_bridge tray_double_click doctor session
 crates/ya-line/src/notify.rs           notifications doctor
-crates/ya-line/src/popups.rs           compositor shadows notifications minimized
-crates/ya-line/src/popups/             compositor shadows notifications minimized
-crates/ya-line/src/compositor.rs       compositor shadows minimized session
+crates/ya-line/src/popups.rs           compositor shadows notifications minimized resize_zones viewer
+crates/ya-line/src/popups/             compositor shadows notifications minimized resize_zones viewer
+crates/ya-line/src/compositor.rs       compositor shadows minimized session resize_zones viewer
 crates/ya-line/src/scale.rs            scale provision reset doctor prepared
 crates/ya-line/src/fonts.rs            fonts provision reset doctor prepared
 crates/ya-line/src/input.rs            input provision reset doctor launcher_words prepared
 crates/ya-line/src/locale.rs           locale input doctor cli
-crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor prepared
-crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor prepared
+crates/ya-line/src/folders.rs          folders open_folder provision reset runtime_update doctor prepared zone file_chooser
+crates/ya-line/src/handoff.rs          handoff open_folder provision reset doctor prepared file_chooser
 crates/ya-line/src/explorer.rs         open_folder
 crates/ya-line/src/notice.rs           notice provision reset cli
 crates/ya-line/src/report.rs           report cli
@@ -38,7 +40,7 @@ crates/ya-line/src/about.rs            about
 crates/ya-line/src/version.rs          about cli
 crates/ya-line/src/codes.rs            cli
 crates/ya-line/src/compatibility/      compatibility runtime runtime_update about launcher_words
-crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line prepared video_classes x11_driver
+crates/ya-line/src/runtime/            runtime runtime_pinned runtime_update provision reset doctor session line prepared video_classes x11_driver stand_in fonts folders file_chooser screen_capture shadows
 crates/ya-line/tests/assets/videoprobe.c runtime_pinned video_classes
 crates/ya-line/tests/common/video.rs   runtime_pinned video_classes
 crates/ya-line/src/doctor/             doctor doctor_containers provision prepared
@@ -55,10 +57,17 @@ Cargo.toml                             ALL
 Cargo.lock                             ALL
 container/check.Dockerfile             ALL
 scripts/check                          ALL
+scripts/checks/                        ALL
+scripts/check-tests                    ALL
+scripts/check-in-container             ALL
+scripts/build-stand-in                 ALL
 
 # Parts the whole check covers by its other parts, and the AppImage's checks.
 launcher/                              launcher_words appimage
 packaging/                             appimage static_binary
+packaging/runtime/                     appimage static_binary runtime_pinned video_classes x11_driver stand_in fonts folders file_chooser screen_capture shadows
+scripts/build-runtime-overlay          runtime_pinned video_classes x11_driver stand_in fonts folders file_chooser screen_capture shadows
 compatibility/                         compatibility runtime runtime_update about
 container/desktop/                     doctor_containers
 scripts/                               NONE
+scripts/check-                         NONE
