@@ -20,7 +20,7 @@ use crate::environment::Environment;
 use crate::locale::Locale;
 use crate::out::Failure;
 use crate::paths::Paths;
-use crate::procs::{self, Process};
+use crate::procs::{self, Process, is_wines_own, is_wineserver};
 use crate::profile::{Profile, Show, Stop, WindowClass, WindowFacts};
 use crate::x11::{Display, Window};
 
@@ -398,12 +398,6 @@ const FORCE_TIME: Duration = Duration::from_secs(5);
 /// How long Wine's programs may take to end after their wine server has.
 const SERVER_FOLLOWERS_TIME: Duration = Duration::from_secs(2);
 
-/// Whether a process is a wine server: `wineserver`, or `wineserver64` as some distributions
-/// name it.
-fn is_wineserver(process: &Process) -> bool {
-    process.comm.starts_with("wineserver")
-}
-
 /// Waits until no process of the Session remains, or the time is up.
 fn ended_within(prefix: &Path, time: Duration) -> bool {
     wait_within(prefix, time, |members| members.is_empty())
@@ -693,6 +687,64 @@ pub enum Report {
     },
 }
 
+/// Has `wineboot` end the Session as Windows ends one when it shuts down, within `limit`; whether
+/// nothing of the Session is left. `wineboot` asks each program that has a window, waits for it to
+/// end, and ends with status 0 once all have, or with 1 when one refuses, as one that asks its user
+/// about unsaved work: that one, and a program without a window, may still end within the limit. A
+/// `wineboot` that ended any other way, or could not be started, has not asked them, and there is
+/// nothing to wait for. The wine server would stay some seconds more for a next program, and Wine's
+/// own programs with it: once nothing else is left, they are ended.
+fn end_session(wine: &Path, prefix: &Path, locale: &Locale, limit: Duration) -> bool {
+    let mut command = childenv::wine_command(wine, prefix, locale, "");
+    // Without `--shutdown`, `wineboot` goes on once every program has ended, as when Windows
+    // starts again: with the programs that start with Windows.
+    command
+        .args(["wineboot", "--end-session", "--shutdown"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(mut wineboot) = command.spawn() else {
+        return false;
+    };
+    let deadline = Instant::now() + limit;
+    let ended = loop {
+        let status = wineboot.try_wait().ok().flatten();
+        let members = procs::members(prefix);
+        if !members.iter().any(is_wineserver) {
+            // Wine's programs end with their server, a moment after it.
+            break ended_within(prefix, SERVER_FOLLOWERS_TIME);
+        }
+        match status.map(|status| status.code()) {
+            Some(Some(0)) if members.iter().all(is_wines_own) => break end_wineserver(prefix),
+            None | Some(Some(0 | 1)) if Instant::now() < deadline => {}
+            _ => break false,
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let _ = wineboot.kill();
+    let _ = wineboot.wait();
+    ended
+}
+
+/// Ends the wine server, and then the programs it served; whether nothing of the Session is left.
+/// A wine server writes the registry out and ends on SIGTERM, whichever Runtime started it. The
+/// programs it served do not always end with it: one that waits inside its own process, as Wine
+/// 11's do, does not notice that its server has gone. With the registry written, they are killed.
+fn end_wineserver(prefix: &Path) -> bool {
+    let servers: Vec<Process> = procs::members(prefix)
+        .into_iter()
+        .filter(is_wineserver)
+        .collect();
+    signal_members(prefix, &servers, Signal::TERM);
+    let server_gone = wait_within(prefix, WINESERVER_TIME, |members| {
+        !members.iter().any(is_wineserver)
+    });
+    if !server_gone {
+        return false;
+    }
+    signal_members(prefix, &procs::members(prefix), Signal::KILL);
+    ended_within(prefix, SERVER_FOLLOWERS_TIME)
+}
+
 /// Ends the Session by the gentlest level that works, each with its time limit: the windows of the
 /// programs `rules` closes first asked to close, their confirmations confirmed when `rules` says
 /// they ask for one, with a moment for what they do then, then an end of session through
@@ -721,54 +773,17 @@ pub fn stop(
         return Ok(Some(Level::Close));
     }
     let members = procs::members(prefix);
-    let server_runs = members.iter().any(is_wineserver);
-    if let (Some(wine), true) = (wine, server_runs) {
+    if let (Some(wine), true) = (wine, members.iter().any(is_wineserver)) {
         report(Report::Trying(Level::EndSession, members.len()));
-        let mut command = childenv::wine_command(wine, prefix, locale, "");
-        // Without `--shutdown`, `wineboot` goes on once every program has ended, as when Windows
-        // starts again: with the programs that start with Windows.
-        command
-            .args(["wineboot", "--end-session", "--shutdown"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let child = command.spawn();
-        // Once the wine server has gone, the end of session has done what it can; Wine's
-        // programs end with their server, a moment after it.
-        let server_gone = wait_within(prefix, END_SESSION_TIME, |members| {
-            !members.iter().any(is_wineserver)
-        });
-        let ended = server_gone && ended_within(prefix, SERVER_FOLLOWERS_TIME);
-        if let Ok(mut child) = child {
-            if !server_gone {
-                let _ = child.kill();
-            }
-            let _ = child.wait();
-        }
-        if ended {
+        if end_session(wine, prefix, locale, END_SESSION_TIME) {
             return Ok(Some(Level::EndSession));
         }
     }
     let members = procs::members(prefix);
-    let servers: Vec<Process> = members
-        .iter()
-        .filter(|p| is_wineserver(p))
-        .cloned()
-        .collect();
-    if !servers.is_empty() {
+    if members.iter().any(is_wineserver) {
         report(Report::Trying(Level::Wineserver, members.len()));
-        // A wine server writes the registry out and ends on SIGTERM, whichever Runtime started
-        // it. The programs it served do not always end with it: one that waits inside its own
-        // process, as Wine 11's do, does not notice that its server has gone. With the registry
-        // written, they are ended.
-        signal_members(prefix, &servers, Signal::TERM);
-        let server_gone = wait_within(prefix, WINESERVER_TIME, |members| {
-            !members.iter().any(is_wineserver)
-        });
-        if server_gone {
-            signal_members(prefix, &procs::members(prefix), Signal::KILL);
-            if ended_within(prefix, SERVER_FOLLOWERS_TIME) {
-                return Ok(Some(Level::Wineserver));
-            }
+        if end_wineserver(prefix) {
+            return Ok(Some(Level::Wineserver));
         }
     }
     report(Report::Trying(Level::Force, procs::members(prefix).len()));
@@ -1185,15 +1200,20 @@ mod tests {
             self.running.last().unwrap().id()
         }
 
-        /// Ends the Session with the program `text` as the Runtime's `wine`: the level that ended
-        /// it, and those tried.
-        fn stop(&self, text: &str) -> (Option<Level>, Vec<Level>) {
+        /// The Runtime's `wine`: the script `text`.
+        fn wine(&self, text: &str) -> PathBuf {
             let file = self.dir.path().join("text");
             fs::write(&file, text).unwrap();
             fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            self.program("wine", &file)
+        }
+
+        /// Ends the Session with the script `wine` as the Runtime's: the level that ended it, and
+        /// those tried.
+        fn stop(&self, wine: &str) -> (Option<Level>, Vec<Level>) {
             let mut tried = Vec::new();
             let ended = super::stop(
-                Some(&self.program("wine", &file)),
+                Some(&self.wine(wine)),
                 &self.prefix(),
                 &Locale::default(),
                 &Stop::default(),
@@ -1235,6 +1255,87 @@ mod tests {
             fs::read_to_string(asked).unwrap(),
             "wineboot --end-session --shutdown\n"
         );
+    }
+
+    /// A `wineboot` that could not be started, or that a signal ended, asked no program to end:
+    /// the next level follows at once.
+    #[test]
+    fn a_wineboot_that_did_not_run_is_not_waited_for() {
+        for wine in ["#!/nowhere/sh\n", "#!/bin/sh\nkill -KILL $$\n"] {
+            let mut session = Programs::new();
+            session.start("wineserver", "wineserver", RUNS_ON);
+            let started = Instant::now();
+            let ended = session.stop(wine);
+            let levels = vec![Level::EndSession, Level::Wineserver];
+            assert_eq!(ended, (Some(Level::Wineserver), levels), "{wine:?}");
+            let took = started.elapsed();
+            assert!(took < Duration::from_secs(5), "{wine:?}: {took:?}");
+        }
+    }
+
+    /// Wine's server stays for seconds after the last program, and this one for ever: it is ended
+    /// once only Wine's own programs are left, and writes the registry out then.
+    #[test]
+    fn the_wine_server_is_ended_once_only_wines_own_programs_are_left() {
+        let mut session = Programs::new();
+        let registry = session.dir.path().join("registry");
+        let server = format!("trap 'echo > {}; exit' TERM; {RUNS_ON}", registry.display());
+        session.start("wineserver", "wineserver", &server);
+        session.start(
+            "wine-preloader",
+            r"C:\windows\system32\services.exe",
+            RUNS_ON,
+        );
+        let program = session.start("wine-preloader", r"C:\App\app.exe", RUNS_ON);
+        let ended = session.stop(&format!("#!/bin/sh\nkill {program}\n"));
+        assert_eq!(ended, (Some(Level::EndSession), vec![Level::EndSession]));
+        assert!(registry.exists(), "the registry was not written out");
+    }
+
+    /// A program `wineboot` did not ask, as one without a window, gets to end while the wine
+    /// server runs.
+    #[test]
+    fn a_program_wineboot_did_not_ask_keeps_the_wine_server() {
+        let mut session = Programs::new();
+        session.start("wineserver", "wineserver", RUNS_ON);
+        let finished = session.dir.path().join("finished");
+        let program = format!("echo; sleep 0.5; echo > {}", finished.display());
+        session.start("wine-preloader", r"C:\App\app.exe", &program);
+        let ended = session.stop("#!/bin/sh\n");
+        assert_eq!(ended, (Some(Level::EndSession), vec![Level::EndSession]));
+        assert!(
+            finished.exists(),
+            "the program was ended before it finished"
+        );
+    }
+
+    /// A program that refuses, by which `wineboot` ends with status 1, and one that does not
+    /// answer, for which it stays, have the level's time.
+    #[test]
+    fn a_program_that_refuses_the_end_of_the_session_keeps_its_time() {
+        for wine in ["#!/bin/sh\nexit 1\n", "#!/bin/sh\nexec sleep 20\n"] {
+            let mut session = Programs::new();
+            session.start("wineserver", "wineserver", RUNS_ON);
+            session.start("wine-preloader", r"C:\App\app.exe", RUNS_ON);
+            let wine = session.wine(wine);
+            let started = Instant::now();
+            let ended = super::end_session(&wine, &session.prefix(), &Locale::default(), ms(300));
+            let took = started.elapsed();
+            assert!(!ended);
+            assert!(took >= ms(300) && took < ms(5000), "{took:?}");
+            assert_eq!(crate::procs::members(&session.prefix()).len(), 2);
+        }
+    }
+
+    /// Nor is a `wineboot` waited for once the wine server has gone.
+    #[test]
+    fn a_wineboot_that_outlives_the_wine_server_is_ended() {
+        let mut session = Programs::new();
+        let server = session.start("wineserver", "wineserver", RUNS_ON);
+        let started = Instant::now();
+        let ended = session.stop(&format!("#!/bin/sh\nkill {server}\nexec sleep 20\n"));
+        assert_eq!(ended, (Some(Level::EndSession), vec![Level::EndSession]));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

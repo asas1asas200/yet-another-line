@@ -10,6 +10,8 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use crate::explorer;
+
 /// The variable Provisioning puts in the environment of every Wine process it starts, so that what
 /// it runs, and what an interrupted run of it left, is never taken for a Session. The Supervisor's
 /// read of the application's version through the wine server carries it too: a program of ya-line's
@@ -55,6 +57,41 @@ fn runs_wine(pid: u32) -> bool {
         .ok()
         .and_then(|exe| exe.file_name().map(|n| n.as_bytes().starts_with(b"wine")))
         .unwrap_or(false)
+}
+
+/// Whether a process is a wine server: `wineserver`, or `wineserver64` as some distributions
+/// name it.
+pub fn is_wineserver(process: &Process) -> bool {
+    process.comm.starts_with("wineserver")
+}
+
+/// The programs Wine runs of its own accord in a Prefix, beside its desktop, all of them in
+/// `C:\windows\system32`: its services and what manages them, and the host of a console.
+const WINES_OWN: [&[u8]; 6] = [
+    b"services.exe",
+    b"winedevice.exe",
+    b"plugplay.exe",
+    b"svchost.exe",
+    b"rpcss.exe",
+    b"conhost.exe",
+];
+
+/// Whether a process is one Wine runs of its own accord, and keeps for some seconds once the last
+/// program has ended: the wine server, one of its services, or its desktop. One that cannot be
+/// told, as a program that is just starting cannot, is none.
+pub fn is_wines_own(process: &Process) -> bool {
+    is_wineserver(process) || cmdline(process.pid).is_some_and(|line| names_wines_own(&line))
+}
+
+/// Whether a command line, as [`cmdline`] gives it, is that of a program Wine runs of its own
+/// accord.
+fn names_wines_own(cmdline: &[u8]) -> bool {
+    let program = cmdline.split(|b| *b == 0).next().unwrap_or_default();
+    let program = program.to_ascii_lowercase();
+    program
+        .strip_prefix(br"c:\windows\system32\")
+        .is_some_and(|image| WINES_OWN.contains(&image))
+        || explorer::read(cmdline) == Some(explorer::Asked::Desktop)
 }
 
 /// The processes whose `WINEPREFIX` begins with `start`, byte for byte: the Prefixes a name
@@ -274,6 +311,44 @@ mod tests {
         }
         assert_eq!(all, want, "the others were {others:?}");
         assert_eq!(session, vec![member.id()]);
+    }
+
+    #[test]
+    fn what_wine_runs_of_its_own_accord_is_told_by_its_command_line() {
+        for own in [
+            &b"C:\\windows\\system32\\services.exe\0"[..],
+            b"c:\\Windows\\System32\\WineDevice.exe\0",
+            b"C:\\windows\\system32\\svchost.exe\0-k\0LocalServiceNetworkRestricted\0",
+            b"C:\\windows\\system32\\explorer.exe\0/desktop\0",
+        ] {
+            assert!(names_wines_own(own), "{}", String::from_utf8_lossy(own));
+        }
+        for other in [
+            &b"C:\\users\\user\\AppData\\Local\\LINE\\bin\\LINE.exe\0"[..],
+            // Wine's file browser shows a folder, and its Notepad a file.
+            b"C:\\windows\\system32\\explorer.exe\0/select,\0C:\\users\\user\\a.jpg\0",
+            b"C:\\windows\\system32\\notepad.exe\0",
+            // Another program that has the name of one of Wine's own.
+            b"C:\\App\\services.exe\0",
+            // A program that is just starting, and one that has no command line yet, or no more.
+            b"/opt/wine/bin/wine\0C:\\App\\app.exe\0",
+            b"",
+        ] {
+            let line = String::from_utf8_lossy(other);
+            assert!(!names_wines_own(other), "{line}");
+        }
+        // The server is told by its name, and a process that has ended not at all.
+        let server = Process {
+            pid: u32::MAX,
+            comm: "wineserver64".into(),
+            provisioning: false,
+        };
+        assert!(is_wines_own(&server));
+        let ended = Process {
+            comm: "services.exe".into(),
+            ..server
+        };
+        assert!(!is_wines_own(&ended));
     }
 
     #[test]

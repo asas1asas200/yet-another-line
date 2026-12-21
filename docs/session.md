@@ -67,7 +67,7 @@ Session had then, one with `state=asked` as `close` ends (below), and one with `
 | Level | What happens | Time |
 |---|---|---|
 | `close` | The windows of the programs the App profile names in `stop.close_first` are asked to close, as their close buttons would (`WM_DELETE_WINDOW`), and the confirmation such a program asks for, when the profile says it asks for one (`stop.confirm`), gets Return, its default button. The stop then waits for the windows asked to go, and a moment more: a program that holds something another side waits on, as LINE's call plug-in, `LineCall.exe`, holds a call, gets to finish it before it is ended. | 5 s |
-| `end-session` | `wineboot --end-session --shutdown`: every program is asked to end, as when Windows shuts down, and none that starts with Windows is started again. Wine's own programs end once the last of them has, and the wine server after them. | 30 s |
+| `end-session` | `wineboot --end-session --shutdown`: every program is asked to end, as when Windows shuts down, and none that starts with Windows is started again. Once the last of them has ended, the wine server and Wine's own programs are ended as in the next level. | 30 s |
 | `wineserver` | The wine server is ended (SIGTERM, on which it writes the registry out). Then the programs it served are killed: a program of Wine 11 that waits inside its own process does not notice that its server has gone. | 10 s |
 | `force` | Every process of the Session is killed, again for any that starts meanwhile. | 5 s |
 
@@ -103,6 +103,13 @@ confirmations it pressed Return in, and `left`, how many of the windows asked st
 is skipped, and nothing is waited for, when the App profile names no such program, none of their
 windows shows, no wine server runs to carry the programs' requests, or no X display can be reached:
 a stop out of a call takes no longer than before.
+
+The wine server would stay some seconds after the last program, for a next one, and a stop does not
+wait for it: ended by SIGTERM it writes the same registry as when it ends by itself. As long as
+another program is left, the stop waits for it, until the level's time is up: one that refuses to
+end, as while it asks its user about unsaved work, one that does not answer, and one without a
+window, which `wineboot` does not ask. A `wineboot` that cannot be started, or that does not run to
+its end, has asked nothing, and the next level follows at once.
 
 A stop that ends the Session also ends a `ya-line start` or `ya-line show` still waiting for the
 application's window: each fails with `session/stopped`, and nothing starts the application again.
