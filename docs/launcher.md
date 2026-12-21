@@ -101,7 +101,8 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   Once the update is in place, the notice offers the new version's window: `ya-line update
   relaunch` opens it, and the window closes itself. A failure shows its translated message and
   details. The notice is `launcher/src/components/UpdateNotice.vue`, which runs its commands itself
-  (`docs/update.md`).
+  (`docs/update.md`); the update belongs to the window, so that it goes on, and shows, when the
+  guide took the main view's place meanwhile.
 - As the window opens while no Supervisor runs, so while the application does not run, it looks for
   a newer release once, unless `update.check` is off (`ya-line update check --opening`).
 - While the status says the Supervisor is of another version of ya-line (`supervisor.current=no`),
@@ -338,8 +339,8 @@ then nothing is done. While a level runs, the buttons are disabled, say why, and
 shows; a level done says so, and one that failed shows the error code's message. The levels also
 wait, and say why, while ya-line installs the application or a change of the Runtime runs.
 
-A reset, and a change of the Runtime, belong to the window rather than to the Settings: closed and
-opened again, the Settings show one still under way, and its end.
+A reset, a change of the Runtime and the download of a font belong to the window rather than to the
+Settings: closed and opened again, the Settings show one still under way, and its end.
 
 Below the levels, the Diagnostic report (`docs/report.md`): a button that builds it with
 `ya-line report` and shows its text in a scrollable preview; Copy and Save beside it, disabled until

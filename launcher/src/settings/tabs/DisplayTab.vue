@@ -2,7 +2,7 @@
 import { onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
-import { createFonts } from '../../composables/fonts'
+import { fontsFor } from '../../composables/fonts'
 import FontList from '../sections/FontList.vue'
 import FontOffers from '../sections/FontOffers.vue'
 import ScaleSetting from '../sections/ScaleSetting.vue'
@@ -18,7 +18,8 @@ import ScaleSetting from '../sections/ScaleSetting.vue'
 // `status` is the settings' for every tab; Display does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t } = useI18n()
-const fonts = createFonts(props.adapter)
+// The window's, not this tab's: a download goes on, and is shown, when the Settings open again.
+const fonts = fontsFor(props.adapter)
 
 onMounted(() => {
   void fonts.load()

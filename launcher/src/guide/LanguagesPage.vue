@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { mdiDownloadOutline, mdiPencilOutline } from '@mdi/js'
 import type { Adapter } from '../adapter/types'
 import { failureText } from '../composables/failureText'
-import { createFonts, neededOffers, type FontOffer } from '../composables/fonts'
+import { fontsFor, neededOffers, type FontOffer } from '../composables/fonts'
 import { createSetting } from '../composables/setting'
 import { formatBytes } from '../format/bytes'
 import FontList from '../settings/sections/FontList.vue'
@@ -23,7 +23,7 @@ import LocaleSetting from '../settings/sections/LocaleSetting.vue'
  */
 const props = defineProps<{ adapter: Adapter; installed: boolean }>()
 const { t, te, locale } = useI18n()
-const fonts = createFonts(props.adapter)
+const fonts = fontsFor(props.adapter)
 const download = createSetting(props.adapter, 'fonts.download')
 const changing = ref(false)
 const changingLocale = ref(false)

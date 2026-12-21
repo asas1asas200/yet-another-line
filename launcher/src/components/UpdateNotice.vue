@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { mdiDownload, mdiOpenInNew, mdiRestart } from '@mdi/js'
 import type { Adapter } from '../adapter/types'
 import { failureText } from '../composables/failureText'
-import { createUpdate } from '../composables/update'
+import { updateFor } from '../composables/update'
 import type { YaLineState } from '../composables/ya-line'
 import { formatBytes } from '../format/bytes'
 import ErrorAlert from './ErrorAlert.vue'
@@ -22,7 +22,7 @@ import ProgressLine from './ProgressLine.vue'
 const props = defineProps<{ yaLine: YaLineState; adapter: Adapter | null }>()
 const { t, te, locale } = useI18n()
 
-const update = props.adapter ? createUpdate(props.adapter) : null
+const update = props.adapter ? updateFor(props.adapter) : null
 
 /** The newest version, as the status names it. */
 const version = computed(() => props.yaLine.status['ya-line.newest'] ?? '')
@@ -56,7 +56,11 @@ const busy = computed(
 const failure = computed(() => update?.state.failure ?? null)
 
 onMounted(() => {
-  void update?.load()
+  if (!update) return
+  // Reading again would forget an update under way, and why one failed.
+  const { installing, installed, failure, replaceable } = update.state
+  if (installing || installed || (failure && replaceable)) return
+  void update.load()
 })
 </script>
 

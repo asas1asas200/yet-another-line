@@ -1533,6 +1533,11 @@ for (const lang of LANGUAGES) {
       const progress = page.getByTestId('progress')
       await expect(progress).toHaveAttribute('data-done', '18890')
       await expect(progress).toHaveAttribute('data-total', '37780')
+      // The download goes on, and shows, when the settings are closed and opened again.
+      await page.getByTestId('settings-close').click()
+      await openDisplay(page)
+      await expect(progress).toHaveAttribute('data-done', '18890')
+      await expect(page.getByTestId('offer-download')).toBeDisabled()
       await release(page, 'download')
       await expect(page.getByTestId('font-th')).toContainText('Noto Sans Thai')
       await expect(page.getByTestId('offer-noto-sans-thai')).toHaveCount(0)
@@ -1576,23 +1581,35 @@ for (const lang of LANGUAGES) {
       )
       await expect(page.getByTestId('font-th')).toContainText(t('settings.display.noFont'))
       await expect(page.getByTestId('offer-download')).toBeEnabled()
+      // Why it failed still shows when the settings open again.
+      await page.getByTestId('settings-close').click()
+      await openDisplay(page)
+      await expect(page.getByTestId('offer-download')).toBeEnabled()
+      await expect(page.getByTestId('offer-failure')).toBeVisible()
     })
 
     test('while ya-line looks at the fonts, Display says so and shows none yet', async ({
       page,
     }) => {
-      await open(
-        page,
-        scenario({
-          fonts: { script: [{ hold: 'fonts' }, ...fonts().map((line) => ({ out: line }))] },
-        }),
-      )
+      const held = (hold: string): FakeResponse => ({
+        script: [{ hold }, ...fonts().map((line) => ({ out: line }))],
+      })
+      await open(page, scenario({ fonts: [held('fonts'), held('again')] }))
       await openDisplay(page)
       await reached(page, 'fonts')
       await expect(page.getByTestId('fonts-loading')).toHaveText(t('settings.loading'))
       await expect(page.getByTestId('font-zh-tw')).toHaveCount(0)
       await release(page, 'fonts')
       await expect(page.getByTestId('font-zh-tw')).toContainText('Noto Sans CJK TC')
+      await expect(page.getByTestId('offer-noto-sans-thai')).toBeVisible()
+      // Nor does it show what it found before while it looks again.
+      await page.getByTestId('settings-close').click()
+      await openDisplay(page)
+      await reached(page, 'again')
+      await expect(page.getByTestId('fonts-loading')).toHaveText(t('settings.loading'))
+      await expect(page.getByTestId('offer-noto-sans-thai')).toHaveCount(0)
+      await release(page, 'again')
+      await expect(page.getByTestId('offer-noto-sans-thai')).toBeVisible()
     })
 
     test('a language whose font ya-line could not tell shows as unknown', async ({ page }) => {

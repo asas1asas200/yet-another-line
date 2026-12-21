@@ -107,11 +107,30 @@ function offerOf(record: YaLineRecord): FontOffer {
   }
 }
 
-export function createFonts(adapter: Adapter): {
-  state: FontsState
+export interface Fonts {
+  readonly state: FontsState
+  /** Asks ya-line again, unless a download runs, which ends with the same report. */
   load(): Promise<void>
+  /** Downloads an offer into the Environment; resolves to whether it was downloaded. */
   download(offer: string): Promise<boolean>
-} {
+}
+
+const kept = new WeakMap<Adapter, Fonts>()
+
+/**
+ * The window's fonts of `adapter`: one for the window's life, so that a download goes on, and is
+ * shown, when the Settings or the guide's page are closed and opened again.
+ */
+export function fontsFor(adapter: Adapter): Fonts {
+  let fonts = kept.get(adapter)
+  if (!fonts) {
+    fonts = createFonts(adapter)
+    kept.set(adapter, fonts)
+  }
+  return fonts
+}
+
+export function createFonts(adapter: Adapter): Fonts {
   const state = reactive<FontsState>({
     languages: [],
     emoji: undefined,
@@ -160,6 +179,7 @@ export function createFonts(adapter: Adapter): {
   return {
     state,
     async load() {
+      if (state.downloading) return
       state.loading = true
       state.failure = null
       const report = collector()

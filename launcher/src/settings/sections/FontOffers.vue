@@ -25,9 +25,12 @@ function languageName(id: string): string {
   return te(key) ? t(key) : id
 }
 
-/** The offers for what no font covers, languages and emoji, each once, with what it covers. */
+/**
+ * The offers for what no font covers, languages and emoji, each once, with what it covers; none
+ * while ya-line looks at the fonts again.
+ */
 const needed = computed(() =>
-  neededOffers(props.fonts).map(({ offer, covers }) => ({
+  (props.fonts.loading ? [] : neededOffers(props.fonts)).map(({ offer, covers }) => ({
     offer,
     languages: covers.map(languageName),
   })),

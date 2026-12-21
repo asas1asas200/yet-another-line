@@ -63,6 +63,22 @@ export interface Update {
   relaunch(): Promise<void>
 }
 
+const kept = new WeakMap<Adapter, Update>()
+
+/**
+ * The window's update of `adapter`, which the notice in the main view shows: one for the window's
+ * life, so that an update goes on, and is shown, when the guide took the main view's place
+ * meanwhile. Check now in the settings has a state of its own, as what it comes to is said there.
+ */
+export function updateFor(adapter: Adapter): Update {
+  let update = kept.get(adapter)
+  if (!update) {
+    update = createUpdate(adapter)
+    kept.set(adapter, update)
+  }
+  return update
+}
+
 export function createUpdate(adapter: Adapter): Update {
   const state = reactive<UpdateState>({
     loading: true,

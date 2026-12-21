@@ -148,6 +148,13 @@ for (const language of LANGUAGES) {
       await expect(install).toHaveText(t('status.update.installing'))
       await expect(page.getByTestId('progress')).toHaveAttribute('data-step', 'download')
       await expect(page.getByTestId('update-page')).toBeDisabled()
+      // The update goes on, and shows, when the guide took the main view's place meanwhile.
+      await openGeneral(page)
+      await page.getByTestId('guide-again').click()
+      await expect(page.getByTestId('update-notice')).toHaveCount(0)
+      await page.getByTestId('guide-leave').click()
+      await expect(page.getByTestId('progress')).toHaveAttribute('data-step', 'download')
+      await expect(install).toBeDisabled()
       await release(page, 'download')
       await expect(page.getByTestId('update-installed')).toHaveText(
         t('status.update.installed', { version: '9.9.9' }),
@@ -217,6 +224,13 @@ for (const language of LANGUAGES) {
       await expect(error.getByTestId('error-reason')).toContainText('fuse: device not found')
       await expect(page.getByTestId('update-installed')).toHaveCount(0)
       await expect(page.getByTestId('update-install')).toBeEnabled()
+      // Why it failed still shows when the guide took the main view's place meanwhile.
+      await openGeneral(page)
+      await page.getByTestId('guide-again').click()
+      await expect(page.getByTestId('update-notice')).toHaveCount(0)
+      await page.getByTestId('guide-leave').click()
+      await expect(page.getByTestId('update-install')).toBeEnabled()
+      await expect(error).toHaveAttribute('data-code', 'update/probe-failed')
     })
 
     test('the recommended Runtime is said by its revision; Update installs it with its progress', async ({
