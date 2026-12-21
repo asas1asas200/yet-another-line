@@ -40,11 +40,14 @@
 //! Popup and Shadow window of the application's would take the keys from the window the user types
 //! into. The watch adds `_NET_WM_WINDOW_TYPE_NOTIFICATION` to the window's types, as no X11 window
 //! manager gives such a window the focus either; the window's own types stay first. It does so as
-//! soon as the window is made, which Wine does well before it maps it, and again whenever Wine sets
-//! the window's types anew; a window the application made before the watch began, as when a
-//! Supervisor started again takes the Session over, it adds the type to as the watch begins. A
-//! window that the application made and showed at once may still take the keys before the type
-//! comes, which no Bench has shown.
+//! soon as the window is made, and again whenever Wine sets the window's types anew; a window the
+//! application made before the watch began, as when a Supervisor started again takes the Session
+//! over, it adds the type to as the watch begins. Wine makes a Popup's Shadow windows a millisecond
+//! or two before it maps them, one after the other, so there is no time to ask the display whose
+//! each is: the watch knows the application by its connection to the display, which every window's
+//! id names ([`clients`]), and adds the type before it handles anything else that came meanwhile. A
+//! window that maps before it has the type all the same, as a busy machine lets one, has the keys by
+//! then: once it has the type, it is unmapped and mapped again, at which sway gives them back.
 //!
 //! While its owner asks, it also hides each main window of the application's that the
 //! application minimized and the window manager shows all the same. On sway and i3, neither
@@ -128,10 +131,11 @@
 //! does what they say. With `YA_LINE_POPUP_WATCH_RECORDS` naming a file, it writes each look there,
 //! a record a line, so that a run's decisions can be replayed without a display.
 
+pub mod clients;
 pub mod decide;
 pub mod zones;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -140,6 +144,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection as _;
+use x11rb::errors::ConnectionError;
 use x11rb::protocol::Event;
 use x11rb::protocol::xfixes::ConnectionExt as _;
 use x11rb::protocol::xproto::{
@@ -155,6 +160,7 @@ use crate::profile::{Profile, WindowClass, WindowFacts};
 use crate::records::Record;
 use crate::scale::BASE_DPI;
 use crate::x11;
+use clients::Clients;
 use decide::{Act, Decider, Look, Place, Rules, Seen};
 
 /// The setting that switches the hiding of the application's Shadow windows on and off.
@@ -368,6 +374,7 @@ impl Watch {
                 .open(path)
                 .ok()
         });
+        let clients = Clients::new(conn.setup().resource_id_mask);
         let thread = {
             let (stopping, ended) = (Arc::clone(&stopping), Arc::clone(&ended));
             std::thread::spawn(move || {
@@ -397,7 +404,9 @@ impl Watch {
                     began: Instant::now(),
                     on_root,
                     hide_told: false,
-                    followed: HashSet::new(),
+                    waiting: VecDeque::new(),
+                    followed: HashMap::new(),
+                    clients,
                     managed: HashSet::new(),
                     closing: HashSet::new(),
                     awaiting: HashMap::new(),
@@ -479,6 +488,19 @@ struct ManagedFacts {
     hidden: bool,
 }
 
+/// How an override-redirect window the watch follows stands with the type sway gives no focus, as
+/// far as the display told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Notification {
+    /// The watch has not found it there, nor asked for it.
+    Lacking,
+    /// The watch asked the display to add it, and the display has not told that it did: a window
+    /// that maps meanwhile mapped without it.
+    Asked,
+    /// It has it.
+    Held,
+}
+
 struct Watching {
     conn: crate::x11::Conn,
     /// The screen of the display it watches, whose cursor theme the Resize zones take.
@@ -528,9 +550,13 @@ struct Watching {
     on_root: bool,
     /// Whether the owner asked for the Popups to be hidden, as the decisions were last told.
     hide_told: bool,
+    /// What the display told that waits to be handled, the first first.
+    waiting: VecDeque<Event>,
     /// The override-redirect windows whose properties it follows, to keep them from sway's
     /// focus: those not yet known to be of another program, while they last.
-    followed: HashSet<Window>,
+    followed: HashMap<Window, Notification>,
+    /// The application's connections to the display, as its windows the watch follows tell them.
+    clients: Clients,
     /// The windows whose map and state it follows, to hide a main window of the application's
     /// that the application minimized and the window manager shows: those not yet known to be of
     /// another program, while they last.
@@ -687,7 +713,7 @@ impl Watching {
         self.zone_those_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
-                match self.conn.poll_for_event() {
+                match self.next_event() {
                     Ok(Some(event)) => self.handle(&event),
                     Ok(None) => break,
                     Err(_) => return,
@@ -703,11 +729,40 @@ impl Watching {
             self.look_at_frames_due();
             self.look_at_minimized_due();
             match x11::wait(&self.conn, &[], Some(TICK)) {
-                Ok(Some(event)) => self.handle(&event),
+                Ok(Some(event)) => self.heard(event),
                 Ok(None) => {}
                 Err(_) => return,
             }
         }
+    }
+
+    /// The next event to handle, the display's in their order, once what cannot wait is done about
+    /// each that came meanwhile.
+    fn next_event(&mut self) -> Result<Option<Event>, ConnectionError> {
+        while let Some(event) = self.conn.poll_for_event()? {
+            self.heard(event);
+        }
+        Ok(self.waiting.pop_front())
+    }
+
+    /// An event the display sent: it waits for its turn, but for what cannot wait. Handling the
+    /// events before it asks the display several things each, and Wine maps a Popup's Shadow window
+    /// a millisecond or two after it made it, before a handful of others.
+    fn heard(&mut self, event: Event) {
+        match &event {
+            Event::CreateNotify(ev)
+                if self.options.no_focus
+                    && ev.override_redirect
+                    && ev.parent == self.root
+                    && self.clients.knows(ev.window) =>
+            {
+                self.follow_known(ev.window);
+            }
+            // In the events' order, as a window made after it may be another program's.
+            Event::DestroyNotify(ev) => self.clients.forget(ev.window),
+            _ => {}
+        }
+        self.waiting.push_back(event);
     }
 
     fn handle(&mut self, event: &Event) {
@@ -734,31 +789,33 @@ impl Watching {
         }
         match event {
             Event::CreateNotify(ev) if ev.parent == self.root => {
-                if self.options.no_focus && ev.override_redirect {
+                if self.options.no_focus
+                    && ev.override_redirect
+                    && !self.followed.contains_key(&ev.window)
+                {
                     self.follow(ev.window);
                 }
                 if self.options.float && !ev.override_redirect {
                     self.follow_float(ev.window);
                 }
                 if self.follows_managed() {
-                    // Asked at once, so that a window that names another program is let go.
                     self.follow_managed(ev.window);
-                    let _ = self.ours_managed(ev.window);
+                    self.let_go_of_others(ev.window);
                 }
             }
             Event::PropertyNotify(ev)
-                if self.followed.contains(&ev.window)
+                if self.followed.contains_key(&ev.window)
                     && (ev.atom == self.pid || ev.atom == self.window_type) =>
             {
-                self.keep_from_focus(ev.window);
+                self.types_told(ev.window, ev.atom);
                 if self.managed.contains(&ev.window) && ev.atom == self.pid {
-                    let _ = self.ours_managed(ev.window);
+                    self.let_go_of_others(ev.window);
                 }
             }
             Event::PropertyNotify(ev)
                 if self.managed.contains(&ev.window) && ev.atom == self.pid =>
             {
-                let _ = self.ours_managed(ev.window);
+                self.let_go_of_others(ev.window);
             }
             Event::PropertyNotify(ev)
                 if self.awaiting.contains_key(&ev.window)
@@ -895,7 +952,7 @@ impl Watching {
             let Some(facts) = self.facts(window) else {
                 continue;
             };
-            let seen = self.seen(&facts);
+            let seen = self.seen(window, &facts);
             self.look(Look::There { window, seen });
         }
     }
@@ -903,7 +960,7 @@ impl Watching {
     /// Follows the properties of an override-redirect window, and keeps it from sway's focus when
     /// it is of the application's.
     fn follow(&mut self, window: Window) {
-        self.followed.insert(window);
+        self.followed.insert(window, Notification::Lacking);
         if self.listen(window) {
             self.keep_from_focus(window);
         } else {
@@ -911,13 +968,52 @@ impl Watching {
         }
     }
 
+    /// Follows an override-redirect window a connection of the application's just made, and keeps
+    /// it from sway's focus, with nothing asked of the display.
+    fn follow_known(&mut self, window: Window) {
+        self.followed.insert(window, Notification::Lacking);
+        if self.listen(window) {
+            self.clients.learn(window, || None);
+            self.add_notification_type(window);
+        } else {
+            self.followed.remove(&window);
+        }
+    }
+
+    /// Whether `window`, which names the process `pid`, is of the application's: at once when a
+    /// window of the same connection was. Asked only of a window whose end the watch hears of:
+    /// one at the top level that bypasses the window manager, or one it follows as managed.
+    fn ours(&mut self, window: Window, pid: u32) -> bool {
+        let ours = self.clients.knows(window) || (self.options.accept)(pid);
+        if ours {
+            self.clients.learn(window, || procs::image(pid));
+        }
+        ours
+    }
+
+    /// A property of a followed window's was set that tells whose it is, or its types. The first
+    /// change of the types after the watch asked for its own is that one, as it listens to the
+    /// window before it asks; at any other Wine may have set them anew, without it.
+    fn types_told(&mut self, window: Window, atom: u32) {
+        let known = self.clients.knows(window);
+        match self.followed.get_mut(&window) {
+            Some(stands @ Notification::Asked) if atom == self.window_type => {
+                *stands = Notification::Held;
+            }
+            // Which process it is of makes no difference any more.
+            Some(Notification::Asked | Notification::Held) if atom == self.pid && known => {}
+            _ => self.keep_from_focus(window),
+        }
+    }
+
     /// Asks of `window` the events its duties need, as the sets it is in say: its properties
-    /// while it is followed for any duty, its own map while it is followed as managed, framed or
-    /// for zones, and what happens inside it while it has zones.
+    /// while it is followed for any duty; its own map while it is followed as managed, framed or
+    /// for zones, and its own end then and while it is kept from sway's focus, wherever it is put
+    /// meanwhile; and what happens inside it while it has zones.
     fn listen(&self, window: Window) -> bool {
         let mut mask = EventMask::NO_EVENT;
         let zoning = self.zone_followed.contains(&window) || self.zoned.contains_key(&window);
-        if self.followed.contains(&window)
+        if self.followed.contains_key(&window)
             || self.managed.contains(&window)
             || self.floating.contains(&window)
             || self.frames.contains_key(&window)
@@ -925,7 +1021,11 @@ impl Watching {
         {
             mask |= EventMask::PROPERTY_CHANGE;
         }
-        if self.managed.contains(&window) || self.frames.contains_key(&window) || zoning {
+        if self.followed.contains_key(&window)
+            || self.managed.contains(&window)
+            || self.frames.contains_key(&window)
+            || zoning
+        {
             mask |= EventMask::STRUCTURE_NOTIFY;
         }
         // What is made, shown and stacked inside a window with zones, which go back on top.
@@ -957,18 +1057,27 @@ impl Watching {
             .unwrap_or_default();
         // A window that names no process yet may name one soon.
         let Some(pid) = pid else { return };
-        if !(self.options.accept)(pid) {
+        if !self.ours(window, pid) {
             self.followed.remove(&window);
             let _ = self.listen(window);
             let _ = self.conn.flush();
             return;
         }
-        if !types.contains(&self.notification) {
+        // One the watch asked for, and that the display has not told of, counts from when it does.
+        let asked = self.followed.get(&window) == Some(&Notification::Asked);
+        if types.contains(&self.notification) && !asked {
+            self.followed.insert(window, Notification::Held);
+        } else {
             self.add_notification_type(window);
         }
     }
 
-    fn add_notification_type(&self, window: Window) {
+    /// Asks the display to add the type sway does not focus to the types of `window`, which the
+    /// watch follows, unless it asked already and the display has not told that it did.
+    fn add_notification_type(&mut self, window: Window) {
+        if self.followed.insert(window, Notification::Asked) == Some(Notification::Asked) {
+            return;
+        }
         let _ = self.conn.change_property32(
             PropMode::APPEND,
             window,
@@ -1790,6 +1899,15 @@ impl Watching {
         }
     }
 
+    /// Lets go of `window`, a window it follows as managed, once the window names another program,
+    /// which is asked as it is made and as it names one: of a connection known to be the
+    /// application's there is nothing to ask.
+    fn let_go_of_others(&mut self, window: Window) {
+        if !self.clients.knows(window) {
+            let _ = self.ours_managed(window);
+        }
+    }
+
     /// The facts of `window`, a window it follows as managed, when it is of the application's;
     /// `None` while it names no process, and when it is gone. A window of another program is let
     /// go.
@@ -1797,7 +1915,7 @@ impl Watching {
         let seen = self.managed_facts(window)?;
         // A window that names no process yet may name one soon.
         let pid = seen.pid?;
-        if (self.options.accept)(pid) {
+        if self.ours(window, pid) {
             return Some(seen);
         }
         self.managed.remove(&window);
@@ -2020,7 +2138,12 @@ impl Watching {
             let left = self.on_root && over_no_other;
             (r.same_screen && !left).then_some((i32::from(r.root_x), i32::from(r.root_y)))
         });
-        let seen = facts.map(|facts| self.seen(&facts));
+        let seen = facts.map(|facts| {
+            let mut seen = self.seen(window, &facts);
+            // As it mapped: a type the display has not told of yet came after.
+            seen.notification_type &= self.followed.get(&window) != Some(&Notification::Asked);
+            seen
+        });
         self.look(Look::Mapped {
             window,
             override_redirect,
@@ -2033,10 +2156,16 @@ impl Watching {
     /// What a window's facts show of it as Structural signals: whether it is the application's and
     /// by which program, the window it belongs to, its place, and whether its types hold the
     /// notification type.
-    fn seen(&self, facts: &Facts) -> Seen {
+    fn seen(&self, window: Window, facts: &Facts) -> Seen {
+        let known = self.clients.knows(window);
         Seen {
-            app: facts.pid.is_some_and(|pid| (self.options.accept)(pid)),
-            image: facts.pid.and_then(procs::image),
+            app: facts
+                .pid
+                .is_some_and(|pid| known || (self.options.accept)(pid)),
+            image: match self.clients.image(window) {
+                Some(image) => Some(image.to_owned()),
+                None => facts.pid.and_then(procs::image),
+            },
             owner: facts.owner,
             place: Place {
                 x: facts.x,
@@ -2067,7 +2196,10 @@ impl Watching {
                 let _ = self.conn.flush();
             }
             Act::Announce => (self.options.popped)(),
-            Act::AddNotificationType(window) => self.add_notification_type(window),
+            Act::AddNotificationType(window) if self.followed.contains_key(&window) => {
+                self.add_notification_type(window);
+            }
+            Act::AddNotificationType(window) => self.follow(window),
             Act::LookAtOwned(popup) => {
                 let shown = self.owned_shown(popup);
                 self.look(Look::Owned { popup, shown });

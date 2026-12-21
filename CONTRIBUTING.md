@@ -50,7 +50,7 @@ On Debian or Ubuntu (other distributions have the same tools under similar names
 
 ```bash
 rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
-sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl wine64
+sudo apt-get install musl-tools build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev xvfb i3-wm sway xwayland foot wtype dbus x11-utils xdotool locales webkit2gtk-driver gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 curl wine64
 cargo install tauri-driver --locked
 npm --prefix launcher ci
 npx --prefix launcher playwright install chromium

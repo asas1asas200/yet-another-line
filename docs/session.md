@@ -405,8 +405,17 @@ Wayland. As each such window of the application's is made, and whenever Wine set
 the Popup watch adds `_NET_WM_WINDOW_TYPE_NOTIFICATION` to them, as no X11 window manager gives an
 override-redirect window the focus either; the window's own types stay first. To the windows the
 application made before the Popup watch began, as when a Supervisor started again takes the
-Session over, the watch adds the type as it begins. A window the application makes and shows at
-once may still take the keys before the type comes; no Bench has shown it.
+Session over, the watch adds the type as it begins.
+
+The type has to be there as the window maps. Wine makes a Popup some milliseconds before it maps
+it, but makes each of a Popup's four Shadow windows anew just before: a millisecond or two, seen
+in a sway Bench on 2026-12-21, in which one marked half a millisecond late held the keyboard until
+its Popup closed. So the watch adds the type before it handles anything else, and knows whose the
+window is by the connection that made it, which the window's id names, without asking. A window
+that maps before it has the type all the same, as when the machine is busy or the window is the
+first of its connection, is unmapped once it has it, at which sway gives the keyboard back to the
+window the user types into, and mapped again: the keys of a moment are lost, and the Popup may
+flicker.
 
 On sway and i3, unless the setting is `false`, the Supervisor also hides a main window of the
 application's that the application minimized. Neither compositor minimizes a window: one that Wine
@@ -510,7 +519,8 @@ socket's path, which can hold a user's name.
 
 The Stand-in's Popups need no rule of the compositor's: Wine makes them override-redirect, so
 neither compositor tiles them, and with the rules on, keys typed into another window while they
-come and go all arrive there, an X window in both kinds and a native Wayland window on sway. Whether
+come and go arrive there: all of them in an X window, in both kinds, and in a native Wayland window
+on sway all but the few of a moment in which a window had to be mapped again (above). Whether
 LINE's own Popups are override-redirect, and whether an input method's candidate window needs a
 rule, is not known yet.
 

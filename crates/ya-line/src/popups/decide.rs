@@ -20,9 +20,11 @@
 //! a menu, left alone, and the same menu while it maps again within [`MENU_KEPT`]; a Shadow window
 //! hidden as it maps, shown again when it grows out of the rule within [`OPENING`] of being hidden;
 //! a window of the application's that shows and turns into a Shadow window hidden; and the Popups
-//! hidden within [`STILL_OPEN`] shown again when the owner stops asking.
+//! hidden within [`STILL_OPEN`] shown again when the owner stops asking. And, since 2026-12-21, a
+//! window that mapped before it had the notification type, and stays, unmapped and mapped again
+//! once it has it, at which sway gives the window the user types into the keyboard back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crate::profile::{Profile, WindowClass, WindowFacts};
@@ -52,7 +54,8 @@ pub struct Rules {
     /// The App profile.
     pub profile: Profile,
     /// Whether to keep each override-redirect window of the application's from the keyboard's
-    /// focus, as sway would give it otherwise: here, by the notification type added as it maps.
+    /// focus, as sway would give it otherwise: here, by the notification type added as it maps,
+    /// and by a map anew where it came too late.
     pub no_focus: bool,
     /// Whether to hide each Shadow window of the application's.
     pub hide_shadows: bool,
@@ -94,7 +97,8 @@ pub struct Seen {
     pub owner: Option<u32>,
     /// Its place and size.
     pub place: Place,
-    /// Whether its types (`_NET_WM_WINDOW_TYPE`) hold the notification type.
+    /// Whether its types (`_NET_WM_WINDOW_TYPE`) held the notification type as it mapped, or hold
+    /// it as the watch begins.
     pub notification_type: bool,
 }
 
@@ -185,6 +189,9 @@ pub struct Decider {
     /// The application's override-redirect windows that show, while it hides Shadow windows, with
     /// what each shows of itself: one that turns into a Shadow window as it changes size is hidden.
     shown_ors: HashMap<u32, WindowFacts>,
+    /// The windows it mapped again as they had mapped without the notification type, until they map
+    /// with it: once each, whatever becomes of the type.
+    mapped_again: HashSet<u32>,
 }
 
 impl Decider {
@@ -197,6 +204,7 @@ impl Decider {
             menus: HashMap::new(),
             hidden_shadows: HashMap::new(),
             shown_ors: HashMap::new(),
+            mapped_again: HashSet::new(),
         }
     }
 
@@ -213,6 +221,7 @@ impl Decider {
             || self.menus.contains_key(&window)
             || self.hidden_shadows.contains_key(&window)
             || self.shown_ors.contains_key(&window)
+            || self.mapped_again.contains(&window)
     }
 
     /// Whether it remembers something of the Popups as hidden, for when the owner stops asking.
@@ -256,6 +265,7 @@ impl Decider {
                 self.menus.remove(window);
                 self.hidden_shadows.remove(window);
                 self.shown_ors.remove(window);
+                self.mapped_again.remove(window);
                 Vec::new()
             }
             Look::Mode { hide } => self.mode(*hide, now),
@@ -289,7 +299,8 @@ impl Decider {
     /// A window mapped at the top level: a Popup of the application's is announced, and hidden
     /// while the owner asks; a window a hidden Popup owns is hidden with it; a Shadow window is
     /// hidden; a window of a Popup's shape that is a menu the user opened is neither hidden nor
-    /// announced.
+    /// announced. One that stays, and that mapped before it had the type that keeps it from the
+    /// keyboard's focus, has it by now, and is mapped again without it.
     fn mapped(
         &mut self,
         window: u32,
@@ -331,8 +342,11 @@ impl Decider {
         let ours = override_redirect && concerned && seen.app;
         // First of all: a window that maps without the type, too late for this map, has it for the
         // next.
-        if self.rules.no_focus && ours && !seen.notification_type {
+        let late = self.rules.no_focus && ours && !seen.notification_type;
+        if late {
             acts.push(Act::AddNotificationType(window));
+        } else {
+            self.mapped_again.remove(&window);
         }
         // Told again at each map, as Wine maps a Shadow window again when its window shows again.
         if self.rules.hide_shadows && ours && class == WindowClass::Shadow {
@@ -363,6 +377,11 @@ impl Decider {
         // Followed while it shows, so that it is hidden should it turn into a Shadow window.
         if self.rules.hide_shadows && ours {
             self.shown_ors.insert(window, facts);
+        }
+        // The next map: sway gave the window the keyboard's focus as it mapped, and gives it back
+        // as the window unmaps.
+        if late && self.mapped_again.insert(window) {
+            acts.extend([Act::Hide(window), Act::Show(window)]);
         }
         acts
     }
@@ -776,6 +795,64 @@ mod tests {
                 vec![],
             ]
         );
+        assert_eq!(notifications(&decided), 1);
+    }
+
+    #[test]
+    fn a_window_that_mapped_before_it_had_the_type_sway_gives_no_focus_is_mapped_again_once() {
+        // A Popup left to show, and one of its Shadow windows, left to show as well, on sway: each
+        // mapped before the type came, and with it as it was mapped again. A second Shadow window
+        // had it in time, and a third never holds it, whatever is asked.
+        let mapped = |at: u32, window: &str, size: &str, held: &str| {
+            format!(
+                "@@mapped at={at} window={window} override-redirect=yes hide=no app=yes \
+                 image=LINE.exe {size} notification-type={held} pointer=640,400\n"
+            )
+        };
+        let popup = "x=1033 y=740 width=246 height=60";
+        let shadow = "owner=0x1a00021 x=1021 y=740 width=12 height=60";
+        let decided = replayed(&format!(
+            "@@watch at=0 profile=line no-focus=yes hide-shadows=no menu-margin=32\n\
+             {}@@unmapped at=1001 window=0x1a00021\n{}{}@@unmapped at=1003 window=0x1a00022\n\
+             {}{}{}{}@@destroyed at=1009 window=0x1a00024\n{}",
+            mapped(1000, "0x1a00021", popup, "no"),
+            mapped(1001, "0x1a00021", popup, "yes"),
+            mapped(1002, "0x1a00022", shadow, "no"),
+            mapped(1003, "0x1a00022", shadow, "yes"),
+            mapped(1004, "0x1a00023", shadow, "yes"),
+            mapped(1005, "0x1a00024", shadow, "no"),
+            mapped(1006, "0x1a00024", shadow, "no"),
+            mapped(1010, "0x1a00024", shadow, "no"),
+        ));
+        let again = |window: u32| {
+            vec![
+                Act::AddNotificationType(window),
+                Act::Hide(window),
+                Act::Show(window),
+            ]
+        };
+        assert_eq!(
+            acts(&decided),
+            [
+                vec![
+                    Act::AddNotificationType(0x1a00021),
+                    Act::Announce,
+                    Act::Hide(0x1a00021),
+                    Act::Show(0x1a00021),
+                ],
+                vec![],
+                vec![Act::Announce],
+                again(0x1a00022),
+                vec![],
+                vec![],
+                vec![],
+                again(0x1a00024),
+                vec![Act::AddNotificationType(0x1a00024)],
+                vec![],
+                again(0x1a00024),
+            ]
+        );
+        // One arrival, for all that it mapped twice.
         assert_eq!(notifications(&decided), 1);
     }
 

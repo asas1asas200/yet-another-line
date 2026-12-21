@@ -6,6 +6,11 @@
 //! or over none, X goes on naming the place where it left, and has it over a window that maps
 //! there. A Popup that maps at that place is hidden and told of, as one anywhere else is; a menu
 //! that opens at the pointer, over a window of X's again, is neither.
+//!
+//! sway gives a window that bypasses the window manager the keyboard as it maps, unless its types
+//! say otherwise, which the watch adds. A window that maps as soon as it is made has none in time:
+//! the keyboard goes back to the window the user types into, a native Wayland terminal, while the
+//! window stays.
 
 use crate::common;
 
@@ -15,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bench::{Bench, Kind, Options};
 use common::stand_in::eventually;
+use common::terminal::Terminal;
 use common::virtual_pointer::VirtualPointer;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
@@ -96,21 +102,17 @@ impl Display {
     }
 }
 
-#[test]
-fn a_popup_where_the_pointer_left_x_is_hidden_and_a_menu_at_the_pointer_is_not_in_a_sway_bench() {
-    let bench = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a Bench");
-    let display = Display::of(&bench);
-    let told = Arc::new(AtomicUsize::new(0));
-    let _watch = Watch::start(popups::Options {
+/// A watch of the Bench's display with no duty but to count the Popups in `told`, to which every
+/// window is the application's.
+fn only_popups(bench: &Bench, told: &Arc<AtomicUsize>) -> popups::Options {
+    let told = Arc::clone(told);
+    popups::Options {
         display: Some(bench.display().to_owned()),
         accept: Box::new(|_| true),
         profile: Profile::built_in("stand-in").expect("the Stand-in's profile"),
-        hide: Arc::new(AtomicBool::new(true)),
-        popped: Box::new({
-            let told = Arc::clone(&told);
-            move || {
-                told.fetch_add(1, Ordering::SeqCst);
-            }
+        hide: Arc::new(AtomicBool::new(false)),
+        popped: Box::new(move || {
+            told.fetch_add(1, Ordering::SeqCst);
         }),
         menu_margin: popups::MENU_MARGIN,
         no_focus: false,
@@ -121,6 +123,17 @@ fn a_popup_where_the_pointer_left_x_is_hidden_and_a_menu_at_the_pointer_is_not_i
         frame: None,
         zones: None,
         records: None,
+    }
+}
+
+#[test]
+fn a_popup_where_the_pointer_left_x_is_hidden_and_a_menu_at_the_pointer_is_not_in_a_sway_bench() {
+    let bench = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a Bench");
+    let display = Display::of(&bench);
+    let told = Arc::new(AtomicUsize::new(0));
+    let _watch = Watch::start(popups::Options {
+        hide: Arc::new(AtomicBool::new(true)),
+        ..only_popups(&bench, &told)
     })
     .expect("the watch");
     let hidden_and_told_of = |popup: Window, times: usize| {
@@ -162,4 +175,26 @@ fn a_popup_where_the_pointer_left_x_is_hidden_and_a_menu_at_the_pointer_is_not_i
     for menu in menus {
         assert!(display.shown(menu), "a menu at the pointer was hidden");
     }
+}
+
+#[test]
+fn a_window_that_maps_as_soon_as_it_is_made_gives_the_keyboard_back_in_a_sway_bench() {
+    let bench = Bench::start(&Options::new(Kind::Sway).only(&[])).expect("a Bench");
+    let display = Display::of(&bench);
+    let told = Arc::new(AtomicUsize::new(0));
+    let _watch = Watch::start(popups::Options {
+        no_focus: true,
+        ..only_popups(&bench, &told)
+    })
+    .expect("the watch");
+    let mut terminal = Terminal::open(&bench);
+    // One the watch has to ask whose it is, and one of a connection it knows by then.
+    let first = display.map(POPUP, true);
+    terminal.hears(&bench);
+    let second = display.map((1033, 670, 246, 60), true);
+    terminal.hears(&bench);
+    for window in [first, second] {
+        assert!(display.shown(window), "a Popup left to show was hidden");
+    }
+    assert!(told.load(Ordering::SeqCst) >= 2, "a Popup was not told of");
 }
