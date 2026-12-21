@@ -201,18 +201,41 @@ struct Beside {
 }
 
 impl Beside {
-    fn of(target: &Path) -> Self {
+    /// The places of an update to the file whose SHA-256 is `sha256`, whose start names the
+    /// download, so that one to another release never goes on with it.
+    fn of(target: &Path, sha256: &str) -> Self {
         let folder = target.parent().unwrap_or(Path::new("/"));
         let name = target
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         Self {
-            part: folder.join(format!(".{name}.update.part")),
+            part: folder.join(format!(".{name}.update.{}.part", &sha256[..16])),
             staged: folder.join(format!(".{name}.update")),
             prev: folder.join(format!(".{name}.prev")),
         }
     }
+}
+
+/// What updates of the AppImage `image` that did not finish left beside it: downloads, of any
+/// release, and a complete file that was not put in place. Each is named `.NAME.update`, alone or
+/// with an extension: an earlier ya-line named every download `.NAME.update.part`.
+fn unfinished(image: &Path) -> Vec<PathBuf> {
+    let (Some(folder), Some(name)) = (image.parent(), image.file_name()) else {
+        return Vec::new();
+    };
+    let staged = format!(".{}.update", name.to_string_lossy());
+    let left = |name: &str| {
+        name.strip_prefix(&staged)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| left(&entry.file_name().to_string_lossy()))
+        .map(|entry| entry.path())
+        .collect()
 }
 
 /// `ya-line update install`: looks for the latest release, and when it is newer than this ya-line,
@@ -264,7 +287,13 @@ pub fn install(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
         out.record(&installed(&release.version, &target));
         return Ok(());
     }
-    let beside = Beside::of(&target);
+    let beside = Beside::of(&target, &asset.sha256);
+    // No update goes on with a download of another release.
+    for file in unfinished(&target) {
+        if file != beside.part && file != beside.staged {
+            let _ = fs::remove_file(file);
+        }
+    }
     let url = super::asset_url(address, &release.version, &asset.name);
     download::fetch_as(
         &Download {
@@ -401,13 +430,14 @@ mod tests {
 
     #[test]
     fn the_new_file_waits_beside_the_appimage_under_hidden_names() {
-        let beside = Beside::of(Path::new(
-            "/home/someone/Applications/ya-line-x86_64.AppImage",
-        ));
+        let beside = Beside::of(
+            Path::new("/home/someone/Applications/ya-line-x86_64.AppImage"),
+            &"0123456789abcdef".repeat(4),
+        );
         let dir = Path::new("/home/someone/Applications");
         assert_eq!(
             beside.part,
-            dir.join(".ya-line-x86_64.AppImage.update.part")
+            dir.join(".ya-line-x86_64.AppImage.update.0123456789abcdef.part")
         );
         assert_eq!(beside.staged, dir.join(".ya-line-x86_64.AppImage.update"));
         assert_eq!(beside.prev, dir.join(".ya-line-x86_64.AppImage.prev"));
@@ -417,7 +447,7 @@ mod tests {
     fn a_swap_puts_the_new_file_in_place_and_keeps_the_old_one() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("ya-line-x86_64.AppImage");
-        let beside = Beside::of(&target);
+        let beside = Beside::of(&target, &"0".repeat(64));
         fs::write(&target, "old").unwrap();
         fs::write(&beside.prev, "older").unwrap();
         fs::write(&beside.staged, "new").unwrap();

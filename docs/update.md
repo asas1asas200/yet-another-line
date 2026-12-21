@@ -121,9 +121,10 @@ the newest release with its page, and what an update would download and replace 
 3. Chooses the AppImage to download by `update.variant`: `same` (the default), the kind of the one
    that runs, the full one when its tree carries a Runtime's archive, else the plain one; `plain`;
    or `full`.
-4. Downloads it beside the AppImage under a hidden name (`.NAME.update.part`, then
-   `.NAME.update`), resuming a download that stopped, and checks its size and SHA-256 against the
-   release file (`update/checksum-mismatch`).
+4. Downloads it beside the AppImage under a hidden name (`.NAME.update.SUM.part`, `SUM` the first 16
+   digits of its SHA-256, then `.NAME.update`), resuming a download of the same file that stopped and
+   removing one of any other, and checks its size and SHA-256 against the release file
+   (`update/checksum-mismatch`).
 5. Runs it once as `--version`, from the clean child environment: it must start on this computer and
    say it is the release's version (`update/probe-failed`). Every version answers `--version` the
    same way, so every later version can be run so by an earlier one.

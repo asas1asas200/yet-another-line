@@ -487,6 +487,65 @@ fn a_second_update_waits_for_the_first_and_finds_its_file_in_place() {
     s.bench.stop().expect("the Bench stops");
 }
 
+/// A download that stopped is gone on with by an update to the same release alone: one to a later
+/// release starts from its beginning, and leaves nothing of the earlier one's.
+#[test]
+fn an_update_goes_on_with_the_download_of_its_own_release_alone() {
+    let s = Server::new();
+    let appimage = s.appimage(&image("0.0.1"));
+    let folder = appimage.parent().expect("its folder").to_owned();
+    let install = || s.run_from_appimage(&appimage, &["update", "install"]);
+    let release = |version: &str| {
+        let new = image(version);
+        s.serve_latest(&release_file(version, &[(PLAIN, &new)], &test_signers()));
+        s.serve(&asset_path(version, PLAIN), &new);
+        new
+    };
+    // Cut past the byte the two releases' files first differ at.
+    let cut_short = |version: &str| {
+        s.bench
+            .http_trouble(&asset_path(version, PLAIN), Trouble::CutAfter(30));
+        let run = install();
+        assert_eq!(
+            run.error_codes(),
+            ["update/download-failed"],
+            "{version}: {}",
+            run.stdout
+        );
+    };
+
+    // What an update by a ya-line that gave every release's download one name left.
+    fs::write(folder.join(format!(".{PLAIN}.update.part")), "#!/bin/sh").expect("a part");
+    release("98.0.0");
+    cut_short("98.0.0");
+    let new = release("99.0.0");
+    cut_short("99.0.0");
+    let run = install();
+    assert_eq!(run.status, 0, "{}", run.stdout);
+    assert_eq!(fs::read(&appimage).expect("the AppImage"), new);
+    assert_eq!(names(&folder), [&*format!(".{PLAIN}.prev"), PLAIN]);
+    // Each release's file asked for from its beginning, and the last one's rest.
+    let asked: Vec<(String, Option<String>)> = s
+        .requests()
+        .iter()
+        .filter(|r| r["path"] != *latest_path())
+        .map(|r| {
+            let range = r["headers"]["range"].as_str().map(str::to_owned);
+            (r["path"].as_str().unwrap_or_default().to_owned(), range)
+        })
+        .collect();
+    let (earlier, later) = (asset_path("98.0.0", PLAIN), asset_path("99.0.0", PLAIN));
+    assert_eq!(
+        asked,
+        [
+            (earlier, None),
+            (later.clone(), None),
+            (later, Some("bytes=30-".into()))
+        ]
+    );
+    s.bench.stop().expect("the Bench stops");
+}
+
 #[test]
 fn an_update_that_cannot_be_checked_or_put_in_place_leaves_the_appimage_as_it_is() {
     let s = Server::new();
