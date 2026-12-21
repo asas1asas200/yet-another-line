@@ -1,10 +1,11 @@
-//! Input methods, with the Stand-in on the Managed runtime in both Bench kinds, one
-//! Bench each, with fcitx5 and, on X11, ibus with its panel, each started by the test on the
-//! Bench's display, and ya-line launched as from a desktop whose own `XMODIFIERS` names no input
-//! method:
+//! Input methods, with the Stand-in on the Managed runtime, a Bench each: fcitx5 in both Bench kinds
+//! and ibus with its panel on X11, each started by the test on the Bench's display, and ya-line
+//! launched as from a desktop whose own `XMODIFIERS` names no input method. What no window manager
+//! has a say in is looked at in an X11 Bench alone:
 //!
 //! - With no input method, `ya-line input` says none, Doctor says none runs, and Wine keeps the
-//!   desktop's own `XMODIFIERS`.
+//!   desktop's own `XMODIFIERS`; with none named in the settings, Wine gets `@im=none` although
+//!   fcitx5 runs.
 //! - fcitx5 running without its XIM frontend is found by its process on the display, and Doctor's
 //!   XIM check fails.
 //! - With fcitx5 or ibus running, `ya-line input` names it, its XIM server answers, and Doctor's
@@ -14,15 +15,14 @@
 //!   to the text field.
 //! - The application's Wine processes have `XMODIFIERS` naming the input method's XIM server; the
 //!   Supervisor, which ya-line starts on the Host, keeps the desktop's own.
-//! - Named in the settings, the root style reaches the Prefix and text still commits; "none"
-//!   reaches Wine as `@im=none`.
+//! - Named in the settings, the root style reaches the Prefix and text still commits.
 //! - ibus started without `--xim` fails Doctor's ibus check.
 //! - Wine bug 60447, an input method that stops answering once an application's first window has
 //!   closed: the Stand-in opens a first window and closes it before its main window, as an
 //!   application that shows a login window first does, and text typed into the main window still
 //!   commits, with the candidate window beside it: the pinned Runtime does not show the bug.
 //! - With the application in a locale the Bench lacks, which ya-line compiled into its data folder,
-//!   text still commits, in an X11 Bench.
+//!   text still commits.
 //!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs the built
 //! Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin engines (the check
@@ -88,26 +88,27 @@ fn start_fcitx5(bench: &Bench, xim: bool) -> Child {
 }
 
 /// Starts ibus-daemon on the Bench's display, with or without its XIM server, with its own panel,
-/// which shows the candidates, and the pinyin engine.
+/// which shows the candidates.
 fn start_ibus(bench: &Bench, xim: bool) -> Child {
     let mut command = bench.command("ibus-daemon");
     command.arg("--replace");
     if xim {
         command.arg("--xim");
     }
-    let child = command
+    command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("ibus-daemon starts");
-    // `ibus engine NAME` can end with 1 although it took the engine, with no input context
-    // focused yet: what `ibus engine` says afterwards decides.
-    eventually("ibus to take the pinyin engine", || {
-        let _ = bench.command("ibus").args(["engine", "libpinyin"]).output();
-        let out = bench.command("ibus").arg("engine").output().ok()?;
-        (String::from_utf8_lossy(&out.stdout).trim() == "libpinyin").then_some(())
+        .expect("ibus-daemon starts")
+}
+
+/// Starts fcitx5 as a desktop does, and waits until its XIM server answers.
+fn answering_fcitx5(f: &Fixture) -> Child {
+    let fcitx5 = start_fcitx5(&f.bench, true);
+    input_when(f, "fcitx5's XIM server to answer", |r| {
+        get(r, "xim") == "yes"
     });
-    child
+    fcitx5
 }
 
 /// Ends an input method the test started, and waits until ya-line finds none.
@@ -135,25 +136,24 @@ fn input_when(
 /// Starts a Session as a desktop whose own `XMODIFIERS` is [`DESKTOP_XMODIFIERS`] would, and waits
 /// for the main window.
 fn start(f: &Fixture) {
-    let mut command = f.bench.command(common::ya_line_binary());
-    command
-        .args(["start"])
-        .env("YA_LINE_ROOT", &f.root)
-        .env("XMODIFIERS", DESKTOP_XMODIFIERS);
+    let mut command = f.command(&["start"]);
+    command.env("XMODIFIERS", DESKTOP_XMODIFIERS);
     let run = common::stand_in::finish(command, Duration::from_secs(300));
     assert!(run.status.success(), "{}", run.stdout);
     f.main_until("shown");
 }
 
-/// The Doctor finding of `code`, as `result`.
-fn doctor_result(f: &Fixture, code: &str) -> String {
+/// What Doctor finds of each of `codes`, as `result`.
+fn doctor_results<const N: usize>(f: &Fixture, codes: [&str; N]) -> [String; N] {
     let doctor = f.ya_line(&["doctor"]);
-    doctor
-        .of_kind("check")
-        .into_iter()
-        .find(|r| get(r, "code") == code)
-        .map(|r| get(r, "result").to_owned())
-        .unwrap_or_default()
+    let checks = doctor.of_kind("check");
+    codes.map(|code| {
+        checks
+            .iter()
+            .find(|r| get(r, "code") == code)
+            .map(|r| get(r, "result").to_owned())
+            .unwrap_or_default()
+    })
 }
 
 /// The Stand-in's text field, `[left, top, right, bottom]` on the screen.
@@ -195,20 +195,6 @@ fn wine_xmodifiers(f: &Fixture) -> Option<String> {
     environ(stand_in_pid(f))
         .into_iter()
         .find_map(|e| e.strip_prefix("XMODIFIERS=").map(str::to_owned))
-}
-
-/// The Supervisor's pid, as the session log notes it.
-fn supervisor_pid(f: &Fixture) -> u32 {
-    f.log()
-        .lines()
-        .filter(|line| line.contains("event=supervisor"))
-        .filter_map(|line| {
-            line.split_whitespace()
-                .find_map(|field| field.strip_prefix("pid="))
-                .and_then(|pid| pid.parse().ok())
-        })
-        .next_back()
-        .expect("the session log names the Supervisor")
 }
 
 /// The input style the Prefix holds.
@@ -253,54 +239,64 @@ fn of_an_input_method(window: &bench::x11::XWindow) -> bool {
         .is_some_and(|c| c.to_lowercase().contains("fcitx") || c.to_lowercase().contains("ibus"))
 }
 
+/// What the Stand-in's text field holds.
+fn text(f: &Fixture) -> String {
+    f.ask("state")["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// Types `nihao` and a space into the Stand-in's text field, the input method turned on by
-/// `turn_on`, and says what came of it, waiting a few seconds at most for each part.
+/// `turn_on`, which says whether it did, and says what came of it, waiting a few seconds at most
+/// for each part.
 fn type_nihao(f: &Fixture, turn_on: impl Fn() -> bool) -> Typed {
-    f.ask("set-text");
     let rect = edit_rect(f);
     let (x, y) = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
     xdotool(
         &f.bench,
         &["mousemove", &x.to_string(), &y.to_string(), "click", "1"],
     );
-    // Wine gives the input context the keyboard once the window has the focus.
-    std::thread::sleep(Duration::from_secs(1));
-    if !turn_on() {
-        return Typed {
-            text: String::new(),
-            candidates: None,
-        };
-    }
-    xdotool(&f.bench, &["type", "--delay", "120", "nihao"]);
-    // The input method's own window, shown while it composes: its candidates.
-    let candidates = within(Duration::from_secs(10), || {
-        let shown: Vec<_> = f
-            .bench
-            .x11_windows()
-            .ok()?
-            .into_iter()
-            .filter(|w| w.viewable && w.override_redirect && of_an_input_method(w))
-            .collect();
-        if shown.is_empty() {
+    // An input method that has not taken the text field yet, as Wine gives it the keyboard once the
+    // window has the focus, and one whose engine is still starting, let the keys through to the
+    // field: it is turned on and they are typed again until it composes them.
+    let candidates = eventually("the input method to take the keys", || {
+        if !turn_on() {
             return None;
         }
+        f.ask("set-text");
+        xdotool(&f.bench, &["type", "--delay", "120", "nihao"]);
+        // The input method's own window, shown while it composes: its candidates.
+        let shown = within(Duration::from_secs(10), || {
+            let shown: Vec<_> = f
+                .bench
+                .x11_windows()
+                .ok()?
+                .into_iter()
+                .filter(|w| w.viewable && w.override_redirect && of_an_input_method(w))
+                .collect();
+            (!shown.is_empty() || !text(f).is_empty()).then_some(shown)
+        });
+        if !text(f).is_empty() {
+            xdotool(&f.bench, &["key", "Escape"]);
+            return None;
+        }
+        Some(shown)
+    })
+    .map(|shown| {
         eprintln!("the text field {rect:?}, the input method's windows {shown:?}");
         // Next to the field, or as much above it as sway's title bar: under load, the input
         // method can place its window from where the application's window was before the title
         // bar moved it down, 24 pixels higher than otherwise (2026-12-19). A window at
         // the application window's corner, as Wine bug 60447 puts it, stays out.
-        Some(shown.iter().any(|w| {
+        shown.iter().any(|w| {
             let (wx, wy) = (i64::from(w.x), i64::from(w.y));
             wx >= rect[0] - 40 && wx <= rect[2] && wy >= rect[1] - 30 && wy <= rect[3] + 80
-        }))
+        })
     });
     xdotool(&f.bench, &["key", "space"]);
     let text = within(Duration::from_secs(10), || {
-        let text = f.ask("state")["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        (!text.is_empty()).then_some(text)
+        Some(text(f)).filter(|text| !text.is_empty())
     })
     .unwrap_or_default();
     Typed { text, candidates }
@@ -316,8 +312,23 @@ fn fcitx5_on(f: &Fixture) -> bool {
     .is_some()
 }
 
-fn exercise(kind: Kind) {
-    let f = Fixture::prepared(kind);
+/// Turns ibus's pinyin on for every text field; whether it came on within a few seconds. Not once
+/// for good as ibus starts: its panel turns on the first engine it knows, the keyboard's own
+/// layout, as it comes up, maybe after pinyin was asked for. `ibus engine NAME` can end with 1
+/// although it took the engine: what `ibus engine` says afterwards decides.
+fn ibus_on(f: &Fixture) -> bool {
+    within(Duration::from_secs(10), || {
+        let ibus = |args: &[&str]| f.bench.command("ibus").args(args).output();
+        let _ = ibus(&["engine", "libpinyin"]);
+        let out = ibus(&["engine"]).ok()?;
+        (String::from_utf8_lossy(&out.stdout).trim() == "libpinyin").then_some(())
+    })
+    .is_some()
+}
+
+#[test]
+fn with_no_input_method_or_none_named_wine_opens_none() {
+    let f = Fixture::prepared(Kind::X11);
 
     // No input method: none, and Doctor says none runs; Wine gets the desktop's own XMODIFIERS.
     let none = f.succeed(&["input"]);
@@ -326,31 +337,49 @@ fn exercise(kind: Kind) {
     assert_eq!(get(record, "method"), "none", "{}", none.stdout);
     assert_eq!(get(record, "xim"), "none", "{}", none.stdout);
     assert_eq!(get(record, "style"), "over-the-spot", "{}", none.stdout);
-    assert_eq!(doctor_result(&f, "host/input-method"), "failed");
-    assert_eq!(doctor_result(&f, "host/xim"), "skipped");
+    assert_eq!(
+        doctor_results(&f, ["host/input-method", "host/xim"]),
+        ["failed", "skipped"]
+    );
     start(&f);
     assert_eq!(wine_xmodifiers(&f).as_deref(), Some(DESKTOP_XMODIFIERS));
     f.succeed(&["stop"]);
 
-    // fcitx5 without its XIM frontend: found by its process, and its XIM server does not answer.
+    // None, named: Wine opens no input method, whatever runs and the desktop's XMODIFIERS says.
+    let fcitx5 = answering_fcitx5(&f);
+    f.succeed(&["config", "set", "input.method", "none"]);
+    start(&f);
+    assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=none"));
+    f.succeed(&["stop"]);
+    stop(&f, fcitx5);
+    f.bench.stop().expect("the Bench stops");
+}
+
+fn fcitx5_composes_beside_the_text(kind: Kind) {
+    let f = Fixture::prepared(kind);
+
+    // Without its XIM frontend: found by its process, and its XIM server does not answer.
     let fcitx5 = start_fcitx5(&f.bench, false);
     input_when(&f, "fcitx5's process to be found", |r| {
         get(r, "found") == "fcitx5" && get(r, "xim") == "no"
     });
-    assert_eq!(doctor_result(&f, "host/input-method"), "passed");
-    assert_eq!(doctor_result(&f, "host/xim"), "failed");
+    assert_eq!(
+        doctor_results(&f, ["host/input-method", "host/xim"]),
+        ["passed", "failed"]
+    );
     stop(&f, fcitx5);
 
-    // fcitx5 as a desktop starts it.
+    // As a desktop starts it.
     let fcitx5 = start_fcitx5(&f.bench, true);
     let found = input_when(&f, "fcitx5's XIM server to answer", |r| {
         get(r, "xim") == "yes"
     });
     assert!(found.contains("found=fcitx5 method=fcitx5"), "{found}");
     assert!(found.contains("style=over-the-spot"), "{found}");
-    assert_eq!(doctor_result(&f, "host/input-method"), "passed");
-    assert_eq!(doctor_result(&f, "host/xim"), "passed");
-    assert_eq!(doctor_result(&f, "host/ibus-xim"), "skipped");
+    assert_eq!(
+        doctor_results(&f, ["host/input-method", "host/xim", "host/ibus-xim"]),
+        ["passed", "passed", "skipped"]
+    );
 
     start(&f);
     assert_eq!(
@@ -366,7 +395,7 @@ fn exercise(kind: Kind) {
     );
     // Wine's processes get ya-line's variable; the Supervisor keeps the desktop's own.
     assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=fcitx"));
-    let supervisor = environ(supervisor_pid(&f));
+    let supervisor = environ(f.supervisor_pid());
     let expected = format!("XMODIFIERS={DESKTOP_XMODIFIERS}");
     assert!(
         supervisor.contains(&expected),
@@ -382,81 +411,91 @@ fn exercise(kind: Kind) {
         "fcitx5's candidates next to the text field"
     );
     f.succeed(&["stop"]);
+    stop(&f, fcitx5);
+    f.bench.stop().expect("the Bench stops");
+}
 
-    // The root style, named: in the Prefix, and text still commits.
+#[test]
+fn fcitx5_composes_beside_the_text_in_an_x11_bench() {
+    fcitx5_composes_beside_the_text(Kind::X11);
+}
+
+#[test]
+fn fcitx5_composes_beside_the_text_in_a_sway_bench() {
+    fcitx5_composes_beside_the_text(Kind::Sway);
+}
+
+#[test]
+fn text_commits_in_the_root_style() {
+    let f = Fixture::prepared(Kind::X11);
     f.succeed(&["config", "set", "input.style", "root"]);
+    let fcitx5 = answering_fcitx5(&f);
     start(&f);
     assert_eq!(input_style(&f), "root", "the input style in the Prefix");
     let typed = type_nihao(&f, || fcitx5_on(&f));
-    assert_eq!(
-        typed.text, NIHAO,
-        "what the text field holds in the root style"
-    );
+    assert_eq!(typed.text, NIHAO, "what the text field holds");
     f.succeed(&["stop"]);
-    f.succeed(&["config", "set", "input.style", "auto"]);
-
-    // None, named: Wine opens no input method, whatever the desktop's XMODIFIERS says.
-    f.succeed(&["config", "set", "input.method", "none"]);
-    start(&f);
-    assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=none"));
-    f.succeed(&["stop"]);
-    f.succeed(&["config", "set", "input.method", "auto"]);
     stop(&f, fcitx5);
+    f.bench.stop().expect("the Bench stops");
+}
 
-    // ibus, on X11: without its XIM server Doctor says so; with it, it composes as fcitx5 does.
-    if kind == Kind::X11 {
-        let ibus = start_ibus(&f.bench, false);
-        input_when(&f, "ibus to be found", |r| get(r, "found") == "ibus");
-        assert_eq!(doctor_result(&f, "host/ibus-xim"), "failed");
-        stop(&f, ibus);
+/// ibus, on X11: without its XIM server Doctor says so; with it, it composes as fcitx5 does.
+#[test]
+fn ibus_composes_beside_the_text_in_an_x11_bench() {
+    let f = Fixture::prepared(Kind::X11);
+    let ibus = start_ibus(&f.bench, false);
+    input_when(&f, "ibus to be found", |r| get(r, "found") == "ibus");
+    assert_eq!(doctor_results(&f, ["host/ibus-xim"]), ["failed"]);
+    stop(&f, ibus);
 
-        let ibus = start_ibus(&f.bench, true);
-        input_when(&f, "ibus's XIM server to answer", |r| {
-            get(r, "found") == "ibus" && get(r, "xim") == "yes"
-        });
-        assert_eq!(doctor_result(&f, "host/ibus-xim"), "passed");
-        assert_eq!(doctor_result(&f, "host/xim"), "passed");
-        start(&f);
-        assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=ibus"));
-        let typed = type_nihao(&f, || true);
-        assert_eq!(typed.text, NIHAO, "what the text field holds");
-        assert_eq!(
-            typed.candidates,
-            Some(true),
-            "ibus's candidates next to the text field"
-        );
-        f.succeed(&["stop"]);
-        stop(&f, ibus);
-    }
-
-    // Wine bug 60447: a first window opened and closed before the main window.
-    let fcitx5 = start_fcitx5(&f.bench, true);
-    input_when(&f, "fcitx5's XIM server to answer", |r| {
-        get(r, "xim") == "yes"
+    let ibus = start_ibus(&f.bench, true);
+    input_when(&f, "ibus's XIM server to answer", |r| {
+        get(r, "found") == "ibus" && get(r, "xim") == "yes"
     });
-    start(&f);
-    f.ask("login-first on");
-    f.succeed(&["stop"]);
-    start(&f);
-    let typed = type_nihao(&f, || fcitx5_on(&f));
     assert_eq!(
-        typed.text, NIHAO,
-        "Wine bug 60447: what the text field holds after a first window closed"
+        doctor_results(&f, ["host/ibus-xim", "host/xim"]),
+        ["passed", "passed"]
     );
+    start(&f);
+    assert_eq!(wine_xmodifiers(&f).as_deref(), Some("@im=ibus"));
+    let typed = type_nihao(&f, || ibus_on(&f));
+    assert_eq!(typed.text, NIHAO, "what the text field holds");
     assert_eq!(
         typed.candidates,
         Some(true),
-        "Wine bug 60447: the candidate window after a first window closed"
+        "ibus's candidates next to the text field"
     );
-    f.ask("login-first off");
+    f.succeed(&["stop"]);
+    stop(&f, ibus);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// Wine bug 60447: a first window opened and closed before the main window.
+fn text_commits_after_a_first_window_closed(kind: Kind) {
+    let f = Fixture::prepared(kind);
+    f.next_start("login-first");
+    let fcitx5 = answering_fcitx5(&f);
+    start(&f);
+    let typed = type_nihao(&f, || fcitx5_on(&f));
+    assert_eq!(typed.text, NIHAO, "what the text field holds");
+    assert_eq!(
+        typed.candidates,
+        Some(true),
+        "fcitx5's candidates next to the text field"
+    );
     f.succeed(&["stop"]);
     stop(&f, fcitx5);
     f.bench.stop().expect("the Bench stops");
 }
 
 #[test]
-fn input_methods_in_an_x11_bench() {
-    exercise(Kind::X11);
+fn text_commits_after_a_first_window_closed_in_an_x11_bench() {
+    text_commits_after_a_first_window_closed(Kind::X11);
+}
+
+#[test]
+fn text_commits_after_a_first_window_closed_in_a_sway_bench() {
+    text_commits_after_a_first_window_closed(Kind::Sway);
 }
 
 /// Text typed through fcitx5 commits with the application in the locale its settings name, one
@@ -477,10 +516,7 @@ fn text_commits_in_a_locale_ya_line_compiled() {
         String::from_utf8_lossy(&out.stdout).trim() != "UTF-8"
     };
     f.succeed(&["config", "set", "environment.default.locale", LOCALE]);
-    let fcitx5 = start_fcitx5(&f.bench, true);
-    input_when(&f, "fcitx5's XIM server to answer", |r| {
-        get(r, "xim") == "yes"
-    });
+    let fcitx5 = answering_fcitx5(&f);
     start(&f);
     let pid = stand_in_pid(&f);
     let var = |name: &str| {
@@ -505,9 +541,4 @@ fn text_commits_in_a_locale_ya_line_compiled() {
     f.succeed(&["stop"]);
     stop(&f, fcitx5);
     f.bench.stop().expect("the Bench stops");
-}
-
-#[test]
-fn input_methods_in_a_sway_bench() {
-    exercise(Kind::Sway);
 }
