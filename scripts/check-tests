@@ -66,7 +66,15 @@ stand_in             wine   development
 static_binary        quick  development
 stop                 wine   development
 tray                 wine   static
-tray_bridge          wine   development
+tray_bridge          quick  development
+    with_no_xembed_tray_the_bridge_presents_the_icon_in_an_x11_bench
+    with_no_xembed_tray_the_bridge_presents_the_icon_in_a_sway_bench
+    with_an_xembed_tray_the_bridge_stays_out_of_the_way_in_an_x11_bench
+    with_an_xembed_tray_the_bridge_stays_out_of_the_way_in_a_sway_bench
+    the_icon_survives_the_bridge_ending_in_an_x11_bench
+    the_icon_survives_the_bridge_ending_in_a_sway_bench
+    wine_shows_its_tray_window_when_the_tray_goes_unless_told_not_to_in_an_x11_bench
+    wine_shows_its_tray_window_when_the_tray_goes_unless_told_not_to_in_a_sway_bench
 tray_double_click    wine   development
 update               quick  development
 video_classes        wine   development

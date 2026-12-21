@@ -601,10 +601,11 @@ fn exercise(kind: Kind) {
     );
     f.ask("strip-close");
     // Another Prefix's Stand-in keeps its Shadow windows, all four, and they go on showing.
-    let mut other = StandIn::new(&f.bench, managed_runtime(&f.bench));
-    other.prefix = f.bench.dir().join("other-prefix");
-    other.install();
-    other.turn_off_wine_tray_window();
+    let mut other = StandIn::prepared(
+        &f.bench,
+        managed_runtime(&f.bench),
+        f.bench.dir().join("other-prefix"),
+    );
     other.start();
     let theirs = eventually("the other Stand-in's main window", || {
         let members = f.members();

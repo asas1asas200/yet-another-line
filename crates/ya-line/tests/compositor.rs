@@ -609,10 +609,11 @@ fn exercise(kind: Kind) {
 
     // Another Prefix's Stand-in opens on workspace 9 too; the test moves its window to workspace
     // 8, where it waits, not shown, all through the Session's start.
-    let mut other = StandIn::new(bench, managed_runtime(bench));
-    other.prefix = bench.dir().join("other-prefix");
-    other.install();
-    other.turn_off_wine_tray_window();
+    let mut other = StandIn::prepared(
+        bench,
+        managed_runtime(bench),
+        bench.dir().join("other-prefix"),
+    );
     other.start();
     let theirs = eventually("the other Stand-in's window in the tree", || {
         main_windows(bench, |_| true)

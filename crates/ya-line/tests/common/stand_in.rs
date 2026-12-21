@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -182,21 +182,16 @@ pub fn finish(mut command: Command, limit: Duration) -> Finished {
     Finished { status, stdout }
 }
 
-/// A free port on the loopback interface.
-pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .expect("a free port")
-        .port()
-}
-
 /// A Stand-in in a Prefix of its own inside a Bench.
 pub struct StandIn<'a> {
     pub bench: &'a Bench,
     pub wine: PathBuf,
     pub prefix: PathBuf,
     pub profile: Profile,
-    pub port: u16,
+    /// Where the running Stand-in's control interface answers, once it did. It listens on a port
+    /// the system gives it and writes that down, as one chosen for it here could be another
+    /// program's by the time it starts.
+    pub port: Option<u16>,
     pub control: Option<(BufReader<TcpStream>, TcpStream)>,
 }
 
@@ -207,14 +202,38 @@ impl<'a> StandIn<'a> {
             wine,
             prefix: bench.dir().join("prefix"),
             profile: Profile::built_in("stand-in").expect("the Stand-in's profile"),
-            port: free_port(),
+            port: None,
             control: None,
         }
+    }
+
+    /// A Stand-in that comes installed, in the Prefix `prefix`, which must not be there: a copy of
+    /// the prepared Environment's ([`super::prepared`]), with what ya-line's Provisioning set in it.
+    /// Wine's stand-alone tray window is off there (`ShowSystray`), as the Tray bridge asks of a
+    /// Prefix (ADR 0007).
+    pub fn prepared(bench: &'a Bench, wine: PathBuf, prefix: PathBuf) -> Self {
+        super::prepared::prefix_alone(bench, &prefix);
+        Self {
+            prefix,
+            ..Self::new(bench, wine)
+        }
+    }
+
+    /// Has Wine show its stand-alone tray window, as it does in a Prefix that does not say: before
+    /// anything runs in the Prefix, in the registry's file.
+    pub fn turn_on_wine_tray_window(&self) {
+        let file = self.prefix.join("user.reg");
+        let registry = fs::read_to_string(&file).expect("user.reg");
+        let off = "\"ShowSystray\"=dword:00000000\n";
+        assert_eq!(registry.matches(off).count(), 1, "ShowSystray in user.reg");
+        fs::write(&file, registry.replace(off, "")).expect("user.reg");
     }
 
     pub fn wine(&self) -> Command {
         let mut command = self.bench.command(&self.wine);
         command
+            .env("USER", ya_line::environment::WINDOWS_USER)
+            .env("LOGNAME", ya_line::environment::WINDOWS_USER)
             .env("WINEPREFIX", &self.prefix)
             .env("WINEDEBUG", "-all")
             .env("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d")
@@ -234,32 +253,6 @@ impl<'a> StandIn<'a> {
             "the installer failed: {}",
             output.status
         );
-    }
-
-    /// Turns off Wine's stand-alone tray window in the Prefix (`ShowSystray`), as the Tray bridge
-    /// asks of a Prefix (ADR 0007), and waits until the Prefix's programs have ended, so that the
-    /// registry is written out and the next start reads it.
-    pub fn turn_off_wine_tray_window(&self) {
-        let mut command = self.wine();
-        command.args([
-            "reg",
-            "add",
-            r"HKCU\Software\Wine\Explorer",
-            "/v",
-            "ShowSystray",
-            "/t",
-            "REG_DWORD",
-            "/d",
-            "0",
-            "/f",
-        ]);
-        let output = finish(command, SOON);
-        assert!(output.status.success(), "reg add: {}", output.status);
-        eventually("the Prefix's programs to end", || {
-            ya_line::procs::of_prefix(&self.prefix)
-                .is_empty()
-                .then_some(())
-        });
     }
 
     /// `%LOCALAPPDATA%` of the Prefix, on the Host.
@@ -283,18 +276,23 @@ impl<'a> StandIn<'a> {
             .fold(self.local_app_data(), |dir, part| dir.join(part))
     }
 
-    /// Starts the Stand-in through its entry point and waits for the launcher to end. A Stand-in
-    /// that is not running gets a fresh control port: the last one may still be held by the
-    /// connection to the one before.
+    /// The file in which the Stand-in writes the port of its control interface.
+    fn port_file(&self) -> PathBuf {
+        self.local_app_data().join("YaLineStandIn/control.port")
+    }
+
+    /// Starts the Stand-in through its entry point and waits for the launcher to end. The port that
+    /// one before it wrote down is forgotten: another program, such as another test's Stand-in, may
+    /// listen there by now.
     pub fn start(&mut self) {
         if self.control.is_none() {
-            self.port = free_port();
+            self.port = None;
+            let _ = fs::remove_file(self.port_file());
         }
         let mut command = self.wine();
         command
             .arg(self.entry())
-            .args(&self.profile.entry.arguments)
-            .env("YA_LINE_STANDIN_CONTROL_PORT", self.port.to_string());
+            .args(&self.profile.entry.arguments);
         let output = finish(command, SOON);
         assert!(
             output.status.success(),
@@ -320,10 +318,16 @@ impl<'a> StandIn<'a> {
     /// Asks one command and returns its answer, whatever it is.
     pub fn answer(&mut self, command: &str) -> Value {
         if self.control.is_none() {
-            let port = self.port;
-            let stream = eventually("the control interface to answer", || {
-                TcpStream::connect(("127.0.0.1", port)).ok()
+            let known = self.port;
+            let file = self.port_file();
+            let (port, stream) = eventually("the control interface to answer", || {
+                let port = match known {
+                    Some(port) => port,
+                    None => fs::read_to_string(&file).ok()?.trim().parse().ok()?,
+                };
+                Some((port, TcpStream::connect(("127.0.0.1", port)).ok()?))
             });
+            self.port = Some(port);
             stream.set_read_timeout(Some(SOON)).expect("a read timeout");
             let reader = BufReader::new(stream.try_clone().expect("a second handle"));
             self.control = Some((reader, stream));

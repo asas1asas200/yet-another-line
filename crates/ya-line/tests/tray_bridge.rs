@@ -7,8 +7,8 @@
 //! the way and Wine docks there. The icon follows when a tray takes the selection or goes while
 //! the Stand-in runs, when a bridge takes over from another, and when the bridge ends and another
 //! starts. Wine's stand-alone tray window, which shows by default when a tray goes and nothing
-//! takes its place, shows in none of these: the tests turn it off in the Prefix, as Provisioning
-//! is to.
+//! takes its place, shows in none of these: it is off in the Prefix, a copy of the prepared
+//! Environment's (`docs/checks.md`), as Provisioning leaves it.
 //!
 //! Needs what crates/ya-line/tests/stand_in.rs needs.
 
@@ -51,18 +51,29 @@ const MARGIN: Duration = Duration::from_secs(2);
 /// only, as a Supervisor's would; `take_over` as for a Supervisor that replaces another.
 fn bridge(bench: &Bench, prefix: &Path, take_over: bool) -> Bridge {
     let prefix = prefix.to_owned();
+    let of_the_session = move |pid: Option<u32>| {
+        pid.is_some_and(|pid| {
+            ya_line::procs::members(&prefix)
+                .iter()
+                .any(|p| p.pid == pid)
+        })
+    };
+    bridge_that_accepts(bench, of_the_session, take_over)
+}
+
+/// A Tray bridge on the Bench's display and bus that docks the icons of the processes `accept`
+/// accepts.
+fn bridge_that_accepts(
+    bench: &Bench,
+    accept: impl Fn(Option<u32>) -> bool + Send + 'static,
+    take_over: bool,
+) -> Bridge {
     Bridge::start(BridgeOptions {
         display: Some(bench.display().to_owned()),
         bus: Some(bench.bus().to_owned()),
         id: ID.into(),
         title: TITLE.into(),
-        accept: Box::new(move |pid| {
-            pid.is_some_and(|pid| {
-                ya_line::procs::members(&prefix)
-                    .iter()
-                    .any(|p| p.pid == pid)
-            })
-        }),
+        accept: Box::new(accept),
         take_over,
         environment: "default".into(),
         menu: Vec::new(),
@@ -70,6 +81,15 @@ fn bridge(bench: &Bench, prefix: &Path, take_over: bool) -> Bridge {
         looks: None,
     })
     .unwrap_or_else(|e| panic!("the Tray bridge starts: {e}; {:?}", bench.ended_programs()))
+}
+
+/// A Tray bridge that docks every icon, and holds the selection.
+fn bridge_for_all(bench: &Bench) -> Bridge {
+    let tray = bridge_that_accepts(bench, |_| true, false);
+    wait_for_bridge("the bridge to take the selection", bench, &tray, || {
+        tray.state().manager
+    });
+    tray
 }
 
 /// The one item at the StatusNotifierItem host, as its latest snapshot shows it.
@@ -152,9 +172,14 @@ fn picture_follows(si: &mut StandIn, state: &str) -> Duration {
     }
 }
 
-/// The running Stand-in, to drive again after the Bench changed: the control port it was started
-/// with goes with it.
-fn again<'a>(bench: &'a Bench, wine: &Path, port: u16) -> StandIn<'a> {
+/// A Stand-in that comes installed, in the Prefix whose icons the bridge presents.
+fn installed<'a>(bench: &'a Bench, wine: &Path) -> StandIn<'a> {
+    StandIn::prepared(bench, wine.to_owned(), bench.dir().join("prefix"))
+}
+
+/// The running Stand-in, to drive again after the Bench changed: the control port it answered at
+/// goes with it.
+fn again<'a>(bench: &'a Bench, wine: &Path, port: Option<u16>) -> StandIn<'a> {
     let mut si = StandIn::new(bench, wine.to_owned());
     si.port = port;
     si
@@ -217,6 +242,35 @@ fn describe(bench: &Bench, window: u32) -> String {
     )
 }
 
+/// Waits until the Bench's XEmbed tray holds an icon that shows the idle picture, and gives its
+/// window; on failure, says what the tray recorded and what the display says of the icon.
+fn idle_in_the_tray(si: &StandIn, what: &str) -> u32 {
+    let deadline = Instant::now() + SOON;
+    loop {
+        if let Some(icon) = si.docked_icon()
+            && si.tray_state().as_deref() == Some("idle")
+        {
+            return icon;
+        }
+        if Instant::now() >= deadline {
+            panic!("{what} did not happen within {SOON:?}; {}", tray_tells(si));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// What the Bench's XEmbed tray recorded and what the display says of the icon it holds, for a
+/// failure's message.
+fn tray_tells(si: &StandIn) -> String {
+    format!(
+        "the tray recorded {:?}; the icon it holds: {}, in state {:?}",
+        si.bench.recorded(Fake::XEmbed),
+        si.docked_icon()
+            .map_or_else(|| "none".to_owned(), |icon| describe(si.bench, icon)),
+        si.tray_state()
+    )
+}
+
 /// Waits until `check` holds; on failure, says what the bridge did and what the display says
 /// of the icons it holds.
 fn wait_for_bridge(what: &str, bench: &Bench, tray: &Bridge, mut check: impl FnMut() -> bool) {
@@ -251,66 +305,102 @@ fn activation_shows(si: &mut StandIn, what: &str, item: &str) {
     });
 }
 
-/// Asks the XEmbed tray of the Bench's display to dock a window of the test's own, as a program
-/// other than Wine would. Gives the connection, which keeps the window.
-fn ask_to_dock(bench: &Bench) -> RustConnection {
-    let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
-    let root = conn.setup().roots[screen].root;
-    let atom = |name: &str| {
-        conn.intern_atom(false, name.as_bytes())
+/// A program of the test's own on the Bench's display, which asks the tray to dock its windows, as
+/// a program other than Wine would. Its windows go with it.
+struct Program {
+    conn: RustConnection,
+    screen: usize,
+}
+
+impl Program {
+    fn start(bench: &Bench) -> Self {
+        let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
+        Self { conn, screen }
+    }
+
+    fn atom(&self, name: &str) -> u32 {
+        self.conn
+            .intern_atom(false, name.as_bytes())
             .expect("an atom")
             .reply()
             .expect("an atom")
             .atom
-    };
-    let (selection, opcode, pid, xembed_info) = (
-        atom(&format!("_NET_SYSTEM_TRAY_S{screen}")),
-        atom("_NET_SYSTEM_TRAY_OPCODE"),
-        atom("_NET_WM_PID"),
-        atom("_XEMBED_INFO"),
-    );
-    let window = conn.generate_id().expect("an id");
-    conn.create_window(
-        COPY_DEPTH_FROM_PARENT,
-        window,
-        root,
-        0,
-        0,
-        16,
-        16,
-        0,
-        WindowClass::INPUT_OUTPUT,
-        COPY_FROM_PARENT,
-        &CreateWindowAux::new(),
-    )
-    .expect("a window");
-    conn.change_property32(
-        PropMode::REPLACE,
-        window,
-        pid,
-        AtomEnum::CARDINAL,
-        &[std::process::id()],
-    )
-    .expect("its process");
-    conn.change_property32(
-        PropMode::REPLACE,
-        window,
-        xembed_info,
-        xembed_info,
-        &[0, XEMBED_MAPPED],
-    )
-    .expect("its XEmbed information");
-    let owner = conn
-        .get_selection_owner(selection)
-        .expect("the tray")
-        .reply()
-        .expect("the tray")
-        .owner;
-    let request = ClientMessageEvent::new(32, owner, opcode, [CURRENT_TIME, 0, window, 0, 0]);
-    conn.send_event(false, owner, EventMask::NO_EVENT, request)
-        .expect("the request");
-    conn.flush().expect("the request");
-    conn
+    }
+
+    /// The window that holds the tray selection.
+    fn tray(&self) -> u32 {
+        self.conn
+            .get_selection_owner(self.atom(&format!("_NET_SYSTEM_TRAY_S{}", self.screen)))
+            .expect("the tray")
+            .reply()
+            .expect("the tray")
+            .owner
+    }
+
+    /// A window that is not mapped, which no window manager takes on, of this process.
+    fn window(&self) -> u32 {
+        let window = self.conn.generate_id().expect("an id");
+        self.conn
+            .create_window(
+                COPY_DEPTH_FROM_PARENT,
+                window,
+                self.conn.setup().roots[self.screen].root,
+                0,
+                0,
+                16,
+                16,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                COPY_FROM_PARENT,
+                &CreateWindowAux::new().override_redirect(1),
+            )
+            .expect("a window");
+        self.conn
+            .change_property32(
+                PropMode::REPLACE,
+                window,
+                self.atom("_NET_WM_PID"),
+                AtomEnum::CARDINAL,
+                &[std::process::id()],
+            )
+            .expect("its process");
+        window
+    }
+
+    /// Says in `window`'s XEmbed information whether it asks to be shown.
+    fn asks_to_be_shown(&self, window: u32, shown: bool) {
+        let info = self.atom("_XEMBED_INFO");
+        let flags = if shown { XEMBED_MAPPED } else { 0 };
+        self.conn
+            .change_property32(PropMode::REPLACE, window, info, info, &[0, flags])
+            .expect("its XEmbed information");
+    }
+
+    /// A window that is an XEmbed client's and asks to be shown.
+    fn icon(&self) -> u32 {
+        let window = self.window();
+        self.asks_to_be_shown(window, true);
+        window
+    }
+
+    /// Asks the tray that `manager` is the window of to dock `window`.
+    fn ask_to_dock(&self, manager: u32, window: u32) {
+        let opcode = self.atom("_NET_SYSTEM_TRAY_OPCODE");
+        let request = ClientMessageEvent::new(32, manager, opcode, [CURRENT_TIME, 0, window, 0, 0]);
+        self.conn
+            .send_event(false, manager, EventMask::NO_EVENT, request)
+            .expect("the request");
+        self.conn.flush().expect("the request");
+    }
+
+    /// Waits until the server has done all that was asked of it.
+    fn round_trip(&self) {
+        self.conn
+            .get_input_focus()
+            .expect("a round trip")
+            .reply()
+            .expect("a round trip");
+    }
 }
 
 /// Windows that ask the bridge to dock them and go at once, each at another moment within a
@@ -318,72 +408,12 @@ fn ask_to_dock(bench: &Bench) -> RustConnection {
 /// none of them afterwards.
 fn windows_that_go_at_once(kind: Kind) {
     let bench = Bench::start(&Options::new(kind).without(Fake::XEmbed)).expect("a Bench");
-    let tray = Bridge::start(BridgeOptions {
-        display: Some(bench.display().to_owned()),
-        bus: Some(bench.bus().to_owned()),
-        id: ID.into(),
-        title: TITLE.into(),
-        accept: Box::new(|_| true),
-        take_over: false,
-        environment: "default".into(),
-        menu: Vec::new(),
-        events: None,
-        looks: None,
-    })
-    .expect("the Tray bridge starts");
-    wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
-        tray.state().manager
-    });
-    let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
-    let root = conn.setup().roots[screen].root;
-    let atom = |name: &str| {
-        conn.intern_atom(false, name.as_bytes())
-            .expect("an atom")
-            .reply()
-            .expect("an atom")
-            .atom
-    };
-    let (opcode, xembed_info) = (atom("_NET_SYSTEM_TRAY_OPCODE"), atom("_XEMBED_INFO"));
-    let owner = conn
-        .get_selection_owner(atom(&format!("_NET_SYSTEM_TRAY_S{screen}")))
-        .expect("the tray")
-        .reply()
-        .expect("the tray")
-        .owner;
-    let ask = |xembed: bool| {
-        let window = conn.generate_id().expect("an id");
-        conn.create_window(
-            COPY_DEPTH_FROM_PARENT,
-            window,
-            root,
-            0,
-            0,
-            16,
-            16,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            COPY_FROM_PARENT,
-            &CreateWindowAux::new(),
-        )
-        .expect("a window");
-        if xembed {
-            conn.change_property32(
-                PropMode::REPLACE,
-                window,
-                xembed_info,
-                xembed_info,
-                &[0, XEMBED_MAPPED],
-            )
-            .expect("its XEmbed information");
-        }
-        let request = ClientMessageEvent::new(32, owner, opcode, [CURRENT_TIME, 0, window, 0, 0]);
-        conn.send_event(false, owner, EventMask::NO_EVENT, request)
-            .expect("the request");
-        conn.flush().expect("the request");
-        window
-    };
+    let tray = bridge_for_all(&bench);
+    let program = Program::start(&bench);
+    let manager = program.tray();
     // A window that is no XEmbed client's is left undocked, whoever asks.
-    let plain = ask(false);
+    let plain = program.window();
+    program.ask_to_dock(manager, plain);
     wait_for_bridge(
         "the bridge to leave a window that is no icon",
         &bench,
@@ -396,17 +426,18 @@ fn windows_that_go_at_once(kind: Kind) {
         },
     );
     assert!(tray.state().icons.is_empty(), "{:?}", tray.state());
-    conn.destroy_window(plain).expect("the window goes");
+    program.conn.destroy_window(plain).expect("the window goes");
     for round in 0..300_u64 {
-        let window = ask(true);
+        let window = program.icon();
+        program.ask_to_dock(manager, window);
         std::thread::sleep(Duration::from_micros(round * 7919 % 1000));
-        conn.destroy_window(window).expect("the window goes");
-        conn.flush().expect("the window goes");
+        program
+            .conn
+            .destroy_window(window)
+            .expect("the window goes");
+        program.conn.flush().expect("the window goes");
     }
-    conn.get_input_focus()
-        .expect("a round trip")
-        .reply()
-        .expect("a round trip");
+    program.round_trip();
     let docked = |tray: &Bridge| {
         tray.state()
             .events
@@ -420,7 +451,7 @@ fn windows_that_go_at_once(kind: Kind) {
     // Afterwards still, once all it was told has arrived; and the display lived through it.
     std::thread::sleep(Duration::from_millis(500));
     assert!(tray.state().icons.is_empty(), "{:?}", tray.state());
-    if let Err(e) = conn.get_input_focus().map(|c| c.reply()) {
+    if let Err(e) = program.conn.get_input_focus().map(|c| c.reply()) {
         panic!("the display went: {e}; {:?}", bench.ended_programs());
     }
     tray.stop();
@@ -432,72 +463,16 @@ fn windows_that_go_at_once(kind: Kind) {
 /// icon from the tray.
 fn a_bridge_that_lost_the_selection(kind: Kind) {
     let mut bench = Bench::start(&Options::new(kind).without(Fake::XEmbed)).expect("a Bench");
-    let tray = Bridge::start(BridgeOptions {
-        display: Some(bench.display().to_owned()),
-        bus: Some(bench.bus().to_owned()),
-        id: ID.into(),
-        title: TITLE.into(),
-        accept: Box::new(|_| true),
-        take_over: false,
-        environment: "default".into(),
-        menu: Vec::new(),
-        events: None,
-        looks: None,
-    })
-    .expect("the Tray bridge starts");
-    wait_for_bridge("the bridge to take the selection", &bench, &tray, || {
-        tray.state().manager
-    });
-    let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
-    let root = conn.setup().roots[screen].root;
-    let atom = |name: &str| {
-        conn.intern_atom(false, name.as_bytes())
-            .expect("an atom")
-            .reply()
-            .expect("an atom")
-            .atom
-    };
-    let (opcode, xembed_info) = (atom("_NET_SYSTEM_TRAY_OPCODE"), atom("_XEMBED_INFO"));
-    let selection = atom(&format!("_NET_SYSTEM_TRAY_S{screen}"));
-    let manager = conn
-        .get_selection_owner(selection)
-        .expect("the bridge")
-        .reply()
-        .expect("the bridge")
-        .owner;
+    let tray = bridge_for_all(&bench);
+    let program = Program::start(&bench);
+    let manager = program.tray();
     bench
         .take_over_xembed()
         .expect("a tray takes the selection");
     wait_for_bridge("the bridge to lose the selection", &bench, &tray, || {
         !tray.state().manager
     });
-    let window = conn.generate_id().expect("an id");
-    conn.create_window(
-        COPY_DEPTH_FROM_PARENT,
-        window,
-        root,
-        0,
-        0,
-        16,
-        16,
-        0,
-        WindowClass::INPUT_OUTPUT,
-        COPY_FROM_PARENT,
-        &CreateWindowAux::new(),
-    )
-    .expect("a window");
-    conn.change_property32(
-        PropMode::REPLACE,
-        window,
-        xembed_info,
-        xembed_info,
-        &[0, XEMBED_MAPPED],
-    )
-    .expect("its XEmbed information");
-    let request = ClientMessageEvent::new(32, manager, opcode, [CURRENT_TIME, 0, window, 0, 0]);
-    conn.send_event(false, manager, EventMask::NO_EVENT, request)
-        .expect("the request");
-    conn.flush().expect("the request");
+    program.ask_to_dock(manager, program.icon());
     wait_for_bridge(
         "the bridge to leave the icon undocked",
         &bench,
@@ -539,21 +514,63 @@ fn viewable(bench: &Bench, window: u32) -> bool {
         .is_some_and(|a| a.map_state == MapState::VIEWABLE)
 }
 
-/// The `_XEMBED_INFO` flags of `window`, `None` when it has none or is gone.
-fn xembed_flags(bench: &Bench, window: u32) -> Option<u32> {
-    let (conn, _) = x11rb::connect(Some(bench.display())).ok()?;
-    let atom = conn
-        .intern_atom(false, b"_XEMBED_INFO")
-        .ok()?
-        .reply()
-        .ok()?
-        .atom;
-    let reply = conn
-        .get_property(false, window, atom, atom, 0, 2)
-        .ok()?
-        .reply()
-        .ok()?;
-    reply.value32()?.nth(1)
+/// A connection of its own that gets the `events` of `windows` from now on.
+fn events_of(bench: &Bench, windows: &[u32], events: EventMask) -> RustConnection {
+    let (conn, _) = x11rb::connect(Some(bench.display())).expect("the display");
+    let events = ChangeWindowAttributesAux::new().event_mask(events);
+    for &window in windows {
+        conn.change_window_attributes(window, &events)
+            .expect("the window's events")
+            .check()
+            .expect("the window's events");
+    }
+    conn
+}
+
+/// Tells when Wine takes an icon back from a tray that goes: it withdraws the icon from embedding,
+/// or drops its window, and in the same step docks it anew or shows its stand-alone window. The
+/// icon's window may live on at the root window, and says within milliseconds that it asks to be
+/// embedded again; so its own events tell, where a look at it now and then would miss it.
+struct TakenBack {
+    conn: RustConnection,
+    icon: u32,
+    info: u32,
+}
+
+impl TakenBack {
+    /// To be made while the tray still holds `icon`.
+    fn watch(bench: &Bench, icon: u32) -> Self {
+        let events = EventMask::STRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE;
+        let conn = events_of(bench, &[icon], events);
+        let info = conn
+            .intern_atom(false, b"_XEMBED_INFO")
+            .expect("an atom")
+            .reply()
+            .expect("an atom")
+            .atom;
+        Self { conn, icon, info }
+    }
+
+    /// When Wine took the icon back, once the tray had let it go; `None` if it did not within
+    /// [`SOON`].
+    fn wait(&self) -> Option<Instant> {
+        let deadline = Instant::now() + SOON;
+        let mut let_go = false;
+        while Instant::now() < deadline {
+            match self.conn.poll_for_event().expect("the icon's events") {
+                Some(Event::ReparentNotify(ev)) => let_go |= ev.window == self.icon,
+                Some(Event::DestroyNotify(ev)) if ev.window == self.icon => {
+                    return Some(Instant::now());
+                }
+                Some(Event::PropertyNotify(ev)) if let_go && ev.atom == self.info => {
+                    return Some(Instant::now());
+                }
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        None
+    }
 }
 
 /// Records whether given windows are mapped, anywhere, from its start to its end, as their own
@@ -566,18 +583,8 @@ struct MapsOf {
 
 impl MapsOf {
     fn start(bench: &Bench, windows: &[u32]) -> Self {
-        let (conn, _) = x11rb::connect(Some(bench.display())).expect("the display");
-        for &window in windows {
-            conn.change_window_attributes(
-                window,
-                &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
-            )
-            .expect("the window's events")
-            .check()
-            .expect("the window's events");
-        }
         Self {
-            conn,
+            conn: events_of(bench, windows, EventMask::STRUCTURE_NOTIFY),
             windows: windows.to_vec(),
         }
     }
@@ -626,7 +633,8 @@ fn with_the_bridge_first(kind: Kind) {
 
     // The selection is the display's, so other programs ask the bridge too; it leaves their icons
     // undocked.
-    let _other = ask_to_dock(&bench);
+    let program = Program::start(&bench);
+    program.ask_to_dock(program.tray(), program.icon());
     eventually("the bridge to leave another program's icon", || {
         left_undocked(&tray)
             .iter()
@@ -636,9 +644,7 @@ fn with_the_bridge_first(kind: Kind) {
     assert!(tray.state().icons.is_empty(), "{:?}", tray.state());
 
     let port = {
-        let mut si = StandIn::new(&bench, wine.clone());
-        si.install();
-        si.turn_off_wine_tray_window();
+        let mut si = installed(&bench, &wine);
         si.start();
         let item = wait_presented(&mut si, &tray, "idle");
         assert_eq!(si.state()["tray_icon"], true);
@@ -654,9 +660,8 @@ fn with_the_bridge_first(kind: Kind) {
         // A Session of another Prefix asks too; its icon is left undocked, and shows nowhere:
         // Wine counts it as docked, so not even Wine's stand-alone window, which that Prefix
         // leaves on, shows it; the watch would see that window.
-        let mut other = StandIn::new(&bench, wine.clone());
-        other.prefix = bench.dir().join("other-prefix");
-        other.install();
+        let mut other = StandIn::prepared(&bench, wine.clone(), bench.dir().join("other-prefix"));
+        other.turn_on_wine_tray_window();
         other.start();
         let (window, _) = other.wait("the other Prefix's icon to be left undocked", |si| {
             let members: Vec<u32> = ya_line::procs::members(&si.prefix)
@@ -692,11 +697,8 @@ fn with_the_bridge_first(kind: Kind) {
         .expect("a tray takes the selection");
     {
         let mut si = again(&bench, &wine, port);
-        si.wait("the icon to dock in the tray", |si| si.docked_icon());
+        idle_in_the_tray(&si, "the idle icon in the tray");
         let_go(&bench, &tray, false);
-        si.wait("the idle icon in the tray", |si| {
-            (si.tray_state()? == "idle").then_some(())
-        });
         click_shows(&mut si, "a click on the docked icon", |si| {
             si.click_tray_icon();
         });
@@ -740,14 +742,9 @@ fn with_a_tray_first(kind: Kind) {
     let tray = bridge(&bench, &bench.dir().join("prefix"), false);
     assert!(!tray.state().manager, "{:?}", tray.state());
     let port = {
-        let mut si = StandIn::new(&bench, wine.clone());
-        si.install();
-        si.turn_off_wine_tray_window();
+        let mut si = installed(&bench, &wine);
         si.start();
-        si.wait("the icon to dock in the tray", |si| si.docked_icon());
-        si.wait("the idle icon in the tray", |si| {
-            (si.tray_state()? == "idle").then_some(())
-        });
+        idle_in_the_tray(&si, "the idle icon in the tray");
         let state = tray.state();
         assert!(
             !state.manager && state.icons.is_empty() && items(&bench).is_empty(),
@@ -785,9 +782,7 @@ fn with_a_tray_first(kind: Kind) {
     {
         let mut si = again(&bench, &wine, port);
         let_go(&bench, &tray, false);
-        si.wait("the idle icon in the tray again", |si| {
-            (si.tray_state()? == "idle").then_some(())
-        });
+        idle_in_the_tray(&si, "the idle icon in the tray again");
         si.ask("exit");
         si.disconnect();
     }
@@ -814,9 +809,7 @@ fn when_the_bridge_ends(kind: Kind) {
     let prefix = bench.dir().join("prefix");
     let watch = Watch::start(&bench);
     let first = bridge(&bench, &prefix, false);
-    let mut si = StandIn::new(&bench, wine);
-    si.install();
-    si.turn_off_wine_tray_window();
+    let mut si = installed(&bench, &wine);
     si.start();
     wait_presented(&mut si, &first, "idle");
 
@@ -873,24 +866,26 @@ fn when_the_tray_goes_alone(kind: Kind, turned_off: bool) -> Vec<(XWindow, Durat
     let wine = managed_runtime(&bench);
     let watch = Watch::start(&bench);
     let (port, icon) = {
-        let mut si = StandIn::new(&bench, wine.clone());
-        si.install();
-        if turned_off {
-            si.turn_off_wine_tray_window();
+        let mut si = installed(&bench, &wine);
+        if !turned_off {
+            si.turn_on_wine_tray_window();
         }
         si.start();
-        let icon = si.wait("the icon to dock in the tray", |si| si.docked_icon());
+        // Wine watches the tray only once it has docked the icon there: a tray that went between
+        // the two would leave it none the wiser.
+        let icon = idle_in_the_tray(&si, "the idle icon in the tray");
         si.disconnect();
         (si.port, icon)
     };
-    assert_eq!(xembed_flags(&bench, icon), Some(1));
+    let taken_back = TakenBack::watch(&bench, icon);
     bench.stop_xembed();
-    // Wine withdraws the icon from embedding, or drops its window, and in the same step docks it
-    // anew or shows its stand-alone window.
-    eventually("Wine to take the icon back", || {
-        (xembed_flags(&bench, icon) != Some(1)).then_some(())
+    let taken_back = taken_back.wait().unwrap_or_else(|| {
+        panic!(
+            "Wine did not take the icon back within {SOON:?}; {}; {}",
+            describe(&bench, icon),
+            tray_tells(&again(&bench, &wine, port))
+        )
     });
-    let taken_back = Instant::now();
     std::thread::sleep(MARGIN);
     let seen = watch.end(&bench);
     let mut si = again(&bench, &wine, port);
