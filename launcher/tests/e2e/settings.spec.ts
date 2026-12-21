@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs'
-import { expect, test, type Page } from './window'
+import { expect, test, type Locator, type Page } from './window'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
 import {
@@ -261,6 +261,15 @@ async function chooseIn(page: Page, testId: string, title: string): Promise<void
 async function chooseMode(page: Page, title: string): Promise<void> {
   await page.getByTestId('setting-notifications').click()
   await page.getByRole('option', { name: title, exact: true }).click()
+}
+
+/**
+ * The Enter that accepts what an input method composed, as a page gets it: a press that says it is
+ * composing, which WebKitGTK does not name Enter, and a release like any other Enter's.
+ */
+async function acceptComposed(input: Locator): Promise<void> {
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await input.dispatchEvent('keyup', { key: 'Enter' })
 }
 
 /** A box's edges, rounded to the pixel. */
@@ -1970,6 +1979,9 @@ for (const lang of LANGUAGES) {
         page.getByTestId('setting-open-command').locator('.v-messages'),
       ).not.toContainText(t('settings.files.commandNone'))
       await input.fill('nautilus %d')
+      await acceptComposed(input)
+      expect(await count(page, 'config set folders.open_command nautilus %d')).toBe(0)
+      await expect(input).toHaveValue('nautilus %d')
       await input.press('Enter')
       expect(await count(page, 'config set folders.open_command nautilus %d')).toBe(1)
       await expect(input).toHaveValue('nautilus %d')
@@ -2038,6 +2050,7 @@ for (const lang of LANGUAGES) {
             { lines: folderLines() },
             { lines: folderLines({}, [driveLine('d', '/home/someone/Projects')]) },
             { lines: folderLines() },
+            { lines: folderLines({}, [driveLine('d', '/home/someone/Projects')]) },
           ],
           'folders share /home/someone/Projects': { lines: [] },
           'config unset folders.drive.d': { lines: [] },
@@ -2054,11 +2067,15 @@ for (const lang of LANGUAGES) {
       // Disabled, and saying why, until the field holds a folder ya-line would take.
       await expect(page.getByTestId('drive-add')).toBeDisabled()
       await expect.poll(reason).toBe(t('settings.files.addNeedsPath'))
+      const input = page.getByTestId('drive-path').locator('input')
       for (const refused of ['relative/path', '/', '/..']) {
-        await page.getByTestId('drive-path').locator('input').fill(refused)
+        await input.fill(refused)
         await expect(page.getByTestId('drive-add')).toBeDisabled()
       }
-      await page.getByTestId('drive-path').locator('input').fill('/home/someone/Projects')
+      await input.fill('/home/someone/Projects')
+      await acceptComposed(input)
+      expect(await count(page, 'folders share /home/someone/Projects')).toBe(0)
+      await expect(input).toHaveValue('/home/someone/Projects')
       await page.getByTestId('drive-add').click()
       expect(await count(page, 'folders share /home/someone/Projects')).toBe(1)
       await expect(page.getByTestId('drive-d')).toContainText('D:')
@@ -2068,6 +2085,11 @@ for (const lang of LANGUAGES) {
       await page.getByTestId('drive-d-remove').click()
       expect(await count(page, 'config unset folders.drive.d')).toBe(1)
       await expect(page.getByTestId('drives-none')).toBeVisible()
+      // Enter in the field adds the folder as the button does.
+      await input.fill('/home/someone/Projects')
+      await input.press('Enter')
+      expect(await count(page, 'folders share /home/someone/Projects')).toBe(2)
+      await expect(page.getByTestId('drive-d')).toBeVisible()
     })
 
     test('Files says why a folder is not shared and where the files from before went', async ({
@@ -2374,12 +2396,20 @@ for (const lang of LANGUAGES) {
       }
       await expect(page.getByTestId('runtime-path-use')).toBeDisabled()
       await expect.poll(reason).toBe(t('settings.runtime.pathNeeded'))
-      await page.getByTestId('runtime-path').locator('input').fill('/opt/no-wine')
+      const input = page.getByTestId('runtime-path').locator('input')
+      await input.fill('/opt/no-wine')
+      await acceptComposed(input)
+      expect(await count(page, 'runtime use /opt/no-wine')).toBe(0)
+      await expect(input).toHaveValue('/opt/no-wine')
       await page.getByTestId('runtime-path-use').click()
       expect(await count(page, 'runtime use /opt/no-wine')).toBe(1)
       await expect(page.getByTestId('runtime-failure')).toContainText(
         t('error.codes.runtime/not-found.message'),
       )
+      // The refused path stays, and Enter in the field tries it as the button does.
+      await expect(page.getByTestId('runtime-path-use')).toBeEnabled()
+      await input.press('Enter')
+      expect(await count(page, 'runtime use /opt/no-wine')).toBe(2)
       await expect(page.getByTestId('runtime-use-system')).toHaveText(
         t('settings.runtime.useSystem', { version: '9.0' }),
       )

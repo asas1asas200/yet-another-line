@@ -18,6 +18,9 @@ import { createSetting } from '../../composables/setting'
  * application uses from its next folder on. Then how a file the application opens is opened
  * (`files.open_with`), and whose file dialogs it shows (`folders.dialogs`): the desktop's own file
  * chooser or Wine's own dialog, from its next start on.
+ *
+ * Enter in a field does as the button beside it, when it is pressed: of one that accepts what an
+ * input method composed, WebKitGTK gives the page the release alone as Enter.
  */
 // `status` is the settings' for every tab; Files does not read it.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
@@ -239,7 +242,7 @@ onMounted(() => {
           :hint="t('settings.files.pathHint')"
           density="compact"
           data-testid="drive-path"
-          @keyup.enter="pathValid && !busy && add()"
+          @keydown.enter="!$event.isComposing && pathValid && !busy && add()"
         />
         <v-tooltip :text="addReason" :disabled="!addReason" location="bottom">
           <template #activator="{ props: activator }">
@@ -300,7 +303,7 @@ onMounted(() => {
         :disabled="!!commandBusy"
         density="compact"
         data-testid="setting-open-command"
-        @keyup.enter="saveCommand()"
+        @keydown.enter="!$event.isComposing && saveCommand()"
       >
         <template #message="{ message }">
           <span class="text-body-small">{{ message }}</span>

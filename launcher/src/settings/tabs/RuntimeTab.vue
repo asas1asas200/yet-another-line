@@ -16,6 +16,9 @@ import { managedText, selectedRuntime } from '../../format/runtime'
  * Runtime kept from before the last update; the Runtimes ya-line keeps, with their Wine version and
  * size; and the system's Wine, or a Wine at a path, for those who want another. A change reaches a
  * running application when it restarts.
+ *
+ * Enter in the path's field does as the button beside it, when it is pressed: of one that accepts
+ * what an input method composed, WebKitGTK gives the page the release alone as Enter.
  */
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t, te, locale } = useI18n()
@@ -352,7 +355,7 @@ onMounted(() => {
         :hint="t('settings.runtime.pathHint')"
         density="compact"
         data-testid="runtime-path"
-        @keyup.enter="!pathReason && usePath()"
+        @keydown.enter="!$event.isComposing && !pathReason && usePath()"
       />
       <v-tooltip :text="pathReason" :disabled="!pathReason" location="bottom">
         <template #activator="{ props: activator }">

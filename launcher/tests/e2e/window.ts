@@ -1,7 +1,7 @@
 import { test as plain, type BrowserContext } from '@playwright/test'
 import { LANGUAGES, type Language } from './fake'
 
-export { expect, type Page } from '@playwright/test'
+export { expect, type Locator, type Page } from '@playwright/test'
 
 /** Whether each scenario runs in every language, as the whole check has it, and not in one. */
 const EVERY_LANGUAGE = process.env.YA_LINE_E2E_LANGUAGES === 'all'
