@@ -8,7 +8,7 @@
 //! Runtime's archive in the test-asset directory (`scripts/fetch-test-assets`); `scripts/check`
 //! runs both first. No network is used.
 
-mod common;
+use crate::common;
 
 use std::fs;
 

@@ -27,7 +27,7 @@
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive, and `rustc`, which builds the double.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

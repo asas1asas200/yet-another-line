@@ -2,7 +2,7 @@
 //! and status, and the update the Compatibility list offers with the Rollback after it,
 //! against the Bench's local HTTP server. Nothing here uses the network.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};

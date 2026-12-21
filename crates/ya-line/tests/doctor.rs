@@ -7,7 +7,7 @@
 //! `target/test-runtime` (`scripts/fetch-test-assets`, then the provision tests or `ya-line runtime
 //! update`), which `scripts/check` provides, and `rustc`, which builds ya-line's double of Wine.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

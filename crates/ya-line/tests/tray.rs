@@ -35,7 +35,7 @@
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::time::{Duration, Instant};

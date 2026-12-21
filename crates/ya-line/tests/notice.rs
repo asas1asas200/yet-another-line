@@ -4,7 +4,7 @@
 //! tells the notice and whether it is acknowledged; and a Wipe that removes the settings brings it
 //! back.
 
-mod common;
+use crate::common;
 
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::get;

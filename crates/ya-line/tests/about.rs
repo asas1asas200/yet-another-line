@@ -2,7 +2,7 @@
 //! of the components it ships with and says so, and from a tree laid out as the AppImage is, whose
 //! list it reports component by component, or calls unreadable.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::Command;

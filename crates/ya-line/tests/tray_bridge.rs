@@ -12,7 +12,7 @@
 //!
 //! Needs what crates/ya-line/tests/stand_in.rs needs.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::time::{Duration, Instant};

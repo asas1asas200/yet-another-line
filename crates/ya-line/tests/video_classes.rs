@@ -9,7 +9,7 @@
 //! ya-line's overlay of it), `x86_64-w64-mingw32-gcc` and `i686-w64-mingw32-gcc`, `ffmpeg`, and
 //! GStreamer's libav, x264 and video parser plugins, with which Wine decodes and encodes the video.
 
-mod common;
+use crate::common;
 
 use std::time::Instant;
 

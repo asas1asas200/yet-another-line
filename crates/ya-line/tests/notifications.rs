@@ -49,7 +49,7 @@
 //! (`docs/checks.md`). Needs the built Stand-in and the pinned Runtime's archive, as the tray tests
 //! do.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

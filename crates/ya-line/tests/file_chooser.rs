@@ -29,7 +29,7 @@
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive and its overlay.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

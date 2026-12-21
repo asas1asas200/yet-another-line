@@ -23,7 +23,7 @@
 //! - `ya-line stop` ends the Session and leaves no process of the Prefix.
 //! - A second `ya-line provision` finds every step satisfied and downloads nothing.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::time::{Duration, Instant};

@@ -37,7 +37,7 @@
 //! Twemoji Mozilla among the test assets (`scripts/fetch-test-assets`), and the check container's
 //! fonts.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

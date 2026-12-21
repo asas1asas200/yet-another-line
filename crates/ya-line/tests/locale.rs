@@ -17,7 +17,7 @@
 //! Stand-in, the pinned Runtime's archive, and the C library's `locale`, `localedef` and locale
 //! sources (the check container has them).
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

@@ -22,7 +22,7 @@
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs the built
 //! Stand-in and the pinned Runtime's archive, as the compositor tests do.
 
-mod common;
+use crate::common;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;

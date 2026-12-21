@@ -47,7 +47,7 @@
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive and its overlay.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;
@@ -427,19 +427,27 @@ fn the_capture_reads_the_x_server_and_shows_where_it_draws_in_an_x11_bench() {
 /// as the portal names no other place.
 const WLR_PICTURE: &str = "/tmp/out.png";
 
-/// The tests that run sway's own portal take turns: each portal writes its picture at the one
-/// place, [`WLR_PICTURE`], which the driver removes once it read it, and a test running beside
-/// another found the picture of the other's, or none.
-static WLR_PORTAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// A sway Bench with sway's own portal and the compositor's configuration ending with `lines`,
-/// prepared, and the test's turn with sway's portal, which it holds while the Fixture lives.
-fn with_sway_s_own_portal(lines: &[&str]) -> (std::sync::MutexGuard<'static, ()>, Fixture) {
-    let turn = WLR_PORTAL.lock().unwrap_or_else(|e| e.into_inner());
-    let f = Fixture::prepared_with_options(
-        &Options::new(Kind::Sway).desktop_portal().compositor(lines),
+/// prepared.
+fn with_sway_s_own_portal(lines: &[&str]) -> Fixture {
+    Fixture::prepared_with_options(&Options::new(Kind::Sway).desktop_portal().compositor(lines))
+}
+
+/// Begins the capture, marked, in a Bench with sway's own portal, and waits until it holds the
+/// portal's picture, which the driver removes once it read it. The capture's window and the
+/// capture. The tests that do take turns: each portal writes its picture at the one place,
+/// [`WLR_PICTURE`], where a test found the picture of another one running beside it, or none.
+fn capture_through_sway_s_own_portal(f: &Fixture) -> (u64, Value) {
+    let turn = std::fs::File::create(format!("{WLR_PICTURE}.ya-line-test-lock"))
+        .expect("the lock of the portal's picture");
+    turn.lock().expect("a turn with the portal's picture");
+    let window = begin_capture(f, true);
+    let capture = copied(f);
+    assert!(
+        !Path::new(WLR_PICTURE).exists(),
+        "the portal's picture is left"
     );
-    (turn, f)
+    (window, capture)
 }
 
 /// The colour of a pixel of `pixels` at `x`, `y`, as `#rrggbb`.
@@ -530,7 +538,7 @@ fn until_shown(f: &Fixture, window: u64) {
 
 #[test]
 fn the_capture_sees_the_screen_through_sway_s_own_portal() {
-    let (_turn, f) = with_sway_s_own_portal(&[]);
+    let f = with_sway_s_own_portal(&[]);
     start(&f);
     f.ask("maximize");
     std::thread::sleep(Duration::from_secs(2));
@@ -548,8 +556,7 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
 
     // The picture is sway's, taken before the capture's window showed: the main window's white. And
     // while the capture's window shows, over the others, sway shows the main window beneath it.
-    let window = begin_capture(&f, true);
-    let capture = copied(&f);
+    let (window, capture) = capture_through_sway_s_own_portal(&f);
     until_shown(&f, window);
     let during = sway_picture(&f, "during the capture.png");
     let inside: Vec<Value> = parts(&capture)
@@ -682,10 +689,6 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
     });
 
     // The picture was read and removed.
-    assert!(
-        !Path::new(WLR_PICTURE).exists(),
-        "the portal's picture is left"
-    );
     assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
     end_capture(&f);
     f.succeed(&["stop"]);
@@ -705,7 +708,7 @@ const GAPS: i64 = 200;
 fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off_the_origin() {
     let position = format!("output HEADLESS-1 position {} {}", OUTPUT_AT.0, OUTPUT_AT.1);
     let gaps = format!("gaps outer {GAPS}");
-    let (_turn, f) = with_sway_s_own_portal(&[&position, &gaps, "default_border none"]);
+    let f = with_sway_s_own_portal(&[&position, &gaps, "default_border none"]);
     start(&f);
     std::thread::sleep(Duration::from_secs(2));
     // grim's picture is the portal's: the output, which is the whole screen, from its corner.
@@ -714,8 +717,7 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off
 
     // With the mark: a window with every pixel transparent never shows under sway, and hides
     // nothing either; with the mark, the capture's window is one that shows.
-    let window = begin_capture(&f, true);
-    let capture = copied(&f);
+    let (window, capture) = capture_through_sway_s_own_portal(&f);
     assert_eq!(
         capture["window"],
         json!([-MARGIN, -MARGIN, width + MARGIN, height + MARGIN]),

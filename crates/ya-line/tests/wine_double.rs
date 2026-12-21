@@ -24,7 +24,7 @@
 //! Needs the built Stand-in (`scripts/build-stand-in --here`), the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`), `rustc`, which builds the double, and `x86_64-w64-mingw32-gcc`.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;

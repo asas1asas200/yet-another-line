@@ -5,7 +5,7 @@
 //! Launcher window. Each test lays out an image of its own, whose programs print what they were
 //! given.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

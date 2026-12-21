@@ -6,7 +6,7 @@
 //! set when Docker answers. An image that is not there is pulled: Ubuntu's by their release tags,
 //! the others from their own registries by digest, so every run sees the same files.
 
-mod common;
+use crate::common;
 
 use std::process::Command;
 

@@ -9,7 +9,7 @@
 //! mirror (`tests/common/update.rs`). It runs from an AppImage when the variables an AppImage's
 //! runtime sets say so: `APPDIR`, a folder that holds the program, and `APPIMAGE`, the file.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

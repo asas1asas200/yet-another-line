@@ -18,7 +18,7 @@
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;

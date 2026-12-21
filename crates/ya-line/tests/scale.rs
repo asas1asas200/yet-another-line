@@ -20,7 +20,7 @@
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive, and xrdb (the check container has it).
 
-mod common;
+use crate::common;
 
 use std::io::Write as _;
 use std::process::Stdio;

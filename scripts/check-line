@@ -12,4 +12,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/fetch-test-assets --line
-cargo test --locked -p ya-line --test line -- --ignored --test-threads=1
+cargo test --locked -p ya-line --test suite -- --ignored --test-threads=1 line::

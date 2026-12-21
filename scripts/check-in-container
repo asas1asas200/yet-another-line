@@ -15,9 +15,9 @@
 # nothing asks for a password, so give an address such as 127.0.0.1:5900 unless the network is
 # one you trust.
 #
-# YA_LINE_TEST_FRESH reaches the command as it is set: set and not empty, the tests that start from
-# the prepared Environment install the Stand-in from nothing (docs/checks.md). So does
-# YA_LINE_CHECK_LANES, how many of ya-line's test files scripts/check runs at once.
+# These reach the command as they are set (docs/checks.md): YA_LINE_TEST_FRESH, YA_LINE_CHECK_JOBS,
+# YA_LINE_E2E_LANGUAGES, and YA_LINE_TEST_WATCH_RECORDS, a folder that has to be in the checkout, as
+# the rest of the container goes with it.
 #
 # With YA_LINE_CONTAINER_LABEL set to KEY=VALUE, the container carries it as a label, and the
 # command gets it too, so that the containers it starts carry it as well (the desktops' scripts, a
@@ -56,7 +56,7 @@ if [ -t 0 ] && [ -t 1 ]; then
     args+=(-it)
 fi
 for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy YA_LINE_TEST_FRESH \
-    YA_LINE_CHECK_LANES; do
+    YA_LINE_CHECK_JOBS YA_LINE_E2E_LANGUAGES YA_LINE_TEST_WATCH_RECORDS; do
     if [ -n "${!var:-}" ]; then
         args+=(-e "$var")
     fi

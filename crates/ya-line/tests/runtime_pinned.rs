@@ -20,7 +20,7 @@
 //! x264 and video parser plugins, through which Wine decodes and encodes it, for the video probe. No
 //! network is used.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

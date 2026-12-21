@@ -11,7 +11,7 @@
 //! `YA_LINE_DOWNLOAD_MIRROR`. A release build given no address never fetches, which the ignored
 //! test proves on the static release build that `scripts/check` names in `YA_LINE_STATIC_BINARY`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

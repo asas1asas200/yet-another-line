@@ -9,7 +9,7 @@
 //! them. The Stand-in comes installed, from the prepared Environment (`docs/checks.md`); for the
 //! Wipe, which starts no Session, it is installed on ya-line's double of Wine.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

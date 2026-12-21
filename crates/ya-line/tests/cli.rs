@@ -1,6 +1,6 @@
 //! The command seam for the core: version, status, configuration and the exit-status rule.
 
-mod common;
+use crate::common;
 
 use common::{Run, TestDirs, listing};
 

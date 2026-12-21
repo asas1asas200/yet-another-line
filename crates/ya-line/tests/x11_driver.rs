@@ -40,7 +40,7 @@
 //! Stand-in comes installed, from the prepared Environment (`docs/checks.md`). Needs what
 //! `crates/ya-line/tests/stand_in.rs` needs.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

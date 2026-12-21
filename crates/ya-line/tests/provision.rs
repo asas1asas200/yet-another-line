@@ -20,7 +20,7 @@
 //! which `scripts/check` provides, and the distribution's Wine, which one test uses as a System
 //! runtime.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::fs;

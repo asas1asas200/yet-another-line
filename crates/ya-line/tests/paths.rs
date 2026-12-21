@@ -1,7 +1,7 @@
 //! `ya-line paths`: where ya-line keeps its files, under the XDG directories or one root, and the
 //! disk space each place takes, checked against `du`.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

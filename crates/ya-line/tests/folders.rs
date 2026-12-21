@@ -34,7 +34,7 @@
 //!
 //! Needs the built Stand-in and the pinned Runtime's archive.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};

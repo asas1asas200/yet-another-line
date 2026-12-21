@@ -28,7 +28,7 @@
 //! Stand-in, the pinned Runtime's archive, and fcitx5 and ibus with their pinyin engines (the check
 //! container has them).
 
-mod common;
+use crate::common;
 
 use std::process::{Child, Stdio};
 use std::time::Duration;
