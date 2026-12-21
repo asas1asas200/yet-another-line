@@ -13,7 +13,7 @@ async function atOnce(count, options, ms = 20) {
     Array.from({ length: count }, (_, at) => ({ at })),
     {
       tick: 1,
-      apart: 0,
+      apart: () => 0,
       room: () => true,
       ...options,
       start: async ({ at }) => {
@@ -38,20 +38,17 @@ test('more run while the machine has room, up to the most', async () => {
   assert.equal(highest, 5)
 })
 
-test('the tests above the least start one after another, not together', async () => {
+test('above the least, each starts once the one before it had its time, not together', async () => {
   const started = []
-  await pool([1, 2, 3, 4], {
-    ...{ least: 1, most: 4, room: () => true, tick: 5, apart: 40 },
+  await pool([80, 20, 80, 0], {
+    ...{ least: 1, most: 4, room: () => true, tick: 5, apart: (ms) => ms },
     start: async () => {
       started.push(performance.now())
-      await sleep(200)
+      await sleep(400)
     },
   })
   const gaps = started.slice(1).map((at, index) => at - started[index])
-  assert.ok(
-    gaps.slice(1).every((gap) => gap >= 39),
-    `${gaps}`,
-  )
+  assert.ok(gaps[0] >= 79 && gaps[1] >= 19 && gaps[1] < 79 && gaps[2] >= 79, `${gaps}`)
 })
 
 test('a job that is not ready is passed over until it is', async () => {

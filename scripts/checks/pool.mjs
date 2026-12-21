@@ -9,29 +9,28 @@ const TICK = 250
 
 /**
  * Runs `jobs`, in their order, and resolves once all ended. A job whose `ready` does not say yes
- * yet is passed over until it does. `least` run at once whatever the machine says, and more, one
- * each `apart` milliseconds and `most` in all, while `room` says that it has room: most tests wait
- * for a window or a program most of their time, so that a machine that ran one a core would stand
- * idle, and a test on real Wine takes several cores as it starts, so that many started at once would
- * outlast each other's waits. `start` runs one job and resolves as it ended; none starts once
- * `stopped` says that an interrupt came.
+ * yet is passed over until it does. `least` run at once whatever the machine says, and more, `most`
+ * in all, while `room` says that it has room, each as many milliseconds after the last one started
+ * as `apart` says of that one: most tests wait for a window or a program most of their time, so
+ * that a machine that ran one a core would stand idle, and a test on real Wine takes several cores
+ * as it starts, so that many started at once would outlast each other's waits. `start` runs one job
+ * and resolves as it ended; none starts once `stopped` says that an interrupt came.
  */
 export async function pool(
   jobs,
-  { least, most, room, start, stopped = () => false, tick = TICK, apart = 1000 },
+  { least, most, room, start, stopped = () => false, tick = TICK, apart = () => 1000 },
 ) {
   const waiting = [...jobs]
   const running = new Set()
-  let grew = 0
+  let next = 0
   while (running.size > 0 || (waiting.length > 0 && !stopped())) {
     while (running.size < most && !stopped()) {
-      const next = waiting.findIndex((job) => job.ready?.() ?? true)
-      if (next < 0) break
-      if (running.size >= least) {
-        if (performance.now() - grew < apart || !room()) break
-        grew = performance.now()
-      }
-      const one = Promise.resolve(start(...waiting.splice(next, 1)))
+      const at = waiting.findIndex((job) => job.ready?.() ?? true)
+      if (at < 0) break
+      if (running.size >= least && (performance.now() < next || !room())) break
+      const [job] = waiting.splice(at, 1)
+      next = performance.now() + apart(job)
+      const one = Promise.resolve(start(job))
       const ended = one.finally(() => running.delete(ended))
       running.add(ended)
     }

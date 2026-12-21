@@ -13,10 +13,11 @@ import { count, duration, placeOf, say, shown } from './say.mjs'
 import * as tests from './tests.mjs'
 
 /**
- * How much of a processor's time, in milliseconds, a test takes about, on real Wine and without: no
- * more start than the processors can work off, once the least run.
+ * How much of a processor's time, in milliseconds, a test takes about, on real Wine and without,
+ * and at most what it took by the clock: the next starts, once the least run, when the processors
+ * can have worked that off.
  */
-const WORK = { wine: 10_000, quick: 4000 }
+const WORK = { wine: 5000, quick: 1000 }
 /** A test that starts no real Wine is to take no longer than this, in seconds; longer is said. */
 const QUICK_LIMIT = 10
 /** More failures than this in one run are no matter of load: none of them runs again alone. */
@@ -67,7 +68,10 @@ export async function runTests(check) {
   await pool(jobs, {
     least: check.jobs ?? (wine ? Math.max(2, Math.ceil(cores / 2)) : cores),
     most: check.jobs ?? cores * (wine ? 4 : 2),
-    apart: (wine ? WORK.wine : WORK.quick) / cores,
+    apart: ({ test }) => {
+      const work = tests.onWine(table, test) ? WORK.wine : WORK.quick
+      return Math.min(work, last(test) * 1000) / cores
+    },
     room: machineRoom(),
     stopped,
     start: async (job) => {
