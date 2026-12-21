@@ -1092,13 +1092,7 @@ fn frames(kind: Kind) {
     } else {
         Expect::Either
     };
-    f.succeed(&["start"]);
-    main_window(&f);
-    f.ask("frameless on");
-    f.succeed(&["stop"]);
-    eventually("the Session's processes to end", || {
-        f.members().is_empty().then_some(())
-    });
+    f.next_start("frameless");
 
     // With the rules on: not full screen, and framed.
     f.succeed(&["start"]);

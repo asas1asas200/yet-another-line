@@ -671,13 +671,7 @@ fn resize_from_the_edges(kind: Kind) {
         // So that ya-line has the compositor frame nothing: the window floats without a frame.
         f.succeed(&["config", "set", "compositor.rules", "false"]);
     }
-    f.succeed(&["start"]);
-    main_window(&f);
-    f.ask("frameless on");
-    f.succeed(&["stop"]);
-    eventually("the Session's processes to end", || {
-        f.members().is_empty().then_some(())
-    });
+    f.next_start("frameless");
     f.succeed(&["start"]);
     f.main_until("shown");
     let log = f.log();

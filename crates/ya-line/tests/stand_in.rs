@@ -271,6 +271,16 @@ fn exercise(kind: Kind) {
 
     assert_eq!(si.ask("dpi")["dpi"], 96);
 
+    // What the next starts are like is kept in a file of the setting's name, which tests of such a
+    // start write themselves (`Fixture::next_start`).
+    for setting in ["login-first", "frameless"] {
+        let file = si.local_app_data().join("YaLineStandIn").join(setting);
+        si.ask(&format!("{setting} on"));
+        assert!(file.is_file(), "{setting}");
+        si.ask(&format!("{setting} off"));
+        assert!(!file.exists(), "{setting}");
+    }
+
     // An update to another version takes effect at the next start.
     assert_eq!(si.ask("update 1.2.3")["pending"], "1.2.3");
     assert_eq!(si.ask("version")["version"], "1.0.0");

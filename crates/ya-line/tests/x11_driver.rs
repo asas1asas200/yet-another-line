@@ -174,13 +174,7 @@ fn right_click(f: &Fixture, w: &XWindow, output: (i64, i64, i64, i64)) {
 
 /// Starts a Session whose main window has no frame, and waits for it to show; gives its X window.
 fn start_frameless(f: &Fixture) -> u32 {
-    f.succeed(&["start"]);
-    main_window(f);
-    f.ask("frameless on");
-    f.succeed(&["stop"]);
-    eventually("the Session's processes to end", || {
-        f.members().is_empty().then_some(())
-    });
+    f.next_start("frameless");
     f.succeed(&["start"]);
     f.main_until("shown");
     main_window(f)
