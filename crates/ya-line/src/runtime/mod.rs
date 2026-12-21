@@ -33,6 +33,7 @@ use crate::config::Config;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::records::Record;
+use crate::registry::{Identity, identity};
 use kept::Kept;
 use manifest::Capability;
 use manifest::{Entry, Manifest};
@@ -1292,25 +1293,10 @@ pub struct Probe {
 /// What the Runtimes ya-line can install are read from: the fetched list's and the manifest file's
 /// identities, and the manifest variable; they are read again only when one of these changes.
 type OfferedFrom = (
-    Option<FileIdentity>,
-    Option<FileIdentity>,
+    Option<Identity>,
+    Option<Identity>,
     Option<std::ffi::OsString>,
 );
-
-/// What tells a file apart from what was there before: its device, inode, change of content and
-/// length.
-type FileIdentity = (u64, u64, i64, i64, u64);
-
-fn file_identity(path: &Path) -> Option<FileIdentity> {
-    let meta = fs::metadata(path).ok()?;
-    Some((
-        meta.dev(),
-        meta.ino(),
-        meta.mtime(),
-        meta.mtime_nsec(),
-        meta.len(),
-    ))
-}
 
 /// A loader's answer, with what identifies the file it came from (device, inode and change time)
 /// and when it was asked. A version is kept while the file stays the same; a failure only for a
@@ -1423,8 +1409,8 @@ impl Probe {
     /// What [`offered`] gives now, read again only when what it is read from has changed.
     fn offered(&mut self, paths: &Paths) -> Result<Manifest, Failure> {
         let from = (
-            file_identity(&crate::compatibility::kept_path(paths)),
-            std::env::var_os(manifest::MANIFEST_VAR).and_then(|f| file_identity(Path::new(&f))),
+            identity(&crate::compatibility::kept_path(paths)),
+            std::env::var_os(manifest::MANIFEST_VAR).and_then(|f| identity(Path::new(&f))),
             std::env::var_os(manifest::MANIFEST_VAR),
         );
         if self
