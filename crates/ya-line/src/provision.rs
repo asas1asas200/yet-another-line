@@ -2246,8 +2246,7 @@ pub fn reinstall(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     let remove_program = |cx: &Context<'_>, out: &mut Out| -> Result<(), Failure> {
         let (environment, profile) = (&cx.environment, &cx.profile);
         let downloads = cx.paths.downloads().join(&profile.id);
-        installer::forget_kept(&profile.installer, &downloads);
-        installer::fetch(&profile.installer, &downloads, out)?;
+        installer::fetch_anew(&profile.installer, &downloads, out)?;
         let places = program_places(environment, profile)?;
         let _ = fs::remove_file(environment.dir.join(INSTALLED_FILE));
         for (program, place) in places {

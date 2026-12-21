@@ -74,16 +74,20 @@ fn file_name(url: &str) -> String {
 
 /// The installer in `dir`: the one kept from an earlier download, else downloaded now.
 pub fn fetch(installer: &Installer, dir: &Path, out: &mut Out) -> Result<Fetched, Failure> {
+    let kept = dir.join(file_name(&installer.url));
+    if kept.is_file() {
+        let sha256 = digest_of(&kept)?;
+        return Ok(Fetched { path: kept, sha256 });
+    }
+    fetch_anew(installer, dir, out)
+}
+
+/// The installer downloaded into `dir` now, as the server serves it now, whatever is kept there
+/// (Reinstall): the one kept stays until the new one is complete and takes its place.
+pub fn fetch_anew(installer: &Installer, dir: &Path, out: &mut Out) -> Result<Fetched, Failure> {
     fs::create_dir_all(dir).map_err(|e| cache_failed(dir, &e))?;
     let name = file_name(&installer.url);
     let complete = dir.join(&name);
-    if complete.is_file() {
-        let sha256 = digest_of(&complete)?;
-        return Ok(Fetched {
-            path: complete,
-            sha256,
-        });
-    }
     remove_abandoned_parts(dir, &name);
     let part = dir.join(format!("{name}.part-{}", std::process::id()));
     let result = download(installer, &part, out);
@@ -124,7 +128,7 @@ pub fn forget(fetched: &Fetched) {
 }
 
 /// Forgets the installer of `installer` kept in `dir`, so that the next Provisioning downloads it
-/// again, as the server serves it now (Reinstall).
+/// again, as the server serves it now (Repair of an application that has updated itself).
 pub fn forget_kept(installer: &Installer, dir: &Path) {
     let _ = fs::remove_file(dir.join(file_name(&installer.url)));
 }

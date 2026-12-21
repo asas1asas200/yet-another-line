@@ -769,7 +769,8 @@ fn a_run_killed_after_the_installer_finished_is_finished_by_the_next() {
 }
 
 /// An installer download cut short fails the step, leaves no partial file and nothing in the
-/// cache, and the next run downloads it again from its beginning.
+/// cache, and the next run downloads it again from its beginning. Cut short in a Reinstall, it
+/// leaves everything as it was.
 ///
 /// On ya-line's double of Wine: the download and the cache are ya-line's alone. That
 /// the next run ends ready on real Wine, as [`assert_ready`] holds, is
@@ -813,6 +814,25 @@ fn an_installer_download_cut_short_starts_again_from_the_beginning() {
         })
         .collect();
     assert_eq!(requests, ["", ""], "a request asked for part of the file");
+
+    // A Reinstall's cut short has removed nothing: neither the application nor the installer kept
+    // since the install, which a Repair runs without a network.
+    let installer = cache.join("stand-in-setup.exe");
+    let kept = fs::read(&installer).expect("the kept installer");
+    f.bench
+        .http_trouble(&format!("/{INSTALLER}"), Trouble::CutAfter(4096));
+    let cut = f.ya_line(&["reset", "reinstall"]);
+    assert_eq!(
+        cut.error_codes(),
+        ["application/download-failed"],
+        "{}",
+        cut.stdout
+    );
+    assert!(
+        fs::read(&installer).is_ok_and(|now| now == kept),
+        "the kept installer is not as it was"
+    );
+    assert_ready(&f);
     f.bench.stop().expect("the Bench stops");
 }
 
