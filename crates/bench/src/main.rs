@@ -1,11 +1,15 @@
 //! `ya-line-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
+//! ya-line-bench run --kind KIND [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
 //! ya-line-bench windows
 //! ya-line-bench drop WINDOW X Y URI...
+//! ya-line-bench copy URI...
 //! ya-line-bench clean
 //! ```
+//!
+//! KIND is one of [`Kind::ALL`] and FAKE one of [`Fake::ALL`] or `portal`, which a Bench carries
+//! only when asked; the usage names them.
 //!
 //! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
 //! interface, such as `0.0.0.0:5900` in a container that publishes the port. `--desktop-portal`
@@ -22,6 +26,10 @@
 //! own, as a file manager does through the XDND protocol (`bench::x11::drop_files`), and prints
 //! `accepted=yes|no finished=yes|no`: whether the window said it would take them while they were
 //! over it, and whether it said it took them after the drop.
+//!
+//! `copy` holds the clipboard with the `file://` addresses URI... as a file manager's Ctrl+C does,
+//! until another client takes it or an interrupt comes, and prints `asked=TARGET,...`: the forms
+//! it was asked for them in.
 //!
 //! `clean` stops and removes the Benches whose program ended without tearing them down, as a test
 //! run that was killed does; the next Bench that starts does the same.
@@ -42,13 +50,21 @@ use std::time::Duration;
 use bench::{Bench, Fake, Kind, Options};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-const USAGE: &str =
-    "usage: ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
-[--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
+/// How the program is called, with every kind and fake there is.
+fn usage() -> String {
+    let kinds = Kind::ALL.map(Kind::name).join("|");
+    let fakes = Fake::ALL.map(Fake::name).join(", ");
+    format!(
+        "usage: ya-line-bench run --kind {kinds} [--vnc | --vnc-on ADDRESS:PORT] \
+         [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
        ya-line-bench windows
        ya-line-bench drop WINDOW X Y URI...
+       ya-line-bench copy URI...
        ya-line-bench clean
-fakes: notifications, sni, xembed, opener, http";
+fakes: {fakes}, and {}, which a Bench carries only --with it",
+        Fake::Portal.name()
+    )
+}
 
 /// The exit status for a failure of `ya-line-bench` itself, as `env` and `timeout` use it.
 const FAILED: u8 = 125;
@@ -58,7 +74,7 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("ya-line-bench: {message}\n{USAGE}");
+            eprintln!("ya-line-bench: {message}\n{}", usage());
             ExitCode::from(FAILED)
         }
     }
