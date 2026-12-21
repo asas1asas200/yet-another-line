@@ -510,14 +510,17 @@ while one that grows later stays hidden until the application shows it anew, sin
 when the application hides a window already unmapped; and a window of the application's that shows
 and turns into a Shadow window is hidden. The application goes on drawing them, as Windows still
 shows them. Any other window of the application's, a dialog or a menu, is left alone, and so are
-the Shadow windows of another Prefix's programs. A Shadow window that Wine made managed, as it may
-one that is not disabled when it activates it (D21), would be left alone too, as the rule asks for
-one that bypasses the window manager; with the Stand-in's Shadow windows enabled, closing its
-second window made none of them managed. The session log notes the setting as the Supervisor starts
-(`event=shadows hide=on|off`), and a Popup watch that could not start as above; `windows.shadow`
-counts the Shadow windows that show, none while they are hidden. Switched off, the setting reaches a
-Supervisor started again, and the Shadow windows the one before it hid show again as the
-application shows their windows anew.
+the Shadow windows of another Prefix's programs. A Shadow window that Wine made managed would be
+left alone too, as the rule asks for one that bypasses the window manager. Wine activates one when
+a topmost window that had the activation closes, as LINE's capture window does: LINE's Shadow
+windows are topmost tool windows it leaves enabled, the first windows Wine finds below it. On
+`ya-line4` and earlier Runtimes, Wine then hands it to the window manager, which places it as its
+own: sway shows it in the middle of the screen, at least 75 by 50. `ya-line5` keeps a window that
+shows already override-redirect when Wine activates it (`docs/runtime.md`, the seventeenth patch).
+The session log notes the setting as the Supervisor starts (`event=shadows hide=on|off`), and a
+Popup watch that could not start as above; `windows.shadow` counts the Shadow windows that show,
+none while they are hidden. Switched off, the setting reaches a Supervisor started again, and the
+Shadow windows the one before it hid show again as the application shows their windows anew.
 
 A drag from just outside the window's edge reaches what lies beneath once the Shadow windows are
 hidden. LINE resizes its windows from their Shadow windows alone, so the Resize zones

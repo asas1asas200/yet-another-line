@@ -195,3 +195,12 @@ alone. It keeps the window from the window manager rather than ask for it not fu
 the window manager size a window that covers its monitor, and sway would tile such a window, or
 float it and fit it to the screen, where an override-redirect window stays where it is, as on
 Windows.
+
+And after a capture a small window stayed in the middle of sway's screen: one of LINE's shadow
+windows, topmost tool windows that LINE leaves enabled, which Wine activated as the capture window
+closed, the first window below it, and then handed to the window manager, as Wine hands any window
+it activates. A seventeenth patch has activation make a window managed only as it shows, so that
+one that shows already stays override-redirect, where it is, as Windows leaves a window it
+activates. It keeps Wine's choice of the window to activate: Windows is documented to pass over a
+window with `WS_EX_NOACTIVATE` then, which LINE's shadow windows are not, and no public source says
+whether it passes over a tool window.

@@ -1,0 +1,46 @@
+Keep a window that shows already, override-redirect, from the window manager when it is
+activated: Windows shows a window it activates where and as it showed it.
+
+Revision: 5
+
+When the window that has the activation goes, as a capture window closes or a dialog, Wine
+activates the next window in the stacking order that shows and is enabled. LINE draws the shadow of
+each of its windows with thin layered windows along its edges, topmost tool windows that it owns,
+never activates, and leaves enabled; the window Wine found first was one of these, and Wine hands an
+activated window to the window manager. sway floated it in the middle of the screen and made it 75
+by 50, its least floating size, where it stayed after LINE's capture: ya-line hides the Shadow
+windows it can tell, and tells only those that bypass the window manager (docs/session.md).
+
+The driver now has activation make a window managed only as it shows: a window that shows already,
+override-redirect, stays so when activated, and Wine gives it the input focus itself, as it does any
+window that bypasses the window manager. A window shown with activation is managed as before, and
+nothing changes for one that its styles, its covering its monitor or the popups it owns have
+managed.
+
+Written with a language model for ya-line's patched Runtime and not offered to Wine (ADR 0009).
+Against Wine 11.21 (dlls/winex11.drv), after the sixteenth patch. ya-line builds winex11.so with
+this patch from its fifth revision on, kron4ek-11.21-wow64-ya-line5.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -465,9 +465,17 @@ static BOOL is_window_managed( HWND hwnd, UINT swp_flags, BOOL fullscreen, const
+      * would show it alone: it shows over the others, override-redirect, as on Windows, whatever
+      * else would have it managed below */
+     if (is_screen_overlay( style, NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ), rect )) return FALSE;
+-    /* activated windows are managed */
+-    if (!(swp_flags & (SWP_NOACTIVATE|SWP_HIDEWINDOW))) return TRUE;
+-    if (hwnd == get_active_window()) return TRUE;
++    /* activated windows are managed, as they show: one that shows already, override-redirect, stays
++     * so when activated, and Wine gives it the input focus itself (X11DRV_ActivateWindow). Windows
++     * shows a window it activates where and as it showed it, while a window manager places a window
++     * it is handed as its own: sway floats one in the middle of the screen, at least 75 by 50. And
++     * the window Wine activates for want of another, as the active one goes, may be any that shows:
++     * one of the thin windows along another window's edge that draw its shadow, say */
++    if (!(style & WS_VISIBLE) || (swp_flags & SWP_SHOWWINDOW))
++    {
++        if (!(swp_flags & (SWP_NOACTIVATE|SWP_HIDEWINDOW))) return TRUE;
++        if (hwnd == get_active_window()) return TRUE;
++    }
+     /* windows with caption are managed */
+     if ((style & WS_CAPTION) == WS_CAPTION) return TRUE;
+     /* windows with thick frame are managed */

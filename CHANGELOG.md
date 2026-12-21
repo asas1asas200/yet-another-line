@@ -23,6 +23,9 @@ The changes to ya-line a user can see, newest first. The format is based on
 - Where the screens do not begin at the top-left corner of the desktop, as sway places a screen
   wherever its configuration says, LINE's capture sent the part you chose stretched and out of
   place. `ya-line5` copies the part where it is.
+- After LINE's capture, a small box could stay in the middle of the screen on sway: one of the
+  thin windows that draw the shadow of LINE's window, which Wine had handed to sway as it moved
+  the activation to it. With `ya-line5`, such a window stays where LINE put it, hidden.
 - A Runtime installed by an earlier build of ya-line under the same name, with other files than
   this build's, was kept as it was: a `ya-line4` installed before 1.0.0 lacked the fixes for the
   file chooser, dropped and pasted files, the work area and the capture, while ya-line said it had
