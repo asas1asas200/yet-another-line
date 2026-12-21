@@ -79,9 +79,12 @@ const KNOWN_FONTS: [&str; 5] = [
 
 /// Has the programs of `bench` see the fonts the tests know and no other of this machine's, which
 /// would decide what ya-line downloads and what stands in for Windows' fonts: the user's own
-/// fontconfig settings hide the rest. A desktop's own Bench keeps its desktop's fonts.
-fn known_fonts_alone(bench: &Bench) {
-    if !matches!(bench.kind(), Kind::X11 | Kind::Sway) {
+/// fontconfig settings hide the rest. A desktop's own Bench keeps its desktop's fonts. Does nothing
+/// the second time.
+pub(super) fn known_fonts_alone(bench: &Bench) {
+    let settings = bench.home().join(".config/fontconfig/conf.d");
+    let file = settings.join("10-known-fonts.conf");
+    if !matches!(bench.kind(), Kind::X11 | Kind::Sway) || file.exists() {
         return;
     }
     let listed = bench
@@ -111,10 +114,9 @@ fn known_fonts_alone(bench: &Bench) {
         .map(|file| file.replace('&', "&amp;").replace('<', "&lt;"))
         .map(|file| format!("<glob>{file}</glob>\n"))
         .collect();
-    let settings = bench.home().join(".config/fontconfig/conf.d");
     fs::create_dir_all(&settings).expect("the user's fontconfig folder");
     fs::write(
-        settings.join("10-known-fonts.conf"),
+        file,
         format!(
             "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n\
              <fontconfig><selectfont><rejectfont>\n{globs}</rejectfont></selectfont></fontconfig>\n"

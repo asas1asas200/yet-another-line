@@ -100,8 +100,11 @@ impl Restored {
 /// Copies the template for the binary under test and `bench`'s kind from `store` into the data
 /// folder `data` (`<root>/data`, or the desktop's own), as its `environments`, which must not be
 /// there, with Wine's files as `files` says; the template is made first when the store holds none
-/// with the key that `bench` gives.
+/// with the key that `bench` gives. `bench` sees the known fonts alone from then on, as the Bench
+/// the template is made in does: one that saw another of the machine's would have a key of its own,
+/// and make the template again, in place of the one the tests beside it use.
 pub fn restore(store: &Path, bench: &Bench, data: &Path, files: Files) -> Restored {
+    super::fixture::known_fonts_alone(bench);
     let kind = bench.kind();
     let slot = store.join(format!("{}-{}", binary_slot(), kind.name()));
     fs::create_dir_all(&slot).expect("the store");
