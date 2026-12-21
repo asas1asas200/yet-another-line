@@ -24,6 +24,15 @@ describe('translations', () => {
       }
     }
   })
+
+  it('call the Runtime by its name in their own language, never by the English one', () => {
+    for (const locale of ['ja', 'zh-TW'] as const) {
+      const english = JSON.stringify(messages[locale], null, 1)
+        .split('\n')
+        .filter((line) => /: ".*Runtime/.test(line))
+      expect(english, locale).toEqual([])
+    }
+  })
 })
 
 describe('the language', () => {

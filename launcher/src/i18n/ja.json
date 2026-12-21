@@ -612,8 +612,8 @@
       "updateVariant": "更新でダウンロードするもの",
       "updateVariants": {
         "same": "今と同じ種類の AppImage",
-        "plain": "通常の AppImage（Runtime は別にダウンロード）",
-        "full": "完全版 AppImage（Runtime を含む）"
+        "plain": "通常の AppImage（ランタイムは別にダウンロード）",
+        "full": "完全版 AppImage（ランタイムを含む）"
       },
       "updateCheck": "今すぐ確認",
       "updateChecking": "確認しています…",

@@ -612,8 +612,8 @@
       "updateVariant": "更新時下載",
       "updateVariants": {
         "same": "與目前相同種類的 AppImage",
-        "plain": "一般版 AppImage（Runtime 另外下載）",
-        "full": "完整版 AppImage（內含 Runtime）"
+        "plain": "一般版 AppImage（執行環境另外下載）",
+        "full": "完整版 AppImage（內含執行環境）"
       },
       "updateCheck": "立即檢查",
       "updateChecking": "正在檢查…",
