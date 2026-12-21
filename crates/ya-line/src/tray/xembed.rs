@@ -908,8 +908,13 @@ impl<'a> Tray<'a> {
 
     /// Maps or unmaps `icon` as its `_XEMBED_INFO` asks; an icon without one is shown. An icon
     /// hidden takes its item and its looks away with it, since nothing of it can be seen; shown
-    /// again, it is read again and presented again.
+    /// again, it is read again and presented again. An icon that is no longer in the strip is left
+    /// alone: Wine withdraws an icon and asks for it to be shown again as it goes to a tray that
+    /// took the selection, and an answer to the first that came late would hide it in that tray.
     fn follow_xembed_info(&mut self, icon: Window) {
+        if self.parent_of(icon) != Some(self.strip) {
+            return;
+        }
         let flags = self.xembed_flags(icon);
         if flags.is_none_or(|f| f & XEMBED_MAPPED != 0) {
             let _ = self.conn.map_window(icon);

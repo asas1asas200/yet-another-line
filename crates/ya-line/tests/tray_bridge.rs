@@ -488,6 +488,44 @@ fn a_bridge_that_lost_the_selection(kind: Kind) {
     bench.stop().expect("the Bench stops");
 }
 
+/// An icon that another tray has docked is that tray's to show. Wine withdraws an icon and asks for
+/// it to be shown again as it goes to a tray that takes the selection; a bridge that comes to the
+/// first of these only once the tray has the icon, as on a busy machine, leaves it as it is.
+#[test]
+fn an_icon_that_went_to_another_tray_is_left_as_that_tray_shows_it() {
+    let bench = Bench::start(&Options::new(Kind::X11).without(Fake::XEmbed)).expect("a Bench");
+    let tray = bridge_for_all(&bench);
+    let program = Program::start(&bench);
+    let icon = program.icon();
+    program.ask_to_dock(program.tray(), icon);
+    wait_for_bridge("the bridge to dock the icon", &bench, &tray, || {
+        tray.state().icons == [icon]
+    });
+    // Another tray, of which the bridge sees only that it holds the icon. The server serves nobody
+    // else until all of it is done, so that the bridge comes to each of these too late.
+    let other = program.window();
+    let conn = &program.conn;
+    conn.map_window(other).expect("the other tray shows");
+    conn.grab_server().expect("the server to itself");
+    program.asks_to_be_shown(icon, false);
+    conn.reparent_window(icon, other, 0, 0)
+        .expect("the other tray takes the icon");
+    conn.map_window(icon).expect("the other tray shows it");
+    conn.ungrab_server().expect("the server for all again");
+    program.round_trip();
+    wait_for_bridge("the bridge to let the icon go", &bench, &tray, || {
+        tray.state().icons.is_empty()
+    });
+    assert!(
+        viewable(&bench, icon),
+        "the bridge hid an icon of another tray's: {}; {:?}",
+        describe(&bench, icon),
+        tray.state()
+    );
+    tray.stop();
+    bench.stop().expect("the Bench stops");
+}
+
 /// The windows `tray` left undocked as no icons of its Session's, each with the process that made
 /// it, as its notes name them.
 fn left_undocked(tray: &Bridge) -> Vec<(u32, u32)> {
