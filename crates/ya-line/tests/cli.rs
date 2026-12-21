@@ -5,13 +5,15 @@ use crate::common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use common::stand_in::eventually;
 use common::{Run, Silent, TestDirs, listing};
+use ya_line::codes;
 
 #[test]
 fn version_prints_the_version() {
@@ -572,6 +574,32 @@ fn a_supervisor_answers_and_ends_while_its_session_bus_does_not_answer() {
     let stopped = ask(&dirs, "@@request action=stop").last();
     assert!(stopped.is_some_and(|last| last.contains("state=done")));
     eventually("the Supervisor to end", || supervisor.0.try_wait().unwrap());
+}
+
+/// A stop that fails ends a restart, also when it fails with the Supervisor, whose answer says so:
+/// the application, which runs on, is not asked to start.
+#[test]
+fn a_restart_whose_stop_fails_starts_nothing() {
+    let dirs = TestDirs::new();
+    let _application = Program::start(&dirs, "wine-preloader");
+    // In the Supervisor's place: it answers every request with the failure of a stop.
+    std::fs::create_dir_all(dirs.root().join("run")).unwrap();
+    let listener = UnixListener::bind(dirs.root().join("run/default.sock")).unwrap();
+    let (asked, requests) = channel();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let mut request = String::new();
+            BufReader::new(&stream).read_line(&mut request).unwrap();
+            asked.send(request).unwrap();
+            let failure = codes::SESSION_STOP_FAILED.record(None);
+            writeln!(stream, "{}", failure.to_line()).unwrap();
+        }
+    });
+    let restart = dirs.run(&["restart"]);
+    assert_eq!(restart.error_codes(), ["session/stop-failed"]);
+    restart.assert_exit_matches_errors();
+    let requests: Vec<String> = requests.try_iter().collect();
+    assert_eq!(requests, ["@@request action=stop\n"]);
 }
 
 /// What Wine keeps of a Session whose application has ended is not the application: there is none

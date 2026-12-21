@@ -451,6 +451,10 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
 /// a start. An application that does not run is started. A stop that fails starts nothing.
 pub fn restart(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     stop(paths, name, out)?;
+    // Where the Supervisor's stop failed, its error record has been passed on already.
+    if out.errored() {
+        return Ok(());
+    }
     start(paths, name, false, out)
 }
 
