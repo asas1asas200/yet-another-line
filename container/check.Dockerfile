@@ -108,6 +108,15 @@ RUN apt-get update \
         gstreamer1.0-plugins-bad ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
+# sway's own desktop portal, for the test of the capture through it
+# (crates/ya-line/tests/screen_capture.rs, `bench::Options::desktop_portal`): the portal's front
+# end, xdg-desktop-portal-wlr, which takes pictures with grim, GTK's portal, which sway's
+# configuration of the portal gives the rest, and PipeWire, without which wlr's ends as it starts.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xdg-desktop-portal xdg-desktop-portal-wlr \
+        xdg-desktop-portal-gtk pipewire \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 
 ENTRYPOINT ["/usr/local/bin/as-caller"]

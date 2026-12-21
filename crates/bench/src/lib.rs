@@ -204,6 +204,10 @@ pub struct Options {
     /// For a GNOME Bench, GNOME's own session even where the distribution's own is installed, as
     /// Ubuntu's: with no extension, and so with no tray.
     pub gnome_own_session: bool,
+    /// For a sway Bench, sway's own desktop portal, as a sway session runs it, in place of none:
+    /// the portal's front end with xdg-desktop-portal-wlr for screenshots, which takes them with
+    /// grim, and GTK's portal for the rest, as sway's configuration of the portal chooses them.
+    pub desktop_portal: bool,
 }
 
 impl Options {
@@ -222,7 +226,16 @@ impl Options {
             compositor: Vec::new(),
             dpi: None,
             gnome_own_session: false,
+            desktop_portal: false,
         }
+    }
+
+    /// For a sway Bench, sway's own desktop portal (`xdg-desktop-portal` with
+    /// `xdg-desktop-portal-wlr`), which takes pictures of the screen as a sway session's does.
+    #[must_use]
+    pub fn desktop_portal(mut self) -> Self {
+        self.desktop_portal = true;
+        self
     }
 
     /// For a GNOME Bench, GNOME's own session, which has no tray, even where the distribution's
@@ -320,6 +333,12 @@ impl Options {
         }
         if self.kind != Kind::Gnome && self.gnome_own_session {
             return Some("GNOME's own session is for a GNOME Bench".to_owned());
+        }
+        if self.desktop_portal && self.kind != Kind::Sway {
+            return Some("sway's own desktop portal is for a sway Bench".to_owned());
+        }
+        if self.desktop_portal && self.fakes.contains(&Fake::Portal) {
+            return Some("a Bench with sway's own desktop portal has no fake of it".to_owned());
         }
         None
     }
@@ -456,6 +475,9 @@ fn host_registered(connection: &zbus::blocking::Connection) -> bool {
 const GNOME_WAYLAND_DISPLAY: &str = "wayland-0";
 /// Where distributions install GNOME's settings daemon of the X display.
 const XSETTINGS_DAEMON: [&str; 2] = ["/usr/libexec/gsd-xsettings", "/usr/lib/gsd-xsettings"];
+/// Where the desktop portal's programs are: off the search path, in `/usr/libexec` on Debian and
+/// Ubuntu, in `/usr/lib` on Arch Linux.
+const PORTAL_DIRS: [&str; 2] = ["/usr/libexec", "/usr/lib"];
 /// The name the settings daemon of the X display owns on the session bus.
 const XSETTINGS_NAME: &str = "org.gnome.SettingsDaemon.XSettings";
 
@@ -651,6 +673,9 @@ impl Bench {
             Kind::Gnome => self.start_gnome(options)?,
             Kind::Xfce => self.start_xfce(options)?,
             Kind::Kde => self.start_kde(options)?,
+        }
+        if options.desktop_portal {
+            self.start_sway_portal()?;
         }
         if let Some(port) = self.vnc_port {
             fs::write(self.dir.join(VNC_PORT_FILE), port.to_string())?;
@@ -1018,6 +1043,61 @@ impl Bench {
         })?;
         if options.with_vnc() {
             self.vnc_port = Some(self.start_vnc(options.vnc_on)?);
+        }
+        Ok(())
+    }
+
+    /// Starts sway's own desktop portal as a sway session runs it, once sway runs, and waits for
+    /// it: PipeWire, without which xdg-desktop-portal-wlr ends as it starts; the permission store;
+    /// GTK's portal and xdg-desktop-portal-wlr; then the portal's front end, which takes them as
+    /// sway's configuration of it does (screenshots and screen casts from wlr, the rest from GTK),
+    /// from the Bench's own copy of that configuration, so that what the distribution installs
+    /// does not matter. Each with the session's desktop, `sway`, as sway's session gives it.
+    fn start_sway_portal(&mut self) -> Result<()> {
+        let config = self
+            .dir
+            .join(layout::HOME)
+            .join(".config/xdg-desktop-portal");
+        fs::create_dir_all(&config)?;
+        fs::write(
+            config.join("sway-portals.conf"),
+            "[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.Screenshot=wlr\n\
+             org.freedesktop.impl.portal.ScreenCast=wlr\n",
+        )?;
+        let desktop = [("XDG_CURRENT_DESKTOP", OsStr::new("sway"))];
+        self.spawn_with("pipewire", "pipewire", &[], Stdio::null(), &desktop)?;
+        let pipewire = self.dir.join(layout::RUN).join("pipewire-0");
+        wait_for("PipeWire", START_TIMEOUT, || connectable_unix(&pipewire))?;
+        let bus = zbus::blocking::connection::Builder::address(self.bus.as_str())?.build()?;
+        let bus = zbus::blocking::fdo::DBusProxy::new(&bus)?;
+        for (program, name) in [
+            (
+                "xdg-permission-store",
+                "org.freedesktop.impl.portal.PermissionStore",
+            ),
+            (
+                "xdg-desktop-portal-gtk",
+                "org.freedesktop.impl.portal.desktop.gtk",
+            ),
+            (
+                "xdg-desktop-portal-wlr",
+                "org.freedesktop.impl.portal.desktop.wlr",
+            ),
+            ("xdg-desktop-portal", "org.freedesktop.portal.Desktop"),
+        ] {
+            let path = PORTAL_DIRS
+                .iter()
+                .map(|dir| Path::new(dir).join(program))
+                .find(|path| path.is_file())
+                .ok_or_else(|| Error(format!("{program} is not installed")))?;
+            let path = path.to_string_lossy().into_owned();
+            self.spawn_with(program, &path, &[], Stdio::null(), &desktop)?;
+            wait_for(&format!("{name} on the session bus"), START_TIMEOUT, || {
+                zbus::names::BusName::try_from(name)
+                    .ok()
+                    .and_then(|name| bus.name_has_owner(name).ok())
+                    .unwrap_or(false)
+            })?;
         }
         Ok(())
     }

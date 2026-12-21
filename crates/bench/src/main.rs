@@ -1,13 +1,15 @@
 //! `ya-line-bench`: starts a Bench, runs a command in it and tears it down.
 //!
 //! ```text
-//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [-- COMMAND ARGS...]
+//! ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] [--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
 //! ya-line-bench windows
 //! ya-line-bench drop WINDOW X Y URI...
 //! ```
 //!
 //! `--vnc-on` serves VNC on that address and port instead of a free port of the loopback
-//! interface, such as `0.0.0.0:5900` in a container that publishes the port.
+//! interface, such as `0.0.0.0:5900` in a container that publishes the port. `--desktop-portal`
+//! runs sway's own desktop portal in a sway Bench, which takes pictures of the screen as a sway
+//! session's does.
 //!
 //! `windows` prints the client windows of the X display `DISPLAY` names, one a line, by their
 //! Structural signals only (ADR 0006): `id=0x… pid=… class=… viewable=yes|no width=… height=…`,
@@ -38,7 +40,7 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 const USAGE: &str =
     "usage: ya-line-bench run --kind x11|sway|gnome [--vnc | --vnc-on ADDRESS:PORT] \
-[--with FAKE,...] [--without FAKE,...] [-- COMMAND ARGS...]
+[--with FAKE,...] [--without FAKE,...] [--desktop-portal] [-- COMMAND ARGS...]
        ya-line-bench windows
        ya-line-bench drop WINDOW X Y URI...
 fakes: notifications, sni, xembed, opener, http";
@@ -85,8 +87,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let mut vnc_on = None;
     let mut without = Vec::new();
     let mut with = Vec::new();
+    let mut desktop_portal = false;
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--desktop-portal" => desktop_portal = true,
             "--kind" => {
                 let name = it.next().ok_or("--kind needs a value")?;
                 kind = Some(Kind::from_name(name).ok_or(format!("unknown kind {name}"))?);
@@ -121,6 +125,9 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     }
     for fake in without {
         options = options.without(fake);
+    }
+    if desktop_portal {
+        options = options.desktop_portal();
     }
     if let Some(address) = vnc_on {
         options = options.vnc_on(address);

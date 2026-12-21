@@ -18,7 +18,9 @@ Packages needed on Debian and Ubuntu: `xvfb tigervnc-standalone-server i3-wm swa
 dbus systemd x11-utils xdotool curl locales` (`systemd` provides `busctl`, `x11-utils` provides
 `xwininfo` and `xmessage`). Driving the Launcher window also needs `webkit2gtk-driver` and
 `tauri-driver` (`cargo install tauri-driver --locked`); typing through input methods
-(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`. A GNOME, Xfce or KDE
+(`tests/input.rs`) needs `fcitx5 fcitx5-chinese-addons ibus ibus-libpinyin`; sway's own desktop
+portal (below) needs `xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk pipewire
+grim`. A GNOME, Xfce or KDE
 Bench needs its desktop as a desktop installation brings it, so it runs in a desktop image
 (`docs/fresh-install.md`) rather than in the check container.
 
@@ -61,7 +63,13 @@ bench.stop()?;
 `Options` chooses the fakes (`only`, `without`), the screen's size and VNC, the DPI the X server of
 an X11 Bench declares (`dpi`), and can add lines to the end of the compositor's configuration before
 it starts (`compositor`), for a test that needs a rule the compositor takes only from its
-configuration, such as i3's `assign` or sway's `output * scale 2`. Each Bench a process starts has
+configuration, such as i3's `assign` or sway's `output * scale 2`. For a sway Bench,
+`desktop_portal` (`--desktop-portal` from a shell) runs sway's own desktop portal in place of none,
+as a sway session runs it: PipeWire, the permission store, GTK's portal, `xdg-desktop-portal-wlr`
+and the portal's front end, with sway's choice of them from the Bench's own copy of its
+configuration (screenshots and screen casts from wlr, the rest from GTK); it is refused with the
+fake portal. wlr's portal has grim write each picture to `/tmp/out.png`, outside the Bench's
+directory, as it names no other place. Each Bench a process starts has
 an id and a directory of its own, so tests may start Benches on several threads at once.
 
 From a shell, with the `ya-line-bench` program. The command runs in your working directory, with the
