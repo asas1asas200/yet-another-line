@@ -5,7 +5,8 @@
 //! (`GetDC(NULL)`, `BitBlt` with `SRCCOPY | CAPTUREBLT`), in four by four parts, as LINE's worker
 //! thread does. The copy may wait while the desktop's screenshot portal asks the user; the window
 //! thread goes on meanwhile. `capture-result` answers how far the copy got, what each part holds,
-//! where the window is and where it was clicked; `capture-end` closes the window.
+//! where the window is, where it was clicked and which keys it heard; `capture-end` closes the
+//! window.
 
 use std::ptr::null_mut;
 use std::sync::Mutex;
@@ -20,8 +21,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetPropW, GetSystemMetrics, GetWindowRect,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW,
-    ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_LBUTTONDOWN, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_KEYDOWN, WM_LBUTTONDOWN, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use stand_in_common::wide;
@@ -75,6 +76,9 @@ struct Capture {
     took_ms: u128,
     /// Where the overlay was clicked, on the screen.
     clicks: Vec<(i32, i32)>,
+    /// The virtual-key codes of the keys pressed while the overlay had the keyboard, as LINE's
+    /// capture closes on Escape.
+    keys: Vec<u32>,
 }
 
 static CAPTURE: Mutex<Capture> = Mutex::new(Capture {
@@ -84,6 +88,7 @@ static CAPTURE: Mutex<Capture> = Mutex::new(Capture {
     marked: None,
     took_ms: 0,
     clicks: Vec::new(),
+    keys: Vec::new(),
 });
 
 fn capture() -> std::sync::MutexGuard<'static, Capture> {
@@ -170,7 +175,8 @@ fn window_rect(window: HWND) -> RECT {
     rect
 }
 
-/// The overlay's window procedure: it keeps where it is clicked, and does what any window does.
+/// The overlay's window procedure: it keeps where it is clicked and which keys it hears, and does
+/// what any window does.
 pub unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
@@ -183,6 +189,9 @@ pub unsafe extern "system" fn procedure(
         let y = ((lparam >> 16) & 0xffff) as i16 as i32;
         let rect = window_rect(window);
         capture().clicks.push((rect.left + x, rect.top + y));
+    }
+    if message == WM_KEYDOWN {
+        capture().keys.push(wparam as u32);
     }
     // SAFETY: the arguments are the ones the window got.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
@@ -290,6 +299,7 @@ pub fn start(instance: HINSTANCE, mark: bool) -> Result<(), String> {
         capture.marked = None;
         capture.took_ms = 0;
         capture.clicks.clear();
+        capture.keys.clear();
     }
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -327,8 +337,9 @@ pub fn start(instance: HINSTANCE, mark: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// How far the capture got: whether the overlay shows, its X window, where it is and where it was
-/// clicked, whether the copy is done, how long it took, and each part, as JSON.
+/// How far the capture got: whether the overlay shows, its X window, where it is, where it was
+/// clicked and which keys it heard, whether the copy is done, how long it took, and each part, as
+/// JSON.
 pub fn result_json() -> String {
     let capture = capture();
     let overlay = capture.overlay as HWND;
@@ -337,6 +348,12 @@ pub fn result_json() -> String {
         .clicks
         .iter()
         .map(|(x, y)| format!("[{x},{y}]"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let keys = capture
+        .keys
+        .iter()
+        .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(",");
     let x_window = if overlay.is_null() {
@@ -379,7 +396,7 @@ pub fn result_json() -> String {
         },
     );
     format!(
-        "{{\"open\":{},\"x_window\":{x_window},\"window\":[{},{},{},{}],\"clicks\":[{clicks}],\"done\":{},\"took_ms\":{},\"parts\":[{parts}],\"mark\":{marked}}}",
+        "{{\"open\":{},\"x_window\":{x_window},\"window\":[{},{},{},{}],\"clicks\":[{clicks}],\"keys\":[{keys}],\"done\":{},\"took_ms\":{},\"parts\":[{parts}],\"mark\":{marked}}}",
         capture.overlay != 0,
         rect.left,
         rect.top,
