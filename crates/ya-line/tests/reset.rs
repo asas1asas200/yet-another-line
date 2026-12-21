@@ -280,6 +280,7 @@ fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
     };
     let before = others();
     let asked = installer_asked(&f);
+    let with_windows = f.start_with_windows();
 
     let repair = f.succeed(&["reset", "repair"]);
     let records = repair.of_kind("reset");
@@ -316,6 +317,7 @@ fn one_repair_puts_back_every_steps_work_and_what_no_check_sees() {
         "the Runtime's library was not put back"
     );
     assert!(xcopy.is_file(), "xcopy.exe was not put back");
+    assert!(!with_windows.exists(), "the Repair started a program");
     // The installer kept since the install ran: the program is there again, and the installer was
     // not asked of the server.
     assert!(launcher.is_file(), "the program was not installed again");

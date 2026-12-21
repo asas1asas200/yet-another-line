@@ -258,6 +258,28 @@ impl Fixture {
         self.root.join("data/environments/default/prefix")
     }
 
+    /// Registers a program in the Prefix to start with Windows, as an application does to start on
+    /// login, once nothing runs there that would write the registry over it. Gives the file on drive
+    /// C: that the program leaves when Wine starts it.
+    pub fn start_with_windows(&self) -> PathBuf {
+        eventually("the Prefix's programs to end", || {
+            ya_line::procs::of_prefix(&self.prefix())
+                .is_empty()
+                .then_some(())
+        });
+        let mut hive = fs::OpenOptions::new()
+            .append(true)
+            .open(self.prefix().join("user.reg"))
+            .expect("user.reg");
+        writeln!(
+            hive,
+            "\n[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run] 1\n\
+             \"with-windows\"=\"cmd.exe /c echo started > C:\\\\started-with-windows\""
+        )
+        .expect("the value is written");
+        self.prefix().join("drive_c/started-with-windows")
+    }
+
     pub fn members(&self) -> Vec<u32> {
         ya_line::procs::members(&self.prefix())
             .iter()

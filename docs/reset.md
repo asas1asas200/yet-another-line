@@ -63,9 +63,9 @@ made ready, beyond what its check looks at:
   differs, or when there is no record, as for a Runtime an older ya-line installed; one no list
   names cannot be installed again, and Repair says so when it differs. The System runtime and a Wine
   at a path are not ya-line's to install: Repair uses them as they are when they answer.
-- The Prefix: Wine brings it up to the Runtime again (`wineboot --update`, with an empty home, as
-  when it was made), which puts back Wine's own programs and libraries in it, and every value the
-  step sets is set again.
+- The Prefix: Wine brings it up to the Runtime again (`wineboot --init --update`, with an empty
+  home, as when it was made), which puts back Wine's own programs and libraries in it, and every
+  value the step sets is set again.
 - The graphics driver, the fonts, the input style, the scale, the link handler and the Shared
   folders: each sets again what it sets, or, where it compares first, what differs; their checks
   look at all of what they make, so nothing of it is left that they would not see.

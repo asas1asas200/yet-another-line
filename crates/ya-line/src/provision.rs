@@ -664,9 +664,19 @@ fn wine_update_due(environment: &Environment, wine: &Path) -> bool {
 /// folders to the Host's, which only the Shared folders decide. Then it notes the Wine it brought
 /// the Prefix up to ([`prefix_wine_file`]). [`UPDATE_BEGUN`] is there from before the first change
 /// until all this is done.
+///
+/// As it boots, `wineboot --init`, Wine updates a Prefix that holds another Wine's time. One to
+/// repair, or whose update did not finish, may hold this Wine's time already, and Wine updates it
+/// only when told to, `--init --update`. `--update` alone would also start what the Prefix registers
+/// to start with Windows, which may be the application.
 fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
     let wine = cx.wine()?.to_owned();
     let begun = prefix.join(UPDATE_BEGUN);
+    let wineboot: &[&str] = if cx.repair || begun.exists() {
+        &["wineboot", "--init", "--update"]
+    } else {
+        &["wineboot", "--init"]
+    };
     let home = prefix.join(".ya-line-home");
     // Places named by where they are in the Prefix: a reason goes into logs and reports.
     let fail = |what: &str, e: std::io::Error| {
@@ -681,7 +691,7 @@ fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
     fs::create_dir_all(&home).map_err(|e| fail("the empty home", e))?;
     let result = (|| {
         let mut command = cx.wine_command(prefix, "mscoree,mshtml=")?;
-        command.env("HOME", &home).args(["wineboot", "--update"]);
+        command.env("HOME", &home).args(wineboot);
         for name in HOST_FOLDER_VARIABLES {
             command.env_remove(name);
         }
@@ -694,7 +704,7 @@ fn update_prefix(cx: &Context<'_>, prefix: &Path) -> Result<(), Failure> {
         if !status.success() {
             return Err(Failure::new(
                 codes::PROVISION_PREFIX_FAILED,
-                format!("wineboot --update failed ({status})"),
+                format!("{} failed ({status})", wineboot.join(" ")),
             ));
         }
         wait_until_written(prefix, codes::PROVISION_PREFIX_FAILED)
@@ -3974,6 +3984,29 @@ mod tests {
             .filter(|name| name.starts_with(".ya-line"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Booting (`--init`), Wine updates a Prefix that holds another time than the Runtime's; told
+    /// to update as well, it does so again, or in a Prefix that holds that time already.
+    #[test]
+    fn a_due_update_is_the_boots_and_only_a_repairs_or_an_unfinished_one_is_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let log = dir.path().join("log");
+        let wine = scripted_wine(dir.path(), &format!("echo \"$*\" >> '{}'", log.display()));
+        let mut cx = made_by_another_wine(&paths, wine);
+        let prefix = cx.environment.prefix();
+        let ran = |cx: &Context<'_>| {
+            update_prefix(cx, &prefix).unwrap();
+            let lines = fs::read_to_string(&log).unwrap();
+            fs::remove_file(&log).unwrap();
+            lines
+        };
+        assert_eq!(ran(&cx), "wineboot --init\n");
+        fs::write(prefix.join(UPDATE_BEGUN), "").unwrap();
+        assert_eq!(ran(&cx), "wineboot --init --update\n");
+        cx.repair = true;
+        assert_eq!(ran(&cx), "wineboot --init --update\n");
     }
 
     #[test]

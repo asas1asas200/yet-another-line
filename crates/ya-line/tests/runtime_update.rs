@@ -11,10 +11,11 @@
 //!   archive has, and the next start leaves the Prefix as it is and runs the Stand-in on the new
 //!   Runtime, with no drive to the Host's root and the personal folders still the Host's.
 //! - With the new Runtime's `wine.inf` of another time, as another Wine build's is, the next start
-//!   brings the Prefix up to it (Wine's `.update-timestamp` then holds that time), checks again the
-//!   steps that were satisfied before, and the Stand-in runs on it (its wine server is the new
-//!   Runtime's), with no drive to the Host's root, neither copy of Wine's `/` place, and the
-//!   personal folders still the Host's.
+//!   brings the Prefix up to it (Wine's `.update-timestamp` then holds that time) and starts
+//!   nothing that the Prefix registers to start with Windows, checks again the steps that were
+//!   satisfied before, and the Stand-in runs on it (its wine server is the new Runtime's), with no
+//!   drive to the Host's root, neither copy of Wine's `/` place, and the personal folders still the
+//!   Host's.
 //! - `ya-line runtime rollback` and the next start: the Stand-in runs on the first again, the
 //!   Prefix brought back to its Wine.
 //! - The first Runtime is the patched one the built-in list recommends, the other the plain archive
@@ -381,9 +382,11 @@ fn an_update_and_a_rollback_with_the_stand_in_running() {
     // Another Wine build's wine.inf: the next start brings the Prefix up to it, then checks again
     // the steps that were satisfied before it.
     set_inf_time(&f, OTHER, before + 86_400);
+    let with_windows = f.start_with_windows();
     let run = start(&f);
     eprintln!("the steps of the start on {OTHER}: {:?}", steps(&run));
     assert_brought_up(&run);
+    assert!(!with_windows.exists(), "the update started a program");
     assert_eq!(prefix_time(&f), inf_time(&runtime_dir(&f, OTHER)));
     assert_eq!(get(&f.status(), "runtime.id"), OTHER);
     assert_eq!(
