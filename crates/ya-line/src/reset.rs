@@ -123,6 +123,8 @@ pub fn reset(
 /// Stops the application of the Environment `name` when it runs and `stop` says so; refuses
 /// otherwise. What a level then does looks again, holding the Environment's Provisioning lock.
 fn stop_or_refuse(paths: &Paths, name: &str, stop: bool, out: &mut Out) -> Result<(), Failure> {
+    // What is left of a Session whose application has ended goes by itself.
+    crate::session::await_end(paths, &Environment::new(paths, name), out);
     if !runs(paths, name) {
         return Ok(());
     }

@@ -1,7 +1,14 @@
-//! The command seam for the core: version, status, configuration and the exit-status rule.
+//! The command seam for the core: version, status, configuration and the exit-status rule, and what
+//! the commands do with a Session, of Host programs in the place of Wine's ([`Program`]).
 
 use crate::common;
 
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+
+use common::stand_in::eventually;
 use common::{Run, TestDirs, listing};
 
 #[test]
@@ -357,4 +364,99 @@ fn status_watch_ends_when_its_reader_goes_away() {
         ended.is_some_and(|s| s.success()),
         "the watch did not end: {ended:?}"
     );
+}
+
+/// A program of the default Environment's Session, in the place of one of Wine's: a copy of the
+/// shell under the name of Wine's `executable`, which is what the process table tells of it. It
+/// runs until it is dropped, or this test's process has ended.
+struct Program(Child);
+
+impl Program {
+    fn start(dirs: &TestDirs, executable: &str) -> Self {
+        let program = dirs.path(executable);
+        common::copy_program(Path::new("/bin/sh"), &program);
+        let child = Command::new(program)
+            .args(["-c", "read line"])
+            .env(
+                "WINEPREFIX",
+                dirs.root().join("data/environments/default/prefix"),
+            )
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self(child)
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The default Environment's Session as its Supervisor finds it once the application has ended:
+/// what Wine keeps of it for some seconds is left, which ends when the test drops it.
+fn application_has_ended(dirs: &TestDirs) -> Program {
+    let server = Program::start(dirs, "wineserver");
+    let _application = Program::start(dirs, "wine-preloader");
+    // A Supervisor adopts the Session, and looks after it until nothing of it is left.
+    let status = dirs.run(&["status"]);
+    let supervisor = status.first("status").get("supervisor");
+    assert_eq!(supervisor, Some("running"), "{}", status.stdout);
+    server
+}
+
+/// Sends the default Environment's Supervisor `request`, and gives its answers as they come.
+fn ask(dirs: &TestDirs, request: &str) -> impl Iterator<Item = String> + use<> {
+    let mut stream = UnixStream::connect(dirs.root().join("run/default.sock")).unwrap();
+    writeln!(stream, "{request}").unwrap();
+    BufReader::new(stream).lines().map_while(Result::ok)
+}
+
+/// What Wine keeps of a Session whose application has ended is not the application: there is none
+/// to show, and a start waits until Wine and the Supervisor have ended and makes the Environment
+/// ready, as any start does.
+#[test]
+fn a_start_right_after_the_application_ended_waits_for_wine_to_end_and_provisions() {
+    let dirs = TestDirs::new();
+    common::acknowledge_notice(&dirs.root());
+    let server = application_has_ended(&dirs);
+    let show = dirs.run(&["show"]);
+    assert_eq!(show.error_codes(), ["session/not-running"]);
+    let mut start = dirs
+        .ya_line()
+        .args(["start", "--hidden"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let printed = BufReader::new(start.stdout.take().unwrap());
+    let mut lines = printed.lines().map_while(Result::ok);
+    let waits = lines.any(|line| line.contains("step=wait"));
+    assert!(waits, "it did not wait for Wine");
+    drop(server);
+    let said = lines.collect::<Vec<_>>().join("\n");
+    // Provisioning looks at the Host first, and there is no display.
+    assert!(said.contains("@@error code=host/display"), "{said}");
+    assert!(!start.wait().unwrap().success(), "{said}");
+}
+
+/// The Supervisor tells them apart too, for a request that reaches it then: it starts the
+/// application, which fails here as there is no display, in place of saying that it runs.
+#[test]
+fn a_supervisor_left_with_what_wine_keeps_shows_nothing_and_starts_the_application() {
+    let dirs = TestDirs::new();
+    let server = application_has_ended(&dirs);
+    let shown = ask(&dirs, "@@request action=show").next().unwrap();
+    assert!(shown.contains("code=session/not-running"), "{shown}");
+    let mut start = ask(&dirs, "@@request action=start hidden=yes");
+    let log = dirs.root().join("state/logs/default/session.log");
+    eventually("the Supervisor to start the application", || {
+        let log = std::fs::read_to_string(&log).unwrap();
+        log.contains("code=session/no-display").then_some(())
+    });
+    // It answers once it has let go of the Environment.
+    drop(server);
+    let started = start.next().unwrap();
+    assert!(started.contains("code=session/no-display"), "{started}");
 }

@@ -18,10 +18,11 @@ use crate::childenv;
 use crate::codes;
 use crate::environment::Environment;
 use crate::locale::Locale;
-use crate::out::Failure;
+use crate::out::{Failure, Out};
 use crate::paths::Paths;
 use crate::procs::{self, Process, is_wines_own, is_wineserver};
 use crate::profile::{Profile, Show, Stop, WindowClass, WindowFacts};
+use crate::progress::{Progress, Step};
 use crate::x11::{Display, Window};
 
 /// The lock the live Supervisor of an Environment holds.
@@ -39,6 +40,32 @@ pub fn environment_lock_path(paths: &Paths, name: &str) -> PathBuf {
 /// Whether a Supervisor of the Environment is alive: its lock is held.
 pub fn supervised(paths: &Paths, name: &str) -> bool {
     crate::environment::lock_held(&environment_lock_path(paths, name))
+}
+
+/// Whether the Session of `prefix` has a program, and not only what Wine keeps of it for some
+/// seconds once the last one has ended.
+pub fn runs(prefix: &Path) -> bool {
+    !procs::members(prefix).iter().all(is_wines_own)
+}
+
+/// How long [`await_end`] waits: the wine server stays three seconds for a next program, and then
+/// gives Wine's own programs two more to end.
+const LINGER_TIME: Duration = Duration::from_secs(10);
+
+/// Waits for a Session whose last program has ended, as after its user quit the application, to end
+/// whole: what Wine keeps of it goes within seconds, and its Supervisor lets go of the Environment
+/// then. Returns at once when nothing is left, and when a program runs, which ends only when it is
+/// stopped.
+pub fn await_end(paths: &Paths, environment: &Environment, out: &mut Out) {
+    let prefix = environment.prefix();
+    if procs::members(&prefix).is_empty() || runs(&prefix) {
+        return;
+    }
+    Progress::new(Step::Wait, 0).set(0, out);
+    wait_within(&prefix, LINGER_TIME, |members| match members {
+        [] => !supervised(paths, &environment.name),
+        left => !left.iter().all(is_wines_own),
+    });
 }
 
 /// The control socket of an Environment's Supervisor.

@@ -2429,6 +2429,8 @@ fn provision_when(
         )
     })?;
     let _lock = lock(&environment, out)?;
+    // What is left of a Session whose application has ended goes by itself.
+    crate::session::await_end(paths, &environment, out);
     // The Session's programs are not waited for: they end only when the application is stopped.
     // A Supervisor that holds the Environment counts as well: it is about to start the
     // application, which waits for no Provisioning (`session::launch`), or has just ended it.

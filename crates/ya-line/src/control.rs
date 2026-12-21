@@ -21,7 +21,6 @@ use crate::config::Config;
 use crate::environment::Environment;
 use crate::out::{Failure, Out};
 use crate::paths::Paths;
-use crate::procs;
 use crate::provision;
 use crate::records::{Record, kind};
 use crate::runtime;
@@ -169,9 +168,9 @@ fn supervisor(paths: &Paths, name: &str) -> Result<UnixStream, Failure> {
     found.map_err(|reason| Failure::new(codes::SESSION_SUPERVISOR_FAILED, reason))
 }
 
-/// Whether the application runs: the Environment's Session has a process.
+/// Whether the application runs: the Environment's Session has a program.
 fn session_runs(environment: &Environment) -> bool {
-    !procs::members(&environment.prefix()).is_empty()
+    session::runs(&environment.prefix())
 }
 
 fn send(stream: &mut UnixStream, action: &str) -> Result<(), Failure> {

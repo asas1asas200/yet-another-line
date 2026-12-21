@@ -42,6 +42,7 @@ stopped: a killed run leaves nothing that the next run does not finish or remove
 One Provisioning of an Environment runs at a time: another reports a `wait` step and waits for it.
 While the application runs (`docs/session.md`), `ya-line provision` changes nothing and fails with
 `provision/prefix-busy` at once; `ya-line start` provisions only when the application does not run.
+What Wine keeps of a Session for some seconds after the application has ended is waited for.
 Every Wine process Provisioning starts carries `YA_LINE_PROVISIONING`, so that neither it nor what
 an interrupted run left behind is taken for the application.
 

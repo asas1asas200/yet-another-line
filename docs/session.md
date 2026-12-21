@@ -35,7 +35,10 @@ nothing of it is left running, and the command fails with `session/no-window`; w
 fails too, the command fails with `session/stop-failed` and the Supervisor goes on looking after
 what is left. An application that ends before it shows a window fails it with
 `session/exited-early`. A `ya-line start` while the application runs starts nothing and asks it to
-show its window (`event=shown`). `ya-line start --hidden`, which start on login runs
+show its window (`event=shown`). An application that has just ended, as when its user quit it, does
+not run, although Wine keeps its server and its own programs for some seconds more: a start waits
+for those and the Supervisor to end, ten seconds at most, and then provisions and starts it anew.
+`ya-line start --hidden`, which start on login runs
 (`docs/desktop.md`), brings no window into view and closes the application's main windows once the
 start is answered, as their close buttons would (`event=hide start=hidden windows=N` in the session
 log); while the application runs it starts nothing and shows nothing. A start that asks for the
@@ -52,8 +55,8 @@ ya-line show
 Asks the running application to show its window, the way its App profile says: for the Stand-in
 and LINE, by running its entry point again, which the running application answers by showing its
 window. It answers with the `status` record and `event=shown` once a main window is seen,
-`session/show-failed` when none comes within thirty seconds, and `session/not-running` when no
-Session runs.
+`session/show-failed` when none comes within thirty seconds, and `session/not-running` when the
+application does not run.
 
 ```bash
 ya-line stop

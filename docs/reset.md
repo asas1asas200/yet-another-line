@@ -41,7 +41,8 @@ parts:
 ## While the application runs
 
 A level refuses while the application runs (`reset/application-runs`); with `--stop` it stops it
-first, as `ya-line stop` does, and the Maintenance tab offers the same. A level then works holding
+first, as `ya-line stop` does, and the Maintenance tab offers the same. What Wine keeps of a Session
+for some seconds after the application has ended is waited for. A level then works holding
 each Environment's Provisioning lock: it waits for an install or another reset that runs, and the
 application does not start while it works (`session/environment-busy`). In the Launcher window,
 while a reset runs, the other levels, the main view's and the guide's actions and the Runtime's

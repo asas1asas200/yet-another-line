@@ -2245,7 +2245,7 @@ impl Supervisor {
             self.showing.push((Instant::now() + SHOW_TIME, waiter));
             return;
         }
-        if procs::members(&self.environment.prefix()).is_empty() {
+        if !session::runs(&self.environment.prefix()) {
             let _ = waiter.send(codes::SESSION_NOT_RUNNING.record(None));
             return;
         }
@@ -2374,7 +2374,8 @@ impl Supervisor {
             }
             return Flow::Continue;
         }
-        if !procs::members(&self.environment.prefix()).is_empty() {
+        // What Wine keeps of a Session whose application has ended serves the next one.
+        if session::runs(&self.environment.prefix()) {
             if hidden {
                 // It runs: a start on login leaves it as it is.
                 let _ = waiter.send(event(&self.name, "started"));
