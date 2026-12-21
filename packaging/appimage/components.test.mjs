@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
 import {
   buildId,
@@ -18,6 +18,16 @@ import {
   sameFile,
   sourceOf,
 } from './components.mjs'
+
+/** The folders the tests made, which go as they end. */
+const made = []
+after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true })))
+
+/** A new folder for a test. */
+function folder() {
+  made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-components-')))
+  return made.at(-1)
+}
 
 /** Writes each file of `files` (path: content) under `dir`. */
 function lay(dir, files) {
@@ -73,7 +83,7 @@ const normal = (pkg) => ({ pkg: pkg.id, dep_kinds: [{ kind: null, target: null }
 
 /** A machine, a checkout and an AppDir that the list can be made of; `change` alters them. */
 function setting(change = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-components-'))
+  const dir = folder()
   const host = path.join(dir, 'host')
   const appdir = path.join(dir, 'ya-line.AppDir')
   const checkout = path.join(dir, 'checkout')
@@ -301,7 +311,7 @@ test('a group without any component fails it', () => {
 })
 
 test('a file belongs to the package whose file of its name it is, at its path or most of it', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-owners-'))
+  const dir = folder()
   lay(dir, {
     'var/lib/dpkg/info/a.list': '/usr/lib/x86_64-linux-gnu/gtk-3.0/modules/libm.so\n',
     'var/lib/dpkg/info/b.list': '/usr/lib/x86_64-linux-gnu/gtk-2.0/modules/libm.so\n',
@@ -325,7 +335,7 @@ test('a file belongs to the package whose file of its name it is, at its path or
 })
 
 test('a copy is its original by build ID for a program or library, by bytes for anything else', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ya-line-same-'))
+  const dir = folder()
   lay(dir, {
     original: elf(GTK_ID, 'as built'),
     patched: elf(GTK_ID, 'with another library path'),
