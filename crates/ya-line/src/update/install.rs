@@ -220,7 +220,7 @@ impl Beside {
 /// What updates of the AppImage `image` that did not finish left beside it: downloads, of any
 /// release, and a complete file that was not put in place. Each is named `.NAME.update`, alone or
 /// with an extension: an earlier ya-line named every download `.NAME.update.part`.
-fn unfinished(image: &Path) -> Vec<PathBuf> {
+pub fn unfinished(image: &Path) -> Vec<PathBuf> {
     let (Some(folder), Some(name)) = (image.parent(), image.file_name()) else {
         return Vec::new();
     };
@@ -238,6 +238,16 @@ fn unfinished(image: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Holds the lock an update runs under for as long as the file lives. While another update runs,
+/// reports the wait, and waits.
+pub fn lock(paths: &Paths, out: &mut Out) -> Result<fs::File, Failure> {
+    download::one_at_a_time(
+        &super::dir(paths).join(LOCK),
+        codes::DOWNLOAD_CACHE_FAILED,
+        out,
+    )
+}
+
 /// `ya-line update install`: looks for the latest release, and when it is newer than this ya-line,
 /// downloads its AppImage of the kind the settings choose beside the AppImage this ya-line runs
 /// from, checks it, and puts it in that AppImage's place. Reports the download's progress, then the
@@ -245,11 +255,7 @@ fn unfinished(image: &Path) -> Vec<PathBuf> {
 /// update runs at a time; another reports that it waits, and waits.
 pub fn install(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
     let target = target().map_err(|why| why.failure())?;
-    let _lock = download::one_at_a_time(
-        &super::dir(paths).join(LOCK),
-        codes::DOWNLOAD_CACHE_FAILED,
-        out,
-    )?;
+    let _lock = lock(paths, out)?;
     super::check_now(paths, false, out)?;
     let Some(release) = super::kept(paths) else {
         return Err(Failure::new(

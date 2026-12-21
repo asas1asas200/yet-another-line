@@ -172,19 +172,24 @@ struct Place {
 }
 
 /// The places Wipe removes, in its order: the Environments first, so that nothing claims to be
-/// ready once one is gone; the settings last, and only when asked. The Launcher window keeps its
-/// own data and cache where the XDG base directories put them, beside ya-line's folders, whatever
+/// ready once one is gone; what unfinished updates left before the data folder, which says where
+/// the AppImage is; the settings last, and only when asked. The Launcher window keeps its own data
+/// and cache where the XDG base directories put them, beside ya-line's folders, whatever
 /// [`Paths::root`] says: they are Wipe's in the XDG layout only, as only there are they beside.
 fn places(paths: &Paths, settings: bool) -> Vec<Place> {
     let place = |name: &'static str, path: PathBuf| Place { name, path };
     let mut all = vec![
         place("environments", paths.data.join("environments")),
         place("runtimes", paths.runtimes()),
+    ];
+    let unfinished = unfinished_updates(paths).into_iter();
+    all.extend(unfinished.map(|file| place("unfinished update", file)));
+    all.extend([
         place("data folder", paths.data.clone()),
         place("cache", paths.cache.clone()),
         place("logs", paths.state.clone()),
         place("runtime folder", paths.runtime.clone()),
-    ];
+    ]);
     // Under a root, the desktop's folders are ya-line's own too; in the XDG layout they are the
     // desktop's, and only ya-line's files go from them ([`crate::desktop::wipe`]).
     if let Some(root) = &paths.root {
@@ -199,6 +204,13 @@ fn places(paths: &Paths, settings: bool) -> Vec<Place> {
         all.push(place("settings", paths.config.clone()));
     }
     all
+}
+
+/// What updates that did not finish left beside the AppImage ya-line was last started from.
+fn unfinished_updates(paths: &Paths) -> Vec<PathBuf> {
+    crate::appimage::recorded(paths)
+        .map(|image| crate::update::install::unfinished(&image))
+        .unwrap_or_default()
 }
 
 /// Whether ya-line makes an entry of this name directly in `place`, one of its places under
@@ -327,13 +339,14 @@ fn wine_server_dir(prefix: &Path) -> Option<PathBuf> {
 }
 
 /// Wipe: checks that everything it removes is ya-line's ([`check`]); holds each Environment's
-/// Provisioning lock, waiting for a Provisioning that runs, and the Runtimes' install lock, with no
-/// application running in any Environment, and ends what an interrupted Provisioning left running
-/// in a Prefix; then removes each place in turn, and the folders Wine kept the Prefixes' servers
-/// in. A place is first renamed aside, beside itself, so that one cut short leaves nothing under
-/// ya-line's names that claims to be what it was, and the next Wipe removes what was set aside.
-/// Links are removed, never what they lead to, as the Shared folders' are. An application cannot
-/// start while the locks are held (`session::launch`).
+/// Provisioning lock, waiting for a Provisioning that runs, the Runtimes' install lock and, when an
+/// update's files are beside the AppImage, the lock updates run under, waiting for one that runs,
+/// with no application running in any Environment, and ends what an interrupted Provisioning left
+/// running in a Prefix; then removes each place in turn, and the folders Wine kept the Prefixes'
+/// servers in. A place is first renamed aside, beside itself, so that one cut short leaves nothing
+/// under ya-line's names that claims to be what it was, and the next Wipe removes what was set
+/// aside. Links are removed, never what they lead to, as the Shared folders' are. An application
+/// cannot start while the locks are held (`session::launch`).
 pub fn wipe(paths: &Paths, settings: bool, out: &mut Out) -> Result<(), Failure> {
     check(paths, settings)?;
     let mut locks = Vec::new();
@@ -351,6 +364,9 @@ pub fn wipe(paths: &Paths, settings: bool, out: &mut Out) -> Result<(), Failure>
     }
     if fs::symlink_metadata(paths.runtimes()).is_ok() {
         locks.push(crate::runtime::install_lock(paths)?);
+    }
+    if !unfinished_updates(paths).is_empty() {
+        locks.push(crate::update::install::lock(paths, out)?);
     }
     let failed = |name: &str, e: std::io::Error| {
         Failure::new(
@@ -459,6 +475,46 @@ mod tests {
         assert!(!paths.config.exists());
         // Nothing to remove: nothing fails.
         wipe(&paths, true, &mut quiet()).unwrap();
+    }
+
+    #[test]
+    fn wipe_waits_for_an_update_and_removes_what_unfinished_ones_left_beside_the_appimage() {
+        use std::io::BufRead as _;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let paths = Paths::from_lookup(|name| (name == "HOME").then(|| home.clone())).unwrap();
+        let folder = home.join("Applications");
+        let image = folder.join("ya-line-x86_64.AppImage");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&paths.data).unwrap();
+        let noted = image.as_os_str().as_encoded_bytes();
+        fs::write(crate::appimage::record_path(&paths), noted).unwrap();
+        let stay = [".ya-line-x86_64.AppImage.prev", "ya-line-x86_64.AppImage"];
+        let go = [
+            ".ya-line-x86_64.AppImage.update",
+            ".ya-line-x86_64.AppImage.update.0123456789abcdef.part",
+            ".ya-line-x86_64.AppImage.update.part",
+        ];
+        for name in stay.iter().chain(&go) {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        let there = || go.iter().filter(|name| folder.join(name).exists()).count();
+        // An update is under way.
+        let update = crate::update::install::lock(&paths, &mut quiet()).unwrap();
+        let (said, says) = std::io::pipe().unwrap();
+        let wiped = {
+            let paths = paths.clone();
+            std::thread::spawn(move || wipe(&paths, false, &mut Out::to(Box::new(says))))
+        };
+        let mut line = String::new();
+        std::io::BufReader::new(said).read_line(&mut line).unwrap();
+        assert!(line.starts_with("@@progress step=wait"), "{line:?}");
+        assert_eq!(there(), go.len());
+        drop(update);
+        assert_eq!(wiped.join().unwrap(), Ok(()));
+        assert_eq!(there(), 0);
+        assert!(stay.iter().all(|name| folder.join(name).is_file()));
+        assert!(!paths.data.exists() && !paths.cache.exists());
     }
 
     #[test]
