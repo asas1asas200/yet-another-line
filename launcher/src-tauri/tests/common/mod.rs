@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bench::Bench;
-use bench::webdriver::Window;
+use bench::webdriver::{Element, Window};
 use serde_json::Value;
 
 /// How long the window may take to show something.
@@ -266,8 +266,8 @@ impl HeldYaLine {
 /// Answers GTK's file chooser named `title`, on an X11 Bench, as a person does: once it is shown
 /// and has the focus, `path` is typed in place of what its name field holds, and Return pressed.
 /// The dialog is made and named before it is shown, and gets the focus after that: keys sent sooner
-/// would go to the window behind it.
-pub fn answer_file_chooser(bench: &Bench, title: &str, path: &str) {
+/// would go to the window behind it. Keeps evidence of `window` when none is shown in time.
+pub fn answer_file_chooser(bench: &Bench, window: &Window, title: &str, path: &str) {
     let xdotool = |args: &[&str]| {
         let run = bench.command("xdotool").args(args).output();
         run.expect("xdotool runs")
@@ -284,7 +284,8 @@ pub fn answer_file_chooser(bench: &Bench, title: &str, path: &str) {
         }
         assert!(
             Instant::now() < within,
-            "no file chooser named {title:?} within {WAIT:?}"
+            "no file chooser named {title:?} within {WAIT:?}; {}",
+            keep_evidence(window, "file chooser")
         );
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -400,8 +401,10 @@ pub fn click(window: &Window, css: &str) {
 /// not enough: an overlay that is still opening is transparent, lets the pointer through to what
 /// lies under it and moves, and a WebDriver click lands wherever the element's centre is, so an
 /// early click presses something else. A disabled control takes no pointer events, so this waits
-/// for it to be enabled. Fails at once when `find` is a broken script, and otherwise, when no such
-/// moment comes within [`WAIT`], with the last reason it could not click, keeping evidence.
+/// for it to be enabled. Even so a page on a busy machine can move the element between the look and
+/// the click, which then lands beside it and presses nothing: the element is clicked again until a
+/// click reached it ([`click_reaches`]). Fails at once when `find` is a broken script, and
+/// otherwise, when no click reached it within [`WAIT`], with the last reason, keeping evidence.
 pub fn click_found(window: &Window, what: &str, find: &str) {
     // "at X Y WIDTH HEIGHT" when the element can be clicked, else why it cannot.
     let probe = format!(
@@ -438,8 +441,12 @@ pub fn click_found(window: &Window, what: &str, find: &str) {
         let place = seen.strip_prefix("at ").map(str::to_owned);
         let why = if place.is_some() && place == last {
             match window.find_by_script(&format!("return {find};")) {
-                Some(element) => match window.click(&element) {
-                    Ok(()) => return,
+                Some(element) => match click_reaches(window, &element, find) {
+                    Ok(true) => return,
+                    Ok(false) => {
+                        eprintln!("{what}: a click landed beside it; clicking again");
+                        "the click landed beside it".to_owned()
+                    }
                     Err(e) => format!("the click was refused: {e}"),
                 },
                 None => "it went away".to_owned(),
@@ -458,6 +465,37 @@ pub fn click_found(window: &Window, what: &str, find: &str) {
     }
 }
 
+/// Clicks `element`, which the script expression `find` yields, and says whether it received the
+/// click: the page notes the first click that arrives anywhere in it. A page that is gone after the
+/// click, with its note, was changed by it.
+fn click_reaches(window: &Window, element: &Element, find: &str) -> bench::Result<bool> {
+    window.execute(&format!(
+        "const e = {find}; const press = {{ arrived: false, reached: false }}; \
+         window.yaLinePress = press; \
+         window.addEventListener('click', (click) => {{ \
+           press.arrived = true; press.reached = !!e && e.contains(click.target); \
+         }}, {{ capture: true, once: true }});"
+    ))?;
+    window.click(element)?;
+    // The driver answers once the page has handled the click; a click that lands on nothing at all
+    // never arrives, so this does not wait long for one.
+    let given_up = Instant::now() + Duration::from_secs(2);
+    loop {
+        let press = window.execute(
+            "const press = window.yaLinePress; \
+             return !press || press.reached ? 'reached' : press.arrived ? 'beside' : 'none';",
+        );
+        match press.as_ref().map(|value| value.as_str()) {
+            Ok(Some("beside")) => return Ok(false),
+            Ok(Some("none")) if Instant::now() < given_up => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(Some("none")) => return Ok(false),
+            _ => return Ok(true),
+        }
+    }
+}
+
 /// Waits until an element matches `css`, keeping evidence if none does in time.
 pub fn wait_for(window: &Window, limit: Duration, css: &str) {
     if window.wait_for(css, limit).is_err() {
@@ -470,31 +508,8 @@ pub fn page_of(window: &Window) -> Option<String> {
     attribute_of(window, "[data-testid=guide]", "data-page")
 }
 
-/// Presses `css` on the page `from` until the guide shows `to`. On a busy machine a page's content
-/// can arrive after the button looked steady and move it, and the press then lands beside the
-/// button and presses nothing, as was seen under load. These buttons change the page at once, so the
-/// button is pressed again only while the page is still `from` some seconds after a press.
+/// Clicks `css` on the page `from` and waits until the guide shows `to`.
 pub fn press_to(window: &Window, css: &str, from: &str, to: &str) {
-    let what = format!("the page after {from}");
-    let deadline = Instant::now() + WAIT;
-    loop {
-        click(window, css);
-        let again = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < again {
-            let page = page_of(window);
-            if page.as_deref() == Some(to) {
-                return;
-            }
-            if page.as_deref() != Some(from) {
-                wait_until(window, &what, to, page_of);
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        if Instant::now() > deadline {
-            wait_within(window, Duration::from_secs(1), &what, to, page_of);
-            return;
-        }
-        eprintln!("{what}: still {from} after a press; pressing again");
-    }
+    click(window, css);
+    wait_until(window, &format!("the page after {from}"), to, page_of);
 }

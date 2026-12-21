@@ -276,7 +276,7 @@ fn window_report_is_shown_copied_and_saved_as_ya_line_printed_it() {
     fs::create_dir_all(saved.parent().expect("a folder")).expect("the folder");
     click(&window, "[data-testid=report-save]");
     let title = translated(&en, &["settings", "maintenance", "report", "saveTitle"]);
-    answer_file_chooser(&bench, title, &saved.to_string_lossy());
+    answer_file_chooser(&bench, &window, title, &saved.to_string_lossy());
     wait_until(
         &window,
         "Save to be done",
@@ -296,7 +296,7 @@ fn window_report_is_shown_copied_and_saved_as_ya_line_printed_it() {
     // window's working directory.
     let name = "only-a-name.txt";
     click(&window, "[data-testid=report-save]");
-    answer_file_chooser(&bench, title, name);
+    answer_file_chooser(&bench, &window, title, name);
     let landed = documents.join(name);
     let deadline = std::time::Instant::now() + WAIT;
     while !landed.is_file() && std::time::Instant::now() < deadline {

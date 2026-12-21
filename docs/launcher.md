@@ -445,7 +445,9 @@ Their clicks wait until a person could click: the element is shown, nothing cove
 it has kept its place for a moment (`click` in `tests/common/mod.rs`). Being in the page is not
 enough: a dialog that is still opening is transparent and lets the pointer through, and a
 WebDriver click lands on whatever is at the element's centre. A disabled control takes no pointer
-events, so a click waits for it to be enabled. When they fail they keep a screenshot and the
+events, so a click waits for it to be enabled. On a busy machine the page can still move the element
+between that look and the click, so the page notes where each click arrived, and one that landed
+beside the element is made again. When they fail they keep a screenshot and the
 page's markup in `window-test/` beside the test's build of `ya-line` (`target/debug/window-test/`).
 
 A Rust build of the Launcher embeds `launcher/dist` and refuses one older than the frontend's
