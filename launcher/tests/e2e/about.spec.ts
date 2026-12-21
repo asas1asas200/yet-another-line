@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './window'
 import { LANGUAGES, STATUS, count, open, statusLine, tr } from './fake'
 
 /**
@@ -41,7 +41,7 @@ for (const language of LANGUAGES) {
       : 'en'
 
   test.describe(`in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('About carries the statement, the versions, ya-line’s licence and the components by group', async ({
       page,

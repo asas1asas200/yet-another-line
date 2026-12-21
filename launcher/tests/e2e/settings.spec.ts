@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
 import {
@@ -491,7 +491,7 @@ for (const lang of LANGUAGES) {
       : 'en'
 
   test.describe(`in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test('the settings have the eight tabs at one height, and a tab without content says so', async ({
       page,
@@ -1823,7 +1823,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
   test.describe(`Files, in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test('Files lists the Shared folders and says in one sentence that they are tidiness, not security', async ({
       page,
@@ -2186,7 +2186,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
   test.describe(`Runtime, in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test('Runtime offers the update the list recommends, with its size, and downloads only when asked', async ({
       page,
@@ -2537,7 +2537,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
   test.describe(`Runtime, what is true now, in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     /** The tooltip a disabled control's area shows. */
     async function reasonOf(page: Page, area: string): Promise<string | null> {
@@ -2644,7 +2644,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
   test.describe(`Maintenance, in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test('Maintenance shows the three levels with what each keeps and removes, and repairs with its progress', async ({
       page,

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import type { FakeScenario } from '../../src/adapter/fake'
 import { formatBytes } from '../../src/format/bytes'
 import {
@@ -114,7 +114,7 @@ for (const language of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(language.messages, key, params)
 
   test.describe(`in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('a newer release is said; Update shows its progress, then opens the new version', async ({
       page,

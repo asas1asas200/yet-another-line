@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './window'
 import { STATUS, open } from './fake'
 
 /** Every file under `dir` whose name ends in `.vue`. */

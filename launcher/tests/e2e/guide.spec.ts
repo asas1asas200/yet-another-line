@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import {
   LANGUAGES,
@@ -182,7 +182,7 @@ for (const language of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(language.messages, key, params)
 
   test.describe(`the guide, in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('a first start shows the guide on its first page, its place counted, and no Install', async ({
       page,

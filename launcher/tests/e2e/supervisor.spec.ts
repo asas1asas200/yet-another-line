@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import {
   LANGUAGES,
   STATUS,
@@ -53,7 +53,7 @@ for (const language of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(language.messages, key, params)
 
   test.describe(`in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('another version of the Supervisor is named, and a restart replaces it while the application runs', async ({
       page,

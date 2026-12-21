@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import type { FakeResponse, FakeScenario } from '../../src/adapter/fake'
 import {
   LANGUAGES,
@@ -120,7 +120,7 @@ for (const language of LANGUAGES) {
       : 'en'
 
   test.describe(`in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('the summary says what the list says of the installed version, and unknown otherwise', async ({
       page,

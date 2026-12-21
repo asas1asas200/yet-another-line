@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './window'
 import { LANGUAGES, count, history, noticeLine, open, pushStatus, statusLine, tr } from './fake'
 
 /**
@@ -67,7 +67,7 @@ for (const language of LANGUAGES) {
       : 'en'
 
   test.describe(`in ${language.name}`, () => {
-    test.use({ locale: language.locale })
+    test.use({ language })
 
     test('on the first run the notice comes before Install, and once acknowledged it is not shown again', async ({
       page,

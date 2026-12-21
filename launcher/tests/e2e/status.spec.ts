@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './window'
 import {
   LANGUAGES,
   NOT_INSTALLED,
@@ -195,7 +195,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string) => tr(lang.messages, key)
 
   test.describe(`the Unread indicator in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test('says yes or no as ya-line reports it, and anything else as unknown, never as no', async ({
       page,
@@ -242,7 +242,7 @@ for (const lang of LANGUAGES) {
   const t = (key: string, params?: Record<string, string>) => tr(lang.messages, key, params)
 
   test.describe(`the Runtime in the summary, in ${lang.name}`, () => {
-    test.use({ locale: lang.locale })
+    test.use({ language: lang })
 
     test("says the system's Wine or a Wine at a path, which the list does not know, and the update it recommends", async ({
       page,
