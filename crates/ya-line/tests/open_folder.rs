@@ -294,13 +294,15 @@ fn folders_open_as_the_setting_says(kind: Kind) {
     );
     end_browsers(&f);
 
-    // command: the user's command gets the item, in the launch environment.
+    // command: the user's command gets the item, in the launch environment. It records them under
+    // another name and moves the record into place, so that one found is complete.
     let script = f.bench.home().join("record-folder");
     let out = f.bench.home().join("folder-call.txt");
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; env; }} > '{}'\n",
+            "#!/bin/sh\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; env; }} > '{0}.part' && \
+             mv '{0}.part' '{0}'\n",
             out.display()
         ),
     )
@@ -326,6 +328,10 @@ fn folders_open_as_the_setting_says(kind: Kind) {
     let mut lines = call.lines();
     assert_eq!(lines.next(), Some("--select"));
     assert_eq!(lines.next(), Some(host(&f, SAVED).to_str().expect("text")));
+    assert!(
+        call.lines().any(|line| line.starts_with("HOME=")),
+        "the record holds no environment"
+    );
     assert!(
         !call.contains("WINEPREFIX="),
         "the command got Wine's environment"
