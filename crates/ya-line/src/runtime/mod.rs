@@ -169,6 +169,15 @@ pub fn selected(paths: &Paths, config: &Config) -> Result<Runtime, Failure> {
     Ok(resolve(paths, &recommended, &choice))
 }
 
+/// The Runtime Provisioning made the Environment ready with, as its stamp names it, while that
+/// Runtime is there. A Session runs on it until it ends: an update, a Rollback or a selection made
+/// since does not reach it, on a Prefix that was not brought up to another Wine.
+pub fn stamped(paths: &Paths, environment: &crate::environment::Environment) -> Option<Runtime> {
+    let stamp = crate::environment::Stamp::read(environment)?;
+    let choice = Choice::parse(&stamp.runtime).ok()?;
+    Some(resolve(paths, "", &choice)).filter(|runtime| runtime.wine.is_some())
+}
+
 /// The Runtimes ya-line can install now and the one the project recommends: those of
 /// the Compatibility list in use while it is a fetched copy, newer than this build's, each as this
 /// build's manifest names it where it does ([`Manifest::from_list`]); otherwise this build's

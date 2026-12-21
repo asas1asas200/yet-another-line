@@ -421,12 +421,12 @@ pub fn stop(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure> {
     if stopped_by_supervisor(paths, name, out, STOP_TIME) {
         return Ok(());
     }
-    let config = Config::load(paths).ok();
-    let wine = config
-        .as_ref()
-        .and_then(|config| runtime::selected(paths, config).ok())
-        .and_then(|r| r.wine);
     let environment = Environment::new(paths, name);
+    let config = Config::load(paths).ok();
+    // The Runtime the Session runs on, as the Supervisor tells it.
+    let wine = runtime::stamped(paths, &environment)
+        .or_else(|| runtime::selected(paths, config.as_ref()?).ok())
+        .and_then(|runtime| runtime.wine);
     // What the App profile has closed first; nothing without the configuration that names it.
     let rules = config
         .as_ref()

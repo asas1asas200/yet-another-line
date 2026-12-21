@@ -117,15 +117,15 @@ its end, has asked nothing, and the next level follows at once.
 
 A stop that ends the Session also ends a `ya-line start` or `ya-line show` still waiting for the
 application's window: each fails with `session/stopped`, and nothing starts the application again.
-`end-session` is skipped when no wine server runs or the selected Runtime has no `wine`, and
-`wineserver` when no wine server runs. What remains after `force` is reported as
-`session/stop-failed`, and so is a process table that cannot be read, as it does not say what is
-left. A process is signalled only while it is still the Session's, through a process file
-descriptor, so a process id the system gave to another program meanwhile is never signalled. The
-Supervisor ends with the Session, and answers only after it has let go of the Environment, so a
-command run after `ya-line stop` returns never meets it. When it has not answered after 90 seconds,
-longer than the levels take together, the command ends the Session itself, as it does when none
-runs.
+`end-session` is skipped when no wine server runs or the Runtime the Session runs on
+(`docs/runtime.md`) has no `wine`, and `wineserver` when no wine server runs. What remains after
+`force` is reported as `session/stop-failed`, and so is a process table that cannot be read, as it
+does not say what is left. A process is signalled only while it is still the Session's, through a
+process file descriptor, so a process id the system gave to another program meanwhile is never
+signalled. The Supervisor ends with the Session, and answers only after it has let go of the
+Environment, so a command run after `ya-line stop` returns never meets it. When it has not answered
+after 90 seconds, longer than the levels take together, the command ends the Session itself, as it
+does when none runs.
 
 ```bash
 ya-line restart

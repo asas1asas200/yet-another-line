@@ -14,6 +14,8 @@ use std::time::Duration;
 use common::stand_in::eventually;
 use common::{Run, Silent, TestDirs, listing};
 use ya_line::codes;
+use ya_line::environment::{Environment, Outcome, Stamp};
+use ya_line::paths::Paths;
 
 #[test]
 fn version_prints_the_version() {
@@ -574,6 +576,44 @@ fn a_supervisor_answers_and_ends_while_its_session_bus_does_not_answer() {
     let stopped = ask(&dirs, "@@request action=stop").last();
     assert!(stopped.is_some_and(|last| last.contains("state=done")));
     eventually("the Supervisor to end", || supervisor.0.try_wait().unwrap());
+}
+
+/// A stop ends the Session through the Runtime it runs on, which the Environment's stamp names, and
+/// not through one selected since: another Wine cannot talk to its wine server.
+#[test]
+fn a_stop_goes_through_the_runtime_the_session_runs_on() {
+    let dirs = TestDirs::new();
+    let _program = Program::start(&dirs, "wineserver");
+    let asked = dirs.path("asked");
+    // In the place of a Runtime's `wine`: it notes what it is asked for.
+    let runtime = |name: &str| {
+        let wine = dirs.path(name);
+        let script = format!("#!/bin/sh\necho {name} \"$@\" >>'{}'\n", asked.display());
+        common::write_program(&wine, script.as_bytes());
+        wine.display().to_string()
+    };
+    let paths = Paths::under(&dirs.root());
+    let environment = Environment::new(&paths, "default");
+    std::fs::create_dir_all(&environment.dir).unwrap();
+    let stamp = Stamp {
+        ya_line: "1.0.0".into(),
+        runtime: runtime("stamped"),
+        wine: "11.0".into(),
+        profile: "line".into(),
+        outcome: Outcome::Fresh,
+    };
+    stamp.write(&environment).unwrap();
+    let config = format!(
+        "schema = 1\n[runtime]\nselected = {:?}\n",
+        runtime("selected")
+    );
+    std::fs::create_dir_all(&paths.config).unwrap();
+    std::fs::write(paths.config_file(), config).unwrap();
+    let stop = dirs.run(&["stop"]);
+    let last = stop.of_kind("stop").pop().unwrap();
+    assert_eq!(last.get("level"), Some("end-session"), "{}", stop.stdout);
+    let asked = std::fs::read_to_string(&asked).unwrap();
+    assert_eq!(asked, "stamped wineboot --end-session --shutdown\n");
 }
 
 /// A stop that fails ends a restart, also when it fails with the Supervisor, whose answer says so:
