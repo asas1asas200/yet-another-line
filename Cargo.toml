@@ -47,3 +47,17 @@ opt-level = 3
 
 [profile.dev.package.crc32fast]
 opt-level = 3
+
+# So are the crates that make ya-line's RSA key for the LINE step (crates/ya-line/src/line_signing.rs):
+# a key takes seconds to find unoptimised, and one unit test makes three.
+[profile.dev.package.rsa]
+opt-level = 3
+
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.num-integer]
+opt-level = 3
+
+[profile.dev.package.num-traits]
+opt-level = 3
