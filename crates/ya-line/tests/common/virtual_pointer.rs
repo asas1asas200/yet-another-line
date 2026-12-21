@@ -196,24 +196,31 @@ impl VirtualPointer {
         self.send(POINTER, 4, &[])
     }
 
-    /// Puts the pointer at `x`, `y` of the layout.
+    /// Puts the pointer at `x`, `y` of the layout, by way of the middle of that pixel, so that it
+    /// moves within the window there before it is pressed, as a mouse does. XWayland (23.2.6) takes
+    /// a press that follows the pointer's entry into a window at once for one further on, by as
+    /// much as the pointer moved to enter.
     pub fn put(&mut self, x: i32, y: i32) -> Result<(), String> {
         let place = |v: i32, extent: u32| u32::try_from(v.max(0)).unwrap_or(0).min(extent - 1);
-        let time = self.now();
         let (x, y) = (place(x, self.width), place(y, self.height));
-        let (width, height) = (self.width, self.height);
-        self.send(
-            POINTER,
-            1,
-            &[
-                Arg::Uint(time),
-                Arg::Uint(x),
-                Arg::Uint(y),
-                Arg::Uint(width),
-                Arg::Uint(height),
-            ],
-        )?;
-        self.frame()
+        // In halves of a pixel.
+        for half in [1, 0] {
+            let time = self.now();
+            let (width, height) = (2 * self.width, 2 * self.height);
+            self.send(
+                POINTER,
+                1,
+                &[
+                    Arg::Uint(time),
+                    Arg::Uint(2 * x + half),
+                    Arg::Uint(2 * y + half),
+                    Arg::Uint(width),
+                    Arg::Uint(height),
+                ],
+            )?;
+            self.frame()?;
+        }
+        Ok(())
     }
 
     /// Presses or releases a button, by its evdev code.
