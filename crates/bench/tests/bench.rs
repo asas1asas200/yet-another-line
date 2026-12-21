@@ -767,6 +767,26 @@ fn the_http_server_serves_ranges_and_records_requests() {
     assert_eq!(size, "20000");
     let took = began.elapsed();
     assert!(took >= std::time::Duration::from_millis(400), "{took:?}");
+    // One that would take minutes ends as the trouble is cleared, whole.
+    bench.http_trouble("/host/big", bench::fakes::http::Trouble::Slow(100));
+    let mut slow = bench
+        .command("curl")
+        .args(["-sS", "--noproxy", "*", "-o"])
+        .arg(bench.dir().join("slow"))
+        .arg(format!("{}/host/big", bench.http_url().unwrap()))
+        .spawn()
+        .unwrap();
+    let asked = || {
+        let asked = bench.recorded(bench::Fake::Http);
+        asked.iter().filter(|r| r["path"] == "/host/big").count() == 2
+    };
+    while !asked() {
+        assert!(slow.try_wait().unwrap().is_none(), "curl ended");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    bench.http_clear_trouble("/host/big");
+    assert!(slow.wait().unwrap().success());
+    assert_eq!(std::fs::read(bench.dir().join("slow")).unwrap(), big);
     // Cleared, the path is served again.
     bench.http_clear_trouble("/host/f");
     let (_, body) = run(&bench, "curl", &["-sS", "--noproxy", "*", &url]);

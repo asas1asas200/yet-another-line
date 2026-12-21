@@ -27,7 +27,8 @@ pub enum Trouble {
     IgnoreRange,
     /// Answer 302 with this `Location`.
     Redirect(&'static str),
-    /// Send the body at about this many bytes a second, so that a download can be watched.
+    /// Send the body at about this many bytes a second, so that a download can be watched. Once
+    /// the trouble is cleared, the rest of a body under way goes out at once.
     Slow(u64),
 }
 
@@ -302,7 +303,7 @@ fn serve(
     }
     file.seek(SeekFrom::Start(start))?;
     let mut remaining = cut.map_or(body_len, |c| c.min(body_len));
-    let rate = match planned {
+    let mut rate = match planned {
         Some(Trouble::Slow(rate)) => Some(rate.max(1)),
         _ => None,
     };
@@ -320,11 +321,13 @@ fn serve(
         stream.write_all(&buf[..n])?;
         remaining -= n as u64;
         sent += n as u64;
-        if let Some(rate) = rate {
-            let due = Duration::from_secs_f64(sent as f64 / rate as f64);
+        if let Some(bytes) = rate {
+            let due = Duration::from_secs_f64(sent as f64 / bytes as f64);
             if let Some(early) = due.checked_sub(began.elapsed()) {
                 std::thread::sleep(early);
             }
+            let now = trouble.lock().ok().and_then(|t| t.get(&path).copied());
+            rate = rate.filter(|_| now == planned);
         }
     }
     stream.flush()?;
