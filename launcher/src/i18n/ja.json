@@ -326,7 +326,7 @@
       },
       "session/bad-request": {
         "message": "Supervisor が理解できない要求を受け取りました。",
-        "remedy": "コントロールソケットが受け付ける要求（subscribe、start、show、stop）のいずれかを送ってください。"
+        "remedy": "コントロールソケットが受け付ける要求（subscribe、start、show、stop、open-url）のいずれかを送ってください。"
       },
       "compatibility/no-address": {
         "message": "この ya-line のビルドには互換性リストの取得先がないため、リストを取得しません。",

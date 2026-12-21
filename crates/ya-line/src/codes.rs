@@ -208,7 +208,7 @@ registry! {
         "Check that the directory named in the reason is writable, then try again.";
     SESSION_BAD_REQUEST: "session/bad-request" =>
         "The Supervisor was sent a request it does not understand.",
-        "Send one of the requests the control socket takes: subscribe, start, show or stop.";
+        "Send one of the requests the control socket takes: subscribe, start, show, stop or open-url.";
     COMPATIBILITY_NO_ADDRESS: "compatibility/no-address" =>
         "This build of ya-line has no address to fetch the Compatibility list from, so it never fetches one.",
         "Use a release of ya-line, which fetches the list from the project; this build goes by the list it carries.";

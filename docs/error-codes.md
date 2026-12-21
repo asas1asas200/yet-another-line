@@ -306,7 +306,7 @@ ya-line could not reach the Supervisor through its control socket.
 
 The Supervisor was sent a request it does not understand.
 
-**What to do:** Send one of the requests the control socket takes: subscribe, start, show or stop.
+**What to do:** Send one of the requests the control socket takes: subscribe, start, show, stop or open-url.
 
 ## compatibility
 

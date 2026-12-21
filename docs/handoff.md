@@ -27,9 +27,10 @@ sets, the input method's `XMODIFIERS`. A browser started that way would carry th
   link is refused (`handoff/refused`): mail links too (`docs/known-issues.md`). A `file:` link is a
   file the application opens (below).
 - The session log notes each link as `event=handoff scheme=... result=opened|refused|failed`: its
-  kind, `http`, `https`, `mailto`, `file`, `ftp`, `path` for a path in place of a link, or `other`
-  for any scheme ya-line does not know, so that it holds nothing a link chose itself; never the
-  link. The handler's command reports a `handoff` record when the link was opened.
+  kind, `http`, `https`, `mailto`, `ftp`, `path` for a path in place of a link, or `other` for any
+  scheme ya-line does not know, so that it holds nothing a link chose itself; never the link. A
+  `file:` link it notes as a file (below). The handler's command reports a `handoff` record when the
+  link was opened.
 
 Doctor checks that `xdg-open` is on the launch environment's `PATH`, or the system's search path
 without one, and that Wine's list can name ya-line's handler (`host/opener`, a warning, with

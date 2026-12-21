@@ -326,7 +326,7 @@
       },
       "session/bad-request": {
         "message": "The Supervisor was sent a request it does not understand.",
-        "remedy": "Send one of the requests the control socket takes: subscribe, start, show or stop."
+        "remedy": "Send one of the requests the control socket takes: subscribe, start, show, stop or open-url."
       },
       "compatibility/no-address": {
         "message": "This build of ya-line has no address to fetch the Compatibility list from, so it never fetches one.",

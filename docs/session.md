@@ -52,11 +52,11 @@ after finds the application running (`docs/reset.md`).
 ya-line show
 ```
 
-Asks the running application to show its window, the way its App profile says: for the Stand-in
-and LINE, by running its entry point again, which the running application answers by showing its
-window. It answers with the `status` record and `event=shown` once a main window is seen,
-`session/show-failed` when none comes within thirty seconds, and `session/not-running` when the
-application does not run.
+Asks the running application to show its window, the way its App profile says (`show.method`): the
+Stand-in by running its entry point again, which it answers by showing its window, and LINE, which a
+second start does not show, by a double click on its tray icon. The command answers with the
+`status` record and `event=shown` once a main window is seen, `session/show-failed` when none comes
+within thirty seconds, and `session/not-running` when the application does not run.
 
 ```bash
 ya-line stop
@@ -651,10 +651,10 @@ connection, a record of kind `request` with an `action`, and reads records back:
 | Action | Answer |
 |---|---|
 | `subscribe` | The current `status` record, then a new one each time it changes, until the client goes away or the Supervisor ends. |
-| `start` | Starts the application unless it runs, then the `status` record and `session event=started` once a main window is seen (`event=shown` when it ran already), or an error. |
+| `start` | Starts the application unless it runs, then the `status` record and `session event=started` once a main window is seen (`event=shown` when it ran already), or an error. With `hidden=yes`, as `ya-line start --hidden` sends it, the start shows no window, and an application that ran already is left as it is (`event=started` alone). |
 | `show` | The `status` record and `session event=shown` once a main window is seen, or an error. |
 | `stop` | A `stop` record with `state=trying` as each level begins, and one with `state=done` once the Supervisor has let go of the Environment, or an error. |
-| `open-url` | With `url`, a link the application opened (`docs/handoff.md`): a `handoff` record once the Host's opener has it, or `handoff/refused` for a link that is not a web link, or `handoff/failed`. The session log notes it as `event=handoff`, by its kind only. |
+| `open-url` | With `url`, a link the application opened (`docs/handoff.md`): a `handoff` record once the Host's opener has it, or `handoff/refused` for a link that is not a web link, or `handoff/failed`. A `file:` link is a file the application opened, which goes to the Host as `files.open_with` says or is refused. The session log notes a link as `event=handoff`, by its kind only, and a file as `event=open-file`, by what came of it only. |
 
 A request it does not understand is answered with `session/bad-request`. `ya-line status --watch`
 follows a subscription while a Supervisor runs, and reads the status itself while none does.
@@ -746,9 +746,8 @@ methods reach Wine through XIM, which needs a locale Xlib supports (`docs/input.
 `<state>/logs/<environment>/session.log`, where `<state>` is `$XDG_STATE_HOME/ya-line`: the records
 of the current Session, each with the time it was written (`time`), and nothing else. A new Session
 moves the earlier logs along (`session.1.log` is the last, `session.9.log` the oldest kept); an
-adopted Session goes on in its log. It holds the Session's events (`supervisor`, `locale`,
-`launched`, `window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
-`supervisor-end`), its status records as they change, without `unread`, so that the log does not
+adopted Session goes on in its log. It holds the Session's events (the `session` records of
+`docs/records.md`), its status records as they change, without `unread`, so that the log does not
 keep when messages arrived, `stop` records and errors: Structural signals only, never a window's
 title or a program's output (ADR 0006). A panic in one of the Supervisor's threads, which need not
 end the Supervisor, is in it too (`internal/unexpected`), with the place in ya-line's code, the

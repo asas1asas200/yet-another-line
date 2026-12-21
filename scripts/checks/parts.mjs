@@ -25,9 +25,9 @@ const FRONTEND = {
 const CRATES = {
   of: ['Cargo.toml', 'Cargo.lock', 'crates/', 'launcher/src-tauri/', 'compatibility/', 'LICENSE'],
 }
-/** What the tests read: everything but writing, of which two documents are held to the code. */
+/** What the tests read: everything but writing, of which three documents are held to the code. */
 const TESTED = {
-  of: ['', 'docs/doctor.md', 'docs/error-codes.md'],
+  of: ['', 'docs/doctor.md', 'docs/error-codes.md', 'docs/records.md'],
   not: [
     'docs/',
     'launcher/tests/',

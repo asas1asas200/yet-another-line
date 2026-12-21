@@ -99,7 +99,9 @@ The first two only while `update.check` is on, the default; a look the user asks
 whatever it says. A release file that is no release file of this format, that no trusted key
 signed, or that names a pre-release, is not kept, and the attempt notes why; one that is believed is
 kept in the cache (`update/release-1.txt`), and every attempt is noted (`update/check-1.toml`), as
-it begins and as it ends.
+it begins and as it ends. The session log says whether the Supervisor looks, as it starts
+(`event=update check=on|off|unavailable`), and what each look of its came to (`event=update
+outcome=received|unusable|failed|unkept reason=...`).
 
 `ya-line status` reports the version of the release the last look found (`ya-line.newest`) and
 whether it is newer than the `ya-line` that reports the status (`ya-line.newer`): the Supervisor may

@@ -326,7 +326,7 @@
       },
       "session/bad-request": {
         "message": "Supervisor 收到無法理解的要求。",
-        "remedy": "請傳送控制通訊端接受的要求之一：subscribe、start、show 或 stop。"
+        "remedy": "請傳送控制通訊端接受的要求之一：subscribe、start、show、stop 或 open-url。"
       },
       "compatibility/no-address": {
         "message": "這個 ya-line 組建沒有相容性清單的取得位址，因此不會取得清單。",

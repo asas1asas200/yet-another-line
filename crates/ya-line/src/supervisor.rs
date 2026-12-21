@@ -11,12 +11,15 @@
 //!   client goes away or the Supervisor ends.
 //! - `start`: starts the application unless it runs, then answers with the `status` record and
 //!   `session event=started` once a main window has been seen (`event=shown` when it already ran);
-//!   or with an error, after which nothing of the Session is left running.
+//!   or with an error, after which nothing of the Session is left running. With `hidden=yes` it
+//!   shows no window.
 //! - `show`: asks the running application to show itself, and answers with the `status` record and
 //!   `session event=shown` once a main window is seen.
 //! - `stop`: ends the Session by the gentlest level that works, with a `stop` record as each level
 //!   begins and one when it is done. The Supervisor ends with the Session, and lets go of the
 //!   Environment before it sends that last record.
+//! - `open-url`: hands `url`, a link or a file the application opened, to the Host, and answers
+//!   with a `handoff` record or an error.
 //!
 //! A stop runs beside the Supervisor's loop, which goes on publishing the status meanwhile; a
 //! `start` or `show` that comes during a stop waits for its end. A Supervisor that ends lets go of
@@ -1194,8 +1197,6 @@ struct Supervisor {
     requests: Sender<Request>,
 }
 
-/// A look for the main window a start or a show request asked for, to bring it into view, once,
-/// when the compositor holds it where it does not show it.
 /// The moment before a request, as a look takes it: the workspace that had the focus, where the
 /// user asked from; the Session's processes, so that a program the request started, and every
 /// program that one started in turn, counts as started after it, however soon it came; and the
@@ -1208,6 +1209,8 @@ struct Before {
     windows: HashMap<u32, bool>,
 }
 
+/// A look for the main window a start or a show request asked for, to bring it into view, once,
+/// when the compositor holds it where it does not show it.
 struct Look {
     /// Until when it looks.
     until: Instant,
@@ -2812,6 +2815,49 @@ mod tests {
                 line(zone::Report::Deleted { count: 2, found }),
                 format!("@@session environment=default event=zone-marks deleted=2 found={name}")
             );
+        }
+    }
+
+    /// `docs/records.md` names every event the Supervisor writes and every request it takes; the
+    /// remedy for a request it does not take names those too.
+    #[test]
+    fn the_documents_name_every_event_and_request() {
+        let (code, _) = include_str!("supervisor.rs")
+            .split_once("\nmod tests {")
+            .unwrap();
+        let events: Vec<&str> = code
+            .split("event(")
+            .skip(1)
+            .filter_map(|call| call.split(')').next()?.split('"').nth(1))
+            .collect();
+        let (_, serve) = code.split_once("\nfn serve(").unwrap();
+        let (serve, _) = serve.split_once("\n}\n").unwrap();
+        let requests: Vec<&str> = serve
+            .split("Some(\"")
+            .filter_map(|arm| Some(arm.split_once("\") =>")?.0))
+            .collect();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/records.md");
+        let records = fs::read_to_string(path).unwrap();
+        for (kind, names) in [(SESSION, events), (REQUEST, requests.clone())] {
+            assert!(names.len() > 3, "{kind}: {names:?}");
+            let row = records
+                .lines()
+                .find(|row| row.starts_with(&format!("| `{kind}` |")))
+                .unwrap();
+            // The fields of an event stand in parentheses after its name.
+            let row: String = row
+                .split('(')
+                .filter_map(|part| part.split(')').next_back())
+                .collect();
+            let unnamed: Vec<&str> = names
+                .into_iter()
+                .filter(|name| !row.contains(&format!("`{name}`")))
+                .collect();
+            assert!(unnamed.is_empty(), "{kind}: {unnamed:?}");
+        }
+        let remedy = codes::SESSION_BAD_REQUEST.remedy();
+        for request in requests {
+            assert!(remedy.contains(request), "{request}");
         }
     }
 
