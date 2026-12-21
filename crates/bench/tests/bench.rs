@@ -130,7 +130,12 @@ fn a_bench_started_inside_another_reaches_nothing_of_the_outer_session() {
         .unwrap()
         .build()
         .unwrap();
-    let script = r#"xmessage -name bench-probe probe & sleep 1
+    // The window is looked for until it is there, for ten seconds at most.
+    let script = r#"xmessage -name bench-probe probe &
+for look in $(seq 100); do
+  case $(xwininfo -root -tree) in *'"bench-probe"'*) break;; esac
+  sleep 0.1
+done
 xwininfo -root -tree; echo @@
 DISPLAY="$1" xwininfo -root -tree; echo @@
 busctl --user list --no-pager; echo @@
