@@ -2,6 +2,7 @@
 //! ya-line root inside, for tests that run Sessions of the Stand-in through ya-line's commands and
 //! talk to it.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -64,6 +65,62 @@ pub fn serve_fonts(bench: &Bench) {
             fs::copy(&asset, &served).expect("the font is served");
         }
     }
+}
+
+/// The fonts the tests know, those of the check container (`container/check.Dockerfile`), by how
+/// the names of their families begin.
+const KNOWN_FONTS: [&str; 5] = [
+    "Noto Sans CJK",
+    "Noto Serif CJK",
+    "DejaVu ",
+    "Noto Color Emoji",
+    "Symbola",
+];
+
+/// Has the programs of `bench` see the fonts the tests know and no other of this machine's, which
+/// would decide what ya-line downloads and what stands in for Windows' fonts: the user's own
+/// fontconfig settings hide the rest. A desktop's own Bench keeps its desktop's fonts.
+fn known_fonts_alone(bench: &Bench) {
+    if !matches!(bench.kind(), Kind::X11 | Kind::Sway) {
+        return;
+    }
+    let listed = bench
+        .command("fc-list")
+        .args(["--format", "%{file}\t%{family}\n"])
+        .output()
+        .expect("fc-list runs");
+    assert!(listed.status.success(), "fc-list: {listed:?}");
+    let text = String::from_utf8_lossy(&listed.stdout);
+    // A file can hold several faces, one of them known.
+    let (known, others): (Vec<_>, Vec<_>) = text
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .partition(|(_, families)| {
+            families
+                .split(',')
+                .any(|family| KNOWN_FONTS.iter().any(|known| family.starts_with(known)))
+        });
+    let known: BTreeSet<&str> = known.into_iter().map(|(file, _)| file).collect();
+    let hidden: BTreeSet<&str> = others
+        .into_iter()
+        .map(|(file, _)| file)
+        .filter(|file| !known.contains(file))
+        .collect();
+    let globs: String = hidden
+        .iter()
+        .map(|file| file.replace('&', "&amp;").replace('<', "&lt;"))
+        .map(|file| format!("<glob>{file}</glob>\n"))
+        .collect();
+    let settings = bench.home().join(".config/fontconfig/conf.d");
+    fs::create_dir_all(&settings).expect("the user's fontconfig folder");
+    fs::write(
+        settings.join("10-known-fonts.conf"),
+        format!(
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">\n\
+             <fontconfig><selectfont><rejectfont>\n{globs}</rejectfont></selectfont></fontconfig>\n"
+        ),
+    )
+    .expect("the user's fontconfig settings");
 }
 
 /// Serves the pinned Runtime's archive, the Stand-in's installer and the fonts ya-line offers from
@@ -145,6 +202,7 @@ impl Fixture {
     /// No Managed runtime is linked into its root.
     pub fn on_double(kind: Kind) -> Self {
         let bench = Bench::start(&Options::new(kind)).expect("a Bench");
+        known_fonts_alone(&bench);
         serve_assets(&bench);
         let root = bench.dir().join("ya-line-root");
         super::acknowledge_notice(&root);
@@ -162,6 +220,7 @@ impl Fixture {
     /// A Fixture on a Bench started with `options`.
     pub fn with_options(options: &Options) -> Self {
         let bench = Bench::start(options).expect("a Bench");
+        known_fonts_alone(&bench);
         serve_assets(&bench);
         let root = bench.dir().join("ya-line-root");
         // The Managed runtimes of earlier runs, so that this test does not unpack one again.

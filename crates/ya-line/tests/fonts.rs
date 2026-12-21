@@ -1,6 +1,6 @@
-//! Fonts, with the Stand-in on the Managed runtime in an X11 Bench of the check
-//! container, whose fonts are known: Noto Sans CJK, DejaVu, the colour emoji font Noto Color Emoji,
-//! the monochrome emoji font Symbola, and no font for Thai.
+//! Fonts, with the Stand-in on the Managed runtime in an X11 Bench, whose programs see the fonts
+//! the tests know and no other (`known_fonts_alone` in `common/fixture.rs`): Noto CJK, DejaVu, the
+//! colour emoji font Noto Color Emoji, the monochrome emoji font Symbola, and no font for Thai.
 //!
 //! - Before Provisioning, `ya-line fonts` and Doctor say Thai has no font, and which font shows the
 //!   other languages and emoji.
@@ -35,8 +35,8 @@
 //!   which does not draw it, Wine is not shown it again, and `ya-line fonts` says so.
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive, and Noto Sans Thai, Noto Emoji and
-//! Twemoji Mozilla among the test assets (`scripts/fetch-test-assets`), and the check container's
-//! fonts.
+//! Twemoji Mozilla among the test assets (`scripts/fetch-test-assets`), and the fonts named above on
+//! the Host, as the check container has them.
 
 use crate::common;
 
@@ -235,7 +235,7 @@ fn fonts_in_an_x11_bench() {
     let f = Fixture::new(Kind::X11);
     // What the Host's fonts show, and the download asked for: installing downloads nothing here.
     f.succeed(&["config", "set", ya_line::fonts::DOWNLOAD_SETTING, "false"]);
-    // What this test relies on, as the check container has it.
+    // What this test relies on.
     let colour = host_families(&f, ":color=true");
     assert!(
         colour.iter().any(|family| family == "Noto Color Emoji"),
@@ -247,7 +247,7 @@ fn fonts_in_an_x11_bench() {
     );
     assert!(
         host_families(&f, ":lang=th").is_empty(),
-        "this test needs a Host without a font for Thai, as the check container is"
+        "one of the fonts the tests know shows Thai"
     );
 
     // Before Provisioning.
@@ -624,7 +624,7 @@ fn installing_downloads_the_font_for_a_language_no_font_covers_once() {
     let f = Fixture::new(Kind::X11);
     assert!(
         host_families(&f, ":lang=th").is_empty(),
-        "this test needs a Host without a font for Thai, as the check container is"
+        "one of the fonts the tests know shows Thai"
     );
     let run = f.succeed(&["provision"]);
     let states = font_downloads(&run);
