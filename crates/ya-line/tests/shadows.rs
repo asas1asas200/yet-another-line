@@ -48,7 +48,7 @@ use bench::x11::XWindow;
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::Fixture;
 use common::maps::{Maps, SHOWN_AT_MOST};
-use common::stand_in::{StandIn, eventually, managed_runtime};
+use common::stand_in::{SOON, StandIn, eventually, managed_runtime};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
@@ -66,17 +66,25 @@ const BLUE: (u8, u8, u8) = (0, 0, 255);
 /// floated can keep, as Windows sees it, the place it had tiled, and its Shadow windows with it.
 const FLOAT: &str = r#"for_window [class="stand-in"] floating enable"#;
 
-/// Runs a command of the compositor's and checks that it did it.
+/// Has the compositor do `command`, once it can: a window that X shows already, the compositor
+/// takes a moment later.
 fn msg(bench: &Bench, command: &str) {
-    let out = bench
-        .msg(&[command])
-        .expect("the compositor's message tool runs");
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && !text.contains("false"),
-        "{command}: {text}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let deadline = Instant::now() + SOON;
+    loop {
+        let out = bench
+            .msg(&[command])
+            .expect("the compositor's message tool runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        if out.status.success() && !text.contains("false") {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{command}: {text}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Has the compositor float `window` at `x`, `y`, `width` by `height`, as it lets it.
