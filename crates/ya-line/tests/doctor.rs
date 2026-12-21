@@ -390,11 +390,24 @@ impl Silent {
     }
 }
 
-/// A display or a bus that takes the connection and never answers is reported as not answering
-/// within the probe's limit, instead of holding `ya-line doctor` or Provisioning; and each check's
-/// record comes as soon as it has run, before the one that waits.
+/// The run of a ya-line whose output the test read as it came.
+fn run_of(status: std::process::ExitStatus, stdout: String) -> Run {
+    Run::from(std::process::Output {
+        status,
+        stdout: stdout.into_bytes(),
+        stderr: Vec::new(),
+    })
+}
+
+/// How long after a probe's own limit, five seconds, ya-line may end on a busy machine: far less
+/// than if it waited for the answer.
+const NOT_WAITED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A display that takes the connection and never answers is reported as not answering within the
+/// probe's limit, instead of holding `ya-line doctor`; and each check's record comes as soon as it
+/// has run, before the one that waits.
 #[test]
-fn a_display_or_a_bus_that_never_answers_is_reported_and_not_waited_for() {
+fn a_display_that_never_answers_is_reported_and_not_waited_for() {
     let f = Fixture::new(&Options::new(Kind::X11).only(&[]));
     let silent = Silent::display();
     let display = format!("127.0.0.1:{}", silent.port - 6000);
@@ -411,33 +424,19 @@ fn a_display_or_a_bus_that_never_answers_is_reported_and_not_waited_for() {
     let first_after = began.elapsed();
     assert!(first.contains("code=host/architecture"), "{first}");
     let rest: Vec<String> = lines.map(|l| l.expect("a line")).collect();
-    let status = child
-        .wait()
-        .expect("ya-line doctor ends")
-        .code()
-        .unwrap_or(-1);
+    let status = child.wait().expect("ya-line doctor ends");
     let took = began.elapsed();
     assert!(
-        first_after < std::time::Duration::from_secs(2)
+        first_after + std::time::Duration::from_secs(3) < took
             && took >= std::time::Duration::from_secs(5),
         "the first record after {first_after:?}, the end after {took:?}"
     );
-    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+    assert!(took < NOT_WAITED_FOR, "{took:?}");
     let stdout = std::iter::once(first)
         .chain(rest)
         .collect::<Vec<_>>()
         .join("\n");
-    let run = Run {
-        status,
-        records: stdout
-            .lines()
-            .filter_map(|l| match ya_line::records::parse_line(l) {
-                ya_line::records::Line::Record(r) => Some(r),
-                ya_line::records::Line::Text(_) => None,
-            })
-            .collect(),
-        stdout,
-    };
+    let run = run_of(status, stdout);
     assert_result(
         &run,
         "host/display",
@@ -446,19 +445,32 @@ fn a_display_or_a_bus_that_never_answers_is_reported_and_not_waited_for() {
     );
     assert_eq!(run.error_codes(), ["host/display"], "{}", run.stdout);
     run.assert_exit_matches_errors();
-    // Provisioning stops on it as soon, with its code.
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// Provisioning stops on a display that never answers as soon as Doctor reports it, with its code.
+#[test]
+fn provisioning_stops_on_a_display_that_never_answers() {
+    let f = Fixture::new(&Options::new(Kind::X11).only(&[]));
+    let silent = Silent::display();
     let mut command = f.command(&["provision"]);
-    command.env("DISPLAY", &display);
+    command.env("DISPLAY", format!("127.0.0.1:{}", silent.port - 6000));
     let began = std::time::Instant::now();
     let provision = f.run(command);
-    assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    assert!(began.elapsed() < NOT_WAITED_FOR);
     assert_eq!(
         provision.error_codes(),
         ["host/display"],
         "{}",
         provision.stdout
     );
-    // A bus that never answers is reported the same way.
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// A bus that takes the connection and never answers is reported as such a display is.
+#[test]
+fn a_bus_that_never_answers_is_reported_and_not_waited_for() {
+    let f = Fixture::new(&Options::new(Kind::X11).only(&[]));
     let socket = f.bench.dir().join("silent-bus");
     let _bus = Silent::bus(&socket);
     let mut command = f.command(&["doctor"]);
@@ -468,7 +480,7 @@ fn a_display_or_a_bus_that_never_answers_is_reported_and_not_waited_for() {
     );
     let began = std::time::Instant::now();
     let run = f.run(command);
-    assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    assert!(began.elapsed() < NOT_WAITED_FOR);
     assert_result(
         &run,
         "host/session-bus",
@@ -1051,9 +1063,9 @@ fn a_configuration_ya_line_cannot_read_leaves_the_disk_check_unknown() {
 fn the_blockers_look_once_the_provisioning_lock_is_held() {
     let f = Fixture::new(&Options::new(Kind::X11));
     f.ready_to_provision_on_double();
-    // The installer comes slowly, so the first run holds the lock for a while.
-    f.bench
-        .http_trouble(&format!("/{INSTALLER}"), Trouble::Slow(150_000));
+    // The installer comes so slowly that the first run holds the lock until the second waits.
+    let installer = format!("/{INSTALLER}");
+    f.bench.http_trouble(&installer, Trouble::Slow(1_000));
     let mut first = f.command(&["provision"]);
     first
         .stdout(std::process::Stdio::piped())
@@ -1070,16 +1082,31 @@ fn the_blockers_look_once_the_provisioning_lock_is_held() {
         }
     }
     let mut second = f.command(&["provision"]);
-    second.env_remove("DISPLAY");
+    second
+        .env_remove("DISPLAY")
+        .stdout(std::process::Stdio::piped());
+    let mut second = second.spawn().expect("the second run starts");
+    let mut said = std::io::BufRead::lines(std::io::BufReader::new(
+        second.stdout.take().expect("its output"),
+    ))
+    .map(|l| l.expect("a line"));
+    let mut stdout = said.next().expect("the second run says something");
+    assert!(stdout.contains("step=wait"), "it did not wait: {stdout}");
+    f.bench.http_clear_trouble(&installer);
     let second = std::thread::spawn(move || {
-        let run = Run::from(second.output().expect("the second run"));
-        (run, std::time::Instant::now())
+        for line in said {
+            stdout.push('\n');
+            stdout.push_str(&line);
+        }
+        let ended = second.wait().expect("the second run ends");
+        (stdout, ended, std::time::Instant::now())
     });
     let rest: Vec<String> = lines.map(|l| l.expect("a line")).collect();
     let status = first.wait().expect("the first run ends");
     let first_ended = std::time::Instant::now();
     assert!(status.success(), "{}", rest.join("\n"));
-    let (second, second_ended) = second.join().expect("the second run's thread");
+    let (stdout, ended, second_ended) = second.join().expect("the second run's thread");
+    let second = run_of(ended, stdout);
     second.assert_exit_matches_errors();
     assert_eq!(second.error_codes(), ["host/display"], "{}", second.stdout);
     assert!(

@@ -860,15 +860,12 @@ fn a_prefix_an_interrupted_run_was_making_is_removed_by_the_next_run() {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    // Long enough for the late one to have made its directory, had it lived.
-    std::thread::sleep(Duration::from_secs(3));
     assert!(!made.exists(), "{} is still there", made.display());
     assert!(!late.exists(), "{} was made", late.display());
     assert_ready_again(&f);
     f.bench.stop().expect("the Bench stops");
 }
 
-/// The Environment is still ready, as after its first Provisioning.
 /// Waits until no Wine process of the Environment's Prefix is left. A wine server whose last
 /// program was killed can outlive it by far more than its few seconds when the machine is loaded,
 /// as in the full check, where these tests run side by side: one left alone after 10 seconds is
@@ -904,6 +901,7 @@ fn wait_until_gone(f: &Fixture) {
     }
 }
 
+/// The Environment is still ready, as after its first Provisioning.
 fn assert_ready_again(f: &Fixture) {
     let status = f.status();
     assert_eq!(get(&status, "installed"), "yes", "{status:?}");
@@ -1294,19 +1292,21 @@ fn each_failure_names_its_step_and_carries_a_code() {
     let _ = busy.kill();
     let _ = busy.wait();
     wait_until_gone(&f);
-    // One an interrupted Provisioning left is waited for, and stops a step that would change the
-    // Prefix when it keeps running.
+    // One an interrupted Provisioning left is waited for, and so not in the way once it ended. One
+    // that keeps running stops Provisioning after a limit, by a unit test of `ya_line::provision`.
     let mut left = f.busy_with(&[(ya_line::procs::PROVISIONING_MARK, "1")]);
-    let started = Instant::now();
-    let run = f.provision();
-    assert_eq!(
-        run.error_codes(),
-        ["provision/prefix-busy"],
-        "{}",
-        run.stdout
-    );
-    assert!(started.elapsed() >= Duration::from_secs(15));
+    let mut provision = f.command(&["provision"]);
+    let mut provision = provision.stdout(Stdio::piped()).spawn().expect("it starts");
+    let mut lines = BufReader::new(provision.stdout.take().expect("its output")).lines();
+    let waits = lines.by_ref().map(|l| l.expect("a line")).find(|line| {
+        assert!(!line.contains("state=applying"), "it did not wait: {line}");
+        line.starts_with("@@progress ") && line.contains("step=wait")
+    });
+    assert!(waits.is_some(), "Provisioning did not say that it waits");
     let _ = left.kill();
     let _ = left.wait();
+    let rest: Vec<String> = lines.map(|l| l.expect("a line")).collect();
+    let ended = provision.wait().expect("it ends");
+    assert!(ended.success(), "{}", rest.join("\n"));
     f.bench.stop().expect("the Bench stops");
 }

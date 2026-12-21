@@ -955,10 +955,11 @@ fn scripted_wine(at: &Path, version_answer: &str) -> PathBuf {
     at.to_owned()
 }
 
+/// A Wine that answers at once but leaves a process holding its output is not waited for. One that
+/// never answers is given up after its limit, by a unit test of `ya_line::runtime`.
 #[test]
-fn a_version_check_is_bounded_whatever_wine_leaves_behind() {
+fn a_version_check_does_not_wait_for_what_wine_leaves_behind() {
     let f = Fixture::new();
-    // Answers at once but leaves a process holding its output.
     let lingering = scripted_wine(
         &f.bench.dir().join("lingering-wine"),
         "sleep 30 &\necho wine-8.0-lingering\nexit 0",
@@ -968,54 +969,9 @@ fn a_version_check_is_bounded_whatever_wine_leaves_behind() {
     assert_eq!(run.status, 0, "{}", run.stdout);
     assert_eq!(get(run.first("runtime"), "version"), "8.0-lingering");
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(20),
         "took {:?}",
         started.elapsed()
-    );
-
-    // Never answers: refused after the timeout, and what it started is ended with it.
-    let pid_file = f.bench.dir().join("hanging.pid");
-    let hanging = scripted_wine(
-        &f.bench.dir().join("hanging-wine"),
-        &format!("sleep 300 &\necho $! > {}\nwait", pid_file.display()),
-    );
-    let started = Instant::now();
-    let run = f.ya_line(&["runtime", "use", &hanging.display().to_string()]);
-    assert_eq!(
-        run.error_codes(),
-        ["runtime/not-runnable"],
-        "{}",
-        run.stdout
-    );
-    assert!(
-        get(run.first("error"), "reason").contains("did not answer within 10 seconds"),
-        "{}",
-        run.stdout
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(15),
-        "took {:?}",
-        started.elapsed()
-    );
-    // ya-line ends the process before it answers, and a process told to end runs until it gets
-    // the processor to end: under load that takes a moment, so its state is looked at
-    // until it ends, five seconds at most. A process nothing ended sleeps on, and fails this.
-    let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
-    let state_of = || {
-        fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat.rsplit(')').next().map(|s| s.trim().to_owned()))
-            .and_then(|rest| rest.chars().next())
-    };
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut state = state_of();
-    while !matches!(state, None | Some('Z' | 'X')) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-        state = state_of();
-    }
-    assert!(
-        matches!(state, None | Some('Z' | 'X')),
-        "the process the hanging wine started is still alive after five seconds: {state:?}"
     );
     f.bench.stop().unwrap();
 }

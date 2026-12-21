@@ -2130,14 +2130,14 @@ fn step_record(id: &str, state: &str, reason: &str) -> Record {
         .field("reason", reason)
 }
 
-/// Waits, up to a limit, for the processes an interrupted run left in the Prefix to end: what
+/// Waits, up to `limit`, for the processes an interrupted run left in the Prefix to end: what
 /// Provisioning started, which is not a Session's.
-fn wait_until_idle(prefix: &Path, out: &mut Out) -> Result<(), Failure> {
+fn wait_until_idle(prefix: &Path, limit: Duration, out: &mut Out) -> Result<(), Failure> {
     if procs::of_prefix(prefix).is_empty() {
         return Ok(());
     }
     Progress::new(progress::Step::Wait, 0).set(0, out);
-    let deadline = Instant::now() + IDLE_TIMEOUT;
+    let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
         if procs::of_prefix(prefix).is_empty() {
             return Ok(());
@@ -2466,7 +2466,7 @@ fn provision_in(
     // which could still be changing what the checks are about to read.
     remove_partial_prefixes(&environment);
     remove_temporary_files(&environment);
-    wait_until_idle(&environment.prefix(), out)?;
+    wait_until_idle(&environment.prefix(), IDLE_TIMEOUT, out)?;
     // The empty home a Prefix update cut short left, now that nothing runs in the Prefix.
     let _ = fs::remove_dir_all(environment.prefix().join(".ya-line-home"));
     let choice = Choice::parse(&config.value(runtime::SETTING))
@@ -2557,7 +2557,7 @@ fn run_steps(
         }
         let attempt = (|| {
             if step.changes_prefix() {
-                wait_until_idle(&cx.environment.prefix(), out)?;
+                wait_until_idle(&cx.environment.prefix(), IDLE_TIMEOUT, out)?;
             }
             out.record(&step_record(step.id(), state::APPLYING, ""));
             step.apply(cx, out)?;
@@ -2923,6 +2923,38 @@ mod tests {
             repair: true,
             locale: std::cell::OnceCell::new(),
         }
+    }
+
+    #[test]
+    fn a_program_an_interrupted_run_left_is_waited_for_up_to_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let mut out = Out::to(Box::new(std::io::sink()));
+        let mut wait = |limit| wait_until_idle(&prefix, limit, &mut out);
+        wait(Duration::ZERO).expect("nothing runs in the Prefix");
+        // A program is Wine's by the name of its executable: here a shell that runs until its
+        // input closes.
+        let loader = dir.path().join("wine");
+        fs::copy("/bin/sh", &loader).unwrap();
+        let mut left = Command::new(&loader)
+            .args(["-c", "echo started; read line"])
+            .env("WINEPREFIX", &prefix)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut started = [0; 8];
+        std::io::Read::read_exact(left.stdout.as_mut().unwrap(), &mut started).unwrap();
+        let busy = wait(Duration::from_millis(300)).unwrap_err();
+        assert_eq!(busy.code, codes::PROVISION_PREFIX_BUSY);
+        let input = left.stdin.take();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(input);
+            left.wait().unwrap();
+        });
+        wait(Duration::from_secs(60)).expect("it ended within the limit");
+        ends.join().unwrap();
     }
 
     #[test]

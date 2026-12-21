@@ -344,6 +344,11 @@ fn wine_at(path: &Path) -> Option<PathBuf> {
 /// cannot hold the call open, and the loader runs in a process group of its own, which is ended
 /// whole when it does not answer in time.
 pub fn wine_version(wine: &Path) -> Result<String, String> {
+    wine_version_within(wine, VERSION_TIMEOUT)
+}
+
+/// [`wine_version`], for a `wine` that answers within `limit`.
+fn wine_version_within(wine: &Path, limit: Duration) -> Result<String, String> {
     let failed = |e: &dyn std::fmt::Display| format!("{}: {e}", wine.display());
     let answer: fs::File =
         rustix::fs::memfd_create("ya-line-wine-version", rustix::fs::MemfdFlags::CLOEXEC)
@@ -356,7 +361,7 @@ pub fn wine_version(wine: &Path) -> Result<String, String> {
         .process_group(0)
         .spawn()
         .map_err(|e| failed(&e))?;
-    let deadline = Instant::now() + VERSION_TIMEOUT;
+    let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -371,7 +376,7 @@ pub fn wine_version(wine: &Path) -> Result<String, String> {
                 return Err(format!(
                     "{} did not answer within {} seconds",
                     wine.display(),
-                    VERSION_TIMEOUT.as_secs()
+                    limit.as_secs()
                 ));
             }
             Err(e) => return Err(failed(&e)),
@@ -1511,6 +1516,40 @@ mod tests {
         );
         assert_eq!(fs::read(partial.join("lib/x.so")).unwrap(), b"patched");
         assert_eq!(fs::read(&target).unwrap(), b"theirs");
+    }
+
+    #[test]
+    fn a_wine_that_never_answers_is_given_up_after_the_limit_with_all_it_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (wine, pid) = (tmp.path().join("wine"), tmp.path().join("pid"));
+        let script = format!(
+            "#!/bin/sh\nsleep 300 &\necho $! > {}\nwait\n",
+            pid.display()
+        );
+        fs::write(&wine, script).unwrap();
+        fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+        let answer = wine_version_within(&wine, Duration::from_secs(1)).unwrap_err();
+        assert!(
+            answer.ends_with("did not answer within 1 seconds"),
+            "{answer}"
+        );
+        // A process told to end runs until it gets the processor to end, and stays a zombie until
+        // whoever took it in waits for it. One nothing ended sleeps on.
+        let pid = fs::read_to_string(&pid).unwrap().trim().to_owned();
+        let lives = || {
+            fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                let state = stat.rsplit(')').next().unwrap_or_default().trim();
+                !state.starts_with(['Z', 'X'])
+            })
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while lives() {
+            assert!(
+                Instant::now() < deadline,
+                "what the hanging wine started still runs"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
