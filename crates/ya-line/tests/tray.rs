@@ -48,6 +48,7 @@ use common::{Run, write_program};
 use serde_json::Value;
 use ya_line::records::Record;
 use ya_line::registry::{Hive, Value as RegistryValue};
+use ya_line::x11::Display;
 
 /// The item's title and id: the application's name and the profile's identifier.
 const TITLE: &str = "Stand-in";
@@ -500,6 +501,19 @@ fn docked_icons(f: &Fixture) -> Vec<(u32, bool)> {
     found
 }
 
+/// ya-line finds an icon of `docked` where the desktop's tray holds it, as it does to show an
+/// application again by a double click on its icon.
+fn found_in_the_tray(f: &Fixture, docked: &[(u32, bool)]) {
+    let display = Display::open_on(f.bench.display()).expect("the Bench's display");
+    eventually("ya-line to find the icon in the tray", || {
+        let found = display.tray_icons(&f.members()).ok()?;
+        docked
+            .iter()
+            .any(|(window, held)| *held && found.iter().any(|icon| icon.id == *window))
+            .then_some(())
+    });
+}
+
 /// On a desktop whose own XEmbed tray holds the tray selection: Wine docks the icon there, and
 /// `ya-line status` says so (ADR 0007).
 fn docks_in_the_desktops_own_tray(kind: Kind) {
@@ -511,6 +525,7 @@ fn docks_in_the_desktops_own_tray(kind: Kind) {
         icons.iter().any(|(_, held)| *held).then_some(icons)
     });
     eprintln!("{kind:?}: status {status:?}; icons {docked:?}");
+    found_in_the_tray(&f, &docked);
     f.shot(&format!("{}-tray-docked", kind.name()));
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
@@ -554,6 +569,7 @@ fn the_icon_docks_in_the_desktops_own_tray_in_a_kde_bench() {
             .then_some(items)
     });
     eprintln!("Kde: status {status:?}; icons {docked:?}; items {registered:?}");
+    found_in_the_tray(&f, &docked);
     f.shot("kde-tray-docked");
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");

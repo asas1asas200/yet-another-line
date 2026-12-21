@@ -23,7 +23,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 /// How many levels below the root windows are looked for: a window manager's frame holds the
-/// client window, and some frames are nested.
+/// client window, and some frames are nested. A docked icon can lie deeper: see [`below`].
 const DEPTH: usize = 3;
 
 /// One client window, as the X server shows it.
@@ -694,10 +694,7 @@ impl Display {
     /// tray only, or every other.
     fn scan(&self, docked_only: bool) -> Result<Vec<Window>, String> {
         let conn = &self.conn;
-        // The tree, level by level.
-        let mut all: Vec<XId> = Vec::new();
-        let mut level = vec![self.root];
-        for _ in 0..DEPTH + 1 {
+        let all = below(self.root, docked_only, |level| {
             let cookies: Vec<_> = level
                 .iter()
                 .map(|w| conn.query_tree(*w))
@@ -709,9 +706,8 @@ impl Display {
                     next.extend(tree.children);
                 }
             }
-            all.extend(&next);
-            level = next;
-        }
+            Ok(next)
+        })?;
         // Which name their process.
         let pids = card32_of(conn, &all, self.pid_atom, AtomEnum::CARDINAL.into())?;
         let named: Vec<(XId, u32)> = all
@@ -774,6 +770,28 @@ impl Display {
         found.sort_by_key(|w| w.id);
         Ok(found)
     }
+}
+
+/// The windows below `root`, level by level, where `children` gives those of a whole level: as far
+/// down as [`DEPTH`], and for the icons docked in a tray to the end of the tree. Xfce's panel runs
+/// its tray as a program of its own, so the icon there is in a socket of the tray's, in a plug of
+/// that program's, in a socket of the panel's.
+fn below(
+    root: XId,
+    docked_only: bool,
+    children: impl Fn(&[XId]) -> Result<Vec<XId>, String>,
+) -> Result<Vec<XId>, String> {
+    let levels = if docked_only { usize::MAX } else { DEPTH + 1 };
+    let mut all = Vec::new();
+    let mut level = vec![root];
+    for _ in 0..levels {
+        level = children(&level)?;
+        if level.is_empty() {
+            break;
+        }
+        all.extend(&level);
+    }
+    Ok(all)
 }
 
 /// The window that names the window manager: the one the root window's `_NET_SUPPORTING_WM_CHECK`
@@ -839,5 +857,13 @@ mod tests {
         assert_eq!(supporting_window(1, named(&[(1, 7)])), None);
         assert_eq!(supporting_window(1, named(&[(1, 7), (7, 9), (9, 9)])), None);
         assert_eq!(supporting_window(1, named(&[])), None);
+    }
+
+    #[test]
+    fn a_docked_icon_is_looked_for_to_the_end_of_the_tree_and_a_window_within_its_frames() {
+        // Each window holds the next one, down to the seventh.
+        let children = |level: &[XId]| Ok(level.iter().map(|w| w + 1).filter(|w| *w < 8).collect());
+        assert_eq!(below(1, true, children), Ok(vec![2, 3, 4, 5, 6, 7]));
+        assert_eq!(below(1, false, children), Ok(vec![2, 3, 4, 5]));
     }
 }
