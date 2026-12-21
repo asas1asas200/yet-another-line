@@ -6,6 +6,9 @@
 //! that ignores the range sends the whole file again. A mirror (`YA_LINE_DOWNLOAD_MIRROR`, see
 //! [`crate::http`]) serves it as well as the original address: the checksum is verified all the
 //! same.
+//!
+//! Two downloads of one file at once would write the same `.part`: a caller holds a lock
+//! ([`one_at_a_time`]) from before the download until it has taken the file away.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -86,6 +89,32 @@ impl Codes {
     fn cache(&self, path: &Path, e: &std::io::Error) -> Failure {
         Failure::new(self.cache, format!("{}: {e}", path.display()))
     }
+}
+
+/// Holds the lock at `path` for as long as the file given lives. While another process holds it,
+/// this one reports that it waits ([`Step::Wait`]), and waits. A lock that cannot be made or taken
+/// fails with `code`.
+pub fn one_at_a_time(path: &Path, code: Code, out: &mut Out) -> Result<File, Failure> {
+    let failed =
+        |path: &Path, e: std::io::Error| Failure::new(code, format!("{}: {e}", path.display()));
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(folder).map_err(|e| failed(folder, e))?;
+    // Opened without truncating, so that a run that changes nothing leaves even the lock untouched.
+    let lock = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| failed(path, e))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => {
+            Progress::new(Step::Wait, 0).set(0, out);
+            lock.lock().map_err(|e| failed(path, e))?;
+        }
+        Err(fs::TryLockError::Error(e)) => return Err(failed(path, e)),
+    }
+    Ok(lock)
 }
 
 /// Downloads into `dir` and verifies the result; returns the complete file. A complete file left

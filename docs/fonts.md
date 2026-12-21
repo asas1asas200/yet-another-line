@@ -130,11 +130,12 @@ colour is among the fonts Wine is shown, as on a desktop whose one emoji font is
 Host's own, such as Symbola, is taken as it was before. With it, LINE 26.7.0.4043 showed faces,
 hands, hearts, flags as their letters and families in one colour, where it had shown boxes. `ya-line fonts download ID` fetches it as Runtimes are fetched (resumed, checked against the
 checksum, `YA_LINE_DOWNLOAD_MIRROR` honoured; `docs/runtime.md`) into the download cache, then moves
-it into `<environment>/fonts/`. Nothing is installed on the Host. The application uses it from its
-next start, when Provisioning writes the replacements anew; Wipe removes it with the Environment
-(`docs/reset.md`), as a Bench test sees (`crates/ya-line/tests/reset.rs`). The Display tab of the
-Launcher window shows each language and its font, and offers the download with its size and licence
-(`docs/launcher.md`).
+it into `<environment>/fonts/`. One font downloads at a time: another download reports a `wait` step
+and waits, and one of the same font finds it there. Nothing is installed on the Host. The
+application uses it from its next start, when Provisioning writes the replacements anew; Wipe
+removes it with the Environment (`docs/reset.md`), as a Bench test sees
+(`crates/ya-line/tests/reset.rs`). The Display tab of the Launcher window shows each language and
+its font, and offers the download with its size and licence (`docs/launcher.md`).
 
 Installing downloads them by itself while `fonts.download` is on, its default: the
 `font-downloads` Provisioning step, right after the Runtime's, fetches each offer for what no font

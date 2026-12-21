@@ -295,6 +295,9 @@ pub fn offer(id: &str) -> Option<&'static Offer> {
 /// time, each font ya-line offers for what no font covers (`docs/fonts.md`).
 pub const DOWNLOAD_SETTING: &str = "fonts.download";
 
+/// The lock a font's download holds, in the download cache.
+const LOCK: &str = ".fonts.lock";
+
 /// The offers for what no font among those `seen` covers, each once, in the order of [`OFFERS`]:
 /// an offer is needed when a language it covers has no font, when emoji have no font in one colour,
 /// and, with `colour`, the selected Runtime drawing colour emoji, when they have none in colour.
@@ -1323,7 +1326,8 @@ pub fn download(paths: &Paths, environment: &str, id: &str, out: &mut Out) -> Re
 /// Puts `offer` in the font folder of the Environment whose directory is `environment_dir`, unless
 /// it is there whole: downloaded as Runtimes are, resumed and checked against its checksum, into
 /// the download cache, readied for Wine when the offer names the file ya-line keeps of it, then
-/// moved into the folder. Reports the download's progress.
+/// moved into the folder. Reports the download's progress. One font downloads at a time; another
+/// reports that it waits, and waits.
 pub fn fetch(
     paths: &Paths,
     environment_dir: &Path,
@@ -1331,6 +1335,15 @@ pub fn fetch(
     out: &mut Out,
 ) -> Result<(), Failure> {
     let folder = folder(environment_dir);
+    if is_downloaded(&folder, offer) {
+        return Ok(());
+    }
+    let _lock = crate::runtime::download::one_at_a_time(
+        &paths.downloads().join(LOCK),
+        codes::DOWNLOAD_CACHE_FAILED,
+        out,
+    )?;
+    // The one waited for may have put it there.
     if is_downloaded(&folder, offer) {
         return Ok(());
     }
@@ -1893,6 +1906,41 @@ mod tests {
                 .filter(|r| r.is("font"))
                 .all(|r| r.get("covered") == Some("unknown"))
         );
+    }
+
+    #[test]
+    fn a_second_download_waits_for_the_first_and_takes_the_font_it_put_in_the_folder() {
+        use std::io::BufRead as _;
+        let dir = tempfile::tempdir().expect("a directory");
+        let paths = Paths::under(&dir.path().join("root"));
+        let environment = dir.path().join("environment");
+        // An address nothing answers: the second download never asks for it.
+        let offer = Offer {
+            url: "https://fonts.ya-line.invalid/NotoSansThai-Regular.ttf",
+            ..*offer("noto-sans-thai").expect("the Thai offer")
+        };
+        // The first download is under way.
+        std::fs::create_dir_all(paths.downloads()).expect("the downloads");
+        let first = std::fs::File::create(paths.downloads().join(LOCK)).expect("the lock");
+        first.lock().expect("nobody else holds it");
+        let (said, says) = std::io::pipe().expect("a pipe");
+        let second = {
+            let (paths, environment) = (paths.clone(), environment.clone());
+            std::thread::spawn(move || {
+                fetch(&paths, &environment, &offer, &mut Out::to(Box::new(says)))
+            })
+        };
+        let line = std::io::BufReader::new(said).lines().next();
+        let line = line.expect("it says that it waits").expect("text");
+        assert!(line.starts_with("@@progress step=wait"), "{line}");
+        // The first puts the font in the folder, and ends.
+        let folder = folder(&environment);
+        std::fs::create_dir_all(&folder).expect("the font folder");
+        std::fs::File::create(folder.join(offer.file_name()))
+            .and_then(|font| font.set_len(offer.kept_size()))
+            .expect("the font");
+        drop(first);
+        assert_eq!(second.join().expect("the second download ends"), Ok(()));
     }
 
     fn ids(offers: &[&Offer]) -> Vec<&'static str> {

@@ -14,7 +14,7 @@ use crate::common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 use bench::fakes::http::Trouble;
 use bench::{Bench, Fake, Kind, Options};
@@ -109,13 +109,18 @@ impl Server {
     }
 
     /// `ya-line ARGS` as the AppImage at `appimage` runs it.
-    fn run_from_appimage(&self, appimage: &Path, args: &[&str]) -> Run {
+    fn command_from_appimage(&self, appimage: &Path, args: &[&str]) -> Command {
         let mut command = self.command(args);
         let program = ya_line_binary();
         command
             .env("APPDIR", program.parent().expect("the program's folder"))
             .env("APPIMAGE", appimage);
-        self.run(command)
+        command
+    }
+
+    /// [`Server::command_from_appimage`], run to its end.
+    fn run_from_appimage(&self, appimage: &Path, args: &[&str]) -> Run {
+        self.run(self.command_from_appimage(appimage, args))
     }
 }
 
@@ -415,6 +420,70 @@ fn an_update_replaces_the_appimage_it_runs_from_and_keeps_the_one_it_replaced() 
     let last = none.of_kind("update").into_iter().last().expect("a record");
     assert_eq!(get(last, "installed"), "", "{}", none.stdout);
     assert_eq!(fs::read(&appimage).expect("the AppImage"), new);
+    s.bench.stop().expect("the Bench stops");
+}
+
+/// Two updates asked for at once, as from a window opened again while the first still downloads:
+/// they would write one file.
+#[test]
+fn a_second_update_waits_for_the_first_and_finds_its_file_in_place() {
+    let s = Server::new();
+    // So long that, sent slowly, the first update downloads for as long as the test needs.
+    let mut new = image("99.0.0");
+    new.extend([b'#'; 10_000]);
+    let asset = asset_path("99.0.0", PLAIN);
+    s.serve_latest(&release_file("99.0.0", &[(PLAIN, &new)], &test_signers()));
+    s.serve(&asset, &new);
+    s.bench.http_trouble(&asset, Trouble::Slow(100));
+    let old = image("0.0.1");
+    let appimage = s.appimage(&old);
+    let folder = appimage.parent().expect("its folder").to_owned();
+
+    // An update under way, and what it has said so far.
+    let start = |name: &str| -> (Child, PathBuf) {
+        let said = s.bench.dir().join(name);
+        let child = s
+            .command_from_appimage(&appimage, &["update", "install"])
+            .stdout(fs::File::create(&said).expect("a file for the output"))
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("ya-line starts");
+        (child, said)
+    };
+    let asked = || {
+        let requests = s.requests();
+        requests.iter().filter(|r| r["path"] == *asset).count()
+    };
+    let first = start("first-update");
+    eventually("the first update to download", || {
+        (asked() == 1).then_some(())
+    });
+    let second = start("second-update");
+    let step = eventually("a step of the second update", || {
+        let said = fs::read_to_string(&second.1).expect("its output");
+        let line = said.lines().find(|l| l.starts_with("@@progress "));
+        line.map(str::to_owned)
+    });
+    s.bench.http_clear_trouble(&asset);
+    assert!(step.starts_with("@@progress step=wait"), "{step}");
+
+    for (mut child, said) in [first, second] {
+        let status = child.wait().expect("the update ends");
+        let run = Run::from(std::process::Output {
+            status,
+            stdout: fs::read(&said).expect("its output"),
+            stderr: Vec::new(),
+        });
+        run.assert_exit_matches_errors();
+        assert_eq!(run.status, 0, "{}", run.stdout);
+        let last = run.of_kind("update").into_iter().last().expect("a record");
+        assert_eq!(get(last, "installed"), "99.0.0", "{}", run.stdout);
+    }
+    assert_eq!(asked(), 1, "{:#?}", s.requests());
+    assert_eq!(fs::read(&appimage).expect("the AppImage"), new);
+    let kept = format!(".{PLAIN}.prev");
+    assert_eq!(names(&folder), [&*kept, PLAIN]);
+    assert_eq!(fs::read(folder.join(kept)).expect("the old one"), old);
     s.bench.stop().expect("the Bench stops");
 }
 

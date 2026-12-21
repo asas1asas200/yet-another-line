@@ -35,6 +35,10 @@ use crate::runtime::download::{self, Download};
 /// How long the new image may take to answer `--version`: it is mounted first.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The lock an update holds, in the cache's folder for updates: not the look's, which an update
+/// makes itself and the Supervisor's daily one needs meanwhile.
+const LOCK: &str = ".install.lock";
+
 /// The kinds of AppImage a release holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variant {
@@ -214,9 +218,15 @@ impl Beside {
 /// `ya-line update install`: looks for the latest release, and when it is newer than this ya-line,
 /// downloads its AppImage of the kind the settings choose beside the AppImage this ya-line runs
 /// from, checks it, and puts it in that AppImage's place. Reports the download's progress, then the
-/// version put in place (`installed`); nothing is installed when this ya-line is the newest.
+/// version put in place (`installed`); nothing is installed when this ya-line is the newest. One
+/// update runs at a time; another reports that it waits, and waits.
 pub fn install(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
     let target = target().map_err(|why| why.failure())?;
+    let _lock = download::one_at_a_time(
+        &super::dir(paths).join(LOCK),
+        codes::DOWNLOAD_CACHE_FAILED,
+        out,
+    )?;
     super::check_now(paths, false, out)?;
     let Some(release) = super::kept(paths) else {
         return Err(Failure::new(
@@ -248,8 +258,8 @@ pub fn install(paths: &Paths, out: &mut Out) -> Result<(), Failure> {
             "this build was made without YA_LINE_RELEASES_URL",
         )
     })?;
-    // Another install may have put this very file in place already, as when the update is asked
-    // for again before the restart.
+    // Another update may have put this very file in place already: the one this waited for, or an
+    // earlier one, as when the update is asked for again before the restart.
     if sha256_of(&target).is_ok_and(|sum| sum == asset.sha256) {
         out.record(&installed(&release.version, &target));
         return Ok(());

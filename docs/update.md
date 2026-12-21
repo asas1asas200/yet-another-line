@@ -114,6 +114,8 @@ the newest release with its page, and what an update would download and replace 
    mounted where this program lies (`APPDIR`). Run from anything else, it refuses
    (`update/not-an-appimage`); so it does when the AppImage's folder cannot be written
    (`update/unwritable`), as for an AppImage a package or an administrator put in a system folder.
+   While another update runs, it reports a `wait` step and waits for it, then finds what that one
+   put in place.
 2. Looks for the latest release, as above. When it is not newer than this ya-line, it installs
    nothing.
 3. Chooses the AppImage to download by `update.variant`: `same` (the default), the kind of the one

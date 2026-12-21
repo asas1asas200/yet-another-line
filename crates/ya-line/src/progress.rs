@@ -18,7 +18,8 @@ pub enum Step {
     Verify,
     /// Bytes of files written.
     Unpack,
-    /// Another install or Provisioning, or what an interrupted one left running, is waited for.
+    /// Another install, download or Provisioning, or what an interrupted one left running, is
+    /// waited for.
     Wait,
     /// The Prefix is being created.
     Prefix,

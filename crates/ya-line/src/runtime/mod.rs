@@ -1012,23 +1012,7 @@ fn install_with(
     again: bool,
 ) -> Result<PathBuf, Failure> {
     let runtimes = paths.runtimes();
-    fs::create_dir_all(&runtimes).map_err(|e| unpack_failed(&runtimes, &e))?;
-    let lock_path = runtimes.join(LOCK);
-    // Opened without truncating, so an update that changes nothing leaves even the lock untouched.
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| unpack_failed(&lock_path, &e))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => {
-            crate::progress::Progress::new(crate::progress::Step::Wait, 0).set(0, out);
-            lock.lock().map_err(|e| unpack_failed(&lock_path, &e))?;
-        }
-        Err(fs::TryLockError::Error(e)) => return Err(unpack_failed(&lock_path, &e)),
-    }
+    let _lock = download::one_at_a_time(&runtimes.join(LOCK), codes::RUNTIME_UNPACK_FAILED, out)?;
     // Holding the lock, no other install is under way: what is partial was interrupted.
     remove_leftovers(&runtimes);
     let dir = runtimes.join(&entry.id);

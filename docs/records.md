@@ -123,6 +123,6 @@ keeps a value that is no longer true.
 | `download` | Bytes of the file received: for a Runtime, counting what an earlier attempt kept; an application's installer always starts again from its beginning. |
 | `verify` | Bytes checked against the SHA-256. |
 | `unpack` | Bytes of files written. |
-| `wait` | No numbers: another install of the Runtime or Provisioning of the Environment is under way, or programs an interrupted run left still run in the Prefix, and this one waits. |
+| `wait` | No numbers: another install of the Runtime, update of ya-line, download of a font or Provisioning of the Environment is under way, or programs an interrupted run left still run in the Prefix, and this one waits. |
 | `prefix` | No numbers: the Prefix is being created. |
 | `install` | No numbers: the application's installer runs. |
