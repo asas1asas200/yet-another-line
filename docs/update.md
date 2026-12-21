@@ -173,7 +173,9 @@ will take the same steps with the keys from secrets (`YA_LINE_RELEASE_KEY_PEM`,
    otherwise, and prints the lines that freeze the ones that are not.
 3. `scripts/publish-release VERSION --check` runs the release check (`docs/checks.md`) with the
    release's addresses: the release page of the repository `gh` names, and the Compatibility list
-   on its default branch. Its first part builds the release's AppImages into `target/appimage`.
+   on its default branch. Once the whole check passed, it builds the release's AppImages into
+   `target/appimage`, and tests those. It warns at its start when the copies of Ubuntu's packages
+   they would carry are more than 30 days old; `scripts/build-container --refresh` takes today's.
 4. `scripts/publish-release VERSION` takes those AppImages, which must be of the checkout's last
    commit and report those addresses, names them as a release does, signs the release file with
    both keys (`ya-line release-file`), gathers the source of every component they carry into

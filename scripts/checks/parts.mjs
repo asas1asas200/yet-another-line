@@ -195,7 +195,7 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
     {
       name: "the check's own logic",
       commands: [['node', '--test', 'scripts/checks/*.test.mjs']],
-      reads: { of: ['scripts/'] },
+      reads: { of: ['scripts/', 'container/Dockerfile'] },
     },
     { name: 'test selection map', commands: [['scripts/check-select', '--self-test']] },
     // The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.

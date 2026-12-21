@@ -8,12 +8,24 @@
 #   scripts/build-container             builds the image
 #   scripts/build-container --if-stale  builds it only when it is missing or was made from another
 #                                       Dockerfile or another extra certificate authority
+#   scripts/build-container --refresh   builds all of it anew, on the base image as it is today: a
+#                                       build takes the packages of an earlier one otherwise, and
+#                                       the AppImage carries copies of some (docs/appimage.md)
 #
 # Behind an intercepting proxy, set YA_LINE_BUILD_EXTRA_CA to a PEM file of the certificate
 # authority the build must trust as well, for the image's own downloads and for every build made in
 # it; the usual proxy variables are passed on to the build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+mode=${1:-}
+case $mode in
+'' | --if-stale | --refresh) ;;
+*)
+    echo "usage: scripts/build-container [--if-stale | --refresh]" >&2
+    exit 2
+    ;;
+esac
 
 BASE=ya-line-base:22.04
 IMAGE=ya-line-build:22.04
@@ -26,7 +38,7 @@ recipe=$(
         if [ -n "${YA_LINE_BUILD_EXTRA_CA:-}" ]; then cat "$YA_LINE_BUILD_EXTRA_CA"; fi
     } | sha256sum | cut -d' ' -f1
 )
-if [ "${1:-}" = "--if-stale" ]; then
+if [ "$mode" = --if-stale ]; then
     have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" \
         2>/dev/null || true)
     if [ "$have" = "$recipe" ]; then
@@ -34,7 +46,10 @@ if [ "${1:-}" = "--if-stale" ]; then
     fi
 fi
 
-if ! docker image inspect "$BASE" >/dev/null 2>&1 && docker pull ubuntu:22.04; then
+# A refresh whose pull is refused goes on with the base there is, whose packages the build brings up
+# to date.
+if { [ "$mode" = --refresh ] || ! docker image inspect "$BASE" >/dev/null 2>&1; } &&
+    docker pull ubuntu:22.04; then
     docker tag ubuntu:22.04 "$BASE"
 fi
 if ! docker image inspect "$BASE" >/dev/null 2>&1; then
@@ -64,6 +79,7 @@ else
     : >"$context/extra-ca.crt"
 fi
 args=()
+[ "$mode" != --refresh ] || args+=(--no-cache)
 for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy; do
     if [ -n "${!var:-}" ]; then
         args+=(--build-arg "$var")

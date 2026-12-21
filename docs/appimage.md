@@ -40,13 +40,15 @@ The build runs in two containers.
    snapshots and its image, Rust's and Node.js's downloads, the repositories of the four AppImage
    tools, the releases of Kron4ek's Wine builds on GitHub and Wine's source releases at WineHQ, and
    the crate and npm registries. None may be LINE's. The check needs the build container to run, so
-   the container's own downloads come first; they are pinned, each checked against its checksum, and
-   named in the files the check reads, and a refused place fails the build before any crate or
-   package is fetched and before any image is made. Then the crates and packages are fetched, npm's
-   without running any package's scripts, and the Runtime's archive and each overlay's source, kept
-   in `target/appimage-cache/runtime/` between builds and checked against the manifest's SHA-256
-   whether they were downloaded or kept. The places and what each gave are written beside the image
-   (`*.inputs.txt`): the build fetches nothing of LINE's.
+   the container's own downloads come first, from places named in the files the check reads. Its
+   tools are pinned, each checked against its checksum. Ubuntu's packages, of which the AppImage
+   carries copies, are those of the day the container was built: `scripts/build-container --refresh`
+   builds it anew with today's, and the release check says of which day they are. A refused place
+   fails the build before any crate or package is fetched and before any image is made. Then the
+   crates and packages are fetched, npm's without running any package's scripts, and the Runtime's
+   archive and each overlay's source, kept in `target/appimage-cache/runtime/` between builds and
+   checked against the manifest's SHA-256 whether they were downloaded or kept. The places and what
+   each gave are written beside the image (`*.inputs.txt`): the build fetches nothing of LINE's.
 
    Between the two containers, the commit's own `scripts/build-runtime-overlay` builds each overlay
    again from the source just fetched, in its own container, which installs its toolchain from

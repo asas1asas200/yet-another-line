@@ -11,8 +11,10 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 COPY extra-ca.crt /usr/local/share/ca-certificates/extra-ca.crt
 # In order: building (Rust's C toolchain, musl for the static ya-line, MinGW for Windows programs);
 # the Launcher window's libraries, whose copies the AppImage carries; what the GTK plugin of
-# linuxdeploy runs and asks pkg-config about.
+# linuxdeploy runs and asks pkg-config about. The packages have no fixed versions; the day they were
+# taken is written down for the release check, which says it.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl file g++-mingw-w64-x86-64 gcc-mingw-w64-x86-64 \
         git musl-tools pkg-config xz-utils \
@@ -21,7 +23,8 @@ RUN apt-get update \
     && if [ ! -s /usr/local/share/ca-certificates/extra-ca.crt ]; then \
         rm /usr/local/share/ca-certificates/extra-ca.crt; fi \
     && update-ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && date -u +%F >/etc/ya-line-packages
 
 ARG NODE_VERSION=22.24.0
 ARG NODE_SHA256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2

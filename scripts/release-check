@@ -107,6 +107,8 @@ real_parts() {
     version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
     PLAIN=target/appimage/ya-line-$version-x86_64.AppImage
     FULL=target/appimage/ya-line-$version-full-x86_64.AppImage
+    # What the AppImages are built in (scripts/build-appimage).
+    BUILD_IMAGE=ya-line-build:22.04
     # The Fresh-install runs (docs/fresh-install.md): the plain AppImage on every distribution; the
     # Wipe and the install after it, which depend neither on the distribution nor on the variant,
     # on WIPE_ON alone; and the full AppImage, which differs from the plain one only in the
@@ -799,17 +801,19 @@ dirty=""
 heading "$dirty" >"$summary"
 results=target/release-check/results
 # What a part's result depends on beyond the commit, a line each: a result is taken up only while
-# they are as they were when the part passed. The AppImages are the build's, by their checksums, and
-# by the addresses a build carries; every other part but the whole check runs in the desktop images,
-# which a later build can change on the same commit, and those that run an AppImage depend on it, so
-# that none passes for one it never ran on.
+# they are as they were when the part passed. The AppImages are the build's, by their checksums, by
+# the addresses a build carries and by the image they are built in, whose packages they carry copies
+# of; every other part but the whole check runs in the desktop images, which a later build can change
+# on the same commit, and those that run an AppImage depend on it, so that none passes for one it
+# never ran on.
 images_now=""
+build_image_now=""
 appimages_now=""
 image_ids() {
-    local distribution id
-    for distribution in $distributions; do
-        id=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
-        echo "ya-line-desktop:$distribution ${id:-none}"
+    local image id
+    for image; do
+        id=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)
+        echo "$image ${id:-none}"
     done
 }
 inputs_of() {
@@ -823,6 +827,7 @@ inputs_of() {
     appimages)
         echo "YA_LINE_RELEASES_URL=${YA_LINE_RELEASES_URL:-}"
         echo "YA_LINE_COMPATIBILITY_URL=${YA_LINE_COMPATIBILITY_URL:-}"
+        echo "$build_image_now"
         echo "$appimages_now"
         ;;
     *)
@@ -835,10 +840,24 @@ inputs_of() {
 }
 look_at_images() {
     [ -z "${YA_LINE_RELEASE_PARTS:-}" ] || return 0
-    images_now=$(image_ids)
+    # shellcheck disable=SC2046,SC2086 # The distributions, a word each.
+    images_now=$(image_ids $(printf 'ya-line-desktop:%s ' $distributions))
+    build_image_now=$(image_ids "$BUILD_IMAGE")
     appimages_now=$(sha256sum "$PLAIN" "$FULL" 2>&1)
 }
 look_at_images
+# The day the build image took Ubuntu's packages, of which the AppImages carry copies.
+packages_day() {
+    docker run --rm --network none "$BUILD_IMAGE" cat /etc/ya-line-packages 2>/dev/null ||
+        echo "an unknown day"
+}
+if [[ $build_image_now == *" sha256:"* ]]; then
+    packages=$(packages_day)
+    if [[ $packages != 20* || $packages < $(date -u -d '30 days ago' +%F) ]]; then
+        echo "Warning: the AppImages would carry Ubuntu's packages as of $packages:" \
+            "scripts/build-container --refresh gives them today's."
+    fi
+fi
 # Whether part NAME passed on this commit before, from a tree with no changes, with what its result
 # depends on as it is now: never with --fresh, nor from a tree with changes; one that passed with a
 # warning, as test files passed alone, not with --strict.
@@ -1144,10 +1163,9 @@ done
             manifest 2>/dev/null | grep -m 1 'recommended=yes' | sed -n 's/.* id=\([^ ]*\).*/\1/p')
         echo "- ya-line: $version"
         echo "- Runtime: ${runtime:-unknown}"
-        for distribution in $distributions; do
-            image=$(docker image inspect -f '{{.Id}}' "ya-line-desktop:$distribution" 2>/dev/null)
-            echo "- $distribution: ya-line-desktop:$distribution ${image:-not built}"
-        done
+        sed 's/^ya-line-desktop:\([^ ]*\) /- \1: &/; s/ none$/ not built/' <<<"$images_now"
+        echo "- Build image: ${build_image_now/% none/ not built}, with Ubuntu's packages as of" \
+            "$(packages_day)"
         # Those the parts ran on, which a release's are held to (scripts/publish-release).
         sed -n 's/^\([0-9a-f]\{64\}\)  \(.*\)$/- AppImage: \2, SHA-256 \1/p' <<<"$appimages_now"
     fi
