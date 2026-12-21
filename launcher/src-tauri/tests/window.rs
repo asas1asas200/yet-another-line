@@ -15,8 +15,8 @@ use std::path::Path;
 use bench::webdriver::Driver;
 use bench::{Bench, Kind, Options};
 use common::{
-    WAIT, click, guide_done, launcher_binary, slow_ya_line, state_of, state_text, translated,
-    translations, wait_until, ya_line_binary,
+    HeldYaLine, WAIT, answer_file_chooser, click, guide_done, launcher_binary, state_of,
+    state_text, translated, translations, wait_until, ya_line_binary,
 };
 use ya_line::records::{Line, kind, parse_line};
 
@@ -50,11 +50,11 @@ fn shows_what_ya_line_status_reports(kind: Kind) {
     assert_eq!(reported, "not-installed");
     guide_done(&bench, &ya_line, &root);
 
-    let wrapper = slow_ya_line(&bench);
+    let held = HeldYaLine::new(&bench);
     let driver = Driver::start(
         &bench,
         &[
-            ("YA_LINE_BIN", wrapper.as_os_str()),
+            ("YA_LINE_BIN", held.program.as_os_str()),
             ("YA_LINE_REAL", ya_line.as_os_str()),
             ("YA_LINE_ROOT", root.as_os_str()),
         ],
@@ -65,6 +65,7 @@ fn shows_what_ya_line_status_reports(kind: Kind) {
     window
         .wait_for("[data-testid=status-loading]", WAIT)
         .expect("the window says it is loading");
+    held.release();
     wait_until(&window, "the state the window shows", &reported, state_of);
     let en = translations("en");
     assert_eq!(
@@ -275,24 +276,7 @@ fn window_report_is_shown_copied_and_saved_as_ya_line_printed_it() {
     fs::create_dir_all(saved.parent().expect("a folder")).expect("the folder");
     click(&window, "[data-testid=report-save]");
     let title = translated(&en, &["settings", "maintenance", "report", "saveTitle"]);
-    let found = bench
-        .command("xdotool")
-        .args(["search", "--sync", "--name", title])
-        .output()
-        .expect("xdotool runs");
-    assert!(found.status.success(), "no file chooser: {found:?}");
-    for args in [
-        vec!["key", "--clearmodifiers", "ctrl+a"],
-        vec!["type", "--delay", "20", &saved.to_string_lossy()],
-        vec!["key", "Return"],
-    ] {
-        let done = bench
-            .command("xdotool")
-            .args(&args)
-            .output()
-            .expect("xdotool runs");
-        assert!(done.status.success(), "xdotool {args:?}: {done:?}");
-    }
+    answer_file_chooser(&bench, title, &saved.to_string_lossy());
     wait_until(
         &window,
         "Save to be done",
@@ -312,24 +296,7 @@ fn window_report_is_shown_copied_and_saved_as_ya_line_printed_it() {
     // window's working directory.
     let name = "only-a-name.txt";
     click(&window, "[data-testid=report-save]");
-    let found = bench
-        .command("xdotool")
-        .args(["search", "--sync", "--name", title])
-        .output()
-        .expect("xdotool runs");
-    assert!(found.status.success(), "no file chooser: {found:?}");
-    for args in [
-        vec!["key", "--clearmodifiers", "ctrl+a"],
-        vec!["type", "--delay", "20", name],
-        vec!["key", "Return"],
-    ] {
-        let done = bench
-            .command("xdotool")
-            .args(&args)
-            .output()
-            .expect("xdotool runs");
-        assert!(done.status.success(), "xdotool {args:?}: {done:?}");
-    }
+    answer_file_chooser(&bench, title, name);
     let landed = documents.join(name);
     let deadline = std::time::Instant::now() + WAIT;
     while !landed.is_file() && std::time::Instant::now() < deadline {

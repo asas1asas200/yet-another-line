@@ -22,15 +22,16 @@ use bench::fakes::http::Trouble;
 use bench::webdriver::{Driver, Window};
 use bench::{Bench, Kind, Options};
 use common::{
-    INSTALLER, WAIT, attribute_of, click, content_of, guide_done, keep_evidence, launcher_binary,
-    serve_stand_in, slow_ya_line, text_of, translated, translations, wait_for, wait_until,
+    HeldYaLine, INSTALLER, WAIT, attribute_of, click, content_of, guide_done, keep_evidence,
+    launcher_binary, serve_stand_in, text_of, translated, translations, wait_for, wait_until,
     wait_within, ya_line_binary,
 };
 use serde_json::Value;
 use ya_line::records::{Line, Record, parse_line};
 
-/// How fast the installer is served, in bytes a second: slow enough to watch its download.
-const INSTALLER_RATE: u64 = 150_000;
+/// How fast the installer is served until its download was seen, in bytes a second: far slower than
+/// the test looks at it.
+const INSTALLER_RATE: u64 = 20_000;
 /// How long a step that provisions or starts the application may take.
 const LONG: Duration = Duration::from_secs(300);
 
@@ -335,6 +336,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
         attribute_of(&window, "[data-step=download]", "data-total"),
         Some(installer_size.to_string())
     );
+    fixture.bench.http_clear_trouble(&format!("/{INSTALLER}"));
     wait_within(
         &window,
         LONG,
@@ -418,12 +420,14 @@ fn install_start_close_reopen_stop(kind: Kind) {
     assert_eq!(get(&still, "windows.main"), "1");
 
     // Opened again, it says it is loading, then shows the running state and nothing else.
-    let wrapper = slow_ya_line(&fixture.bench);
-    let driver = fixture.driver(&wrapper, &[]);
+    let held = HeldYaLine::new(&fixture.bench);
+    let driver = fixture.driver(&held.program, &[]);
     let window = driver
         .open(launcher_binary())
         .expect("the window opens again");
     observe(&window);
+    wait_for(&window, WAIT, "[data-testid=status-loading]");
+    held.release();
     wait_until(
         &window,
         "the primary action when reopened",
@@ -448,6 +452,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
     );
 
     // Show: it says so while showing, then Show again, with nothing failed.
+    held.hold();
     click(&window, "[data-testid=action-primary]");
     wait_until(&window, "the Show button while showing", "yes", |w| {
         attribute_of(
@@ -456,6 +461,7 @@ fn install_start_close_reopen_stop(kind: Kind) {
             "data-loading",
         )
     });
+    held.release();
     wait_until(&window, "the Show button once shown", "no", |w| {
         attribute_of(
             w,
@@ -469,10 +475,12 @@ fn install_start_close_reopen_stop(kind: Kind) {
     );
 
     // Stop: it says so while stopping, then Start.
+    held.hold();
     click(&window, "[data-testid=action-stop]");
     wait_until(&window, "the Stop button while stopping", "yes", |w| {
         attribute_of(w, "[data-testid=action-stop]", "data-loading")
     });
+    held.release();
     wait_within(
         &window,
         LONG,

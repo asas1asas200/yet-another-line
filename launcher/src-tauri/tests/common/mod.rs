@@ -15,10 +15,6 @@ use serde_json::Value;
 /// How long the window may take to show something.
 pub const WAIT: Duration = Duration::from_secs(30);
 
-/// How long, in seconds, the wrapped `ya-line` waits before it runs, so that the loading state
-/// stays on screen long enough to be seen.
-pub const DELAY: &str = "3";
-
 /// The directory of this build profile's programs (`target/debug`): the nearest one above this
 /// test's own path that holds `ya-line`, inside Cargo's target directory. How deep below it Cargo
 /// puts a test program differs between versions (`deps/`, or `build/<package>/<hash>/out/`), so the
@@ -227,17 +223,88 @@ pub fn translated<'a>(messages: &'a Value, path: &[&str]) -> &'a str {
         .unwrap_or_else(|| panic!("no translation at {path:?}"))
 }
 
-/// A `ya-line` that waits [`DELAY`] seconds and then runs the real one, named by `YA_LINE_REAL`.
-pub fn slow_ya_line(bench: &Bench) -> PathBuf {
-    let path = bench.dir().join("bin/ya-line-slow");
-    fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
-    fs::write(
-        &path,
-        format!("#!/bin/sh\nsleep {DELAY}\nexec \"$YA_LINE_REAL\" \"$@\"\n"),
-    )
-    .expect("the wrapper");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("an executable wrapper");
-    path
+/// A `ya-line` that waits, each time it is run, until it may go on, and then is the real one, named
+/// by `YA_LINE_REAL`: what the window shows meanwhile stays until the test has seen it.
+pub struct HeldYaLine {
+    pub program: PathBuf,
+    go: PathBuf,
+}
+
+impl HeldYaLine {
+    /// One that waits from the start.
+    pub fn new(bench: &Bench) -> Self {
+        let held = Self {
+            program: bench.dir().join("bin/ya-line-held"),
+            go: bench.dir().join("ya-line-may-go-on"),
+        };
+        fs::create_dir_all(held.program.parent().expect("a directory")).expect("the directory");
+        fs::write(
+            &held.program,
+            format!(
+                "#!/bin/sh\nwhile [ ! -e \"{}\" ]; do sleep 0.1; done\n\
+                 exec \"$YA_LINE_REAL\" \"$@\"\n",
+                held.go.display()
+            ),
+        )
+        .expect("the wrapper");
+        fs::set_permissions(&held.program, fs::Permissions::from_mode(0o755))
+            .expect("an executable wrapper");
+        held
+    }
+
+    /// Lets those that wait go on, and every later one, until [`Self::hold`].
+    pub fn release(&self) {
+        fs::write(&self.go, "").expect("the file that lets it go on");
+    }
+
+    /// Has each one run from now on wait again.
+    pub fn hold(&self) {
+        fs::remove_file(&self.go).expect("the file that let it go on");
+    }
+}
+
+/// Answers GTK's file chooser named `title`, on an X11 Bench, as a person does: once it is shown
+/// and has the focus, `path` is typed in place of what its name field holds, and Return pressed.
+/// The dialog is made and named before it is shown, and gets the focus after that: keys sent sooner
+/// would go to the window behind it.
+pub fn answer_file_chooser(bench: &Bench, title: &str, path: &str) {
+    let xdotool = |args: &[&str]| {
+        let run = bench.command("xdotool").args(args).output();
+        run.expect("xdotool runs")
+    };
+    let shown = || {
+        let found = xdotool(&["search", "--onlyvisible", "--name", title]);
+        let ids = String::from_utf8_lossy(&found.stdout).into_owned();
+        ids.lines().next().map(str::to_owned)
+    };
+    let within = Instant::now() + WAIT;
+    let dialog = loop {
+        if let Some(id) = shown() {
+            break id;
+        }
+        assert!(
+            Instant::now() < within,
+            "no file chooser named {title:?} within {WAIT:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    for args in [
+        &["windowactivate", "--sync", &dialog][..],
+        &["key", "--clearmodifiers", "ctrl+a"],
+        &["type", "--delay", "20", path],
+        &["key", "Return"],
+    ] {
+        let done = xdotool(args);
+        assert!(done.status.success(), "xdotool {args:?}: {done:?}");
+    }
+    // Gone, so that the next one of that name is another.
+    while shown().is_some() {
+        assert!(
+            Instant::now() < within + WAIT,
+            "the file chooser named {title:?} did not close"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Waits up to `limit` until `read` returns what is wanted. On a timeout it keeps a screenshot
