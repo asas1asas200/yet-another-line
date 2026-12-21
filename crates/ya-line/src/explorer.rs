@@ -36,8 +36,8 @@ pub enum Asked {
 /// `explorer` as LINE starts it, `C:\windows\system32\explorer.exe` as Wine starts its desktop.
 /// Until the program's start-up has set it, the line begins with Wine's own loaders, absolute Unix
 /// paths, which are passed over. The arguments are joined again with one space between them and
-/// read as Wine's explorer reads its line ([`parse`]): a run of spaces inside a path, or a comma in
-/// one that was quoted, does not come back, and such an item is not found.
+/// read as Wine's explorer reads its line ([`parse`]): a run of spaces inside a path does not come
+/// back, and such an item is not found.
 pub fn read(cmdline: &[u8]) -> Option<Asked> {
     let mut parts: Vec<&[u8]> = cmdline.split(|b| *b == 0).collect();
     // Wine pads the line with NULs where it moved the arguments up.
@@ -71,10 +71,11 @@ fn is_loader(part: &[u8]) -> bool {
 /// What the arguments of Wine's explorer ask for, read as its `parse_command_line` reads them:
 /// `/n` (with or without a comma), `/e,`, `/cd,` and `/root,` with a folder, `/select,` with an
 /// item, whose folder becomes the root when none was named, `/desktop`, and a bare path, which
-/// ends the line. A path is a quoted string, or else what comes before the next comma, without a
-/// trailing backslash. Two things are read as Windows' own explorer reads them where Wine's would
-/// lose what came before: a comma between two options separates them, and spaces at the end end
-/// the line.
+/// ends the line. A path is a quoted string, or else what comes before the next option or path,
+/// without a trailing backslash. Where Wine's explorer would lose what came before, three things
+/// are read otherwise: a comma in an unquoted path is part of a name, as the process table has no
+/// quotes; and, as Windows' own explorer reads them, a comma between two options separates them,
+/// and spaces at the end end the line.
 pub fn parse(arguments: &str) -> Asked {
     let mut root = String::new();
     let mut selection: Option<String> = None;
@@ -137,7 +138,8 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// One path at the start of `text`, as Wine's `copy_path_string` takes it, and what follows it:
 /// spaces before it skipped; a quoted string, the quote after it taken too; or else everything up
-/// to the next comma, which stays; then without a trailing backslash unless it is a drive's root.
+/// to the comma before the next option or path, which stays; then without a trailing backslash
+/// unless it is a drive's root.
 fn path_string(text: &str) -> (String, &str) {
     let text = text.trim_start_matches(is_space);
     let (path, rest) = if let Some(quoted) = text.strip_prefix('"') {
@@ -146,12 +148,21 @@ fn path_string(text: &str) -> (String, &str) {
             None => (quoted, ""),
         }
     } else {
-        match text.find(',') {
-            Some(end) => (&text[..end], &text[end..]),
-            None => (text, ""),
-        }
+        text.split_at(unquoted_end(text))
     };
     (without_trailing_backslash(path).to_owned(), rest)
+}
+
+/// Where the unquoted path at the start of `text` ends: at the first comma that an option or a path
+/// on a drive follows, as no name holds a `/` or a `:`, or else with the line.
+fn unquoted_end(text: &str) -> usize {
+    text.match_indices(',')
+        .map(|(at, _)| at)
+        .find(|at| {
+            let next = text[at + 1..].trim_start_matches(is_space);
+            next.starts_with('/') || is_drive(next)
+        })
+        .unwrap_or(text.len())
 }
 
 /// A path without its trailing backslash, as `PathRemoveBackslashW` leaves it: a drive's root
@@ -323,11 +334,36 @@ mod tests {
         assert_eq!(parse(""), Asked::Nothing);
         assert_eq!(parse("  /n  "), Asked::Nothing);
         assert_eq!(parse("/select,"), Asked::Nothing);
+    }
+
+    #[test]
+    fn a_comma_in_an_unquoted_path_is_part_of_its_name() {
+        for (line, folder, item) in [
+            (
+                &b"explorer\0/select,\0C:\\users\\user\\Downloads\\1,000.xlsx\0"[..],
+                r"C:\users\user\Downloads",
+                r"C:\users\user\Downloads\1,000.xlsx",
+            ),
+            (
+                b"explorer\0/select,\0C:\\users\\user\\Downloads\\Report,\0final.pdf\0",
+                r"C:\users\user\Downloads",
+                r"C:\users\user\Downloads\Report, final.pdf",
+            ),
+            (
+                b"explorer\0/select,\0C:\\a\\2026,\0invoices\\1.pdf\0",
+                r"C:\a\2026, invoices",
+                r"C:\a\2026, invoices\1.pdf",
+            ),
+        ] {
+            assert_eq!(read(line), Some(browse(folder, Some(item))));
+        }
+        assert_eq!(parse(r"C:\a,b"), browse(r"C:\a,b", None));
+        // The path ends where the next option or path begins, which no name can hold.
         assert_eq!(
-            parse(r"C:\a,b"),
-            browse(r"C:\a", None),
-            "a bare path ends at a comma, and ends the line"
+            parse(r"/select,C:\a\b,c.txt, /e,"),
+            browse(r"C:\a", Some(r"C:\a\b,c.txt"))
         );
+        assert_eq!(parse(r"/root,C:\r,s, C:\a"), browse(r"C:\a", None));
     }
 
     #[test]

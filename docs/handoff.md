@@ -67,8 +67,9 @@ Host, so the process itself is where ya-line learns of it, from outside LINE (AD
   `explorer` or `explorer.exe`, without regard to case, it reads once:
   its command line as Wine's explorer reads it (`programs/explorer/explorer.c`): `/select,` with an
   item, whose folder is the one to show unless `/root,` or `/cd,` named one; a bare path; `/n` and
-  `/e,`. A path is a quoted string or what comes before the next comma, without a trailing
-  backslash. Wine's desktop, `explorer.exe /desktop`, which holds the tray icons, is left alone.
+  `/e,`. A path is a quoted string or what comes before the next option or path, without a trailing
+  backslash; a comma in a name is part of it, where Wine's explorer would end the path. Wine's
+  desktop, `explorer.exe /desktop`, which holds the tray icons, is left alone.
 - The Windows path leads to a Host path through the Prefix's drive links (`dosdevices`), each part
   matched without regard to case, as Wine finds a file, every link followed. A network path, a
   `\\?\` name or a path with `.` or `..` leads nowhere.
@@ -103,8 +104,8 @@ Host, so the process itself is where ya-line learns of it, from outside LINE (AD
 
 The settings are read at each folder, so a change reaches a running application at its next folder.
 The arguments of Wine's browser are read back from the process table, where Wine split them at
-spaces and took the quotes away: an item whose name holds a run of spaces, or a comma inside quotes,
-is not found, and its folder is shown instead.
+spaces and took the quotes away: an item whose name holds a run of spaces is not found, and its
+folder is shown instead.
 
 ## Files
 
