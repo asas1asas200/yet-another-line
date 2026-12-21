@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -287,7 +287,8 @@ impl Drop for Notifier {
 /// does not wait for its thread, which a bus that never answers holds.
 pub struct ServiceWatch {
     value: Arc<Mutex<&'static str>>,
-    stopping: Arc<AtomicBool>,
+    /// The thread ends once this is gone.
+    _watching: Sender<()>,
 }
 
 impl std::fmt::Debug for ServiceWatch {
@@ -308,30 +309,30 @@ impl ServiceWatch {
     /// returns with the first answer, or without one when the bus does not give it soon.
     pub fn start(bus: Option<String>) -> Self {
         let value = Arc::new(Mutex::new(crate::status::notifications::UNKNOWN));
-        let stopping = Arc::new(AtomicBool::new(false));
+        let answer = Arc::clone(&value);
         let (told, first) = channel();
-        {
-            let (value, stopping) = (Arc::clone(&value), Arc::clone(&stopping));
-            std::thread::spawn(move || {
-                let mut connection = None;
-                loop {
-                    let now = Self::ask(bus.as_deref(), &mut connection);
-                    if let Ok(mut value) = value.lock() {
-                        *value = now;
-                    }
-                    let _ = told.send(());
-                    let until = std::time::Instant::now() + SERVICE_LOOK;
-                    while std::time::Instant::now() < until {
-                        if stopping.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
+        let (watching, dropped) = channel::<()>();
+        let watch = move || {
+            let mut connection = None;
+            loop {
+                let now = Self::ask(bus.as_deref(), &mut connection);
+                if let Ok(mut answer) = answer.lock() {
+                    *answer = now;
                 }
-            });
-        }
+                let _ = told.send(());
+                if dropped.recv_timeout(SERVICE_LOOK) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        };
+        let _ = std::thread::Builder::new()
+            .name("service-watch".into())
+            .spawn(watch);
         let _ = first.recv_timeout(FIRST_ANSWER);
-        Self { value, stopping }
+        Self {
+            value,
+            _watching: watching,
+        }
     }
 
     /// Whether a notification service serves the bus, on `connection`, made anew when it is
@@ -358,12 +359,6 @@ impl ServiceWatch {
     }
 }
 
-impl Drop for ServiceWatch {
-    fn drop(&mut self) {
-        self.stopping.store(true, Ordering::SeqCst);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +372,30 @@ mod tests {
         assert!(!Mode::Popups.native() && Mode::Popups.popups());
         assert!(Mode::Native.native() && !Mode::Native.popups());
         assert!(Mode::Both.native() && Mode::Both.popups());
+    }
+
+    #[test]
+    fn the_service_watch_sleeps_between_its_looks() {
+        let _watch = ServiceWatch::start(Some("unix:path=/nonexistent".into()));
+        let wakeups = || -> u128 {
+            let thread = std::fs::read_dir("/proc/self/task")
+                .unwrap()
+                .map(|thread| thread.unwrap().path())
+                .find(|thread| {
+                    std::fs::read_to_string(thread.join("comm"))
+                        .is_ok_and(|name| name == "service-watch\n")
+                });
+            std::fs::read_to_string(thread.unwrap().join("status"))
+                .unwrap()
+                .lines()
+                .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+                .and_then(|count| count.trim().parse().ok())
+                .unwrap()
+        };
+        let (before, since) = (wakeups(), std::time::Instant::now());
+        std::thread::sleep(SERVICE_LOOK / 4);
+        let woken = wakeups() - before;
+        assert!(woken < since.elapsed().as_millis() / 200, "{woken} wakeups");
     }
 
     #[test]

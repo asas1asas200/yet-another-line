@@ -62,14 +62,16 @@ Host, so the process itself is where ya-line learns of it, from outside LINE (AD
   would leave its registration behind, and "Open folder" would do nothing for that folder for the
   rest of the Session. So the Supervisor's watch wakes as soon as a program of the Prefix opens one
   of Wine's explorer images (inotify), as Wine does before it creates the process and again as the
-  process maps it, finds the new explorer among the Session's processes and stops it (SIGSTOP),
-  long before it registers; it also looks four times a second. Each process whose program is
-  `explorer` or `explorer.exe`, without regard to case, it reads once:
-  its command line as Wine's explorer reads it (`programs/explorer/explorer.c`): `/select,` with an
-  item, whose folder is the one to show unless `/root,` or `/cd,` named one; a bare path; `/n` and
-  `/e,`. A path is a quoted string or what comes before the next option or path, without a trailing
-  backslash; a comma in a name is part of it, where Wine's explorer would end the path. Wine's
-  desktop, `explorer.exe /desktop`, which holds the tray icons, is left alone.
+  process maps it, finds the new explorer among the Session's processes and stops it (SIGSTOP), long
+  before it registers. It also looks by itself, every two seconds, and four times a second in the
+  half minute after an image was opened, for an explorer that starts slowly, and where it cannot
+  watch every image. Each process whose program is `explorer` or `explorer.exe`, without regard to
+  case, it reads once: its command line as Wine's explorer reads it
+  (`programs/explorer/explorer.c`): `/select,` with an item, whose folder is the one to show unless
+  `/root,` or `/cd,` named one; a bare path; `/n` and `/e,`. A path is a quoted string or what comes
+  before the next option or path, without a trailing backslash; a comma in a name is part of it,
+  where Wine's explorer would end the path. Wine's desktop, `explorer.exe /desktop`, which holds the
+  tray icons, is left alone.
 - The Windows path leads to a Host path through the Prefix's drive links (`dosdevices`), each part
   matched without regard to case, as Wine finds a file, every link followed. A network path, a
   `\\?\` name or a path with `.` or `..` leads nowhere.
