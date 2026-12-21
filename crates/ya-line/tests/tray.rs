@@ -23,7 +23,7 @@
 //!   its unread state; when a tray takes the selection back, the icon docks there, the item goes,
 //!   and `unread=unknown` again.
 //! - No StatusNotifierItem host: when the XEmbed tray goes, the bridge leaves the selection free
-//!   for good, and a tray that starts later gets it.
+//!   for good, using no processor meanwhile, and a tray that starts later gets it.
 //! - No tray of either kind: `tray=none`, `unread=unknown`, and Doctor lists the tray as
 //!   information with a remedy.
 //! - The Tray bridge switched off, with a StatusNotifierItem host: no item, `tray=none`,
@@ -391,7 +391,14 @@ fn exercise(kind: Kind) {
     });
     f.status_until("tray", "xembed");
     f.bench.stop_xembed();
-    std::thread::sleep(GRACE + QUIET);
+    // Once the selection was left to that tray for long enough, the bridge has nothing to do, and
+    // uses no processor.
+    let settled = Duration::from_millis(500);
+    std::thread::sleep(GRACE + settled);
+    let before = bridge_ticks(&f);
+    std::thread::sleep(QUIET - settled);
+    let used = bridge_ticks(&f) - before;
+    assert!(used < 25, "{used} ticks of the processor's time");
     f.status_until("tray", "none");
     f.bench
         .start_xembed()
@@ -457,6 +464,26 @@ fn the_supervisor_presents_the_tray_icon_in_an_x11_bench() {
 #[test]
 fn the_supervisor_presents_the_tray_icon_in_a_sway_bench() {
     exercise(Kind::Sway);
+}
+
+/// The processor time the Tray bridge's thread in the Supervisor has used, in the kernel's clock
+/// ticks of 10 ms.
+fn bridge_ticks(f: &Fixture) -> u64 {
+    fs::read_dir(format!("/proc/{}/task", f.supervisor_pid()))
+        .expect("the Supervisor's threads")
+        .flatten()
+        .map(|thread| thread.path())
+        .find(|thread| {
+            fs::read_to_string(thread.join("comm")).is_ok_and(|name| name == "tray-bridge\n")
+        })
+        .and_then(|thread| {
+            // `utime` and `stime` are the 12th and 13th fields after the name (proc(5)).
+            let stat = fs::read_to_string(thread.join("stat")).ok()?;
+            let mut times = stat.rsplit(')').next()?.split_whitespace().skip(11);
+            let mut time = || times.next()?.parse::<u64>().ok();
+            Some(time()? + time()?)
+        })
+        .expect("the Tray bridge's thread")
 }
 
 /// The Session's windows with `_XEMBED_INFO`, each with whether a window other than the root holds

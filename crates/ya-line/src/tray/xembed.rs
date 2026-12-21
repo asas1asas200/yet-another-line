@@ -431,14 +431,8 @@ impl<'a> Tray<'a> {
     /// either, the icon would show nowhere, and the selection held would only keep a panel's tray
     /// from it.
     fn may_take(&mut self) {
-        if self.holds || self.taking || !(self.host || self.kept) {
-            return;
-        }
-        if self.left_until.is_some_and(|until| Instant::now() < until) {
-            return;
-        }
-        self.left_until = None;
-        if self.owner() == Some(NONE) {
+        let wanted = !self.holds && !self.taking && (self.host || self.kept);
+        if takes_now(wanted, &mut self.left_until, Instant::now()) && self.owner() == Some(NONE) {
             self.taking = true;
             self.ask_time();
         }
@@ -1319,6 +1313,18 @@ impl<'a> Tray<'a> {
     }
 }
 
+/// Whether the bridge takes a free selection at `now`, where `wanted` says that it has a use for
+/// it: not before `left_until`, up to when it is left to the tray that let it go. That time is
+/// cleared once it is over, wanted or not: `Tray::serve` waits no longer than until then, and would
+/// not wait at all from then on.
+fn takes_now(wanted: bool, left_until: &mut Option<Instant>, now: Instant) -> bool {
+    if left_until.is_some_and(|until| now < until) {
+        return false;
+    }
+    *left_until = None;
+    wanted
+}
+
 /// The pixels of a Z-pixmap of `depth` 24 or 32, four bytes each in the server's byte order, as
 /// StatusNotifierItem carries them: alpha, red, green and blue, one byte each in that order, not
 /// premultiplied. A depth of 24 has no alpha and shows every pixel. `None` when no pixel shows.
@@ -1395,7 +1401,21 @@ fn what_shows(picture: &[u8], width: u16, height: u16) -> (u16, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{argb, what_shows};
+    use std::time::Instant;
+
+    use super::{GRACE, argb, takes_now, what_shows};
+
+    #[test]
+    fn the_time_a_selection_is_left_free_ends_whether_or_not_the_bridge_takes_it_then() {
+        let now = Instant::now();
+        for wanted in [true, false] {
+            let mut left_until = Some(now + GRACE);
+            assert!(!takes_now(wanted, &mut left_until, now));
+            assert_eq!(left_until, Some(now + GRACE));
+            assert_eq!(takes_now(wanted, &mut left_until, now + GRACE), wanted);
+            assert_eq!(left_until, None, "wanted: {wanted}");
+        }
+    }
 
     /// A picture of `width` by `height` where the pixels at `shown` are opaque white.
     fn picture(width: usize, height: usize, shown: &[(usize, usize)]) -> Vec<u8> {
