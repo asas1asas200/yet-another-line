@@ -455,97 +455,17 @@ fn type_while_popups_come(f: &Fixture, main: u32) -> x11rb::rust_connection::Rus
 }
 
 /// On sway: types [`TYPED`] into a native Wayland terminal of the test's own, which it opens on the
-/// workspace that has the focus, while the Stand-in raises six Popups, three of which close on
-/// their own while the keys still go; gives the line the terminal read, which a terminal that lost
-/// its Return never ends.
-fn type_natively(f: &Fixture) -> String {
-    type_natively_as(
-        f,
-        |_| {},
-        |f| {
-            for n in 0..6 {
-                let seconds = if n % 2 == 0 { 1 } else { 0 };
-                f.ask(&format!("popup {seconds} Popup {n}"));
-                std::thread::sleep(Duration::from_millis(250));
-            }
-        },
-    )
-}
-
-/// On sway: types [`TYPED`] into a native Wayland terminal of the test's own, which it opens on the
-/// workspace that has the focus, once `before` and while `meanwhile` have the Stand-in do
-/// something; gives the line the terminal read. A line typed first, before anything happens, and
-/// not kept, has the virtual keyboard's first keys arrive before the line that counts: once, the
-/// first key of a first line was lost, where a window that took the keys would have kept them for
-/// as long as it showed.
-fn type_natively_as(
+/// workspace that has the focus, once `before` has happened and while `meanwhile` does; gives the
+/// line the terminal read, which a terminal that lost its Return never ends. A line typed first is
+/// not kept: a terminal that has the focus in sway's tree may not have the keyboard yet, so that
+/// line is typed until it comes through, and only then is what comes of the next one told.
+fn type_natively(
     f: &Fixture,
     before: impl FnOnce(&Fixture),
     meanwhile: impl FnOnce(&Fixture),
 ) -> String {
     let bench = &f.bench;
     let got = bench.dir().join("typed-natively.txt");
-    let mut terminal = bench.command("foot");
-    terminal
-        .args([
-            "--app-id",
-            "typing",
-            "sh",
-            "-c",
-            &format!(
-                "IFS= read -r warm; IFS= read -r line; printf %s \"$line\" > '{}'",
-                got.display()
-            ),
-        ])
-        .stderr(Stdio::null());
-    let mut child = terminal.spawn().expect("foot starts");
-    eventually("the terminal to have the keyboard's focus", || {
-        (focused_app(bench).as_deref() == Some("typing")).then_some(())
-    });
-    // The Stand-in's window, which the terminal made smaller, has its Shadow windows follow it.
-    std::thread::sleep(Duration::from_secs(1));
-    let warm = bench
-        .command("wtype")
-        .args(typing("warm", 40))
-        .output()
-        .expect("wtype runs");
-    assert!(warm.status.success(), "{warm:?}");
-    std::thread::sleep(Duration::from_millis(500));
-    before(f);
-    let mut typer = bench.command("wtype");
-    typer.args(typing(TYPED, 80));
-    let typing = std::thread::spawn(move || typer.output().expect("wtype runs"));
-    meanwhile(f);
-    let typed = typing.join().expect("the typing thread");
-    assert!(typed.status.success(), "{typed:?}");
-    let until = Instant::now() + Duration::from_secs(5);
-    while !got.is_file() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    f.ask("close-popups");
-    let _ = child.kill();
-    let _ = child.wait();
-    std::fs::read_to_string(&got).unwrap_or_default()
-}
-
-/// wtype's arguments for typing `text` and Return, `delay` milliseconds between keys. Each run of
-/// wtype is a new virtual keyboard, and sway now and then loses the first key one sends: a Shift
-/// first, which types nothing, and a pause.
-fn typing(text: &str, delay: u32) -> Vec<String> {
-    let delay = delay.to_string();
-    [
-        "-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return",
-    ]
-    .map(str::to_owned)
-    .to_vec()
-}
-
-/// On sway: types a line into a native Wayland terminal of the test's own, which it opens on the
-/// workspace that has the focus, has `between` happen, and types [`TYPED`]; gives what the
-/// terminal read, line by line.
-fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
-    let bench = &f.bench;
-    let got = bench.dir().join("typed-around.txt");
     let mut terminal = bench.command("foot");
     terminal
         .args([
@@ -560,22 +480,61 @@ fn type_around(f: &Fixture, between: impl FnOnce(&Fixture)) -> String {
     eventually("the terminal to have the keyboard's focus", || {
         (focused_app(bench).as_deref() == Some("typing")).then_some(())
     });
-    std::thread::sleep(Duration::from_secs(1));
-    let line = |text: &str| {
-        let typed = bench
+    let lines = || {
+        let read = std::fs::read_to_string(&got).unwrap_or_default();
+        read.split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
+            .map(|line| line.trim_end().to_owned())
+            .collect::<Vec<_>>()
+    };
+    // Whether the terminal has read as many lines as `count` within `limit`.
+    let read = |count: usize, limit: Duration| {
+        let until = Instant::now() + limit;
+        while lines().len() < count && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        lines().len() >= count
+    };
+    let mut typed = 0;
+    eventually("a line typed into the terminal to come through", || {
+        let warm = bench
             .command("wtype")
-            .args(typing(text, 40))
+            .args(typing("warm", 40))
             .output()
             .expect("wtype runs");
-        assert!(typed.status.success(), "{typed:?}");
-        std::thread::sleep(Duration::from_millis(700));
-    };
-    line("before");
-    between(f);
-    line(TYPED);
+        assert!(warm.status.success(), "{warm:?}");
+        typed += 1;
+        read(1, Duration::from_secs(3)).then_some(())
+    });
+    // One typed again as the first was only slow may still come.
+    read(typed, Duration::from_secs(2));
+    let warm = lines().len();
+    // The Stand-in's window, which the terminal made smaller, has its Shadow windows follow it.
+    std::thread::sleep(Duration::from_secs(1));
+    before(f);
+    let mut typer = bench.command("wtype");
+    typer.args(typing(TYPED, 80));
+    let typing = std::thread::spawn(move || typer.output().expect("wtype runs"));
+    meanwhile(f);
+    let typed = typing.join().expect("the typing thread");
+    assert!(typed.status.success(), "{typed:?}");
+    read(warm + 1, Duration::from_secs(5));
+    let line = lines().into_iter().nth(warm).unwrap_or_default();
     let _ = child.kill();
     let _ = child.wait();
-    std::fs::read_to_string(&got).unwrap_or_default()
+    line
+}
+
+/// wtype's arguments for typing `text` and Return, `delay` milliseconds between keys. Each run of
+/// wtype is a new virtual keyboard, and sway now and then loses the first key one sends: a Shift
+/// first, which types nothing, and a pause.
+fn typing(text: &str, delay: u32) -> Vec<String> {
+    let delay = delay.to_string();
+    [
+        "-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 fn exercise(kind: Kind) {
@@ -686,9 +645,21 @@ fn exercise(kind: Kind) {
     drop(type_while_popups_come(&f, main));
     if kind == Kind::Sway {
         show_workspace(&f, "9");
+        // While the Stand-in raises six Popups, three of which close on their own as the keys go.
+        let line = type_natively(
+            &f,
+            |_| {},
+            |f| {
+                for n in 0..6 {
+                    let seconds = if n % 2 == 0 { 1 } else { 0 };
+                    f.ask(&format!("popup {seconds} Popup {n}"));
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            },
+        );
+        f.ask("close-popups");
         assert_eq!(
-            type_natively(&f),
-            TYPED,
+            line, TYPED,
             "keys typed into a native Wayland window went elsewhere"
         );
     }
@@ -887,13 +858,13 @@ fn exercise(kind: Kind) {
         f.ask("popup 0 before the rules");
         f.succeed(&["config", "set", "compositor.rules", "true"]);
         f.succeed(&["restart-supervisor"]);
-        let lines = type_around(&f, |f| {
+        let shown_again = |f: &Fixture| {
             assert_eq!(f.ask("popup-move")["popups"], 1);
             std::thread::sleep(Duration::from_millis(500));
-        });
+        };
         assert_eq!(
-            lines,
-            format!("before\n{TYPED}\n"),
+            type_natively(&f, shown_again, |_| {}),
+            TYPED,
             "keys typed into a native Wayland window went to a Popup shown again"
         );
         f.ask("close-popups");
