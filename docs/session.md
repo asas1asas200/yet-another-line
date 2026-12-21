@@ -750,9 +750,12 @@ adopted Session goes on in its log. It holds the Session's events (`supervisor`,
 `launched`, `window`, `started`, `show`, `version`, `compatibility`, `zone-marks`, `stop`, `ended`,
 `supervisor-end`), its status records as they change, without `unread`, so that the log does not
 keep when messages arrived, `stop` records and errors: Structural signals only, never a window's
-title or a program's output (ADR 0006). One log holds at most 4 MiB: a Session that writes more
-moves the logs along and goes on in a new one that begins with `event=log-continued`, so the newest
-records are the ones kept. Every record's values are read before it is written, and the home path,
-the user's name and the host's name are replaced by `<home>`, `<user>` and `<host>` wherever they
-occur, its kind and keys left as they are, as in the Diagnostic report that quotes the log
-(`docs/report.md`). The Provisioning logs are kept beside it (`provision.log`).
+title or a program's output (ADR 0006). A panic in one of the Supervisor's threads, which need not
+end the Supervisor, is in it too (`internal/unexpected`), with the place in ya-line's code, the
+thread's name, and the message only when nothing was put into its words. One log holds at most 4
+MiB: a Session that writes more moves the logs along and goes on in a new one that begins with
+`event=log-continued`, so the newest records are the ones kept. Every record's values are read
+before it is written, and the home path, the user's name and the host's name are replaced by
+`<home>`, `<user>` and `<host>` wherever they occur, its kind and keys left as they are, as in the
+Diagnostic report that quotes the log (`docs/report.md`). The Provisioning logs are kept beside it
+(`provision.log`).

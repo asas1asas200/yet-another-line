@@ -24,12 +24,14 @@
 //! closes the connections it has, so that a client whose request came too late can turn to a new
 //! Supervisor at once.
 
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -291,6 +293,35 @@ impl SessionLog {
     }
 }
 
+/// Has each panic of this process noted in the session log in `dir`, before the hook set so far
+/// reports it: that one writes to the standard output, which a Supervisor started for a Session has
+/// not, and a Supervisor runs on without the thread that panicked.
+fn note_panics(dir: PathBuf, name: &str) {
+    let name = name.to_owned();
+    let earlier = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        note_panic(&dir, &name, panic.location(), panic.payload());
+        earlier(panic);
+    }));
+}
+
+/// Notes in the session log in `dir` that this thread panicked at `place`, and what it `said` when
+/// those are the program's own words: a message made as it panicked can hold a path or Content
+/// (ADR 0006). It opens the log anew, as the thread may have the Supervisor's own in use.
+fn note_panic(dir: &Path, name: &str, place: Option<&Location<'_>>, said: &dyn Any) {
+    let place = place.map_or_else(String::new, |at| format!("{}:{}", at.file(), at.line()));
+    let thread = std::thread::current();
+    let mut reason = format!(
+        "panic at {place} in the thread {}",
+        thread.name().unwrap_or("without a name")
+    );
+    if let Some(words) = said.downcast_ref::<&'static str>() {
+        reason.push_str(": ");
+        reason.push_str(words);
+    }
+    SessionLog::open(dir, name, false).write(&codes::INTERNAL_UNEXPECTED.record(Some(&reason)));
+}
+
 /// The time now, as `2026-12-15T01:02:03Z`.
 pub fn utc_now() -> String {
     let secs = SystemTime::now()
@@ -417,7 +448,9 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
     std::thread::spawn(move || accept(&listener, &requests, &counted));
 
     let adopted = !procs::members(&environment.prefix()).is_empty();
-    let mut log = SessionLog::open(&session::log_dir(paths, name), name, !adopted);
+    let logs = session::log_dir(paths, name);
+    let mut log = SessionLog::open(&logs, name, !adopted);
+    note_panics(logs, name);
     log.write(
         &event(name, "supervisor")
             .field("pid", std::process::id().to_string())
@@ -2780,6 +2813,37 @@ mod tests {
                 format!("@@session environment=default event=zone-marks deleted=2 found={name}")
             );
         }
+    }
+
+    /// A panic is noted in the log that is there, with its place, its thread and what it said, but
+    /// nothing that was put into the words.
+    #[test]
+    fn a_panic_is_noted_in_the_session_log_without_what_its_message_was_made_of() {
+        let dir = tempfile::tempdir().unwrap();
+        SessionLog::open(dir.path(), "default", true).write(&event("default", "supervisor"));
+        let place = Location::caller();
+        let path = "no such file: /srv/photo.jpg".to_owned();
+        let said: [&dyn Any; 2] = [&"the list is empty", &path];
+        for said in said {
+            note_panic(dir.path(), "default", Some(place), said);
+        }
+        let text = fs::read_to_string(dir.path().join("session.log")).unwrap();
+        let noted: Vec<Record> = text.lines().skip(1).filter_map(Record::parse).collect();
+        let codes: Vec<_> = noted.iter().map(|error| error.get("code")).collect();
+        assert_eq!(codes, [Some("internal/unexpected"); 2], "{text}");
+        let thread = std::thread::current();
+        let at = format!(
+            "panic at {}:{} in the thread {}",
+            place.file(),
+            place.line(),
+            thread.name().unwrap()
+        );
+        let reasons: Vec<_> = noted.iter().map(|error| error.get("reason")).collect();
+        assert_eq!(
+            reasons,
+            [Some(&*format!("{at}: the list is empty")), Some(&*at)]
+        );
+        assert!(!dir.path().join("session.1.log").exists());
     }
 
     #[test]
