@@ -684,8 +684,7 @@ fn start_notifications(
         words: notify::words(language, &profile.name),
         notifier: None,
         service,
-        noted_service,
-        failed: false,
+        delivery: Delivery::new(noted_service),
         watch: None,
         start_watch: None,
         retry: Retry::new(Instant::now()),
@@ -1260,10 +1259,7 @@ struct Notifications {
     /// Whether a notification service serves the session bus, asked on a thread of its own: the
     /// status's `notifications`, in every mode.
     service: notify::ServiceWatch,
-    /// The service as the session log noted it last.
-    noted_service: &'static str,
-    /// Whether a notification could not be sent since the service last came.
-    failed: bool,
+    delivery: Delivery,
     /// The Popup watch, in native and both modes, while the Shadow windows are hidden, and on sway
     /// with the Compositor rules on; and how to start it again, there when it is wanted.
     watch: Option<popups::Watch>,
@@ -1281,6 +1277,43 @@ impl std::fmt::Debug for Notifications {
             .field("mode", &self.mode)
             .field("service", &self.service)
             .finish_non_exhaustive()
+    }
+}
+
+/// Whether Native notifications can go in the Popups' place.
+#[derive(Debug)]
+struct Delivery {
+    /// The notification service, as the session log noted it last.
+    service: &'static str,
+    /// Whether the last notification could not be sent, unless the service changed since.
+    failed: bool,
+}
+
+impl Delivery {
+    fn new(service: &'static str) -> Self {
+        Self {
+            service,
+            failed: false,
+        }
+    }
+
+    /// Notes the service as it is now, and tells whether it changed.
+    fn follow(&mut self, service: &'static str) -> bool {
+        let changed = service != self.service;
+        if changed {
+            *self = Self::new(service);
+        }
+        changed
+    }
+
+    /// Notes whether a notification went.
+    fn tried(&mut self, went: bool) {
+        self.failed = !went;
+    }
+
+    /// Whether the next notification is taken to go: a service is there, and the last one went.
+    fn works(&self) -> bool {
+        self.service == status::notifications::SERVICE && !self.failed
     }
 }
 
@@ -1901,8 +1934,8 @@ impl Supervisor {
     /// Something arrived: a Popup mapped, or the Unread indicator turned from no to yes. In
     /// native and both modes the first arrival of a burst sends one Native notification, which
     /// says only that something arrived; a burst lasts while arrivals come less than [`BURST`]
-    /// apart. The session log keeps none of it, so that it does not keep when messages arrived;
-    /// it notes the first notification that could not be sent.
+    /// apart. The session log keeps none of it, nor a notification that could not be sent, so that
+    /// it does not keep when messages arrived.
     fn arrived(&mut self) {
         if !self.arrivals.notifies(Instant::now()) {
             return;
@@ -1910,10 +1943,11 @@ impl Supervisor {
         let Some(notifier) = &self.notifications.notifier else {
             return;
         };
-        // A notification that cannot go stops the hiding at once, so that the Popups show; the
-        // session log keeps no time of it.
-        if notifier.send(&self.notifications.words).is_err() {
-            self.notifications.failed = true;
+        // A notification that cannot go stops the hiding at once, so that the Popups show until
+        // one goes again.
+        let went = notifier.send(&self.notifications.words).is_ok();
+        self.notifications.delivery.tried(went);
+        if !went {
             self.follow_notifications();
         }
     }
@@ -2050,23 +2084,18 @@ impl Supervisor {
 
     /// Follows what serves notifications: notes a change of the service in the session log,
     /// has the Popup watch hide the Popups only while Native notifications can go in their place
-    /// (native mode, a connection to the service, the service there and no notification failed
-    /// since it came), and starts a watch that ended, as when its display failed, or that could
-    /// not start, again.
+    /// (native mode, a connection to the service, the service there and the last notification
+    /// gone), and starts a watch that ended, as when its display failed, or that could not start,
+    /// again.
     fn follow_notifications(&mut self) {
         let service = self.notifications.service.now();
-        if service != self.notifications.noted_service {
+        if self.notifications.delivery.follow(service) {
             self.log
                 .write(&event(&self.name, "notifications").field("service", service));
-            if service == status::notifications::SERVICE {
-                self.notifications.failed = false;
-            }
-            self.notifications.noted_service = service;
         }
         let hide = self.notifications.mode == Mode::Native
             && self.notifications.notifier.is_some()
-            && service == status::notifications::SERVICE
-            && !self.notifications.failed;
+            && self.notifications.delivery.works();
         self.notifications
             .hide
             .store(hide, std::sync::atomic::Ordering::SeqCst);
@@ -2700,6 +2729,24 @@ mod tests {
             "{line}"
         );
         assert!(record.get("time").is_some(), "{line}");
+    }
+
+    #[test]
+    fn popups_are_hidden_again_after_a_failed_notification_once_one_goes_or_a_service_comes() {
+        use status::notifications::{NONE, SERVICE};
+        let mut delivery = Delivery::new(SERVICE);
+        assert!(delivery.works());
+        delivery.tried(false);
+        // A service the bus starts when it is called is there as before.
+        assert!(!delivery.follow(SERVICE));
+        assert!(!delivery.works());
+        delivery.tried(true);
+        assert!(delivery.works(), "a notification went");
+        delivery.tried(false);
+        assert!(delivery.follow(NONE));
+        assert!(!delivery.works());
+        assert!(delivery.follow(SERVICE));
+        assert!(delivery.works(), "a service came");
     }
 
     #[test]
