@@ -1,31 +1,32 @@
-//! The notification bridge, with the Stand-in on the Managed runtime, through the
-//! three modes of `notifications.mode` in turn:
+//! The notification bridge, with the Stand-in on the Managed runtime, in the modes of
+//! `notifications.mode`. A test for each thing it does, so that they run side by side:
 //!
-//! - popups, the default: a Popup the Stand-in raises shows, and the Bench's notification service
-//!   receives nothing.
-//! - native: the Stand-in's More menu, which a click on its button opens a few pixels from the
-//!   pointer, in a Popup's shape, is no Popup: it shows and stays, also when the
-//!   Stand-in moves it and shows it again while the pointer is away, and brings no notification;
-//!   Escape closes it, and so does a click elsewhere. Then, the pointer away from where they come,
-//!   a burst of Popups brings one Native notification, under the application's name, with a fixed
-//!   sentence, ya-line's icon and an action that shows the application; a Popup a few seconds
-//!   later is of the same burst, one more than ten seconds after the last brings the next. Neither
-//!   the Popups nor the windows they own show, their Shadow windows among them with `shadows.hide`
-//!   off (ya-line hides them otherwise): each is unmapped within a moment of its map, as another
-//!   client of the display sees, and stays so when the Stand-in moves it and shows it again; the
-//!   Stand-in still counts them open. Its tray menu still shows. Nothing any Popup says reaches the
-//!   service or any session log. Clicking the notification shows the application; a click on
-//!   another program's does not. The Unread indicator turning to yes without a Popup brings a
+//! - **Popups and menus.** In popups mode, the default, a Popup the Stand-in raises shows, and the
+//!   Bench's notification service receives nothing. In native mode the Stand-in's More menu, which a
+//!   click on its button opens a few pixels from the pointer, in a Popup's shape, is no Popup: it
+//!   shows and stays, also when the Stand-in moves it and shows it again while the pointer is away,
+//!   and brings no notification; Escape closes it, and so does a click elsewhere.
+//! - **A burst of Popups**, in native mode, the pointer away from where they come: it brings one
+//!   Native notification, under the application's name, with a fixed sentence, ya-line's icon and
+//!   an action that shows the application; a Popup a few seconds later is of the same burst, one
+//!   more than ten seconds after the last brings the next. Neither the Popups nor the windows they
+//!   own show, their Shadow windows among them with `shadows.hide` off (ya-line hides them
+//!   otherwise): each is unmapped within a moment of its map, as another client of the display sees,
+//!   and stays so when the Stand-in moves it and shows it again; the Stand-in still counts them open.
+//!   Its tray menu still shows. Clicking the notification shows the application; a click on another
+//!   program's does not.
+//! - **The Unread indicator**, in native mode: turning to yes without a Popup, it brings a
 //!   notification of its own once the burst is over.
-//! - both: the More menu brings no notification; a Popup, the pointer away, shows, and one Native
-//!   notification comes; so it does for the indicator.
-//! - native again, with the Shadow windows hidden as by default: a Popup is hidden while the
-//!   notification service serves the bus; when the service goes, the Popup shows again within the
-//!   two seconds in which the Supervisor asks, and none of its Shadow windows maps.
+//! - **Both**: the More menu brings no notification; a Popup, the pointer away, shows, and one
+//!   Native notification comes; so it does for the indicator.
+//! - **The notification service going**, in native mode, with the Shadow windows hidden as by
+//!   default: a Popup is hidden while the service serves the bus; when it goes, the Popup shows
+//!   again within the two seconds in which the Supervisor asks, and none of its Shadow windows maps.
+//! - **No notification service**: Doctor skips its check in popups mode, and warns in native mode,
+//!   naming the setting; `ya-line status` says `notifications=none`; and a Session in native mode
+//!   shows its Popups, since no notification can go in their place.
 //!
-//! A second Bench has no notification service: Doctor skips its check in popups mode, and warns
-//! in native mode, naming the setting; `ya-line status` says `notifications=none`; and a Session in
-//! native mode shows its Popups, since no notification can go in their place.
+//! Nothing any Popup says reaches the notification service or any session log, in each of them.
 //!
 //! The X11 Bench runs all of it. The sway Bench runs the steps whose outcome sway or XWayland can
 //! change, the windows mapped, shown, hidden and counted through the display, the pointer and the
@@ -68,6 +69,13 @@ const SECRET: &str = "Alice: the code is 4242";
 const QUIET: Duration = Duration::from_secs(3);
 /// How long a burst of arrivals lasts past its latest, with a margin.
 const BURST: Duration = Duration::from_millis(10_500);
+
+/// `f` with the Bench's XEmbed tray stopped, so that the Tray bridge holds the icon and the Unread
+/// indicator is observed.
+fn without_xembed(mut f: Fixture) -> Fixture {
+    f.bench.stop_xembed();
+    f
+}
 
 /// The notifications the Bench's notification service received, in order.
 fn notified(f: &Fixture) -> Vec<Value> {
@@ -345,19 +353,25 @@ fn clicking_shows(f: &Fixture, note: &Value) {
     );
 }
 
-/// Nothing a Popup says reached the session logs `logs`, and their status records keep no count of
-/// Popups.
-fn logs_keep_nothing_of_popups(logs: &str) {
+/// Nothing a Popup says reached the notification service or any session log, and the status records
+/// in the logs keep no count of Popups.
+fn nothing_of_popups_is_kept(f: &Fixture) {
+    let logs = all_logs(f);
+    let received = serde_json::to_string(&f.bench.recorded(Fake::Notifications)).expect("JSON");
     for piece in ["Alice", "4242", "code is"] {
         assert!(!logs.contains(piece), "{piece} reached a session log");
+        assert!(
+            !received.contains(piece),
+            "{piece} reached the service: {received}"
+        );
     }
     assert!(!logs.contains("windows.popup="), "{logs}");
 }
 
-/// Native again, with the Shadow windows hidden as by default: when the notification service goes,
-/// the Popup hidden and still open shows again, and none of its Shadow windows maps.
-fn shown_again_when_the_service_goes(f: &mut Fixture) {
-    f.succeed(&["config", "set", "shadows.hide", "true"]);
+/// In native mode, with the Shadow windows hidden as by default: when the notification service goes,
+/// a Popup hidden and still open shows again, and none of its Shadow windows maps.
+fn popups_show_again_when_the_service_goes(kind: Kind) {
+    let mut f = without_xembed(Fixture::prepared(kind));
     f.succeed(&["config", "set", "notifications.mode", "native"]);
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -397,15 +411,23 @@ fn shown_again_when_the_service_goes(f: &mut Fixture) {
     assert_eq!(mapped, 0, "Shadow windows mapped as the Popup showed again");
     assert_eq!(get(&f.status(), "windows.shadow"), "0");
     drop(maps);
-    f.ask("close-popups");
     f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
 }
 
-/// The whole scenario, in an X11 Bench, and a second one with no notification service.
 #[test]
-fn notifications_follow_the_mode_in_an_x11_bench() {
-    let mut f = Fixture::prepared(Kind::X11);
-    f.bench.stop_xembed();
+fn popups_show_again_when_the_notification_service_goes_in_an_x11_bench() {
+    popups_show_again_when_the_service_goes(Kind::X11);
+}
+
+#[test]
+fn popups_show_again_when_the_notification_service_goes_in_a_sway_bench() {
+    popups_show_again_when_the_service_goes(Kind::Sway);
+}
+
+#[test]
+fn popups_show_unannounced_and_a_menu_is_no_popup_in_an_x11_bench() {
+    let f = without_xembed(Fixture::prepared(Kind::X11));
 
     // Popups, the default: the Popup shows, and the notification service gets nothing.
     popup_shows(&f);
@@ -417,8 +439,16 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     // Native: a menu the Stand-in opens is no Popup, and shows unannounced.
     start_native(&f);
     menus_show(&f);
-    // A burst of Popups, the pointer away from where they come, brings one notification, and none
-    // of them shows.
+    f.succeed(&["stop"]);
+    nothing_of_popups_is_kept(&f);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// In native mode, the pointer away from where they come.
+#[test]
+fn a_burst_of_popups_brings_one_native_notification_and_shows_none_in_an_x11_bench() {
+    let f = without_xembed(Fixture::prepared(Kind::X11));
+    start_native(&f);
     point(&f, away(&f), false);
     let before = f.status_until("windows.popup", "0");
     let maps = Maps::start(&f.bench);
@@ -471,18 +501,42 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     // The application closes its Popups as it would.
     f.ask("close-popups");
     assert_eq!(f.ask("state")["popups"], 0);
-    // Without a Popup, the Unread indicator turning to yes brings one, once the burst is over.
+    f.succeed(&["stop"]);
+    drop(maps);
+    nothing_of_popups_is_kept(&f);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// The Unread indicator turning to yes, with no Popup open and the burst of the last one over,
+/// brings a notification, the one after `sent`.
+fn the_indicator_brings_the_next(f: &Fixture, sent: usize) {
+    f.ask("close-popups");
     std::thread::sleep(BURST);
     f.status_until("unread", "no");
     f.ask("tray unread");
     f.status_until("unread", "yes");
-    notified_exactly(&f, 3);
-    f.ask("tray idle");
-    f.succeed(&["stop"]);
-    drop(maps);
+    notified_exactly(f, sent + 1);
+}
 
-    // Both: the More menu shows, and brings no notification; a Popup, the pointer away,
-    // shows, and one notification comes; so it does for the indicator.
+#[test]
+fn the_unread_indicator_brings_a_native_notification_once_the_burst_is_over() {
+    let f = without_xembed(Fixture::prepared(Kind::X11));
+    start_native(&f);
+    point(&f, away(&f), false);
+    f.status_until("windows.popup", "0");
+    f.ask(&format!("popup 0 {SECRET}"));
+    notified_exactly(&f, 1);
+    the_indicator_brings_the_next(&f, 1);
+    f.succeed(&["stop"]);
+    nothing_of_popups_is_kept(&f);
+    f.bench.stop().expect("the Bench stops");
+}
+
+/// The More menu shows, and brings no notification; a Popup, the pointer away, shows, and one
+/// notification comes; so it does for the indicator.
+#[test]
+fn both_mode_shows_the_popup_and_sends_the_notification() {
+    let f = without_xembed(Fixture::prepared(Kind::X11));
     f.succeed(&["config", "set", "notifications.mode", "both"]);
     f.succeed(&["start"]);
     f.main_until("shown");
@@ -490,40 +544,26 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     open_more_menu(&f);
     f.status_until("windows.popup", "1");
     std::thread::sleep(QUIET);
-    assert_eq!(notified(&f).len(), 3, "{:#?}", notified(&f));
+    assert!(notified(&f).is_empty(), "{:#?}", notified(&f));
     escape_more_menu(&f);
     point(&f, away(&f), false);
     f.ask(&format!("popup 0 {SECRET}"));
     f.status_until("windows.popup", "1");
-    notified_exactly(&f, 4);
-    f.ask("close-popups");
-    std::thread::sleep(BURST);
-    f.status_until("unread", "no");
-    f.ask("tray unread");
-    notified_exactly(&f, 5);
-    f.ask("tray idle");
+    notified_exactly(&f, 1);
+    the_indicator_brings_the_next(&f, 1);
     f.succeed(&["stop"]);
     let logs = all_logs(&f);
     assert!(logs.contains("event=notifications mode=both"), "{logs}");
-    // Nothing a Popup says reached the notification service or any session log, and the status
-    // records in the logs keep no count of Popups.
-    let everything = serde_json::to_string(&f.bench.recorded(Fake::Notifications)).expect("JSON");
-    for piece in ["Alice", "4242", "code is"] {
-        assert!(
-            !everything.contains(piece),
-            "{piece} reached the service: {everything}"
-        );
-    }
-    logs_keep_nothing_of_popups(&logs);
-
-    shown_again_when_the_service_goes(&mut f);
+    nothing_of_popups_is_kept(&f);
     f.bench.stop().expect("the Bench stops");
+}
 
-    // No notification service.
-    let mut g =
-        Fixture::prepared_with_options(&Options::new(Kind::X11).without(Fake::Notifications));
-    g.bench.stop_xembed();
-    let status = g.status();
+#[test]
+fn with_no_notification_service_doctor_warns_and_popups_show_in_native_mode() {
+    let f = without_xembed(Fixture::prepared_with_options(
+        &Options::new(Kind::X11).without(Fake::Notifications),
+    ));
+    let status = f.status();
     assert_eq!(
         get(&status, "notifications"),
         "none",
@@ -531,12 +571,12 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
         status.to_line()
     );
     // Popups need none: Doctor skips the check.
-    let doctor = g.ya_line(&["doctor"]);
+    let doctor = f.ya_line(&["doctor"]);
     let found = check(&doctor, "host/notifications");
     assert_eq!(get(found, "result"), "skipped", "{}", doctor.stdout);
     // Native notifications do: Doctor warns, naming the setting.
-    g.succeed(&["config", "set", "notifications.mode", "native"]);
-    let doctor = g.ya_line(&["doctor"]);
+    f.succeed(&["config", "set", "notifications.mode", "native"]);
+    let doctor = f.ya_line(&["doctor"]);
     let found = check(&doctor, "host/notifications");
     assert_eq!(get(found, "severity"), "warning", "{}", doctor.stdout);
     assert_eq!(get(found, "result"), "failed", "{}", doctor.stdout);
@@ -549,31 +589,27 @@ fn notifications_follow_the_mode_in_an_x11_bench() {
     // With no notification to go in their place, the Popups show, and are never hidden. (Shadow
     // windows, which ya-line hides by default, are left to show here, so that what is hidden is
     // what the notifications hide.)
-    g.succeed(&["config", "set", "shadows.hide", "false"]);
-    g.succeed(&["start"]);
-    g.main_until("shown");
-    let maps = Maps::start(&g.bench);
-    g.ask(&format!("popup 0 {SECRET}"));
-    g.status_until("windows.popup", "1");
+    start_native(&f);
+    let maps = Maps::start(&f.bench);
+    f.ask(&format!("popup 0 {SECRET}"));
+    f.status_until("windows.popup", "1");
     std::thread::sleep(QUIET);
-    let now = g.status();
+    let now = f.status();
     assert_eq!(get(&now, "windows.popup"), "1", "{}", now.to_line());
     let (hidden, mapped) = maps.shown();
     assert!(mapped >= 1, "the Popup mapped");
     assert!(hidden.is_empty(), "windows were hidden: {hidden:?}");
     drop(maps);
     assert!(
-        g.log()
+        f.log()
             .contains("event=notifications mode=native service=none"),
         "{}",
-        g.log()
+        f.log()
     );
-    g.succeed(&["stop"]);
-    g.bench.stop().expect("the Bench stops");
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
 }
 
-/// In a sway Bench, the steps whose outcome sway or XWayland can change; the X11 Bench's test
-/// proves the rest (the module's comment names both).
 /// Keeps a Compatibility list where ya-line keeps the one it fetched: the built-in list, published
 /// `later_by` seconds after it, that recommends the Runtime `id`.
 fn keep_list_recommending(f: &Fixture, id: &str, later_by: u64) {
@@ -669,10 +705,11 @@ fn a_recommended_runtime_is_told_of_once_and_opens_the_launcher_window_in_a_sway
     f.succeed(&["stop"]);
 }
 
+/// In a sway Bench, the steps whose outcome sway or XWayland can change; the X11 Bench's tests
+/// prove the rest (the module's comment names both).
 #[test]
-fn notifications_follow_the_mode_in_a_sway_bench() {
-    let mut f = Fixture::prepared(Kind::Sway);
-    f.bench.stop_xembed();
+fn popups_menus_and_notifications_follow_the_mode_in_a_sway_bench() {
+    let f = without_xembed(Fixture::prepared(Kind::Sway));
 
     // Popups, the default: the Popup shows, its Shadow windows hidden.
     popup_shows(&f);
@@ -704,9 +741,7 @@ fn notifications_follow_the_mode_in_a_sway_bench() {
     f.ask("close-popups");
     f.succeed(&["stop"]);
     drop(maps);
-    logs_keep_nothing_of_popups(&all_logs(&f));
-
-    shown_again_when_the_service_goes(&mut f);
+    nothing_of_popups_is_kept(&f);
     f.bench.stop().expect("the Bench stops");
 }
 
@@ -745,8 +780,12 @@ impl Heard {
                     .push_str(&String::from_utf8_lossy(&buffer[..n]));
             }
         });
-        // The monitor takes its place on the bus before anything is sent.
-        std::thread::sleep(Duration::from_secs(1));
+        // The monitor takes its place on the bus before anything is sent: the bus then takes its
+        // name from it, which it prints.
+        eventually("the monitor to listen", || {
+            let text = text.lock().expect("the text");
+            text.contains("member=NameLost").then_some(())
+        });
         Self { text, child }
     }
 
