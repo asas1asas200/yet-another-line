@@ -60,9 +60,10 @@ itself, the settings or a menu entry, goes when that file is next written.
 
 Before the checks, and again before each step that changes the Prefix, the engine waits up to
 twenty seconds for the Prefix's Wine programs to end (one an interrupted run left could still be
-changing what a check reads), and fails with `provision/prefix-busy` if they do not. When programs of the Prefix have to be ended because they did not
-end in time after a step, the wine server is ended first, which writes the registry out; only
-then is what is left killed (under Wine 11 the programs a wine server served do not end with it).
+changing what a check reads), and fails with `provision/prefix-busy` if they do not. Programs of the
+Prefix that did not end in time after a step are ended. Whenever ya-line ends a Prefix's programs,
+the wine server goes first, which writes the registry out; only then is what is left killed (under
+Wine 11 the programs a wine server served do not end with it).
 
 A second run on a ready Environment checks every step, finds each satisfied and changes nothing,
 not even a file's time.
@@ -184,6 +185,15 @@ Steps change the registry through Wine (`wine reg add`), never by editing its fi
 counts as applied only once every process of the Prefix has ended, the wine server last: it writes
 the registry out as it ends. Checks read `user.reg` and `system.reg` directly, without starting
 Wine, so they are quick and change nothing; they see exactly what has been written out.
+
+Left to itself, the wine server ends four to eight seconds after the last program: it waits three
+seconds for another one, then for Wine's own services to end. An install, whose steps each start
+Wine, waited so for most of its minute. So once a step's programs have ended and only Wine's own are
+left, which are there for the others alone (the server, its services and its desktop, as
+`procs::is_wines_own` tells them), ya-line ends them, the server first. A Prefix whose `wineboot`
+ended so holds the same registry keys and files as one left to itself, but for what differs between
+any two Prefixes, their identifiers and times (compared on the pinned Runtime, 2026-12-21). Any other
+program is waited for, as before: one an installer leaves running may still be installing.
 
 ## The installer download
 

@@ -214,24 +214,39 @@ fn set_values(
 /// out as it ends, so a change counts as applied only after this (spec, Provisioning). Any Runtime
 /// works this way, whether or not a `wineserver` program can be found beside its `wine`.
 fn wait_until_written(prefix: &Path, code: crate::codes::Code) -> Result<(), Failure> {
-    let deadline = Instant::now() + REGISTRY_TIMEOUT;
+    programs_ended(prefix, REGISTRY_TIMEOUT).map_err(|left| {
+        end_processes(prefix);
+        Failure::new(
+            code,
+            format!(
+                "{left} programs of the Prefix did not end within {} seconds",
+                REGISTRY_TIMEOUT.as_secs()
+            ),
+        )
+    })
+}
+
+/// Waits until the programs of `prefix` have ended, at most `limit`, or says how many are left.
+/// Once only Wine's own are left ([`procs::is_wines_own`]), they are ended here, the wine server
+/// first, which writes the registry out: left to themselves they end too, but four to eight seconds
+/// later, and an install, whose steps each start Wine, waited so for most of its minute.
+fn programs_ended(prefix: &Path, limit: Duration) -> Result<(), usize> {
+    let deadline = Instant::now() + limit;
     loop {
         let left = procs::of_prefix(prefix);
         if left.is_empty() {
             return Ok(());
         }
-        if Instant::now() >= deadline {
+        if left.iter().all(procs::is_wines_own) {
             end_processes(prefix);
-            return Err(Failure::new(
-                code,
-                format!(
-                    "{} programs of the Prefix did not end within {} seconds",
-                    left.len(),
-                    REGISTRY_TIMEOUT.as_secs()
-                ),
-            ));
+            if procs::of_prefix(prefix).is_empty() {
+                return Ok(());
+            }
         }
-        std::thread::sleep(Duration::from_millis(100));
+        if Instant::now() >= deadline {
+            return Err(left.len());
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -274,7 +289,7 @@ fn run(
 pub(crate) fn end_processes(prefix: &Path) {
     let servers: Vec<procs::Process> = procs::of_prefix(prefix)
         .into_iter()
-        .filter(|p| p.comm.starts_with("wineserver"))
+        .filter(procs::is_wineserver)
         .collect();
     for server in &servers {
         if let Some(pid) = rustix::process::Pid::from_raw(server.pid as i32) {
@@ -285,10 +300,7 @@ pub(crate) fn end_processes(prefix: &Path) {
     // it under Wine 11 (they wait inside their own processes), so only the server is waited for.
     if !servers.is_empty() {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while procs::of_prefix(prefix)
-            .iter()
-            .any(|p| p.comm.starts_with("wineserver"))
-            && Instant::now() < deadline
+        while procs::of_prefix(prefix).iter().any(procs::is_wineserver) && Instant::now() < deadline
         {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -2137,21 +2149,12 @@ fn wait_until_idle(prefix: &Path, limit: Duration, out: &mut Out) -> Result<(), 
         return Ok(());
     }
     Progress::new(progress::Step::Wait, 0).set(0, out);
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if procs::of_prefix(prefix).is_empty() {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err(Failure::new(
-        codes::PROVISION_PREFIX_BUSY,
-        format!(
-            "{} programs still run in {}",
-            procs::of_prefix(prefix).len(),
-            prefix.display()
-        ),
-    ))
+    programs_ended(prefix, limit).map_err(|left| {
+        Failure::new(
+            codes::PROVISION_PREFIX_BUSY,
+            format!("{left} programs still run in {}", prefix.display()),
+        )
+    })
 }
 
 /// What Provisioning does when it finds the Environment's application running.
@@ -2941,6 +2944,69 @@ mod tests {
         });
         wait(Duration::from_secs(60)).expect("it ended within the limit");
         ends.join().unwrap();
+    }
+
+    #[test]
+    fn wines_own_programs_are_ended_once_no_other_is_left_the_server_first() {
+        use std::os::unix::process::CommandExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        // Programs are Wine's by the names of their executables: here shells of those names, each of
+        // which says when it runs.
+        let start = |executable: &str, line: &str, script: &str| {
+            let program = dir.path().join(executable);
+            if !program.exists() {
+                fs::copy("/bin/sh", &program).unwrap();
+            }
+            let mut command = Command::new(&program);
+            command
+                .arg0(line)
+                .args(["-c", script])
+                .env("WINEPREFIX", &prefix)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut child = crate::control::spawn_written(&mut command).unwrap();
+            let mut started = [0; 8];
+            std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut started).unwrap();
+            child
+        };
+        // The server writes the registry out as it is told to end, and looks whether its service
+        // still runs then.
+        let written = dir.path().join("written");
+        let mut service = start(
+            "wine",
+            r"C:\windows\system32\services.exe",
+            "echo started; read line",
+        );
+        let server = format!(
+            "trap 'kill -0 {} && echo registry > \"{}\"; exit' TERM; echo started; \
+             while :; do sleep 0.05; done",
+            service.id(),
+            written.display()
+        );
+        let mut server = start("wineserver", "wineserver", &server);
+        let mut other = start(
+            "wine",
+            r"C:\windows\system32\reg.exe",
+            "echo started; read line",
+        );
+        assert_eq!(programs_ended(&prefix, Duration::from_millis(300)), Err(3));
+        for (child, who) in [(&mut service, "service"), (&mut server, "server")] {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "the {who} was ended while another program ran"
+            );
+        }
+        assert!(!written.exists());
+        drop(other.stdin.take());
+        other.wait().unwrap();
+        assert_eq!(programs_ended(&prefix, Duration::from_secs(60)), Ok(()));
+        assert!(
+            server.wait().unwrap().success(),
+            "the server ended by itself"
+        );
+        assert!(!service.wait().unwrap().success(), "the service was killed");
+        assert_eq!(fs::read_to_string(&written).unwrap(), "registry\n");
     }
 
     #[test]
