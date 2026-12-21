@@ -19,42 +19,54 @@ export interface SettingState {
   /** Why the last read or change failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
   /**
-   * A change was written while the application ran that reaches it only once it restarts. It
-   * stays true until the application has stopped or restarted, also after the settings were
-   * closed and opened again.
+   * A change was written while the application ran, or was being started, that reaches it only once
+   * it restarts. It stays true until the application has stopped or restarted, also after the
+   * settings were closed and opened again.
    */
   readonly restart: boolean
 }
 
 /**
- * The settings changed while the application ran that reach it only once it restarts, by key.
- * They are kept for as long as the window lives, not by one opening of the settings, and
- * forgotten once the application is not running or has restarted: its next start reads every
- * setting anew.
+ * The settings changed while the application ran, or was being started, that reach it only once it
+ * restarts: each by its key, with the number of its last change. They are kept for as long as the
+ * window lives, not by one opening of the settings, and forgotten once the application is not
+ * running or has restarted: its next start reads every setting anew.
  */
-const awaitingRestart = reactive(new Set<string>())
+const awaitingRestart = reactive(new Map<string, number>())
+let changes = 0
 let applicationRuns = false
+let applicationStarts = false
 
 /**
- * Tells the settings what the status says of the application, on every status: `state` is the
- * status record's `state`. An unknown state changes nothing.
+ * Tells the settings what the status says of the application, on every status, and whether the
+ * window is starting it: `state` is the status record's `state`. An unknown state changes nothing.
+ *
+ * A start reads the settings before the status says that the application runs, so that a change
+ * made meanwhile is kept. What waited as the application ended goes all the same, in the middle of
+ * a restart too: the start that follows reads it.
  */
-export function noteApplicationState(state: string | undefined): void {
+export function noteApplicationState(state: string | undefined, starting: boolean): void {
   if (state === 'running') {
     applicationRuns = true
   } else if (state === 'stopped' || state === 'not-installed' || state === 'provisioning') {
+    if (applicationRuns || !starting) awaitingRestart.clear()
     applicationRuns = false
-    awaitingRestart.clear()
   }
+  applicationStarts = starting
 }
 
 /**
- * Notes that a change that reaches the application only once it restarts was made under `key`,
- * outside `ya-line config`, such as a font downloaded into the Environment: kept, as for a setting,
- * only while the application runs.
+ * Notes that a change that reaches the application only once it restarts was made under `key`: a
+ * setting, or a change outside `ya-line config`, such as a font downloaded into the Environment.
+ * It is kept only while the application runs or is being started.
  */
 export function noteChangeAwaitingRestart(key: string): void {
-  if (applicationRuns) awaitingRestart.add(key)
+  if (applicationRuns || applicationStarts) awaitingRestart.set(key, ++changes)
+}
+
+/** How many changes were noted so far, for {@link noteApplicationRestarted}. */
+export function changesSoFar(): number {
+  return changes
 }
 
 /** Whether a change under `key` waits for the application to restart. */
@@ -71,11 +83,14 @@ export function anyAwaitsRestart(): boolean {
 }
 
 /**
- * Forgets every change that waited for a restart once the application has restarted: it read them
- * all as it started, also when the status never said it had stopped in between.
+ * Forgets the changes that waited for a restart once the application has restarted: it read them
+ * as it started, also when the status never said it had stopped in between. Those are the ones
+ * noted `before` the restart began; it may have read a setting before one made since.
  */
-export function noteApplicationRestarted(): void {
-  awaitingRestart.clear()
+export function noteApplicationRestarted(before: number): void {
+  for (const [key, change] of awaitingRestart) {
+    if (change <= before) awaitingRestart.delete(key)
+  }
 }
 
 export interface Setting {
@@ -139,8 +154,7 @@ export function createSetting(adapter: Adapter, key: string): Setting {
         return false
       }
       state.value = get(entry, 'value')
-      // A setting that needs a restart reaches an application that does not run at its start.
-      if (get(entry, 'restart') === 'yes' && applicationRuns) awaitingRestart.add(key)
+      if (get(entry, 'restart') === 'yes') noteChangeAwaitingRestart(key)
       return true
     },
   }

@@ -420,10 +420,16 @@ test.describe('The settings view', () => {
     await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
   })
 
-  test('Restart now in the settings runs ya-line restart, and says it is under way', async ({
+  test('Restart now in the settings runs ya-line restart, says it is under way, and leaves only a change made meanwhile waiting', async ({
     page,
   }) => {
-    await open(page, waiting({ restart: { script: [{ hold: 'restart' }] } }))
+    await open(
+      page,
+      waiting({
+        restart: [{ script: [{ hold: 'restart' }] }, { lines: [] }],
+        'config set tray.bridge false': { lines: [trayBridge('false', 'restart=yes')] },
+      }),
+    )
     await openSettings(page)
     await choose(page, t('settings.general.languages.en'))
     const restart = inSettings(page).getByTestId('restart-application')
@@ -431,9 +437,16 @@ test.describe('The settings view', () => {
     await reached(page, 'restart')
     await expect(restart).toBeDisabled()
     await expect(restart).toContainText(t('action.restartingApplication'))
+    // The application that starts may have read the switch before it changed.
+    await traySwitch(page).click()
+    await expect(traySwitch(page)).not.toBeChecked()
     await release(page, 'restart')
+    await expect(restart).toBeEnabled()
+    await expect(trayMessagesOf(page)).toContainText(t('settings.restart'))
+    await expect(messagesOf(page)).not.toContainText(t('settings.restart'))
+    await restart.click()
     await expect(notices(page)).toHaveCount(0)
-    expect(await count(page, 'restart')).toBe(1)
+    expect(await count(page, 'restart')).toBe(2)
   })
 
   test('a restart that failed says why and keeps the notice', async ({ page }) => {
@@ -472,10 +485,16 @@ test.describe('The settings view', () => {
     await expect(page.getByTestId('action-primary')).toHaveText(t('action.start'))
   })
 
-  test('a change made while the application does not run shows no restart notice', async ({
+  test('a change made while the application does not run shows no restart notice, and one made as it starts does', async ({
     page,
   }) => {
-    await open(page, { ...waiting(), status: [STATUS.stopped] })
+    await open(page, {
+      ...waiting({
+        start: { script: [{ hold: 'start' }] },
+        'config set tray.bridge false': { lines: [trayBridge('false', 'restart=yes')] },
+      }),
+      status: [STATUS.stopped],
+    })
     await openSettings(page)
     await choose(page, t('settings.general.languages.en'))
     await expect(page.getByTestId('setting-language')).toContainText(
@@ -484,6 +503,18 @@ test.describe('The settings view', () => {
     await expect(notices(page)).toHaveCount(0)
     await page.getByTestId('settings-close').click()
     await expect(notices(page)).toHaveCount(0)
+    // The start reads the settings before the status says that the application runs.
+    await page.getByTestId('action-primary').click()
+    await reached(page, 'start')
+    await openSettings(page)
+    await traySwitch(page).click()
+    await expect(traySwitch(page)).not.toBeChecked()
+    await pushStatus(page, STATUS.provisioning)
+    await pushStatus(page, STATUS.stopped)
+    await pushStatus(page, STATUS.running)
+    await release(page, 'start')
+    await expect(inSettings(page)).toBeVisible()
+    await expect(trayMessagesOf(page)).toContainText(t('settings.restart'))
   })
 })
 

@@ -17,7 +17,7 @@ import GuideCard from './guide/GuideCard.vue'
 import SettingsView from './settings/SettingsView.vue'
 import { createFlow, type Activity } from './composables/flow'
 import { guideFor, type Guide } from './composables/guide'
-import { noteApplicationRestarted, noteApplicationState } from './composables/setting'
+import { changesSoFar, noteApplicationRestarted, noteApplicationState } from './composables/setting'
 import { createYaLineState, followStatus, readSetting, runCommand } from './composables/ya-line'
 import { resolveLocale, setLocale, systemLanguages } from './i18n'
 
@@ -37,13 +37,14 @@ const guide = shallowRef<Guide | null>(null)
 const settingsOpen = ref(false)
 
 /**
- * Runs an action of the main view or of the restart notice. A restart of the application that
- * went through leaves no change waiting for one: it read them all as it started.
+ * Runs an action of the main view or of the restart notice. Of the changes that wait for a restart
+ * of the application, one that went through leaves only those made since it began.
  */
 async function run(activity: Activity): Promise<void> {
+  const before = changesSoFar()
   await flow.run(activity)
   if (activity === 'restartApplication' && flow.state.failure?.activity !== activity) {
-    noteApplicationRestarted()
+    noteApplicationRestarted(before)
   }
 }
 
@@ -71,8 +72,12 @@ watchEffect(() => {
   document.title = t('app.name')
 })
 
-// The settings say a change needs a restart only while the application runs.
-watch(() => yaLine.status.state, noteApplicationState, { immediate: true })
+// The settings say a change needs a restart only while the application runs or is being started.
+watch(
+  () => [yaLine.status.state, flow.state.busy.start || flow.state.busy.restartApplication] as const,
+  ([state, starting]) => noteApplicationState(state, starting),
+  { immediate: true },
+)
 
 // The guide decides where it shows once it has read its place and a status has said the state.
 watch(

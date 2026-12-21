@@ -187,7 +187,9 @@ shows the error code's translated message beside the control. A change whose rec
 the application restarts, and so does a font downloaded or a folder shared meanwhile. The window
 keeps that note, also when the settings are closed and opened again, until the status says the
 application is not running, or a restart from the window went through: its next start reads every
-setting anew. A change made while it does not run needs no restart and says nothing.
+setting anew. A change made while the window starts or restarts the application is noted too, and
+outlasts that start, which may have read the setting before. A change made while the application
+neither runs nor starts needs no restart and says nothing.
 
 While any such change waits, the restart notice says once, above every tab's content and in the
 main view under the status, that the settings changed take effect when the application restarts,
