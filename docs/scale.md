@@ -57,11 +57,13 @@ when nothing could be told on the display, or `unavailable` without one.
 
 | Desktop | Where the guess comes from | Verified |
 |---|---|---|
-| X11 with a declared DPI (`Xvfb -dpi`) | 3, the X server's DPI | `tests/scale.rs`, X11 Bench at 192 DPI: PENDING |
-| Any X11 desktop with `Xft.dpi` (`xrdb`) | 2 | `tests/scale.rs`, X11 Bench with `Xft.dpi: 144`: PENDING |
-| sway, output scale above 1 | 1, 100 percent | `tests/scale.rs`, sway Bench at scale 2: PENDING |
-| sway, scale 1 | 4, the outputs' density, when they report a real size | `tests/scale.rs`, sway Bench, whose headless output reports none: PENDING |
+| X11 with a declared DPI (`Xvfb -dpi`) | 3, the X server's DPI | X11 Bench at 192 DPI |
+| Any X11 desktop with `Xft.dpi` (`xrdb`) | 2 | X11 Bench with `Xft.dpi: 144` |
+| sway, output scale above 1 | 1, 100 percent | sway Bench at scale 2 |
+| sway, scale 1 | 4, the outputs' density, when they report a real size | sway Bench, whose headless output reports none: 100 percent, not detected. Not run with a real size |
 | i3 or another window manager on Xorg without `Xft.dpi` | 4, from the monitors' sizes in their EDID | Not run: a Bench's screens are virtual |
 | GNOME, KDE Plasma and Xfce, on X11 and on Wayland, and Hyprland | Expected: 2, where their settings daemons set `Xft.dpi`; not verified | Not run yet on their own Benches |
 
-What the desktops' own Benches find goes into this table.
+The Benches are those of `crates/ya-line/tests/scale.rs`, which passed on 2026-12-21: in each, the
+Stand-in was given the DPI of the scale in use. What the desktops' own Benches find goes into this
+table.

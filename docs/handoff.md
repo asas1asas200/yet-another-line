@@ -149,9 +149,17 @@ reads it at each file.
 
 ## What was verified
 
-PENDING the Bench run: `crates/ya-line/tests/handoff.rs` (a canonical web link through Wine,
-ya-line's own leg byte for byte, the environment, refusals, Doctor with and without an opener) and
-`launcher/src-tauri/tests/appimage.rs` (the opener's environment and link from the built AppImage).
+Links: `crates/ya-line/tests/handoff.rs`, in an X11 Bench with the Stand-in (passed on 2026-12-21):
+a web link in Wine's canonical form reaches the opener once, unchanged and in the launch
+environment; ya-line's own leg passes on a link of 32 KiB byte for byte and refuses one with a space
+or a line break; mail and ftp links are refused; the session log holds no part of a link; Doctor
+passes with an opener and warns without one. From the built AppImage,
+`launcher/src-tauri/tests/appimage.rs` holds that the opener gets the link once and in the launch
+environment; the release check runs it (`scripts/check-appimage`).
+
+Files: `crates/ya-line/tests/handoff.rs`, in an X11 Bench with the Stand-in (passed on 2026-12-21):
+a document in the Prefix opens with the opener, by its path on the Host; a script named as a PDF is
+refused; with `wine` nothing reaches the opener; the session log names no file.
 
 Folders: `crates/ya-line/tests/open_folder.rs`, in i3 and sway Benches with the Stand-in starting
 Wine's browser as LINE does: `native` selects the item in the Bench's file manager and ends Wine's
