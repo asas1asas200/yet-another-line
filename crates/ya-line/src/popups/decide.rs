@@ -19,10 +19,10 @@
 //! that moves may map again); a window of a Popup's shape that maps at the pointer
 //! a menu, left alone, and the same menu while it maps again within [`MENU_KEPT`]; a Shadow window
 //! hidden as it maps, shown again when it grows out of the rule within [`OPENING`] of being hidden;
-//! a window of the application's that shows and turns into a Shadow window hidden; and all that was
-//! hidden of the Popups shown again when the owner stops asking.
+//! a window of the application's that shows and turns into a Shadow window hidden; and the Popups
+//! hidden within [`STILL_OPEN`] shown again when the owner stops asking.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::profile::{Profile, WindowClass, WindowFacts};
@@ -37,6 +37,13 @@ pub const MENU_KEPT: Duration = Duration::from_secs(2);
 /// again: a menu that opens growing grows at once, while a window that grows later may have been
 /// hidden by the application meanwhile, which X does not tell of a window already unmapped.
 pub const OPENING: Duration = Duration::from_secs(2);
+
+/// How long a Popup the watch hid is taken to be open, from when the application last showed it,
+/// so that it shows again once the owner stops asking. X does not tell that the application hid a
+/// window already unmapped, and a Popup shown after that would stay on the screen, as the
+/// application takes it for hidden. A Native notification that cannot go is known within two
+/// seconds of its Popup, and a notification service that went within some five.
+pub const STILL_OPEN: Duration = Duration::from_secs(10);
 
 /// What the decisions follow, as the watch was started: the App profile whose window rules tell a
 /// Popup and a Shadow window, and the duties its owner gave it.
@@ -166,10 +173,10 @@ pub fn menu_kept(unmapped: Option<Instant>, now: Instant) -> bool {
 #[derive(Debug)]
 pub struct Decider {
     rules: Rules,
-    /// The Popups it hid, while they last.
-    hidden: HashSet<u32>,
-    /// The windows it hid with them, while they last.
-    hidden_owned: HashSet<u32>,
+    /// The Popups it hid, while they last, with when the application last showed each.
+    hidden: HashMap<u32, Instant>,
+    /// The windows it hid with them, while they last, with the Popup each belongs to.
+    hidden_owned: HashMap<u32, u32>,
     /// The application's windows of a Popup's shape it let show as menus the user opened, while
     /// they last: `None` while one is mapped, and when it unmapped since.
     menus: HashMap<u32, Option<Instant>>,
@@ -185,8 +192,8 @@ impl Decider {
     pub fn new(rules: Rules) -> Self {
         Self {
             rules,
-            hidden: HashSet::new(),
-            hidden_owned: HashSet::new(),
+            hidden: HashMap::new(),
+            hidden_owned: HashMap::new(),
             menus: HashMap::new(),
             hidden_shadows: HashMap::new(),
             shown_ors: HashMap::new(),
@@ -201,14 +208,14 @@ impl Decider {
     /// Whether a look at `window`, other than its map, can change a decision: it is one the
     /// decisions remember.
     pub fn follows(&self, window: u32) -> bool {
-        self.hidden.contains(&window)
-            || self.hidden_owned.contains(&window)
+        self.hidden.contains_key(&window)
+            || self.hidden_owned.contains_key(&window)
             || self.menus.contains_key(&window)
             || self.hidden_shadows.contains_key(&window)
             || self.shown_ors.contains_key(&window)
     }
 
-    /// Whether something of the Popups is hidden, which shows again once the owner stops asking.
+    /// Whether it remembers something of the Popups as hidden, for when the owner stops asking.
     pub fn hiding_popups(&self) -> bool {
         !self.hidden.is_empty() || !self.hidden_owned.is_empty()
     }
@@ -251,16 +258,16 @@ impl Decider {
                 self.shown_ors.remove(window);
                 Vec::new()
             }
-            Look::Mode { hide } => self.mode(*hide),
+            Look::Mode { hide } => self.mode(*hide, now),
             Look::There { window, seen } => self.there(*window, seen, now),
             Look::Owned { popup, shown } => {
-                if !self.hidden.contains(popup) {
+                if !self.hidden.contains_key(popup) {
                     return Vec::new();
                 }
                 shown
                     .iter()
                     .map(|window| {
-                        self.hidden_owned.insert(*window);
+                        self.hidden_owned.insert(*window, *popup);
                         Act::Hide(*window)
                     })
                     .collect()
@@ -302,10 +309,11 @@ impl Decider {
                 return acts;
             }
         }
-        if self.hidden.contains(&window) {
+        if let Some(shown) = self.hidden.get_mut(&window) {
             // Mapped again: LINE shows its one Popup window anew for each arrival, so it is
             // announced again. The maps of one arrival, as an application that moves its Popup may
             // have Wine make, come within the Supervisor's burst, which sends one notification.
+            *shown = now;
             if hide {
                 acts.push(Act::Hide(window));
             }
@@ -332,8 +340,8 @@ impl Decider {
             return acts;
         }
         self.hidden_shadows.remove(&window);
-        if hide && seen.owner.is_some_and(|owner| self.hidden.contains(&owner)) {
-            self.hidden_owned.insert(window);
+        if hide && let Some(popup) = seen.owner.filter(|owner| self.hidden.contains_key(owner)) {
+            self.hidden_owned.insert(window, popup);
             acts.push(Act::Hide(window));
             return acts;
         }
@@ -342,7 +350,7 @@ impl Decider {
                 self.menus.insert(window, None);
             } else {
                 if hide {
-                    self.hidden.insert(window);
+                    self.hidden.insert(window, now);
                     acts.push(Act::Hide(window));
                     acts.push(Act::LookAtOwned(window));
                 }
@@ -429,18 +437,21 @@ impl Decider {
         Vec::new()
     }
 
-    /// The owner asks, or no longer asks, for the Popups to be hidden: once it no longer does, what
-    /// was hidden of them and is still there shows again, the Popups first, but a Shadow window,
-    /// which stays hidden while Shadow windows are.
-    fn mode(&mut self, hide: bool) -> Vec<Act> {
+    /// The owner asks, or no longer asks, for the Popups to be hidden: once it no longer does, the
+    /// Popups the application showed within [`STILL_OPEN`] show again, and after them the windows
+    /// hidden with them, but a Shadow window, which stays hidden while Shadow windows are. The
+    /// others stay as they are, and are forgotten.
+    fn mode(&mut self, hide: bool, now: Instant) -> Vec<Act> {
         if hide {
             return Vec::new();
         }
-        let hidden: Vec<u32> = self.hidden.drain().collect();
-        let owned: Vec<u32> = self.hidden_owned.drain().collect();
-        hidden
-            .into_iter()
-            .chain(owned)
+        let mut popups = std::mem::take(&mut self.hidden);
+        popups.retain(|_, shown| now.saturating_duration_since(*shown) < STILL_OPEN);
+        let mut owned = std::mem::take(&mut self.hidden_owned);
+        owned.retain(|_, popup| popups.contains_key(popup));
+        popups
+            .into_keys()
+            .chain(owned.into_keys())
             .filter(|window| !self.hidden_shadows.contains_key(window))
             .map(Act::Show)
             .collect()
@@ -709,6 +720,8 @@ fn rules_in(record: &Record) -> Option<Rules> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::popups::MENU_MARGIN;
     use crate::supervisor::Arrivals;
@@ -920,6 +933,36 @@ mod tests {
         );
         assert_eq!(decided[6].acts, [Act::Announce]);
         assert_eq!(notifications(&decided), 1);
+    }
+
+    #[test]
+    fn a_hidden_popup_shows_again_only_while_the_application_may_have_it_open() {
+        // One Popup window for every arrival, as LINE has it, here for one at 1 second and one at
+        // 60, with a window it owns; the owner stops asking at `at`, and is told twice.
+        let shown = |at: u32| {
+            let decided = replayed(&format!(
+                "@@watch at=0 profile=stand-in no-focus=no hide-shadows=no menu-margin=32\n\
+                 @@mapped at=1000 window=0x4200010 override-redirect=yes hide=yes app=yes \
+                 image=stand-in.exe x=1000 y=700 width=300 height=80 notification-type=yes \
+                 pointer=640,400\n\
+                 @@owned at=1001 popup=0x4200010 shown=0x4200011\n\
+                 @@mapped at=60000 window=0x4200010 override-redirect=yes hide=yes app=yes \
+                 image=stand-in.exe x=1000 y=700 width=300 height=80 notification-type=yes \
+                 pointer=640,400\n\
+                 @@mode at={at} hide=no\n\
+                 @@mode at={} hide=no\n",
+                at + 200
+            ));
+            assert!(decided[4].acts.is_empty(), "{decided:?}");
+            decided[3].acts.iter().copied().collect::<HashSet<Act>>()
+        };
+        // Moments after it came last, as when its notification fails: the Popup and its window.
+        assert_eq!(
+            shown(62_000),
+            HashSet::from([Act::Show(0x4200010), Act::Show(0x4200011)])
+        );
+        // An hour later the application has long closed it, which X tells of no hidden window.
+        assert_eq!(shown(3_600_000), HashSet::new());
     }
 
     #[test]

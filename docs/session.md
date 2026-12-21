@@ -295,12 +295,14 @@ the moment it maps, with every window it owns, and stays so when the application
 it again: a Popup is override-redirect, so nothing comes between its map and the screen, and the
 application goes on counting it open and closes it as it would. The Popups are hidden only while
 Native notifications can go in their place: while a notification service serves the session bus,
-which a thread of the Supervisor's asks every two seconds, and the last notification went. When one
-fails, the Popups hidden and still open show again, and the next ones are not hidden until a
-notification goes again or a service comes; a Popup watch that ended, as when its display failed, or
-that could not start, is started again every five seconds until it runs. The Popup watch runs in
-every mode while the Shadow windows are hidden (the default), and on sway while the Compositor rules
-are on, which keep the application's override-redirect windows from the keyboard's focus there.
+which a thread of the Supervisor's asks every two seconds, and the last notification went. Once they
+cannot, the Popups of the last ten seconds show again, which the application may have open still; an
+earlier one stays hidden, as the display does not tell whether the application closed it since. The
+next ones are not hidden until a notification goes again or a service comes. A Popup watch that
+ended, as when its display failed, or that could not start, is started again every five seconds
+until it runs. The Popup watch runs in every mode while the Shadow windows are hidden (the default),
+and on sway while the Compositor rules are on, which keep the application's override-redirect
+windows from the keyboard's focus there.
 
 Under GNOME Shell, while Native notifications are on (`native` or `both`), the Popup watch also
 takes back the attention the application asks for its windows. Wine asks the window manager for

@@ -10,7 +10,8 @@
 //! hidden that maps again is hidden again and told of again: LINE shows its one Popup window anew
 //! for each arrival. The maps of one arrival, as an application that moves its Popup may make,
 //! fall within one burst of the Supervisor's, which sends one Native notification for a burst.
-//! When its owner stops it hiding, it shows again what it hid that is still there.
+//! When its owner stops it hiding, it shows again the Popups it hid moments ago, which the
+//! application may have open still ([`decide::STILL_OPEN`]).
 //!
 //! A window of a Popup's shape that maps with the pointer on it, or within a few pixels of it, is
 //! a menu the user opened, and no Popup: a menu opens where the user just clicked,
