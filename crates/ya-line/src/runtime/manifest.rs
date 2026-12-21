@@ -260,11 +260,11 @@ impl Manifest {
     }
 
     /// The Runtimes a Compatibility list names, and the one it recommends, as a manifest: the list
-    /// checked them as [`Manifest::parse`] checks its own when it read them. An overlay is
-    /// this build's: a Runtime the list names by the identifier and archive checksum this build's
-    /// manifest gives it has that manifest's overlay, whatever address the list gives the archive;
-    /// one the list says is patched and this build has no overlay for is patched without one, which
-    /// stops its install.
+    /// checked them as [`Manifest::parse`] checks its own when it read them. A Runtime this build's
+    /// manifest names is the one that manifest names, with its overlay and its capabilities,
+    /// whatever the list says of it: the list can only give the same archive another address. One
+    /// only the list names has no overlay, which stops its install when the list says it is patched,
+    /// and capabilities this build cannot tell.
     pub fn from_list(list: &crate::compatibility::List) -> Self {
         let own = Self::load().ok();
         Self {
@@ -272,19 +272,13 @@ impl Manifest {
             runtimes: list
                 .runtimes
                 .iter()
-                .map(|r| {
-                    let overlay = own
-                        .as_ref()
-                        .and_then(|m| m.get(&r.id))
-                        .filter(|e| e.sha256 == r.sha256)
-                        .and_then(|e| e.overlay.clone());
-                    // What a Runtime does is this build's to say, of the archive it names.
-                    let capabilities = own
-                        .as_ref()
-                        .and_then(|m| m.get(&r.id))
-                        .filter(|e| e.sha256 == r.sha256)
-                        .and_then(|e| e.capabilities.clone());
-                    Entry {
+                .map(|r| match own.as_ref().and_then(|m| m.get(&r.id)) {
+                    Some(known) if known.sha256 == r.sha256 => Entry {
+                        url: r.url.clone(),
+                        ..known.clone()
+                    },
+                    Some(known) => known.clone(),
+                    None => Entry {
                         id: r.id.clone(),
                         wine: r.wine.clone(),
                         url: r.url.clone(),
@@ -292,10 +286,10 @@ impl Manifest {
                         size: r.size,
                         unpacked: r.unpacked,
                         root: r.root.clone(),
-                        patched: r.patched || overlay.is_some(),
-                        overlay,
-                        capabilities,
-                    }
+                        patched: r.patched,
+                        overlay: None,
+                        capabilities: None,
+                    },
                 })
                 .collect(),
         }
@@ -723,58 +717,47 @@ root = "a"
         }
     }
 
-    /// A list fetched from the project names no overlay: its Runtime gets the built-in manifest's,
-    /// only when it is that Runtime, by identifier, address and checksum.
+    /// What a list fetched from the project can say of a Runtime: of one the built-in manifest
+    /// names, only another address of its archive; of another, everything but an overlay, which it
+    /// cannot name, and what the Runtime does.
     #[test]
-    fn a_listed_runtime_gets_the_overlay_of_the_one_the_built_in_manifest_patches() {
-        let list = crate::compatibility::List::built_in();
-        let manifest = Manifest::from_list(&list);
-        let patched = manifest.recommended();
+    fn a_listed_runtime_is_the_one_the_built_in_manifest_names_under_its_identifier() {
+        let own = Manifest::load().unwrap();
+        let patched = own.recommended();
         assert!(patched.overlay.is_some(), "{patched:?}");
-        assert_eq!(manifest.get("kron4ek-11.21-wow64").unwrap().overlay, None);
-        // Another address for the same archive, a mirror's, keeps the overlay.
-        let mut mirrored = list.clone();
-        let entry = mirrored
-            .runtimes
-            .iter_mut()
-            .find(|r| r.id == patched.id)
-            .unwrap();
-        entry.url = "https://mirror.example/wine.tar.xz".into();
-        assert_eq!(
-            Manifest::from_list(&mirrored)
-                .get(&patched.id)
-                .unwrap()
-                .overlay,
-            patched.overlay
-        );
-        // Another archive under its identifier, or its archive under another, gets none; the list
-        // says each is patched, so neither is installed plain.
-        let changes: [fn(&mut crate::compatibility::Runtime); 2] =
-            [|r| r.sha256 = "0".repeat(64), |r| r.id = "another".into()];
-        for change in changes {
-            let mut list = list.clone();
-            let entry = list
-                .runtimes
-                .iter_mut()
-                .find(|r| r.id == patched.id)
-                .unwrap();
+        // The Runtime a list that changed its entry so names in its place.
+        let listed = |change: fn(&mut crate::compatibility::Runtime)| {
+            let mut list = crate::compatibility::List::built_in();
+            let entry = list.runtimes.iter_mut().find(|r| r.id == patched.id);
+            let entry = entry.unwrap();
             change(entry);
             let id = entry.id.clone();
-            let got = Manifest::from_list(&list);
-            let got = got.get(&id).unwrap();
-            assert_eq!((got.overlay.is_none(), got.patched), (true, true), "{id}");
-            // Nor can this build vouch for what it does.
-            assert_eq!(got.capabilities, None, "{id}");
-        }
-        // The one this build patches keeps what its manifest declares.
+            Manifest::from_list(&list).get(&id).unwrap().clone()
+        };
+        assert_eq!(listed(|_| ()), *patched);
+        // Another address for the same archive, a mirror's, is taken.
+        let mirrored = listed(|r| r.url = "https://mirror.example/wine.tar.xz".into());
+        assert_eq!(mirrored.url, "https://mirror.example/wine.tar.xz");
         assert_eq!(
-            manifest.get(&patched.id).unwrap().capabilities,
-            Manifest::load()
-                .unwrap()
-                .get(&patched.id)
-                .unwrap()
-                .capabilities
+            Entry {
+                url: patched.url.clone(),
+                ..mirrored
+            },
+            *patched
         );
+        // Another archive, and what comes with it, is not.
+        let another = listed(|r| {
+            r.sha256 = "0".repeat(64);
+            r.url = "https://elsewhere.example/wine.tar.xz".into();
+            r.root = "elsewhere".into();
+            r.patched = false;
+        });
+        assert_eq!(another, *patched);
+        // Its archive under an identifier only the list names gets no overlay; the list says it is
+        // patched, so it is not installed plain. Nor can this build tell what it does.
+        let unknown = listed(|r| r.id = "another".into());
+        assert_eq!((unknown.overlay, unknown.patched), (None, true));
+        assert_eq!(unknown.capabilities, None);
     }
 
     /// GOOD with an overlay of one file.

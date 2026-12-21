@@ -170,8 +170,9 @@ pub fn selected(paths: &Paths, config: &Config) -> Result<Runtime, Failure> {
 }
 
 /// The Runtimes ya-line can install now and the one the project recommends: those of
-/// the Compatibility list in use while it is a fetched copy, newer than this build's; otherwise
-/// this build's manifest, which a unit test keeps equal to its built-in list, or the file
+/// the Compatibility list in use while it is a fetched copy, newer than this build's, each as this
+/// build's manifest names it where it does ([`Manifest::from_list`]); otherwise this build's
+/// manifest, which a unit test keeps equal to its built-in list, or the file
 /// `YA_LINE_RUNTIME_MANIFEST` names in its place.
 pub fn offered(paths: &Paths) -> Result<Manifest, Failure> {
     let in_use = crate::compatibility::in_use(paths);
@@ -436,17 +437,17 @@ fn installed_as(stamp: &Stamp, entry: &Entry) -> bool {
         }
 }
 
-/// Whether the Managed runtime `id` is installed with other files than the Runtimes ya-line can
-/// install now name for it, as its stamp records them: another archive, or another overlay than
-/// this build's, as an earlier build put in under an identifier whose files changed before a
-/// release froze them (`docs/runtime.md`). Not for one that is not installed or that nothing names.
-/// Provisioning installs such a Runtime again ([`install`]), and nothing is claimed of its fixes
-/// meanwhile ([`capabilities`]).
+/// Whether the Managed runtime `id` is installed with other files than this build's manifest names
+/// for it, as its stamp records them: another archive, or another overlay, as an earlier build put
+/// in under an identifier whose files changed before a release froze them (`docs/runtime.md`). Not
+/// for one that is not installed, nor for one only a fetched list names, whatever the list says of
+/// it now. Provisioning installs such a Runtime again ([`install`]), and nothing is claimed of its
+/// fixes meanwhile ([`capabilities`]).
 pub fn installed_otherwise(paths: &Paths, id: &str) -> bool {
     let Some(stamp) = read_stamp(&paths.runtimes().join(id)) else {
         return false;
     };
-    entry_for(paths, id).is_some_and(|entry| !installed_as(&stamp, &entry))
+    Manifest::load().is_ok_and(|m| m.get(id).is_some_and(|entry| !installed_as(&stamp, entry)))
 }
 
 /// What `entry` declares its Managed runtime does, unless the Runtime is installed, as `stamp`
@@ -576,10 +577,10 @@ fn record(
 }
 
 /// What `runtime` does for the application that a plain Wine does not, as far as this build can
-/// tell: a Managed runtime as the manifest declares it, also when a fetched list names the same
-/// archive; `None` for one only a fetched list names, for one installed with other files than the
-/// manifest names for it ([`installed_otherwise`]), for the System runtime and for a Wine at a
-/// path, which ya-line does not look into (`docs/runtime.md`).
+/// tell: a Managed runtime as the manifest declares it, whatever a fetched list says of it; `None`
+/// for one only a fetched list names, for one installed with other files than the manifest names for
+/// it ([`installed_otherwise`]), for the System runtime and for a Wine at a path, which ya-line does
+/// not look into (`docs/runtime.md`).
 pub fn capabilities(paths: &Paths, runtime: &Runtime) -> Option<BTreeSet<Capability>> {
     match runtime.source {
         Source::Managed => declared(
@@ -1735,6 +1736,30 @@ mod tests {
         keep_current(&paths, &Choice::Managed("wine-a".into()), &a).unwrap();
         keep_current(&paths, &Choice::Recommended, &managed(&paths, "wine-c")).unwrap();
         assert_eq!(Kept::read(&paths), Kept::default());
+    }
+
+    #[test]
+    fn a_fetched_list_never_has_an_installed_runtime_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let own = Manifest::load().unwrap().recommended().clone();
+        install_fake(&paths, &own.id);
+        write_stamp(&paths.runtimes().join(&own.id), &own, "9.99").unwrap();
+        install_fake(&paths, "wine-b");
+        // The list gives both Runtimes an archive that is not the one either was installed from.
+        fetched(&paths, &[&own.id, "wine-b"]);
+        let list = crate::compatibility::kept_path(&paths);
+        let another = "a".repeat(64);
+        let text = fs::read_to_string(&list).unwrap();
+        let text = text.replace(&List::built_in().runtimes[0].sha256, &another);
+        fs::write(&list, text).unwrap();
+        let archive = |id: &str| entry_for(&paths, id).unwrap().sha256;
+        assert_eq!(archive("wine-b"), another);
+        // This build's manifest stands for the one it names, and what only a list says of the other
+        // is no reason to install it again.
+        assert_eq!(archive(&own.id), own.sha256);
+        assert!(!installed_otherwise(&paths, &own.id));
+        assert!(!installed_otherwise(&paths, "wine-b"));
     }
 
     #[test]

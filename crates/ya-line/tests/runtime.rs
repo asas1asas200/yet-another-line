@@ -1768,9 +1768,12 @@ fn a_patched_runtime_is_never_installed_or_kept_without_its_overlay() {
     let overlay = f.bench.dir().join("overlay");
     let file = overlay.join("rt-ya-line1/share/data.bin");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // The manifest of a build with this overlay for it; of one that carries none, which names the
+    // plain archive alone.
     let manifest = |content: Option<&[u8]>| {
+        let id = content.map_or("rt", |_| "rt-ya-line1");
         let mut text = format!(
-            "schema = 1\nrecommended = \"rt-ya-line1\"\n\n[[runtime]]\nid = \"rt-ya-line1\"\n\
+            "schema = 1\nrecommended = \"{id}\"\n\n[[runtime]]\nid = \"{id}\"\n\
              wine = \"9.99-test\"\nurl = \"https://{HOST}/rt/rt-ya-line1.tar.xz\"\n\
              sha256 = \"{sha}\"\n\
              size = {size}\nroot = \"rt-ya-line1\"\n"

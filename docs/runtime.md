@@ -103,7 +103,7 @@ while its loader stays the same file, and asks again five seconds after a failed
 
 `crates/ya-line/src/runtime/manifest.toml` is built into ya-line. It names each Runtime ya-line can
 install and the one it recommends, while the list in use is the built-in one; a newer list fetched
-from the project names its own, with the same fields, and ya-line goes by it:
+from the project names its own, with the same fields, and recommends one of them:
 
 | Field | Meaning |
 |---|---|
@@ -123,9 +123,11 @@ from the project names its own, with the same fields, and ya-line goes by it:
 
 The overlay's fields are the built-in manifest's alone (or those of the file
 `YA_LINE_RUNTIME_MANIFEST` names): a list fetched from the project cannot name an overlay, as only
-an AppImage built with that overlay carries its files. A Runtime such a list names with the
-identifier, address and checksum of one the built-in manifest patches gets that one's overlay, and
-its capabilities; one the built-in manifest does not name has capabilities ya-line cannot tell.
+an AppImage built with that overlay carries its files. A Runtime the built-in manifest names stays
+the one it names, with its overlay and its capabilities, whatever such a list says of it: the list
+can only give the same archive another address. One the built-in manifest does not name has
+capabilities ya-line cannot tell, and stays as it is installed when a later list names another
+archive for it, until the user asks for an update.
 
 ## What ya-line's Runtime fixes
 

@@ -90,14 +90,25 @@ fn the_built_in_list_reads_and_names_the_runtimes_of_the_manifest_as_the_manifes
     let manifest = Manifest::parse(manifest::BUILT_IN).expect("the built-in manifest");
     // ya-line goes by the manifest while the list in use is the built-in one, and by a fetched
     // list's Runtimes once one is newer: the two copies this build carries must tell
-    // the same story, Runtime by Runtime and in the same order.
-    assert_eq!(Manifest::from_list(&list), manifest);
-    // A Runtime the manifest patches, the list says is patched, and no other: a build without the
-    // overlay then refuses it rather than installing the plain archive under its identifier.
-    for runtime in &list.runtimes {
-        let entry = manifest.get(&runtime.id).expect("the manifest names it");
-        assert_eq!(runtime.patched, entry.overlay.is_some(), "{}", runtime.id);
-    }
+    // the same story, Runtime by Runtime and in the same order. A Runtime the manifest patches, the
+    // list says is patched, and no other: a build without the overlay then refuses it rather than
+    // installing the plain archive under its identifier.
+    let named: Vec<Runtime> = manifest
+        .runtimes
+        .into_iter()
+        .map(|entry| Runtime {
+            id: entry.id,
+            wine: entry.wine,
+            url: entry.url,
+            sha256: entry.sha256,
+            size: entry.size,
+            unpacked: entry.unpacked,
+            root: entry.root,
+            patched: entry.overlay.is_some(),
+        })
+        .collect();
+    assert_eq!(list.runtimes, named);
+    assert_eq!(list.recommended, manifest.recommended);
     // It was not published after the day it is built: a later date would hide a fetched list.
     assert!(list.published <= Time::now(), "{}", list.published);
 }

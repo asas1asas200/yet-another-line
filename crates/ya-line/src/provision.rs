@@ -356,7 +356,7 @@ impl Step for RuntimeStep {
     }
 
     /// Installs the selected Managed runtime when it is not there, does not answer, or was
-    /// installed with other files than the Runtimes ya-line can install now name for it
+    /// installed with other files than this ya-line names for it
     /// ([`runtime::installed_otherwise`]). Repair installs it again as well when it is not the tree
     /// ya-line installed, or ya-line kept no record of that tree, as an older ya-line did not
     /// ([`runtime::seal`]); a Runtime no list names cannot be installed again, and one that answers
