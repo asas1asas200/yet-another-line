@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use crate::Bench;
 use crate::error::{Error, Result, err};
 
+/// How often a driver that ended before it was ready is started, each time on other ports.
+const ATTEMPTS: usize = 3;
 /// How long the driver may take to become ready.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one request may wait for an answer; opening a window waits for its page to load.
@@ -27,8 +29,25 @@ pub struct Driver {
 
 impl Driver {
     /// Starts `tauri-driver` in the Bench with extra environment for the window it will open, and
-    /// waits until it reports itself ready.
+    /// waits until it reports itself ready. Its two ports are free when they are chosen, but another
+    /// program can take one before the driver binds it, and the driver then ends at once: it is
+    /// started again on other ports, as the Bench starts its VNC server again.
     pub fn start(bench: &Bench, env: &[(&str, &std::ffi::OsStr)]) -> Result<Self> {
+        let mut last = String::new();
+        for _ in 0..ATTEMPTS {
+            match Self::start_once(bench, env)? {
+                Ok(driver) => return Ok(driver),
+                Err(ended) => last = ended,
+            }
+        }
+        err(last)
+    }
+
+    /// One try of [`Self::start`]; the inner error says why a driver that ended did.
+    fn start_once(
+        bench: &Bench,
+        env: &[(&str, &std::ffi::OsStr)],
+    ) -> Result<std::result::Result<Self, String>> {
         let port = free_port()?;
         let native = free_port()?;
         // What it says goes to the Bench's directory, so that a driver that ends at once can say
@@ -61,14 +80,16 @@ impl Driver {
                 let text = fs::read_to_string(&said).unwrap_or_default();
                 let lines: Vec<&str> = text.lines().collect();
                 let last = lines[lines.len().saturating_sub(10)..].join("\n");
-                return err(format!("tauri-driver ended ({status}), saying:\n{last}"));
+                return Ok(Err(format!(
+                    "tauri-driver ended ({status}), saying:\n{last}"
+                )));
             }
             let ready = driver
                 .client
                 .call("GET", "/status", None)
                 .is_ok_and(|v| v["ready"] == Value::Bool(true));
             if ready {
-                return Ok(driver);
+                return Ok(Ok(driver));
             }
             if Instant::now() > deadline {
                 return err("tauri-driver did not become ready");
