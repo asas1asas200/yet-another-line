@@ -34,11 +34,15 @@ unless it lies in the fixes ya-line adds to the Runtime it recommends
 - **Its certificate stays in LINE's Prefix.** ya-line signs the Runtime's Windows libraries, as LINE
   requires, with a certificate it makes on your computer, which LINE's Prefix trusts and the Host
   never does ([ADR 0008](docs/adr/0008-line-needs-signed-wine-dlls.md)).
-- **It asks the project for one thing**, the Compatibility list: once a day, unless the General
-  settings say otherwise, with a request that identifies nobody
-  ([docs/compatibility.md](docs/compatibility.md)). Everything else it downloads comes from where
-  it is published: LINE's installer from LINE's servers, the Runtime from its builder's releases,
-  each font from its source.
+- **It asks the project for two things**, with requests that identify nobody: the Compatibility
+  list, once a day (`compatibility.fetch`, [docs/compatibility.md](docs/compatibility.md)), and
+  whether a newer ya-line is out, once a day and when the Launcher window opens while LINE does not
+  run (`update.check`, [docs/update.md](docs/update.md)). The General settings hold a switch for
+  each. An update, made only when you ask, downloads the AppImage from the project's release page,
+  and puts it in place only when the release file's two signatures and the AppImage's SHA-256 are
+  right ([ADR 0010](docs/adr/0010-self-update-from-the-release-page.md)). Everything else it
+  downloads comes from where it is published: LINE's installer from LINE's servers, the Runtime from
+  its builder's releases, each font from its source.
 - **What LINE opens reaches only the right application.** ya-line hands the Host web links (`http`
   and `https`), which open in your browser, and the files LINE opens, programs excepted, which open
   in the application for their type; it refuses everything else
