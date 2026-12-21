@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { FakeAdapter } from '../../src/adapter/fake'
 import { blocked, shownOnComputerPage, worse, type DoctorCheck } from '../../src/composables/doctor'
-import { DONE, PAGES, after, before, isPage, placeOf } from '../../src/composables/guide'
+import {
+  DONE,
+  PAGES,
+  after,
+  before,
+  createGuide,
+  isPage,
+  placeOf,
+} from '../../src/composables/guide'
 
 const check = (code: string, severity: string, result: string): DoctorCheck => ({
   code,
@@ -46,6 +55,30 @@ describe('where the guide shows', () => {
     expect(isPage('typing')).toBe(true)
     expect(isPage(DONE)).toBe(false)
     expect(isPage(undefined)).toBe(false)
+  })
+
+  it('decides from the place asked for last, when it is asked for again before it was read', async () => {
+    const step = (value: string): string =>
+      `@@config key=guide.step value=${value} default=welcome set=no restart=no`
+    const adapter = new FakeAdapter({
+      responses: {
+        // As a Wipe removes the application, and then the settings.
+        'config get guide.step': [
+          { script: [{ hold: 'application' }, { out: step('done') }] },
+          { script: [{ hold: 'settings' }, { out: step('welcome') }] },
+        ],
+      },
+    })
+    const guide = createGuide(adapter)
+    const readings = [guide.load(), guide.load()]
+    adapter.release('application')
+    await readings[0]
+    guide.decide({ state: 'not-installed' })
+    expect(guide.state.decided).toBe(false)
+    adapter.release('settings')
+    await readings[1]
+    guide.decide({ state: 'not-installed' })
+    expect(guide.state).toMatchObject({ decided: true, shown: true, page: 'welcome' })
   })
 })
 

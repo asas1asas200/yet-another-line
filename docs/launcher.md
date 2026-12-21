@@ -141,8 +141,9 @@ terms), Shared folders and Menu and login ask, and Next alone gives a working in
 - **When it shows:** while `guide.step` is a page and the application is not installed, or on Done
   after an installation it started. An application installed another way, as on the command line,
   shows the main view, and the window keeps `done`, so that a Wipe that keeps the settings offers
-  the main view's Install; a Wipe that removes them brings the guide back. Until the window knows
-  whether the guide shows, the main view offers no action.
+  the main view's Install; a Wipe that removes them brings the guide back once they are gone. On
+  Done, an application that is removed before its first start takes the guide back to Installing.
+  Until the window knows whether the guide shows, the main view offers no action.
 - **Back** is on every page but the first and the last, and waits while an installation runs. A
   page whose action is done already, the notice acknowledged or the application installed,
   offers Skip in place of it. A first install's guide has no way out: the settings stay open
@@ -351,8 +352,8 @@ the report is shown and while it is built again, each with a tooltip that says w
 text exactly as shown and say what they did, a save cancelled too, and why one failed; and a button
 that opens the folder of the logs with `ya-line logs --open`. Building the report and opening the
 logs' folder wait while a reset runs. A report built stays shown when the Settings are closed and
-opened again. While a reset runs, the main view's actions, the Supervisor notice's restart and the
-Runtime's changes are disabled and say why.
+opened again. While a reset runs, the main view's actions, the guide's Install, Continue and Start,
+the Supervisor notice's restart and the Runtime's changes are disabled and say why.
 
 About carries the first-run notice's statement, with the button that opens the terms of use;
 ya-line's version, the selected Runtime with its version and, for one of ya-line's own, its

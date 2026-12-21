@@ -84,16 +84,23 @@ watch(
   () => [yaLine.status.state, guide.value] as const,
   () => guide.value?.decide(yaLine.status),
 )
-// An installation removed while the window is open, as by a Wipe, has the guide decide again: a
-// Wipe that removed the settings brings it back, one that kept them leaves the main view's Install.
+// An installation removed while the window is open, as by a Wipe, has the guide decide again: the
+// main view offers Install, and a guide on Done goes back to Installing. A Wipe removes the settings
+// last, seconds later, when they go too, and the acknowledgement of the notice with them: once the
+// status says that is gone, the guide decides once more, and is back on its first page. A guide run
+// again stays, and one on another page has nothing to decide until the settings go.
 watch(
-  () => yaLine.status.state,
-  async (now, before) => {
-    const shown = guide.value
-    if (!shown || shown.state.shown || now !== 'not-installed') return
-    if (before === undefined || before === 'not-installed' || before === 'unknown') return
-    await shown.load()
-    shown.decide(yaLine.status)
+  () => [yaLine.status.state, yaLine.status.notice] as const,
+  async ([state, notice], [stateBefore, noticeBefore]) => {
+    const known = guide.value
+    if (!known || state !== 'not-installed') return
+    const removed = !['not-installed', 'unknown', undefined].includes(stateBefore)
+    const settingsGone = noticeBefore === 'yes' && notice === 'no'
+    if (!removed && !settingsGone) return
+    const { shown, mode, page } = known.state
+    if (shown && (mode === 'again' || (page !== 'finish' && !settingsGone))) return
+    await known.load()
+    known.decide(yaLine.status)
   },
 )
 // As the window opens while no Supervisor runs, so while the application does not run, ya-line looks

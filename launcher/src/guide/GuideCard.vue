@@ -25,8 +25,9 @@ import WelcomePage from './WelcomePage.vue'
  * the questions first and one Installing page last. Each page shows what a ya-line command reported
  * and the settings tabs' controls; only Welcome (the terms), Shared folders and Menu and login ask.
  * Back goes to the page before, but not while an installation runs; a page whose action is done
- * already offers Skip; a guide run again from the settings can be left. After a Wipe every page is
- * made anew, as the settings' tabs are.
+ * already offers Skip; a guide run again from the settings can be left. While a reset runs, Install,
+ * Continue and Start wait for it, as the main view's actions do; after a Wipe every page is made
+ * anew, as the settings' tabs are.
  */
 const props = defineProps<{ yaLine: YaLineState; flow: Flow; adapter: Adapter }>()
 const { t, te } = useI18n()
@@ -47,6 +48,9 @@ const answer = computed(() => answerOf(status.value, notice.state.confirmed))
 const installing = computed(
   () => props.flow.state.busy.install || status.value.state === 'provisioning',
 )
+
+/** Why the actions wait: a reset of the Settings' Maintenance runs; '' when none does. */
+const held = computed(() => (reset.state.running ? t('action.why.reset') : ''))
 
 // The status's word on the notice stands once it changes.
 watch(
@@ -124,7 +128,7 @@ const forward = computed<Forward | null>(() => {
       if (installed.value) return next
       return {
         label: t('action.install'),
-        why: installing.value ? t('action.why.provisioning') : '',
+        why: installing.value ? t('action.why.provisioning') : held.value,
         loading: false,
         testid: 'guide-install',
         press: install,
@@ -134,7 +138,7 @@ const forward = computed<Forward | null>(() => {
       if (props.flow.state.failure?.activity === 'install') return null
       return {
         label: t('guide.continue'),
-        why: '',
+        why: held.value,
         loading: false,
         testid: 'guide-continue',
         press: () => props.flow.run('install'),
@@ -145,7 +149,7 @@ const forward = computed<Forward | null>(() => {
       }
       return {
         label: t('guide.finish.start'),
-        why: status.value.state === 'stopped' ? '' : t('action.why.checking'),
+        why: status.value.state === 'stopped' ? held.value : t('action.why.checking'),
         loading: props.flow.state.busy.start,
         testid: 'guide-start',
         press: start,

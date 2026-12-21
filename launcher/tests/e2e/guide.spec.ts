@@ -640,7 +640,11 @@ for (const language of LANGUAGES) {
             ],
             'config set general.start_on_login true': startOnLogin('true'),
             'reset wipe --settings': {
-              lines: ['@@reset level=wipe state=started', '@@reset level=wipe state=done'],
+              script: [
+                { out: '@@reset level=wipe state=started' },
+                { hold: 'wipe' },
+                { out: '@@reset level=wipe state=done' },
+              ],
             },
           },
           [statusLine({ notice: 'yes', tray: 'none' })],
@@ -654,14 +658,18 @@ for (const language of LANGUAGES) {
       await expect.poll(() => history(page)).toContain('config set general.start_on_login true')
       await expect(forward(page, 'guide-install')).toHaveText(t('action.install'))
 
-      // A Wipe that takes the settings: the page behind them asks ya-line anew.
+      // A Wipe that takes the settings: Install waits for it, and then the page asks ya-line anew.
       await page.getByTestId('open-settings').click()
       await page.getByTestId('tab-maintenance').click()
       await page.getByTestId('reset-wipe-button').click()
       await page.getByTestId('wipe-settings').locator('input').click()
       await page.getByTestId('wipe-confirmed').click()
-      await expect(page.getByTestId('reset-done')).toBeVisible()
+      await reached(page, 'wipe')
       await page.getByTestId('settings-close').click()
+      await expect(forward(page, 'guide-install')).toBeDisabled()
+      expect(await tooltipOf(page, 'guide-forward-area')).toBe(t('action.why.reset'))
+      await release(page, 'wipe')
+      await expect(forward(page, 'guide-install')).toBeEnabled()
       await expect(on.locator('input')).toBeEnabled()
       await expect(on.locator('input')).not.toBeChecked()
     })
@@ -819,7 +827,7 @@ for (const language of LANGUAGES) {
       expect(await tooltipOf(page, 'guide-again-area')).toBe(t('settings.general.guideShown'))
     })
 
-    test('a Wipe that removed the settings brings the guide back; one that kept them shows Install', async ({
+    test('a Wipe shows Install, and the guide once the settings are gone too; the guide on Done goes back to Installing', async ({
       page,
     }) => {
       await open(
@@ -827,22 +835,8 @@ for (const language of LANGUAGES) {
         scenario(
           'done',
           {
-            'config get guide.step': [{ lines: [stepLine('done')] }, { lines: [stepLine('done')] }],
-          },
-          [INSTALLED],
-        ),
-      )
-      await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'start')
-      await pushStatus(page, NOT_INSTALLED)
-      await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'install')
-      await expect(guide(page)).toHaveCount(0)
-
-      await open(
-        page,
-        scenario(
-          'done',
-          {
             'config get guide.step': [
+              { lines: [stepLine('done')] },
               { lines: [stepLine('done')] },
               { lines: [stepLine('welcome')] },
             ],
@@ -851,8 +845,18 @@ for (const language of LANGUAGES) {
         ),
       )
       await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'start')
+      // The application goes first, the settings last, when they go: until then Install shows.
       await pushStatus(page, NOT_INSTALLED)
+      await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'install')
+      await expect(guide(page)).toHaveCount(0)
+      await pushStatus(page, NOT_ACKNOWLEDGED)
       await onPage(page, 'welcome')
+
+      await open(page, scenario('finish', {}, [INSTALLED]))
+      await onPage(page, 'finish')
+      await pushStatus(page, NOT_INSTALLED)
+      await onPage(page, 'install')
+      await expect(forward(page, 'guide-continue')).toBeEnabled()
     })
   })
 }

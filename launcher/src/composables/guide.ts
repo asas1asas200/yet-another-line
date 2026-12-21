@@ -48,14 +48,17 @@ export interface GuideState {
 
 export interface Guide {
   readonly state: GuideState
-  /** Reads `guide.step` again, and decides anew at the next status. */
+  /**
+   * Reads `guide.step` again, for `decide` to decide anew: where it is read again before it has
+   * answered, from the last answer alone.
+   */
   load(): Promise<void>
   /**
    * Decides, once after each `load`, from `guide.step` and the status, whether the guide shows and
    * on which page: while the application is not installed, on the page it was left on; on Done
    * when an installation the guide started ended while the window was closed. An installation
    * made another way ends the guide's work: `done` is kept, so that a Wipe that keeps the settings
-   * offers the main view's Install.
+   * offers the main view's Install. A guide run again stays where it is.
    */
   decide(status: Record<string, string>): void
   /** Shows `page`; in an installation's guide, keeps it as the place. */
@@ -70,7 +73,7 @@ export interface Guide {
   finish(): Promise<void>
 }
 
-export function isPage(value: string | undefined): value is Page {
+export function isPage(value: string | null | undefined): value is Page {
   return (PAGES as readonly string[]).includes(value ?? '')
 }
 
@@ -120,6 +123,7 @@ export function createGuide(adapter: Adapter): Guide {
     failure: null,
   })
   let read = false
+  let readings = 0
 
   async function keep(value: string): Promise<void> {
     if (await step.change(value)) {
@@ -137,23 +141,24 @@ export function createGuide(adapter: Adapter): Guide {
   return {
     state,
     async load() {
+      const reading = ++readings
       read = false
       state.decided = false
       await step.load()
-      read = true
+      if (reading === readings) read = true
     },
     decide(status) {
-      if (state.decided || !read || state.shown) return
+      if (state.decided || !read || (state.shown && state.mode === 'again')) return
       const said = status.state
       if (said === undefined || said === 'unknown') return
       state.decided = true
       const place = placeOf(step.state.value, said)
-      if (place === DONE) {
-        void keep(DONE)
-      } else if (place !== null) {
+      state.shown = isPage(place)
+      if (isPage(place)) {
         state.mode = 'first'
         state.page = place
-        state.shown = true
+      } else if (place === DONE) {
+        void keep(DONE)
       }
     },
     go,

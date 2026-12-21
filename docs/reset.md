@@ -44,8 +44,9 @@ A level refuses while the application runs (`reset/application-runs`); with `--s
 first, as `ya-line stop` does, and the Maintenance tab offers the same. A level then works holding
 each Environment's Provisioning lock: it waits for an install or another reset that runs, and the
 application does not start while it works (`session/environment-busy`). In the Launcher window,
-while a reset runs, the other levels, the main view's actions and the Runtime's changes wait, and
-say why; a reset goes on and is shown when the Settings are closed and opened again.
+while a reset runs, the other levels, the main view's and the guide's actions and the Runtime's
+changes wait, and say why; a reset goes on and is shown when the Settings are closed and opened
+again.
 
 Repair and Reinstall install, so before the first-run notice is acknowledged they print it and stop
 with `notice/unacknowledged`, as every Provisioning does; `--acknowledge` records the acknowledgement
