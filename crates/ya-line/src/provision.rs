@@ -536,7 +536,7 @@ impl Step for PrefixStep {
         let result = create_prefix(cx, &partial);
         if result.is_err() {
             end_processes(&partial);
-            let _ = fs::remove_dir_all(&partial);
+            remove_partial_prefix(&partial);
         }
         result?;
         fs::rename(&partial, &prefix).map_err(|e| {
@@ -766,7 +766,7 @@ fn keep_folders_inside(prefix: &Path) -> Result<(), Failure> {
 /// programs are found in the process table by the temporary Prefix's name, so that one which has
 /// not made its directory yet is ended too; the search is repeated until it finds nothing, since a
 /// program that was just starting can make its directory after it has been removed.
-fn remove_partial_prefixes(environment: &Environment) {
+pub(crate) fn remove_partial_prefixes(environment: &Environment) {
     let start = environment.dir.join(PARTIAL_PREFIX);
     for _ in 0..10 {
         let processes = procs::members_of_prefixes_starting(&start);
@@ -784,10 +784,42 @@ fn remove_partial_prefixes(environment: &Environment) {
         }
         kill_and_wait(|| procs::members_of_prefixes_starting(&start));
         for dir in dirs {
-            let _ = fs::remove_dir_all(dir);
+            remove_partial_prefix(&dir);
         }
         // A program that was starting when it was looked for shows itself in this time.
         std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// Removes a half-made Prefix, in which nothing runs any more, and the folder of its server.
+fn remove_partial_prefix(partial: &Path) {
+    remove_server_folder(partial);
+    let _ = fs::remove_dir_all(partial);
+}
+
+/// The folder Wine keeps a Prefix's server in, in `/tmp`, named by the Prefix's device and inode as
+/// Wine names it.
+pub(crate) fn server_folder(prefix: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = fs::metadata(prefix).ok()?;
+    let uid = rustix::process::getuid().as_raw();
+    Some(PathBuf::from(format!(
+        "/tmp/.wine-{uid}/server-{:x}-{:x}",
+        meta.dev(),
+        meta.ino()
+    )))
+}
+
+/// Removes the folder of a Prefix's server, which Wine leaves, and Wine's own folder for them once
+/// it holds none: for a Prefix that is about to go, whose own folder still names it, with nothing
+/// running in it.
+pub(crate) fn remove_server_folder(prefix: &Path) {
+    let Some(server) = server_folder(prefix) else {
+        return;
+    };
+    let _ = fs::remove_dir_all(&server);
+    if let Some(parent) = server.parent() {
+        let _ = fs::remove_dir(parent);
     }
 }
 

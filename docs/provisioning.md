@@ -46,11 +46,12 @@ What Wine keeps of a Session for some seconds after the application has ended is
 Every Wine process Provisioning starts carries `YA_LINE_PROVISIONING`, so that neither it nor what
 an interrupted run left behind is taken for the application.
 
-Each run first ends and removes what an interrupted run left of a Prefix it was making, whether
-or not the `prefix` step needs applying: its programs are found in the process table by the
-temporary Prefix's name, so that one which had not yet made its directory is ended too, and the
-search is repeated until it finds nothing. The temporary files an interrupted run left while it
-wrote the stamp or `installed.toml` are removed too.
+Each run first ends and removes what an interrupted run left of a Prefix it was making, whether or
+not the `prefix` step needs applying: its programs are found in the process table by the temporary
+Prefix's name, so that one which had not yet made its directory is ended too, and the search is
+repeated until it finds nothing; the folder in `/tmp` in which Wine kept its server goes with it.
+The temporary files an interrupted run left while it wrote the stamp or `installed.toml` are removed
+too.
 
 Before the checks, and again before each step that changes the Prefix, the engine waits up to
 twenty seconds for the Prefix's Wine programs to end (one an interrupted run left could still be

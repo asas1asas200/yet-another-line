@@ -329,48 +329,38 @@ fn check(paths: &Paths, settings: bool) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The folder Wine keeps a Prefix's server in, in `/tmp`, named by the Prefix's device and inode as
-/// Wine names it.
-fn wine_server_dir(prefix: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::MetadataExt as _;
-    let meta = fs::metadata(prefix).ok()?;
-    let uid = rustix::process::getuid().as_raw();
-    Some(PathBuf::from(format!(
-        "/tmp/.wine-{uid}/server-{:x}-{:x}",
-        meta.dev(),
-        meta.ino()
-    )))
-}
-
 /// Wipe: checks that everything it removes is ya-line's ([`check`]); holds each Environment's
 /// Provisioning lock, waiting for a Provisioning that runs, the Runtimes' install lock and, when an
 /// update's files are beside the AppImage, the lock updates run under, waiting for one that runs,
-/// with no application running in any Environment, and ends what an interrupted Provisioning left
-/// running in a Prefix; then removes each place in turn, and the folders Wine kept the Prefixes'
-/// servers in. A place is first renamed aside, beside itself, so that one cut short leaves nothing
-/// under ya-line's names that claims to be what it was, and the next Wipe removes what was set
-/// aside. Links are removed, never what they lead to, as the Shared folders' are. An application
-/// cannot start while the locks are held (`session::launch`).
+/// with no application running in any Environment; ends what an interrupted Provisioning left
+/// running in a Prefix, made or half made, and removes the folders Wine kept the Prefixes' servers
+/// in; then removes each place in turn. A place is first renamed aside, beside itself, so that one
+/// cut short leaves nothing under ya-line's names that claims to be what it was, and the next Wipe
+/// removes what was set aside. Links are removed, never what they lead to, as the Shared folders'
+/// are. An application cannot start while the locks are held (`session::launch`).
 pub fn wipe(paths: &Paths, settings: bool, out: &mut Out) -> Result<(), Failure> {
     check(paths, settings)?;
+    let environments = environments(paths);
     let mut locks = Vec::new();
-    let mut servers = Vec::new();
-    for environment in environments(paths) {
-        locks.push(crate::provision::lock(&environment, out)?);
+    for environment in &environments {
+        locks.push(crate::provision::lock(environment, out)?);
         if runs(paths, &environment.name) {
             return Err(Failure::new(
                 codes::RESET_APPLICATION_RUNS,
                 "the application runs",
             ));
         }
-        crate::provision::end_processes(&environment.prefix());
-        servers.extend(wine_server_dir(&environment.prefix()));
     }
     if fs::symlink_metadata(paths.runtimes()).is_ok() {
         locks.push(crate::runtime::install_lock(paths)?);
     }
     if !unfinished_updates(paths).is_empty() {
         locks.push(crate::update::install::lock(paths, out)?);
+    }
+    for environment in &environments {
+        crate::provision::end_processes(&environment.prefix());
+        crate::provision::remove_server_folder(&environment.prefix());
+        crate::provision::remove_partial_prefixes(environment);
     }
     let failed = |name: &str, e: std::io::Error| {
         Failure::new(
@@ -398,13 +388,6 @@ pub fn wipe(paths: &Paths, settings: bool, out: &mut Out) -> Result<(), Failure>
             }
         });
         removed.map_err(|e| failed(place.name, e))?;
-    }
-    for server in servers {
-        let _ = fs::remove_dir_all(&server);
-        if let Some(parent) = server.parent() {
-            // Wine's own folder for its servers, once it holds none.
-            let _ = fs::remove_dir(parent);
-        }
     }
     drop(locks);
     Ok(())
@@ -663,6 +646,35 @@ mod tests {
         let found: Vec<String> = environments(&paths).into_iter().map(|e| e.name).collect();
         assert_eq!(found, ["default"]);
         wipe(&paths, false, &mut quiet()).unwrap();
+        assert!(!paths.data.exists());
+    }
+
+    #[test]
+    fn wipe_ends_the_programs_of_a_prefix_an_interrupted_run_was_making() {
+        use std::os::unix::fs::DirBuilderExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("root"));
+        let partial = paths.environment("default").join("prefix.partial-999999");
+        fs::create_dir_all(partial.join("drive_c")).unwrap();
+        // The folder of its server, as Wine makes it and leaves it once the server was killed.
+        let server = crate::provision::server_folder(&partial).unwrap();
+        let mut made = fs::DirBuilder::new();
+        made.recursive(true).mode(0o700).create(&server).unwrap();
+        fs::write(server.join("lock"), "").unwrap();
+        let mut left = std::process::Command::new("sleep")
+            .arg("120")
+            .env("WINEPREFIX", &partial)
+            .spawn()
+            .unwrap();
+        let wiped = wipe(&paths, false, &mut quiet());
+        let (ended, server_there) = (left.try_wait().unwrap(), server.exists());
+        // The test leaves neither, whatever the Wipe did.
+        let _ = left.kill();
+        let _ = left.wait();
+        let _ = fs::remove_dir_all(&server);
+        wiped.unwrap();
+        assert!(ended.is_some(), "a program of the half-made Prefix runs on");
+        assert!(!server_there, "the folder of its server is left in /tmp");
         assert!(!paths.data.exists());
     }
 

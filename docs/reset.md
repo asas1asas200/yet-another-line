@@ -111,14 +111,15 @@ of the test account's Environment, LINE 26.7.0.4043 started logged in (2026-12-1
 
 ## Wipe
 
-Everything ya-line put on the machine goes, in this order: the menu entry, the hidden entries and
-the file that starts the application on login, from the desktop's folders, with each of those
-folders ya-line made for them that is empty then (`docs/desktop.md`); the Environments, the Managed
-runtimes, what an update of ya-line that did not finish left beside the AppImage (Wipe waits for one
-that runs), the rest of ya-line's data folder, its icon among it, its cache and its logs, its
-runtime folder, the Launcher window's own data and cache beside ya-line's, with `YA_LINE_ROOT` the
-root's `desktop` folder, and, with `--settings`, the configuration; then the folders in `/tmp` in
-which Wine kept the Prefixes' servers. Links among them, such as the Shared folders', are removed,
+Everything ya-line put on the machine goes, in this order: the folders in `/tmp` in which Wine kept
+the Prefixes' servers, and a Prefix an interrupted install was making, once the programs that still
+run in it have been ended; the menu entry, the hidden entries and the file that starts the
+application on login, from the desktop's folders, with each of those folders ya-line made for them
+that is empty then (`docs/desktop.md`); the Environments, the Managed runtimes, what an update of
+ya-line that did not finish left beside the AppImage (Wipe waits for one that runs), the rest of
+ya-line's data folder, its icon among it, its cache and its logs, its runtime folder, the Launcher
+window's own data and cache beside ya-line's, with `YA_LINE_ROOT` the root's `desktop` folder, and,
+with `--settings`, the configuration. Links among them, such as the Shared folders', are removed,
 never what they lead to. Each place is renamed aside before it is removed, so that a Wipe cut short
 leaves nothing under ya-line's names that claims to be ready, and the next Wipe removes what was set
 aside, the settings' too; the next install continues from what is left. A place that cannot be
