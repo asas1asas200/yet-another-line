@@ -27,8 +27,8 @@ const MOST_AGAIN = 10
  * `check` says which: its `table` and `suite`, the tests `named`, those of them the caller `asked`
  * for, whether the `quick` ones run, the `whole`, whether the static build is made (`shipped`), and
  * whether one that failed runs `again`, alone. Resolves to a part's result, with every test's
- * (`results`), the slow quick ones (`slow`), those run again (`again`) and what was left out for
- * want of something (`skipped`).
+ * (`results`), the slow quick ones (`slow`), those run again (`again`), those that made the prepared
+ * Environment again (`remade`) and what was left out for want of something (`skipped`).
  */
 export async function runTests(check) {
   const { table, target, env, messages, built, stopped, cores } = check
@@ -98,6 +98,7 @@ export async function runTests(check) {
     slow: passed
       .filter(({ job, seconds }) => seconds > QUICK_LIMIT && !tests.onWine(table, job.test))
       .map(({ id, seconds }) => `${id} took ${duration(seconds)}`),
+    remade: check.whole ? tests.madeAgain(env.YA_LINE_TEST_ENVIRONMENTS) : [],
     skipped: check.whole && !docker ? ['the container tests, as Docker does not answer'] : [],
   }
 

@@ -268,7 +268,8 @@ function finish(asked, { parts, before, results }) {
     say(`ended by ${interrupted}`)
     return 128 + os.constants.signals[interrupted]
   }
-  const { results: ran = [], again = [], slow = [], skipped = [], said } = results.get(TESTS) ?? {}
+  const suite = results.get(TESTS) ?? {}
+  const { results: ran = [], again = [], slow = [], remade = [], skipped = [], said } = suite
   const line = (name, seconds) => console.log(`${duration(seconds).padStart(10)}  ${name}`)
   const longest = (all) => all.sort((a, b) => b[1] - a[1])
   console.log('\nHow long each part took, side by side:')
@@ -287,6 +288,12 @@ function finish(asked, { parts, before, results }) {
   if (slow.length > 0) {
     console.log(
       `\nWarning: tests that start no real Wine and yet took long:\n  ${slow.join('\n  ')}`,
+    )
+  }
+  if (remade.length > 0) {
+    console.log(
+      '\nWarning: tests that made the prepared Environment again, in place of the one others use:\n' +
+        `  ${remade.join('\n  ')}`,
     )
   }
   if (again.length > 0) {

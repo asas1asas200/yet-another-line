@@ -6,6 +6,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { duration } from './say.mjs'
+
 const exec = promisify(execFile)
 
 /** ya-line's test program, whose modules are the files of `crates/ya-line/tests/`. */
@@ -183,6 +185,21 @@ export function chosen(
 export function makerOf({ file, id }) {
   if (file.includes('/')) return undefined
   return `prepared::the_template_of_${id.includes('sway') ? 'a_sway' : 'an_x11'}_bench_is_made`
+}
+
+/**
+ * The templates of `store` that another test than their makers made, a line each: one whose Bench
+ * gives a key of its own puts its template in the place of the one the tests beside it use, which
+ * costs an install each time and can fail them.
+ */
+export function madeAgain(store) {
+  const templates = fs.existsSync(store) ? fs.readdirSync(store).sort() : []
+  return templates
+    .map((name) => path.join(store, name, 'current/made'))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8').trim().split(' '))
+    .filter(([test]) => !test.startsWith('prepared::the_template_of_'))
+    .map(([test, seconds]) => `${test}, in ${duration(Number(seconds))}`)
 }
 
 /** How long `test` may take, in seconds, when it took `last` the last time it passed. */

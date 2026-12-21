@@ -204,6 +204,22 @@ test('what a test on real Wine starts from is made by a test of its Bench kind, 
   assert.equal(maker('launcher/flow', 'the_flow_in_a_sway_bench'), undefined)
 })
 
+test('a template of the prepared Environment that another test than its maker made is named', () => {
+  const store = path.join(dir, 'store')
+  assert.deepEqual(tests.madeAgain(store), [], 'no store, as no test needed one')
+  const made = (template, text) => {
+    fs.mkdirSync(path.join(store, template, 'current'), { recursive: true })
+    fs.writeFileSync(path.join(store, template, 'current/made'), text)
+  }
+  made('ya-line-1-x11', 'prepared::the_template_of_an_x11_bench_is_made 11.1\n')
+  fs.mkdirSync(path.join(store, 'ya-line-2-x11'))
+  assert.deepEqual(tests.madeAgain(store), [])
+  made('ya-line-1-sway', 'tray_bridge::the_bridge_stays_away_in_a_sway_bench 13.4\n')
+  assert.deepEqual(tests.madeAgain(store), [
+    'tray_bridge::the_bridge_stays_away_in_a_sway_bench, in 13.4 s',
+  ])
+})
+
 test('a test may take four times what it took last, and never less than minutes', () => {
   assert.equal(tests.limitOf(undefined), 600)
   assert.equal(tests.limitOf(2), 300)
