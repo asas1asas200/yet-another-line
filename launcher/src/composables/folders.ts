@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get } from '../adapter/records'
 import { runCommand } from './ya-line'
@@ -27,9 +27,11 @@ export interface SharedFolder {
 
 export interface FoldersState {
   /**
-   * The Shared folders; undefined until ya-line has reported them, and after a report that failed.
+   * The Shared folders ya-line reported last, here or to another part of the window that shows
+   * them, as the guide's page behind the settings does; undefined until ya-line has reported them
+   * here, and after a report that failed here.
    */
-  folders: SharedFolder[] | undefined
+  readonly folders: SharedFolder[] | undefined
   /** True while `ya-line folders` runs. */
   loading: boolean
   /** True while a change is being written. */
@@ -54,9 +56,25 @@ export interface Folders {
   removeDrive(letter: string): Promise<boolean>
 }
 
+const kept = new WeakMap<Adapter, { folders: SharedFolder[] }>()
+
+/** The report ya-line made last: the window's, for every part of it that shows the folders. */
+function reportOf(adapter: Adapter): { folders: SharedFolder[] } {
+  let report = kept.get(adapter)
+  if (!report) {
+    report = reactive<{ folders: SharedFolder[] }>({ folders: [] })
+    kept.set(adapter, report)
+  }
+  return report
+}
+
 export function createFolders(adapter: Adapter): Folders {
+  const report = reportOf(adapter)
+  const reported = ref(false)
   const state = reactive<FoldersState>({
-    folders: undefined,
+    get folders() {
+      return reported.value ? report.folders : undefined
+    },
     // Loading from the start, so that no empty frame shows before the first report.
     loading: true,
     saving: false,
@@ -84,15 +102,12 @@ export function createFolders(adapter: Adapter): Folders {
           kept: (get(record, 'kept') ?? '').split(', ').filter((name) => name !== ''),
         })
       })
-      if (error || exitCode !== 0) {
-        state.failure = { error, exitCode }
-        state.folders = undefined
-      } else {
-        state.folders = folders
-      }
+      reported.value = !error && exitCode === 0
+      if (reported.value) report.folders = folders
+      else state.failure = { error, exitCode }
     } catch {
       state.failure = { error: null, exitCode: null }
-      state.folders = undefined
+      reported.value = false
     }
     state.loading = false
   }

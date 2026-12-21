@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiDownloadOutline, mdiPencilOutline } from '@mdi/js'
 import type { Adapter } from '../adapter/types'
@@ -21,7 +21,11 @@ import LocaleSetting from '../settings/sections/LocaleSetting.vue'
  * shows that switch. Once it is installed, the Display tab's offers, each downloaded with its
  * button.
  */
-const props = defineProps<{ adapter: Adapter; installed: boolean }>()
+const props = defineProps<{
+  adapter: Adapter
+  installed: boolean
+  status: Record<string, string>
+}>()
 const { t, te, locale } = useI18n()
 const fonts = fontsFor(props.adapter)
 const download = createSetting(props.adapter, 'fonts.download')
@@ -65,6 +69,11 @@ onMounted(() => {
   void fonts.load()
   void download.load()
 })
+// As the Display tab does: emoji show in colour only on a Runtime that draws them.
+watch(
+  () => props.status['runtime.capabilities'],
+  () => void fonts.load(),
+)
 </script>
 
 <template>

@@ -3,7 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import { failureText } from '../../composables/failureText'
-import { createInput } from '../../composables/input'
+import { inputFor } from '../../composables/input'
 import { createSetting } from '../../composables/setting'
 
 /**
@@ -17,7 +17,7 @@ const { t, te } = useI18n()
 
 const method = createSetting(props.adapter, 'input.method')
 const style = createSetting(props.adapter, 'input.style')
-const input = createInput(props.adapter)
+const input = inputFor(props.adapter)
 
 const METHODS = ['fcitx5', 'ibus', 'none'] as const
 const STYLES = ['over-the-spot', 'root'] as const

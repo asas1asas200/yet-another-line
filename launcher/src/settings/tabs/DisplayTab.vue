@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import { fontsFor } from '../../composables/fonts'
@@ -15,7 +15,7 @@ import ScaleSetting from '../sections/ScaleSetting.vue'
  * Either reaches a running application when it restarts. The guide's pages show the same sections
  * (`../sections`).
  */
-// `status` is the settings' for every tab; Display does not read it.
+// `status` is the settings' for every tab; Display reads what the selected Runtime can do.
 const props = defineProps<{ adapter: Adapter; status?: Record<string, string> }>()
 const { t } = useI18n()
 // The window's, not this tab's: a download goes on, and is shown, when the Settings open again.
@@ -24,6 +24,11 @@ const fonts = fontsFor(props.adapter)
 onMounted(() => {
   void fonts.load()
 })
+// Emoji show in colour only on a Runtime that draws them, and another may be selected meanwhile.
+watch(
+  () => props.status?.['runtime.capabilities'],
+  () => void fonts.load(),
+)
 </script>
 
 <template>

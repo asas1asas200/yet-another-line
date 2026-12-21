@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Adapter } from '../adapter/types'
 import { get, type YaLineRecord } from '../adapter/records'
 import { runCommand } from './ya-line'
@@ -10,8 +10,11 @@ import type { Failure } from './flow'
  * ya-line refused leaves it as it was and keeps the failure beside the control.
  */
 export interface SettingState {
-  /** The value ya-line reported; undefined until it has. */
-  value: string | undefined
+  /**
+   * The value ya-line reported last, to this control or to another of the same setting, as a page
+   * of the guide behind the settings has; undefined until ya-line has answered this one.
+   */
+  readonly value: string | undefined
   /** True while the value is being read. */
   loading: boolean
   /** True while a change is being written. */
@@ -124,9 +127,25 @@ async function config(
   }
 }
 
+const kept = new WeakMap<Adapter, Record<string, string | undefined>>()
+
+/** What ya-line reported last of each setting, by key: the window's, for every control of one. */
+function valuesOf(adapter: Adapter): Record<string, string | undefined> {
+  let values = kept.get(adapter)
+  if (!values) {
+    values = reactive<Record<string, string | undefined>>({})
+    kept.set(adapter, values)
+  }
+  return values
+}
+
 export function createSetting(adapter: Adapter, key: string): Setting {
+  const values = valuesOf(adapter)
+  const answered = ref(false)
   const state = reactive<SettingState>({
-    value: undefined,
+    get value() {
+      return answered.value ? values[key] : undefined
+    },
     loading: true,
     saving: false,
     failure: null,
@@ -135,6 +154,11 @@ export function createSetting(adapter: Adapter, key: string): Setting {
     },
   })
 
+  function take(entry: YaLineRecord): void {
+    values[key] = get(entry, 'value')
+    answered.value = true
+  }
+
   return {
     state,
     async load() {
@@ -142,7 +166,7 @@ export function createSetting(adapter: Adapter, key: string): Setting {
       const { entry, failure } = await config(adapter, ['config', 'get', key], key)
       state.loading = false
       state.failure = failure
-      if (entry) state.value = get(entry, 'value')
+      if (entry) take(entry)
     },
     async change(value: string) {
       state.saving = true
@@ -153,7 +177,7 @@ export function createSetting(adapter: Adapter, key: string): Setting {
         state.failure = failure
         return false
       }
-      state.value = get(entry, 'value')
+      take(entry)
       if (get(entry, 'restart') === 'yes') noteChangeAwaitingRestart(key)
       return true
     },

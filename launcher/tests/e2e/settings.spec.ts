@@ -1446,7 +1446,9 @@ for (const lang of LANGUAGES) {
         twemoji(covered === 'yes' ? 'yes' : 'no'),
       ]
       // A Runtime without the fix: no offer, and why.
-      await open(page, { ...scenario({ fonts: { lines: colour('unavailable') } }) })
+      await open(page, {
+        ...scenario({ fonts: [{ lines: colour('unavailable') }, { lines: colour('no') }] }),
+      })
       await openDisplay(page)
       await expect(page.getByTestId('font-emoji-colour')).toContainText(
         t('settings.display.languages.emoji-colour'),
@@ -1459,6 +1461,15 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('font-emoji')).toContainText(
         t('settings.display.emojiFont', { family: 'Symbola' }),
       )
+      // A Runtime with it, chosen while the settings are open: the font is offered.
+      await pushStatus(
+        page,
+        statusLine({ state: 'stopped', installed: 'yes', 'runtime.capabilities': 'colour-emoji' }),
+      )
+      await expect(page.getByTestId('font-emoji-colour')).toContainText(
+        t('settings.display.noColourEmojiFont'),
+      )
+      await expect(page.getByTestId('offer-twemoji')).toBeVisible()
     })
 
     test('Display offers the colour emoji font on a Runtime that draws it, credits it, and shows it once downloaded', async ({
@@ -2798,6 +2809,11 @@ for (const lang of LANGUAGES) {
           'reset wipe --settings': {
             lines: [resetLine('wipe', 'started'), resetLine('wipe', 'done')],
           },
+          // As General opens with the settings, and after the Wipe that took them.
+          'config get general.start_on_login': [
+            { lines: [startOnLogin('true')] },
+            { lines: [startOnLogin('false')] },
+          ],
         }),
       )
       await openMaintenance(page)
@@ -2828,6 +2844,10 @@ for (const lang of LANGUAGES) {
       await expect.poll(() => count(page, 'reset wipe --settings')).toBe(1)
       expect(await count(page, 'reset wipe')).toBe(1)
       await expect(page.getByTestId('reset-done')).toHaveText(t('settings.maintenance.wipe.done'))
+      // The other tabs ask ya-line anew.
+      await page.getByTestId('tab-general').click()
+      await expect(startSwitch(page)).toBeEnabled()
+      await expect(startSwitch(page)).not.toBeChecked()
     })
 
     test('a reset goes on while the Settings are closed, the main view and the Runtime wait for it, and it is shown when they open again', async ({

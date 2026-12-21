@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Adapter } from '../../adapter/types'
 import { failureText } from '../../composables/failureText'
@@ -8,7 +8,8 @@ import { LOCALES, resolveLocale, setLocale, systemLanguages } from '../../i18n'
 
 /**
  * The window's language (`general.language`): the system's, English, Traditional Chinese or
- * Japanese; a change takes effect in the whole window at once. The General tab shows the choice;
+ * Japanese; a change takes effect in the whole window at once, and so does one made elsewhere, as by
+ * a Wipe that removed the settings, once the value is read again. The General tab shows the choice;
  * the guide's Welcome page shows the value in one line (`summary`) until Change asks for the
  * choice.
  */
@@ -42,10 +43,15 @@ const errors = computed(() =>
   setting.state.failure ? [failureText(setting.state.failure, t, te)] : [],
 )
 
+watch(
+  () => setting.state.value,
+  (value) => {
+    if (value !== undefined) setLocale(resolveLocale(value, systemLanguages()))
+  },
+)
+
 async function choose(value: string): Promise<void> {
-  if (await setting.change(value)) {
-    setLocale(resolveLocale(setting.state.value, systemLanguages()))
-  }
+  await setting.change(value)
 }
 
 onMounted(() => {

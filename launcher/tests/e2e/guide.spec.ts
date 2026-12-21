@@ -428,10 +428,15 @@ for (const language of LANGUAGES) {
     test('Languages: with every language covered nothing is said; installed, the Download buttons', async ({
       page,
     }) => {
-      await open(page, scenario('languages', { fonts: { lines: EVERY_FONT } }))
+      const colour = [...EVERY_FONT, fontLine('emoji-colour', 'no', '', 'noto-emoji')]
+      await open(page, scenario('languages', { fonts: [{ lines: EVERY_FONT }, { lines: colour }] }))
       await expect(page.getByTestId('font-th')).toContainText('Noto Sans Thai')
       await expect(page.getByTestId('guide-font-download')).toHaveCount(0)
       await expect(page.getByTestId('guide-change-fonts')).toHaveCount(0)
+      // A Runtime that draws emoji in colour, chosen in the settings meanwhile.
+      await pushStatus(page, statusLine({ 'runtime.capabilities': 'colour-emoji' }))
+      await expect(page.getByTestId('font-emoji-colour')).toBeVisible()
+      await expect(page.getByTestId('guide-font-download')).toHaveCount(1)
 
       // Run again on an installed application: its offers are downloaded with their buttons.
       await open(page, scenario('done', {}, [INSTALLED]))
@@ -619,13 +624,23 @@ for (const language of LANGUAGES) {
     test('Menu and login: the switch off, the tray sentence, and Install as the way on', async ({
       page,
     }) => {
+      const startOnLogin = (value: string): FakeResponse => ({
+        lines: [cfg('general.start_on_login', value, 'false')],
+      })
       await open(
         page,
         scenario(
           'login',
           {
-            'config set general.start_on_login true': {
-              lines: [cfg('general.start_on_login', 'true', 'false')],
+            // The page, General as the settings open, and the page after the Wipe.
+            'config get general.start_on_login': [
+              startOnLogin('false'),
+              startOnLogin('true'),
+              startOnLogin('false'),
+            ],
+            'config set general.start_on_login true': startOnLogin('true'),
+            'reset wipe --settings': {
+              lines: ['@@reset level=wipe state=started', '@@reset level=wipe state=done'],
             },
           },
           [statusLine({ notice: 'yes', tray: 'none' })],
@@ -638,6 +653,17 @@ for (const language of LANGUAGES) {
       await on.locator('input').click()
       await expect.poll(() => history(page)).toContain('config set general.start_on_login true')
       await expect(forward(page, 'guide-install')).toHaveText(t('action.install'))
+
+      // A Wipe that takes the settings: the page behind them asks ya-line anew.
+      await page.getByTestId('open-settings').click()
+      await page.getByTestId('tab-maintenance').click()
+      await page.getByTestId('reset-wipe-button').click()
+      await page.getByTestId('wipe-settings').locator('input').click()
+      await page.getByTestId('wipe-confirmed').click()
+      await expect(page.getByTestId('reset-done')).toBeVisible()
+      await page.getByTestId('settings-close').click()
+      await expect(on.locator('input')).toBeEnabled()
+      await expect(on.locator('input')).not.toBeChecked()
     })
 
     test('Installing: one provision, its steps, Back held while it runs, Try again after a failure, then Done', async ({

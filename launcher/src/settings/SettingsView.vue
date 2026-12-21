@@ -17,7 +17,8 @@ import { CONTENT, TABS, type TabId } from './tabs'
  * window and follows its size; a tab's content scrolls inside it. In a window narrower than
  * `NARROW` the tabs show their icons alone, each with its name as its label and as a tooltip.
  * While settings changed as the application ran wait for its restart, the restart notice shows
- * above every tab's content.
+ * above every tab's content. After a Wipe every tab is made anew, as when the settings open, so that
+ * it shows what ya-line reports now.
  */
 const props = defineProps<{
   adapter: Adapter
@@ -33,8 +34,9 @@ const NARROW = 600
 const { width } = useDisplay()
 const narrow = computed(() => width.value < NARROW)
 
+const reset = resetFor(props.adapter)
 /** Why the restart waits: a reset of the Maintenance tab runs; '' when none does. */
-const held = computed(() => (resetFor(props.adapter).state.running ? t('action.why.reset') : ''))
+const held = computed(() => (reset.state.running ? t('action.why.reset') : ''))
 const restartShown = computed(() => props.status?.state === 'running' && anyAwaitsRestart())
 
 /**
@@ -97,7 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
           :held="held"
           @run="(activity) => emit('run', activity)"
         />
-        <v-window v-model="tab">
+        <v-window :key="reset.state.wipes" v-model="tab">
           <v-window-item
             v-for="item in TABS"
             :key="item.id"

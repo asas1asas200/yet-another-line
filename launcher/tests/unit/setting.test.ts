@@ -1,12 +1,46 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { FakeAdapter, type FakeResponse } from '../../src/adapter/fake'
 import {
   anyAwaitsRestart,
   awaitsRestart,
   changesSoFar,
+  createSetting,
   noteApplicationRestarted,
   noteApplicationState,
   noteChangeAwaitingRestart,
 } from '../../src/composables/setting'
+
+describe('a setting two controls show', () => {
+  const key = 'general.start_on_login'
+  const answer = (value: string): FakeResponse => ({
+    lines: [`@@config key=${key} value=${value} default=false set=yes restart=no`],
+  })
+
+  it('has the value ya-line reported last at both, and why one failed at that one alone', async () => {
+    const adapter = new FakeAdapter({
+      responses: {
+        [`config get ${key}`]: answer('false'),
+        [`config set ${key} true`]: answer('true'),
+        [`config set ${key} soon`]: {
+          lines: ['@@error code=config/invalid-value message="Not allowed." reason="soon"'],
+          exitCode: 2,
+        },
+      },
+    })
+    const tab = createSetting(adapter, key)
+    const page = createSetting(adapter, key)
+    await tab.load()
+    // A control shows no value before ya-line has answered it.
+    expect(page.state.value).toBeUndefined()
+    await page.load()
+    await tab.change('true')
+    expect(page.state.value).toBe('true')
+    await tab.change('soon')
+    expect(tab.state.value).toBe('true')
+    expect(tab.state.failure?.error?.code).toBe('config/invalid-value')
+    expect(page.state.failure).toBeNull()
+  })
+})
 
 describe('the changes that wait for a restart of the application', () => {
   // They are the window's: each test begins with an application that does not run.

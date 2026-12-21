@@ -29,7 +29,28 @@ export interface InputState {
   failure: Omit<Failure, 'activity'> | null
 }
 
-export function createInput(adapter: Adapter): { state: InputState; load(): Promise<void> } {
+export interface Input {
+  readonly state: InputState
+  /** Asks ya-line again. */
+  load(): Promise<void>
+}
+
+const inputs = new WeakMap<Adapter, Input>()
+
+/**
+ * The window's report of the input method: one for every part of it that shows it, as whether Wine
+ * can use the input method changes with the one chosen in the Input tab.
+ */
+export function inputFor(adapter: Adapter): Input {
+  let input = inputs.get(adapter)
+  if (!input) {
+    input = createInput(adapter)
+    inputs.set(adapter, input)
+  }
+  return input
+}
+
+export function createInput(adapter: Adapter): Input {
   const state = reactive<InputState>({
     found: undefined,
     foundServer: undefined,

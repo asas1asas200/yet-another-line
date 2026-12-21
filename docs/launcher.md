@@ -181,9 +181,11 @@ fails for a content file whose name matches no tab.
 Settings are read with `ya-line config get KEY` and changed with `ya-line config set KEY VALUE`
 (`launcher/src/composables/setting.ts`); the Files tab also reads `ya-line folders`, shares a folder
 with `ya-line folders share`, which picks its drive letter, and stops sharing one with `ya-line
-config unset`. The control shows the value ya-line reported; while it is read or written the control
+config unset`. The control shows the value ya-line reported last, as every control of the same
+setting does, the guide's page behind the settings included; while it is read or written the control
 is disabled, says so, and its tooltip says why. A change ya-line refuses keeps the old value and
-shows the error code's translated message beside the control. A change whose record says
+shows the error code's translated message beside the control. After a Wipe the tabs and the guide's
+pages are made anew, so that they ask ya-line again. A change whose record says
 `restart=yes`, made while the application runs, shows beside the control that it takes effect when
 the application restarts, and so does a font downloaded or a folder shared meanwhile. The window
 keeps that note, also when the settings are closed and opened again, until the status says the
@@ -283,7 +285,8 @@ a Runtime that draws them when no colour font is downloaded, it offers the font 
 for the application, with its size and licence, the credit its licence asks for when it asks for
 one, and a button that runs `ya-line fonts download`, its progress shown as it comes; a download
 that fails says why below the offer. A font downloaded while the application runs says it takes
-effect when the application restarts. While `ya-line fonts` runs, the tab says it is loading.
+effect when the application restarts. The tab asks `ya-line fonts` again when what the selected
+Runtime can do changes, and while it runs, the tab says it is loading.
 
 Files holds the Shared folders, as `ya-line folders` reports them (`docs/folders.md`), under one
 sentence that says they keep things tidy and are not a security boundary. Each of Desktop,

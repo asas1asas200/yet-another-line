@@ -14,6 +14,11 @@ export interface ResetState {
   progress: ProgressView | null
   /** The level done last, when it was done. */
   done: ResetLevel | null
+  /**
+   * How many Wipes went through: what shows the settings is made anew after each, so that it asks
+   * ya-line again.
+   */
+  wipes: number
   /** Why the last reset failed; null when it did not. */
   failure: Omit<Failure, 'activity'> | null
 }
@@ -47,6 +52,7 @@ export function createReset(adapter: Adapter): Reset {
     running: null,
     progress: null,
     done: null,
+    wipes: 0,
     failure: null,
   })
 
@@ -79,6 +85,7 @@ export function createReset(adapter: Adapter): Reset {
           state.failure = { error, exitCode }
         } else {
           state.done = level
+          if (level === 'wipe') state.wipes += 1
         }
       } catch {
         state.failure = { error: null, exitCode: null }

@@ -8,6 +8,7 @@ import { failureText } from '../composables/failureText'
 import type { Flow } from '../composables/flow'
 import { PAGES, guideFor } from '../composables/guide'
 import { answerOf, noticeFor } from '../composables/notice'
+import { resetFor } from '../composables/reset'
 import type { YaLineState } from '../composables/ya-line'
 import ComputerPage from './ComputerPage.vue'
 import DisplayPage from './DisplayPage.vue'
@@ -24,13 +25,15 @@ import WelcomePage from './WelcomePage.vue'
  * the questions first and one Installing page last. Each page shows what a ya-line command reported
  * and the settings tabs' controls; only Welcome (the terms), Shared folders and Menu and login ask.
  * Back goes to the page before, but not while an installation runs; a page whose action is done
- * already offers Skip; a guide run again from the settings can be left.
+ * already offers Skip; a guide run again from the settings can be left. After a Wipe every page is
+ * made anew, as the settings' tabs are.
  */
 const props = defineProps<{ yaLine: YaLineState; flow: Flow; adapter: Adapter }>()
 const { t, te } = useI18n()
 const guide = guideFor(props.adapter)
 const notice = noticeFor(props.adapter)
 const doctor = createDoctor(props.adapter)
+const reset = resetFor(props.adapter)
 
 const page = computed(() => guide.state.page)
 const index = computed(() => PAGES.indexOf(page.value) + 1)
@@ -213,7 +216,7 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
       {{ t('guide.notKept', { reason: kept }) }}
     </v-alert>
 
-    <v-stepper-window :model-value="index" class="ma-0">
+    <v-stepper-window :key="reset.state.wipes" :model-value="index" class="ma-0">
       <v-stepper-window-item
         v-for="(name, i) in PAGES"
         :key="name"
@@ -238,6 +241,7 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
             v-else-if="name === 'languages'"
             :adapter="adapter"
             :installed="installed"
+            :status="status"
           />
           <TypingPage v-else-if="name === 'typing'" :adapter="adapter" />
           <DisplayPage v-else-if="name === 'display'" :adapter="adapter" />
