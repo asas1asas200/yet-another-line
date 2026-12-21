@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "published": "2026-12-21T09:00:00Z",
+  "published": "2026-12-21T19:33:00Z",
   "recommended": "kron4ek-11.21-wow64-ya-line5",
   "runtimes": [
     {
@@ -73,7 +73,7 @@
           "kron4ek-11.21-wow64-ya-line2": "works",
           "kron4ek-11.21-wow64-ya-line3": "works",
           "kron4ek-11.21-wow64-ya-line4": "works",
-          "kron4ek-11.21-wow64-ya-line5": "untested"
+          "kron4ek-11.21-wow64-ya-line5": "works"
         },
         "advisory": "switch-runtime"
       }

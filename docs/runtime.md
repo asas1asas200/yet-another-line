@@ -212,7 +212,8 @@ for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and
 the twelfth and the thirteenth, its `winex11.so` pin changed again. `ya-line5` was amended in place
 four times before it was published: on 2026-12-21 for the fifteenth patch, then for the sixteenth,
 and on 2026-12-22 for the seventeenth, then for the eighteenth: its `winex11.so` pin changed each
-time. A Runtime installed under an identifier with files that are no
+time. The maintainer then tried LINE 26.7.0.4043's capture with it on sway, and it worked, as the
+Compatibility list says. A Runtime installed under an identifier with files that are no
 longer the ones the manifest names for it, as its record names them, is installed again: by
 `ya-line runtime update`, and by the Runtime's step of the next Provisioning, a start's among them
 (`docs/provisioning.md`); until then ya-line claims none of its fixes, its capabilities `unknown`. A
