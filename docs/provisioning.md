@@ -218,7 +218,16 @@ it `fresh`, whatever it had left to do. `ya-line status` reports the stamp's sta
   prefix/           the Prefix: WINEPREFIX of every process of the Environment
   stamp.toml        the stamp
   installed.toml    which installer installed the application
+  prefix-wine.toml  which Wine the Prefix was last brought up to (the prefix step)
   dll-overrides     the library overrides ya-line set (the dll-overrides step)
+  line-signing.stamp  what the line-signing step last made (ADR 0008)
+  shared-drives     the drive letters ya-line gave shared folders (docs/folders.md)
+  fonts/            the fonts downloaded for the application (docs/fonts.md)
+  fonts.conf        the font configuration of the Prefix's Wine processes
+  wine-fonts/       links to the font files Wine is shown
+  fontconfig-cache/ fontconfig's cache of those
+  cache/            what Wine's processes keep as the user's cache (XDG_CACHE_HOME)
+  backups/          settings files as they were before Repair cleared a plug-in (docs/reset.md)
   .provision.lock   held while a Provisioning runs
 ```
 
@@ -229,7 +238,6 @@ identifier: `line` or `stand-in` (`docs/stand-in.md`). Unless it names one, the 
 LINE's and every other build the Stand-in's (`docs/app-profile.md`). LINE starts once its
 maintainer-supplied step has run (ADR 0008). `ya-line status` reports the profile in
 `application.profile` and the installed application's version in `application.version`.
-  prefix-wine.toml  which Wine the Prefix was last brought up to (the prefix step)
 
 ## Errors
 
