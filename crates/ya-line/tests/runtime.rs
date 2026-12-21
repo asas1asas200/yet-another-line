@@ -1898,3 +1898,118 @@ fn a_patched_runtime_is_never_installed_or_kept_without_its_overlay() {
     assert!(!f.runtimes().join("other-ya-line1").exists());
     f.bench.stop().unwrap();
 }
+
+/// Doctor's `environment/step` finding for the step `id`: its result and its text.
+fn step_finding(run: &Run, id: &str) -> (String, String) {
+    let finding = run
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/step" && get(r, "step") == id)
+        .unwrap_or_else(|| panic!("no environment/step for {id}:\n{}", run.stdout));
+    (
+        get(finding, "result").to_owned(),
+        get(finding, "finding").to_owned(),
+    )
+}
+
+/// A Runtime installed with another overlay than this build's, as a build of ya-line from before a
+/// release froze the Runtime installed it: the start's Provisioning installs it again, from the
+/// archive, with this build's overlay, and until then nothing is claimed of its fixes, and Doctor's
+/// Runtime step says why it is needed. A start had taken it as installed because it answered, and
+/// so ran on the earlier files while it reported the fixes of this build's.
+#[test]
+fn provisioning_installs_again_a_runtime_installed_with_another_overlay() {
+    let f = Fixture::new();
+    let (sha, size) = f.publish(
+        "rt-ya-line1",
+        &good_items("rt-ya-line1", noise(30_000)),
+        None,
+    );
+    let overlay = f.bench.dir().join("overlay");
+    let file = overlay.join("rt-ya-line1/share/data.bin");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // The build's manifest names the overlay of `content`.
+    let manifest = |content: &[u8]| {
+        fs::write(&file, content).unwrap();
+        fs::write(
+            &f.manifest,
+            format!(
+                "schema = 1\nrecommended = \"rt-ya-line1\"\n\n[[runtime]]\nid = \"rt-ya-line1\"\n\
+                 wine = \"9.99-test\"\nurl = \"https://{HOST}/rt/rt-ya-line1.tar.xz\"\n\
+                 sha256 = \"{sha}\"\nsize = {size}\nroot = \"rt-ya-line1\"\n\
+                 capabilities = [\"calls\"]\n\
+                 overlay_source = \"https://{HOST}/src/wine-9.99.tar.xz\"\n\
+                 overlay_source_sha256 = \"{}\"\n\n[[runtime.overlay]]\npath = \"share/data.bin\"\n\
+                 sha256 = \"{}\"\nsize = {}\n",
+                "0".repeat(64),
+                sha256_of(&file),
+                content.len()
+            ),
+        )
+        .unwrap();
+    };
+    let ya_line = |args: &[&str]| {
+        let run = Run::from(
+            f.command(args)
+                .env("YA_LINE_RUNTIME_OVERLAY", &overlay)
+                .output()
+                .unwrap(),
+        );
+        run.assert_exit_matches_errors();
+        run
+    };
+    let installed = || fs::read(f.runtimes().join("rt-ya-line1/share/data.bin")).unwrap();
+    let capabilities = || get(&f.status(), "runtime.capabilities").to_owned();
+
+    manifest(b"first build");
+    let first = ya_line(&["runtime", "update"]);
+    assert_eq!(first.status, 0, "{}", first.stdout);
+    assert_eq!(capabilities(), "calls");
+    let (result, text) = step_finding(&ya_line(&["doctor"]), "runtime");
+    assert_eq!(result, "passed", "{text}");
+
+    // A later build carries another overlay for the same identifier.
+    manifest(b"second build");
+    assert_eq!(capabilities(), "unknown");
+    let doctor = ya_line(&["doctor"]);
+    let (result, text) = step_finding(&doctor, "runtime");
+    assert_eq!(
+        (result.as_str(), text.as_str()),
+        (
+            "failed",
+            "rt-ya-line1 was installed with other files than this ya-line names for it"
+        )
+    );
+    let fixes = doctor
+        .of_kind("check")
+        .into_iter()
+        .find(|r| get(r, "code") == "environment/runtime-fixes")
+        .expect("the runtime-fixes finding");
+    assert_eq!(get(fixes, "capabilities"), "unknown", "{}", doctor.stdout);
+    assert_eq!(installed(), b"first build");
+
+    // The Runtime's step installs it again, first, with the archive's files and this build's
+    // overlay. What comes after needs a Wine that makes a Prefix, which the archive's does not.
+    let provision = ya_line(&["provision"]);
+    let runtime_step: Vec<&str> = provision
+        .of_kind("step")
+        .into_iter()
+        .filter(|r| get(r, "id") == "runtime")
+        .map(|r| get(r, "state"))
+        .collect();
+    assert_eq!(
+        runtime_step,
+        ["needed", "applying", "applied"],
+        "{}",
+        provision.stdout
+    );
+    assert_eq!(installed(), b"second build");
+    assert_eq!(
+        ya_line::runtime::seal::verify(&f.runtimes().join("rt-ya-line1")),
+        ya_line::runtime::seal::Verdict::Same
+    );
+    assert_eq!(capabilities(), "calls");
+    let (result, text) = step_finding(&ya_line(&["doctor"]), "runtime");
+    assert_eq!(result, "passed", "{text}");
+    f.bench.stop().unwrap();
+}

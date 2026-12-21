@@ -390,6 +390,42 @@ fn overlay_lines(entry: &Entry) -> Vec<String> {
         .collect()
 }
 
+/// Whether a Runtime installed as `stamp` records is `entry` as this build installs it: the same
+/// archive and, when this build carries the Runtime's overlay, that overlay as it went in. A patched
+/// one this build does not carry is taken as an earlier ya-line installed it, overlay and all, and a
+/// plain one never passes for it.
+fn installed_as(stamp: &Stamp, entry: &Entry) -> bool {
+    stamp.id == entry.id
+        && stamp.sha256 == entry.sha256
+        && match (&entry.overlay, entry.patched) {
+            (Some(_), _) => stamp.overlay == overlay_lines(entry),
+            (None, true) => !stamp.overlay.is_empty(),
+            (None, false) => true,
+        }
+}
+
+/// Whether the Managed runtime `id` is installed with other files than the Runtimes ya-line can
+/// install now name for it, as its stamp records them: another archive, or another overlay than
+/// this build's, as an earlier build put in under an identifier whose files changed before a
+/// release froze them (`docs/runtime.md`). Not for one that is not installed or that nothing names.
+/// Provisioning installs such a Runtime again ([`install`]), and nothing is claimed of its fixes
+/// meanwhile ([`capabilities`]).
+pub fn installed_otherwise(paths: &Paths, id: &str) -> bool {
+    let Some(stamp) = read_stamp(&paths.runtimes().join(id)) else {
+        return false;
+    };
+    entry_for(paths, id).is_some_and(|entry| !installed_as(&stamp, &entry))
+}
+
+/// What `entry` declares its Managed runtime does, unless the Runtime is installed, as `stamp`
+/// records it, with other files than the entry names ([`installed_as`]): of those nothing is
+/// claimed.
+fn declared(entry: Option<Entry>, stamp: Option<&Stamp>) -> Option<BTreeSet<Capability>> {
+    entry
+        .filter(|entry| stamp.is_none_or(|stamp| installed_as(stamp, entry)))
+        .and_then(|entry| entry.capabilities)
+}
+
 fn read_stamp(dir: &Path) -> Option<Stamp> {
     let doc: DocumentMut = fs::read_to_string(dir.join(STAMP)).ok()?.parse().ok()?;
     let text = |key: &str| doc.get(key).and_then(|i| i.as_str()).map(str::to_owned);
@@ -509,11 +545,15 @@ fn record(
 
 /// What `runtime` does for the application that a plain Wine does not, as far as this build can
 /// tell: a Managed runtime as the manifest declares it, also when a fetched list names the same
-/// archive; `None` for one only a fetched list names, for the System runtime and for a Wine at a
+/// archive; `None` for one only a fetched list names, for one installed with other files than the
+/// manifest names for it ([`installed_otherwise`]), for the System runtime and for a Wine at a
 /// path, which ya-line does not look into (`docs/runtime.md`).
 pub fn capabilities(paths: &Paths, runtime: &Runtime) -> Option<BTreeSet<Capability>> {
     match runtime.source {
-        Source::Managed => entry_for(paths, &runtime.id).and_then(|e| e.capabilities),
+        Source::Managed => declared(
+            entry_for(paths, &runtime.id),
+            read_stamp(&paths.runtimes().join(&runtime.id)).as_ref(),
+        ),
         Source::System | Source::Path => None,
     }
 }
@@ -963,19 +1003,8 @@ fn install_with(
         let wine = dir.join("bin/wine");
         is_executable(&wine) && wine_version(&wine).is_ok()
     };
-    // Installed already: the same archive and, when this build carries the Runtime's overlay, that
-    // overlay as it went in; a patched one this build does not carry is kept as an earlier ya-line
-    // installed it, overlay and all, and a plain one never passes for it.
-    let installed = |s: &Stamp| {
-        s.id == entry.id
-            && s.sha256 == entry.sha256
-            && match (&entry.overlay, entry.patched) {
-                (Some(_), _) => s.overlay == overlay_lines(entry),
-                (None, true) => !s.overlay.is_empty(),
-                (None, false) => true,
-            }
-    };
-    if !again && read_stamp(&dir).is_some_and(|s| installed(&s)) && answers() {
+    // Installed already, as this build installs it ([`installed_as`]), and it answers.
+    if !again && read_stamp(&dir).is_some_and(|s| installed_as(&s, entry)) && answers() {
         return Ok(dir);
     }
     let download = download::Download {
@@ -1289,16 +1318,18 @@ impl Probe {
         let runtime = resolve(paths, &recommended, &choice);
         // As [`capabilities`] tells them, from what was read already.
         let capabilities = match runtime.source {
-            Source::Managed => offered
-                .as_ref()
-                .ok()
-                .and_then(|m| m.get(&runtime.id).cloned())
-                .or_else(|| {
-                    Manifest::load()
-                        .ok()
-                        .and_then(|m| m.get(&runtime.id).cloned())
-                })
-                .and_then(|e| e.capabilities),
+            Source::Managed => declared(
+                offered
+                    .as_ref()
+                    .ok()
+                    .and_then(|m| m.get(&runtime.id).cloned())
+                    .or_else(|| {
+                        Manifest::load()
+                            .ok()
+                            .and_then(|m| m.get(&runtime.id).cloned())
+                    }),
+                read_stamp(&paths.runtimes().join(&runtime.id)).as_ref(),
+            ),
             Source::System | Source::Path => None,
         };
         let offer = offered

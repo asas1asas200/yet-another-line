@@ -338,18 +338,30 @@ impl Step for RuntimeStep {
         match &cx.runtime.wine {
             None => Check::Needed(format!("{} is not there", cx.runtime.report_name())),
             Some(wine) => match runtime::wine_version(wine) {
-                Ok(_) => Check::Satisfied,
                 Err(why) => Check::Needed(why),
+                // Its identifier names other files now, as ya-line's overlay of a Runtime that
+                // changed before a release froze it: it lacks what this build's has.
+                Ok(_)
+                    if cx.runtime.source == runtime::Source::Managed
+                        && runtime::installed_otherwise(cx.paths, &cx.runtime.id) =>
+                {
+                    Check::Needed(format!(
+                        "{} was installed with other files than this ya-line names for it",
+                        cx.runtime.report_name()
+                    ))
+                }
+                Ok(_) => Check::Satisfied,
             },
         }
     }
 
-    /// Installs the selected Managed runtime when it is not there or does not answer. Repair
-    /// installs it again as well when it is not the tree ya-line installed, or ya-line kept no
-    /// record of that tree, as an older ya-line did not ([`runtime::seal`]); a Runtime no list
-    /// names cannot be installed again, and one that answers is left as it is unless its record
-    /// shows it changed. The System runtime and a Wine at a path are not ya-line's to install: they
-    /// are applied when they are there and answer.
+    /// Installs the selected Managed runtime when it is not there, does not answer, or was
+    /// installed with other files than the Runtimes ya-line can install now name for it
+    /// ([`runtime::installed_otherwise`]). Repair installs it again as well when it is not the tree
+    /// ya-line installed, or ya-line kept no record of that tree, as an older ya-line did not
+    /// ([`runtime::seal`]); a Runtime no list names cannot be installed again, and one that answers
+    /// is left as it is unless its record shows it changed. The System runtime and a Wine at a path
+    /// are not ya-line's to install: they are applied when they are there and answer.
     fn apply(&self, cx: &mut Context<'_>, out: &mut Out) -> Result<(), Failure> {
         let answers = self.check(cx) == Check::Satisfied;
         // The recommended Runtime was resolved with the context: the Current one ya-line keeps, or

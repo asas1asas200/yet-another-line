@@ -187,11 +187,16 @@ the third's files and Wine's X11 driver, `winex11.so`. An Environment on an earl
 to a later one by an update, and back by a Rollback. `ya-line3` was amended in place three times on
 2026-12-19, before it was published, to add the decoder, then what saves the picture, then the
 video's re-encoding: its `windows.storage.dll` pins changed each time, the last added the other
-libraries, and `ya-line runtime update` installs again a `ya-line3` installed with earlier files, as
-its record names them. `ya-line4` was amended in place four times on 2026-12-20, before it was
-published: for the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed;
-for the eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for
-the twelfth and the thirteenth, its `winex11.so` pin changed again.
+libraries. `ya-line4` was amended in place four times on 2026-12-20, before it was published: for
+the seventh patch, then for the eighth to the tenth, its `winex11.so` pin changed; for the
+eleventh, Wine's common dialogs joined it, the 64-bit `comdlg32.dll` and `comdlg32.so`; for the
+twelfth and the thirteenth, its `winex11.so` pin changed again. A Runtime installed under an
+identifier with files that are no longer the ones the manifest names for it, as its record names
+them, is installed again: by `ya-line runtime update`, and by the Runtime's step of the next
+Provisioning, a start's among them (`docs/provisioning.md`); until then ya-line claims none of its
+fixes, its capabilities `unknown`. A start had taken such a Runtime as installed because it
+answered: a `ya-line4` installed by a build from before its last amendment ran without the fixes
+the manifest declared for it, and status reported them all.
 
 A Runtime a release carries is frozen: its identifier names the files it installs for good, as
 copies in use, the Compatibility list and the Diagnostic report name a Runtime by its identifier

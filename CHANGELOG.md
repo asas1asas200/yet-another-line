@@ -3,6 +3,17 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- A Runtime installed by an earlier build of ya-line under the same name, with other files than
+  this build's, was kept as it was: a `ya-line4` installed before 1.0.0 lacked the fixes for the
+  file chooser, dropped and pasted files, the work area and the capture, while ya-line said it had
+  them. The next start now installs it again with this build's files, which downloads it once
+  more with the AppImage that does not carry it; until then ya-line says it cannot tell which
+  fixes it has.
+
 ## 1.0.1 - 2026-12-21
 
 Fixes for GNOME, as Ubuntu 22.04 runs it.
