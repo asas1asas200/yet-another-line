@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use toml_edit::{DocumentMut, value};
 
@@ -11,7 +12,7 @@ use crate::config::Config;
 use crate::out::Failure;
 use crate::paths::Paths;
 use crate::profile::Profile;
-use crate::registry::Hive;
+use crate::registry::{self, Hive};
 
 /// The Environment v1 creates and uses.
 pub const DEFAULT: &str = "default";
@@ -75,13 +76,13 @@ impl Environment {
     }
 
     /// The Prefix's registry hive of the user, as the wine server last wrote it.
-    pub fn user_hive(&self) -> Hive {
-        Hive::read(&self.prefix().join("user.reg")).unwrap_or_default()
+    pub fn user_hive(&self) -> Arc<Hive> {
+        registry::current(&self.prefix().join("user.reg"))
     }
 
     /// The Prefix's machine-wide registry hive, as the wine server last wrote it.
-    pub fn system_hive(&self) -> Hive {
-        Hive::read(&self.prefix().join("system.reg")).unwrap_or_default()
+    pub fn system_hive(&self) -> Arc<Hive> {
+        registry::current(&self.prefix().join("system.reg"))
     }
 
     /// The profile directory of the Windows user every Wine process of the Prefix runs as

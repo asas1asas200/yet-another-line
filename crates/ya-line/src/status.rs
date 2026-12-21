@@ -4,18 +4,14 @@
 //! table. Nothing is read from a file a previous run left behind to describe itself; the stamp is
 //! a record of which build provisioned the Environment, and is reported as such.
 
-use std::fs;
-use std::os::unix::fs::MetadataExt;
-use std::path::Path;
 use std::time::Duration;
 
 use crate::config::Config;
-use crate::environment::{self, Environment, Selection, Stamp};
+use crate::environment::{Environment, Selection, Stamp};
 use crate::paths::Paths;
 use crate::procs;
-use crate::profile::Profile;
 use crate::records::{Record, kind};
-use crate::registry::Hive;
+use crate::registry::{Identity, identity};
 use crate::runtime;
 use crate::session::{self, Windows};
 use crate::x11::Display;
@@ -131,14 +127,14 @@ pub mod compatibility {
     pub const ALL: [&str; 4] = ["works", "broken", "untested", UNKNOWN];
 }
 
-/// What a status stream remembers between looks, so it neither runs Wine nor reads the registry
-/// each time it looks: the Runtime's version by its loader's identity, the user hive by its
-/// file's, and the Compatibility list in use by the fetched copy's; and the connections to the X
-/// display and the session bus through which it asks after the tray.
+/// What a status stream remembers between looks, so it neither runs Wine nor reads the
+/// Compatibility list each time it looks: the Runtime's version by its loader's identity, and the
+/// list in use by the fetched copy's; and the connections to the X display and the session bus
+/// through which it asks after the tray. The registry's files are read once as they are
+/// ([`crate::registry::current`]).
 #[derive(Debug, Default)]
 pub struct Probe {
     runtime: runtime::Probe,
-    hive: Option<(Identity, Hive)>,
     list: Option<(Option<Identity>, crate::compatibility::InUse)>,
     display: Option<Display>,
     bus: Option<zbus::blocking::Connection>,
@@ -150,21 +146,6 @@ pub struct Probe {
 /// How long the `notifications` key's value is kept before the session bus is asked again.
 const NOTIFICATIONS_AGAIN: Duration = Duration::from_secs(2);
 
-type Identity = (u64, u64, i64, i64, u64);
-
-/// What tells a file apart from what was there before: its device, inode, change of content and
-/// length. `None` when there is no file.
-fn identity(path: &Path) -> Option<Identity> {
-    let meta = fs::metadata(path).ok()?;
-    Some((
-        meta.dev(),
-        meta.ino(),
-        meta.mtime(),
-        meta.mtime_nsec(),
-        meta.len(),
-    ))
-}
-
 impl Probe {
     /// The Compatibility list in use, read again only when the fetched copy has changed.
     fn list(&mut self, paths: &Paths) -> &crate::compatibility::InUse {
@@ -173,20 +154,6 @@ impl Probe {
             self.list = Some((now, crate::compatibility::in_use(paths)));
         }
         &self.list.as_ref().expect("read just now").1
-    }
-
-    fn user_hive(&mut self, path: &Path) -> Option<&Hive> {
-        let identity = identity(path)?;
-        if self.hive.as_ref().map(|(known, _)| *known) != Some(identity) {
-            let hive = Hive::read(path).ok()?;
-            self.hive = Some((identity, hive));
-        }
-        self.hive.as_ref().map(|(_, hive)| hive)
-    }
-
-    fn version(&mut self, environment: &Environment, profile: &Profile) -> Option<String> {
-        let hive = self.user_hive(&environment.prefix().join("user.reg"))?;
-        environment::version_in(hive, profile)
     }
 
     /// The `tray` key's value as a command without a Supervisor tells it: from the display, and
@@ -350,7 +317,7 @@ pub fn snapshot_with(paths: &Paths, name: &str, probe: &mut Probe, view: &Sessio
     } else {
         profile
             .as_ref()
-            .and_then(|profile| probe.version(&environment, profile))
+            .and_then(|profile| environment.installed_version(profile))
     };
     let sha256 = if installed == Some(true) {
         crate::provision::installed_sha256(&environment)

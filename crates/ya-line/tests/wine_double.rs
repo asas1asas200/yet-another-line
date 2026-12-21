@@ -107,7 +107,7 @@ impl Root<'_> {
         }
     }
 
-    fn hive(&self, root: &str) -> Hive {
+    fn hive(&self, root: &str) -> std::sync::Arc<Hive> {
         match root {
             "HKCU" => self.environment().user_hive(),
             "HKLM" => self.environment().system_hive(),
