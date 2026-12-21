@@ -127,24 +127,24 @@ within a second after it closed to the tray, four times in a row.
 ## Running the desktop suites
 
 ```bash
-scripts/check-desktop-suites gnome            # every desktop suite
-scripts/check-desktop-suites gnome tray       # one test file
+scripts/check-desktop-suites gnome                    # every test of the desktop's
+scripts/check-desktop-suites gnome tray shadows       # those of two test files
+scripts/check-desktop-suites gnome shadows::shadow_windows_stay_hidden_in_a_gnome_bench   # one test
 ```
 
-With `YA_LINE_DESKTOP_SHOTS` naming a folder inside the checkout, the GNOME tests save what GNOME
-Shell shows at each proof point there (`gnome-tray-docked.png`, `gnome-native-notification.png`,
-`gnome-shadows-hidden.png`), for a person to look at; GNOME Shell takes a screenshot for a caller
-that owns one of a few names on the session bus, `org.gnome.Screenshot` among them, which the test
-takes first. Only the Stand-in's windows are on screen.
+ya-line's suite is built in the check container as a static program, and each of its tests whose
+name ends in the desktop's Bench kind (`..._in_a_gnome_bench`), which `scripts/check` leaves out
+(they are ignored there), runs in a new container of the desktop's image
+(`container/desktop/images`), with the checkout mounted read-only at its own path. Up to four run
+side by side, each once the machine has room for it, as the check's tests do (`docs/checks.md`);
+`YA_LINE_CHECK_JOBS` sets how many. A line tells of each test as it ends, with the log of one that
+failed; every test's log stays in `target/check-logs/_in_a_gnome_bench/`, named after the kind.
 
-Each test file is built in the check container as a static program and runs in a new container of
-the desktop's image (`container/desktop/images`) with the checkout mounted read-only at its own
-path, its tests for that desktop's Bench kind only (`..._in_a_gnome_bench`), which `scripts/check`
-leaves out (they are ignored there). The test assets, which a worktree shares with its checkout,
-are mounted too. The run's containers share a folder of the Host's, which each takes for the tests'
-target directory: the Managed runtime the tests run on, which the first installs, and the prepared
-Environment (`docs/checks.md`), which the first test that starts from it makes in the desktop's own
-image and Bench. A run starts from an empty folder and removes it as it ends. With
+The test assets, which a worktree shares with its checkout, are mounted too. The run's containers
+share a folder of the Host's, which each takes for the tests' target directory: the Managed runtime
+the tests run on, which the first installs, and the prepared Environment (`docs/checks.md`), which
+the first test that starts from it makes in the desktop's own image and Bench while the others wait
+for it. A run starts from an empty folder and removes it as it ends. With
 `YA_LINE_DESKTOP_RUNTIMES` naming a folder inside the checkout, its containers take that folder as
 the store of Managed runtimes instead, so that runs of several desktops install the Runtime once
 between them; the prepared Environment stays each desktop's own. ya-line installs into the store
@@ -152,3 +152,11 @@ under its install lock, a file lock that holds across containers, and each test 
 Runtime there from a root of its own, so that no run changes what another runs on. Wine needs
 seccomp off, as in the check container. It is part of the release check (`docs/checks.md`), which
 gives its three desktops' runs one store.
+
+With `YA_LINE_DESKTOP_SHOTS` naming a folder inside the checkout, some of the tests save what the
+desktop shows at their proof points there, for a person to look at, each as a picture named after
+its Bench kind: `KIND-tray-docked.png`, `KIND-native-notification.png`, `KIND-shadows-hidden.png`,
+`KIND-popups-no-focus.png` and `KIND-resize-zones.png`, and in GNOME's own session
+`gnome-own-session-shown-with-no-tray.png`. GNOME Shell takes a screenshot for a caller that owns
+one of a few names on the session bus, `org.gnome.Screenshot` among them, which the test takes
+first. Only the Stand-in's windows are on screen.
