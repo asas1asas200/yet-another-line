@@ -3,8 +3,10 @@
 //! ya-line runs in each container as it is, without a network and with nothing installed.
 //!
 //! Needs Docker and the static build; `scripts/check` runs these tests with `YA_LINE_STATIC_BINARY`
-//! set when Docker answers. An image that is not there is pulled: Ubuntu's by their release tags,
-//! the others from their own registries by digest, so every run sees the same files.
+//! set when Docker answers. An image that is not there is pulled: Ubuntu's by their release tags;
+//! the others by digest, so every run sees the same files, Fedora's and openSUSE's from their own
+//! registries, and Arch's from Docker Hub, which keeps the build of each week. Arch's own registry
+//! has its newest build alone: one pinned here was gone from it by 2026-12-21.
 
 use crate::common;
 
@@ -16,7 +18,7 @@ use ya_line::records::Record;
 const UBUNTU_20_04: &str = "ubuntu:20.04";
 const UBUNTU_22_04: &str = "ubuntu:22.04";
 const FEDORA: &str = "quay.io/fedora/fedora:41@sha256:893f7eeffce8e3e2bb2bc62786ba5603fb1e0bd6ba07091acb892266b95bafdf";
-const ARCH: &str = "registry.archlinux.org/archlinux/archlinux-docker:base-master@sha256:0de6e356d5b1568b9d246c99deb89a9ecb053b9d841c1e556fb5bea3b1a85202";
+const ARCH: &str = "archlinux:base-20261213.0.638843@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c";
 const OPENSUSE: &str = "registry.opensuse.org/opensuse/leap:15.6@sha256:e4d84bbc5e0fa0df64381e95ad7ea8e3867cc34f3b1d174e9948d0f559d223e2";
 
 /// Every library Doctor looks for, by the name Wine loads it by: the four it needs and the ten it
