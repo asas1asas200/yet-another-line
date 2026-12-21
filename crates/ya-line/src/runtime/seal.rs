@@ -103,7 +103,7 @@ pub(crate) fn digest(path: &Path) -> io::Result<String> {
 pub fn seal(dir: &Path) -> io::Result<()> {
     let mut text = entries(dir)?.join("\n");
     text.push('\n');
-    let draft = dir.join(format!("{FILE}.{}", std::process::id()));
+    let draft = crate::environment::draft_beside(&dir.join(FILE));
     fs::write(&draft, text)?;
     fs::rename(&draft, dir.join(FILE)).inspect_err(|_| {
         let _ = fs::remove_file(&draft);

@@ -50,8 +50,9 @@ Each run first ends and removes what an interrupted run left of a Prefix it was 
 not the `prefix` step needs applying: its programs are found in the process table by the temporary
 Prefix's name, so that one which had not yet made its directory is ended too, and the search is
 repeated until it finds nothing; the folder in `/tmp` in which Wine kept its server goes with it.
-The temporary files an interrupted run left while it wrote the stamp or `installed.toml` are removed
-too.
+What a killed run left of a file it was writing into the Environment's folder, `<name>.<pid>` beside
+the file, is removed too; what it left beside a file elsewhere, such as ya-line's copy of itself,
+the settings or a menu entry, goes when that file is next written.
 
 Before the checks, and again before each step that changes the Prefix, the engine waits up to
 twenty seconds for the Prefix's Wine programs to end (one an interrupted run left could still be

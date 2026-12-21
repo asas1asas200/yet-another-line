@@ -314,7 +314,7 @@ pub(crate) fn transport_reason(kind: ureq::ErrorKind) -> String {
 
 /// Writes a file whole or not at all: beside it under another name, synced, then renamed.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    let tmp = path.with_extension(format!("part.{}", std::process::id()));
+    let tmp = crate::environment::draft_beside(path);
     let result = (|| {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;

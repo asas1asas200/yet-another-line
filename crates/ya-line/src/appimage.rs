@@ -135,9 +135,7 @@ fn note(paths: &Paths, image: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(&paths.data)?;
-    let partial = paths
-        .data
-        .join(format!("appimage.path.{}", std::process::id()));
+    let partial = crate::environment::draft_beside(&record);
     let written = fs::write(&partial, image.as_os_str().as_bytes())
         .and_then(|()| fs::rename(&partial, &record));
     if written.is_err() {

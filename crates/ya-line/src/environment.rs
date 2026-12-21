@@ -221,17 +221,42 @@ fn is_at(file: &fs::File, path: &Path) -> bool {
         .is_ok_and(|open| there.is_ok_and(|there| there == open))
 }
 
-/// Writes a file of the Environment whole or not at all: into `<name>.<pid>` beside it, synced,
-/// then renamed into place. A run killed meanwhile leaves the temporary file, which the next
-/// Provisioning removes.
+/// Where a file is written before it is renamed to `path`, so that a reader never finds half of it:
+/// `<name>.<pid>` beside it. What killed runs left there of the same file is removed first.
+pub(crate) fn draft_beside(path: &Path) -> PathBuf {
+    if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+        remove_drafts(dir, |of| name == of);
+    }
+    let mut draft = path.as_os_str().to_owned();
+    draft.push(format!(".{}", std::process::id()));
+    PathBuf::from(draft)
+}
+
+/// Removes the drafts ([`draft_beside`]) in `dir` that killed runs left there, of each file whose
+/// name `of` accepts: those whose process has ended.
+pub(crate) fn remove_drafts(dir: &Path, of: impl Fn(&str) -> bool) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let draft = entry.file_name().to_string_lossy().into_owned();
+        let Some((name, pid)) = draft.rsplit_once('.') else {
+            continue;
+        };
+        // An older ya-line put two dots after the name of a file without an extension.
+        let name = name.strip_suffix('.').unwrap_or(name);
+        let ended = pid.parse().is_ok_and(|pid| !crate::procs::alive(pid));
+        if ended && of(name) && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Writes a file of the Environment whole or not at all: into a draft beside it
+/// ([`draft_beside`]), synced, then renamed into place. A run killed meanwhile leaves the draft,
+/// which the next Provisioning removes.
 pub fn write_atomically(path: &Path, text: &str) -> Result<(), Failure> {
-    let tmp = path.with_extension(format!(
-        "{}.{}",
-        path.extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default(),
-        std::process::id()
-    ));
+    let tmp = draft_beside(path);
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut file, text.as_bytes())?;
@@ -444,6 +469,49 @@ mod tests {
         assert!(lock_held(&path));
         drop(held);
         assert!(!lock_held(&path));
+    }
+
+    #[test]
+    fn what_killed_runs_left_of_the_files_they_wrote_is_removed() {
+        let (_dir, env) = environment();
+        let left = || -> Vec<String> {
+            let mut names: Vec<String> = fs::read_dir(&env.dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        let draft_of = |name: &str, pid: u32| format!("{name}.{pid}");
+        // No process has an id above 2^22; the test's own runs.
+        let (ended, runs) = (4_194_305, std::process::id());
+        for draft in [
+            draft_of("shared-drives", ended),
+            // As an older ya-line named the draft of a file without an extension.
+            draft_of("shared-drives.", ended),
+            draft_of("stamp.toml", ended),
+            draft_of("installed.toml", runs),
+        ] {
+            fs::write(env.dir.join(draft), "half").unwrap();
+        }
+        // A folder is no draft, whatever its name.
+        fs::create_dir(env.dir.join(draft_of("prefix", ended))).unwrap();
+        // The next write of a file removes what was left of it.
+        write_atomically(&env.dir.join("shared-drives"), "D: /mnt").unwrap();
+        let kept = [draft_of("installed.toml", runs), draft_of("prefix", ended)];
+        let [running, folder] = &kept;
+        assert_eq!(
+            left(),
+            [
+                running,
+                folder,
+                "shared-drives",
+                &draft_of("stamp.toml", ended)
+            ]
+        );
+        // Provisioning removes what was left of any.
+        remove_drafts(&env.dir, |_| true);
+        assert_eq!(left(), [running, folder, "shared-drives"]);
     }
 
     #[test]

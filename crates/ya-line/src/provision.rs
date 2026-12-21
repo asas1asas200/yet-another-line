@@ -2146,31 +2146,6 @@ fn write_installed(
     crate::environment::write_atomically(&environment.dir.join(INSTALLED_FILE), &doc.to_string())
 }
 
-/// Removes the temporary files an interrupted run left while it wrote the stamp or
-/// `installed.toml` (`stamp.toml.<pid>`, `installed.toml.<pid>`).
-fn remove_temporary_files(environment: &Environment) {
-    let Ok(entries) = fs::read_dir(&environment.dir) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let temporary = [
-            "stamp.toml.",
-            "installed.toml.",
-            "fonts.conf.",
-            "prefix-wine.toml.",
-        ]
-        .iter()
-        .any(|start| {
-            name.strip_prefix(start)
-                .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
-        });
-        if temporary {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
-}
-
 fn step_record(id: &str, state: &str, reason: &str) -> Record {
     Record::new(STEP_RECORD)
         .field("id", id)
@@ -2511,7 +2486,7 @@ fn provision_in(
     // Prefix it was making, its temporary files, and the programs it left running in the Prefix,
     // which could still be changing what the checks are about to read.
     remove_partial_prefixes(&environment);
-    remove_temporary_files(&environment);
+    crate::environment::remove_drafts(&environment.dir, |_| true);
     wait_until_idle(&environment.prefix(), IDLE_TIMEOUT, out)?;
     // The empty home a Prefix update cut short left, now that nothing runs in the Prefix.
     let _ = fs::remove_dir_all(environment.prefix().join(".ya-line-home"));

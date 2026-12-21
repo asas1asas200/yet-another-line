@@ -696,7 +696,7 @@ impl Config {
         };
         let dir = target.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(dir).map_err(fail)?;
-        let tmp = dir.join(format!(".config.toml.{}", std::process::id()));
+        let tmp = crate::environment::draft_beside(&dir.join(".config.toml"));
         let result = (|| {
             let mut file = fs::File::create(&tmp)?;
             if let Ok(meta) = fs::metadata(&target) {

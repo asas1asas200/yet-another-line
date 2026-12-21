@@ -82,7 +82,7 @@ pub fn install_copy(paths: &Paths) -> Result<PathBuf, Failure> {
     }
     let dir = copy.parent().unwrap_or(&paths.data);
     fs::create_dir_all(dir).map_err(|e| fail(dir, e))?;
-    let tmp = dir.join(format!("ya-line.{}", std::process::id()));
+    let tmp = crate::environment::draft_beside(&copy);
     let result = fs::copy(&me, &tmp)
         .and_then(|_| fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)))
         .and_then(|()| fs::rename(&tmp, &copy));

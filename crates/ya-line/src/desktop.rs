@@ -363,9 +363,7 @@ fn make_dir(paths: &Paths, dir: &Path) -> Result<(), Failure> {
 /// Writes `text` to `path` beside itself and renames it into place, so that a reader never finds
 /// half of it.
 fn write(path: &Path, text: &[u8], what: &str) -> Result<(), Failure> {
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(format!(".{}", std::process::id()));
-    let partial = PathBuf::from(partial);
+    let partial = crate::environment::draft_beside(path);
     let written = fs::write(&partial, text).and_then(|()| fs::rename(&partial, path));
     if let Err(e) = written {
         let _ = fs::remove_file(&partial);
@@ -469,6 +467,11 @@ fn unwanted_windows(paths: &Paths, name: &str, wanted: &Wanted) -> Vec<PathBuf> 
         .collect()
 }
 
+/// Whether ya-line gives its files in the desktop's folders names such as `file`.
+fn own_name(file: &str) -> bool {
+    file.starts_with("ya-line-") && file.ends_with(".desktop")
+}
+
 /// The files of the desktop's folders [`MARK`] names as ya-line's, of any Environment.
 fn own_files(paths: &Paths) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
@@ -479,7 +482,7 @@ fn own_files(paths: &Paths) -> Vec<(PathBuf, String)> {
         for entry in entries.filter_map(Result::ok) {
             let file = entry.file_name();
             let file = file.to_string_lossy();
-            if !(file.starts_with("ya-line-") && file.ends_with(".desktop")) {
+            if !own_name(&file) {
                 continue;
             }
             if let Some(name) = marked(&entry.path()) {
@@ -572,6 +575,9 @@ pub fn wipe(paths: &Paths) -> Result<(), Failure> {
     };
     for (path, _) in own_files(paths) {
         fs::remove_file(&path).map_err(|e| failed("menu entry or start on login", e))?;
+    }
+    for dir in [&paths.applications, &paths.autostart] {
+        crate::environment::remove_drafts(dir, own_name);
     }
     let made = fs::read_to_string(made_path(paths)).unwrap_or_default();
     for line in made.lines() {
@@ -898,6 +904,9 @@ mod tests {
         let on = wanted(&paths, "default", &profile(), &config_with(&paths, true)).unwrap();
         put(&paths, "default", &on).unwrap();
         assert!(autostart_path(&paths, "default").is_file());
+        // What a run killed while it wrote that file left: no process has an id above 2^22.
+        let draft = paths.autostart.join("ya-line-default.desktop.4194305");
+        fs::write(draft, "[Desktop Entry]\n").unwrap();
         wipe(&paths).unwrap();
         assert_eq!(
             (tree(&paths.applications), paths.autostart.exists()),
