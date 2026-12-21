@@ -17,9 +17,9 @@
 //!   it.)
 //! - A main window hidden and shown again by `ya-line show`, while another main window of the
 //!   Session's waits on workspace 5, opens on workspace 9 again, and it, not the other, is brought
-//!   into view, also when the application takes a while to answer. Activating the application's item at the panel while its window is on a workspace
-//!   not shown brings the window into view, and does not hide it; while its window is in the
-//!   scratchpad, it hides the application.
+//!   into view, also when the application takes a while to answer. Activating the application's
+//!   item at the panel while its window is on a workspace not shown brings the window into view,
+//!   and does not hide it; while its window is in the scratchpad, it hides the application.
 //! - A user who moves to another workspace while the Session starts stays there: the first window
 //!   is marked urgent instead.
 //! - With `compositor.rules` off, the first window stays where the compositor opened it, and a
@@ -59,13 +59,13 @@ use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use bench::x11::XWindow;
 use bench::{Bench, Fake, Kind, Options};
 use common::fixture::Fixture;
 use common::stand_in::{StandIn, eventually, finish, managed_runtime};
+use common::terminal::{Terminal, type_line};
 use serde_json::Value;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
@@ -250,17 +250,6 @@ fn node_of(bench: &Bench, window: u32) -> Option<Value> {
         children(node).find_map(|child| find(child, window))
     }
     find(&msg(bench, &["-t", "get_tree"]), window)
-}
-
-/// The `app_id` of the native Wayland window that has the focus in sway's tree.
-fn focused_app(bench: &Bench) -> Option<String> {
-    fn find(node: &Value) -> Option<String> {
-        if node["focused"] == true {
-            return node["app_id"].as_str().map(str::to_owned);
-        }
-        children(node).find_map(find)
-    }
-    find(&msg(bench, &["-t", "get_tree"]))
 }
 
 /// Checks that the compositor did all ya-line asked of it in this Session.
@@ -456,85 +445,20 @@ fn type_while_popups_come(f: &Fixture, main: u32) -> x11rb::rust_connection::Rus
 
 /// On sway: types [`TYPED`] into a native Wayland terminal of the test's own, which it opens on the
 /// workspace that has the focus, once `before` has happened and while `meanwhile` does; gives the
-/// line the terminal read, which a terminal that lost its Return never ends. A line typed first is
-/// not kept: a terminal that has the focus in sway's tree may not have the keyboard yet, so that
-/// line is typed until it comes through, and only then is what comes of the next one told.
+/// line the terminal read, which a terminal that lost its Return never ends.
 fn type_natively(
     f: &Fixture,
     before: impl FnOnce(&Fixture),
     meanwhile: impl FnOnce(&Fixture),
 ) -> String {
-    let bench = &f.bench;
-    let got = bench.dir().join("typed-natively.txt");
-    let mut terminal = bench.command("foot");
-    terminal
-        .args([
-            "--app-id",
-            "typing",
-            "sh",
-            "-c",
-            &format!("cat > '{}'", got.display()),
-        ])
-        .stderr(Stdio::null());
-    let mut child = terminal.spawn().expect("foot starts");
-    eventually("the terminal to have the keyboard's focus", || {
-        (focused_app(bench).as_deref() == Some("typing")).then_some(())
-    });
-    let lines = || {
-        let read = std::fs::read_to_string(&got).unwrap_or_default();
-        read.split_inclusive('\n')
-            .filter(|line| line.ends_with('\n'))
-            .map(|line| line.trim_end().to_owned())
-            .collect::<Vec<_>>()
-    };
-    // Whether the terminal has read as many lines as `count` within `limit`.
-    let read = |count: usize, limit: Duration| {
-        let until = Instant::now() + limit;
-        while lines().len() < count && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        lines().len() >= count
-    };
-    let mut typed = 0;
-    eventually("a line typed into the terminal to come through", || {
-        let warm = bench
-            .command("wtype")
-            .args(typing("warm", 40))
-            .output()
-            .expect("wtype runs");
-        assert!(warm.status.success(), "{warm:?}");
-        typed += 1;
-        read(1, Duration::from_secs(3)).then_some(())
-    });
-    // One typed again as the first was only slow may still come.
-    read(typed, Duration::from_secs(2));
-    let warm = lines().len();
+    let terminal = Terminal::open(&f.bench);
     // The Stand-in's window, which the terminal made smaller, has its Shadow windows follow it.
     std::thread::sleep(Duration::from_secs(1));
     before(f);
-    let mut typer = bench.command("wtype");
-    typer.args(typing(TYPED, 80));
-    let typing = std::thread::spawn(move || typer.output().expect("wtype runs"));
+    let typing = type_line(&f.bench, TYPED, 80);
     meanwhile(f);
-    let typed = typing.join().expect("the typing thread");
-    assert!(typed.status.success(), "{typed:?}");
-    read(warm + 1, Duration::from_secs(5));
-    let line = lines().into_iter().nth(warm).unwrap_or_default();
-    let _ = child.kill();
-    let _ = child.wait();
-    line
-}
-
-/// wtype's arguments for typing `text` and Return, `delay` milliseconds between keys. Each run of
-/// wtype is a new virtual keyboard, and sway now and then loses the first key one sends: a Shift
-/// first, which types nothing, and a pause.
-fn typing(text: &str, delay: u32) -> Vec<String> {
-    let delay = delay.to_string();
-    [
-        "-k", "Shift_L", "-s", "200", "-d", &delay, text, "-k", "Return",
-    ]
-    .map(str::to_owned)
-    .to_vec()
+    typing.join().expect("the typing");
+    terminal.line()
 }
 
 fn exercise(kind: Kind) {
