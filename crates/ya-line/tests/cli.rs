@@ -557,6 +557,23 @@ fn a_supervisor_answers_while_its_display_does_not() {
     assert!(status.contains("tray=unknown"), "{status}");
 }
 
+/// Nor does a session bus that never answers: the Supervisor cannot tell whether a notification
+/// service serves it, and ends with its Session all the same.
+#[test]
+fn a_supervisor_answers_and_ends_while_its_session_bus_does_not_answer() {
+    let dirs = TestDirs::new();
+    let _program = Program::start(&dirs, "wineserver");
+    let socket = dirs.path("bus");
+    Silent::bus(&socket);
+    let address = format!("unix:path={}", socket.display());
+    let mut supervisor = Supervisor::start(&dirs, 1024, &[("DBUS_SESSION_BUS_ADDRESS", &address)]);
+    let status = ask(&dirs, SUBSCRIBE).next().expect("an answer in time");
+    assert!(status.contains("notifications=unknown"), "{status}");
+    let stopped = ask(&dirs, "@@request action=stop").last();
+    assert!(stopped.is_some_and(|last| last.contains("state=done")));
+    eventually("the Supervisor to end", || supervisor.0.try_wait().unwrap());
+}
+
 /// What Wine keeps of a Session whose application has ended is not the application: there is none
 /// to show, and a start waits until Wine and the Supervisor have ended and makes the Environment
 /// ready, as any start does.

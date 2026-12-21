@@ -11,11 +11,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
 use zbus::interface;
 use zbus::object_server::SignalEmitter;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Structure, StructureBuilder, Value};
+
+use crate::bus::{builder, connect};
 
 /// Where an item serves its interface; the watcher assumes it for a name registered alone.
 const PATH: &str = "/StatusNotifierItem";
@@ -315,14 +316,6 @@ impl MenuInterface {
     }
 }
 
-/// A connection to the bus at `bus`, the session bus for `None`.
-fn builder(bus: Option<&str>) -> zbus::Result<Builder<'static>> {
-    match bus {
-        Some(address) => Builder::address(address),
-        None => Builder::session(),
-    }
-}
-
 /// One item. Dropping it closes its connection, which tells the watcher that it went.
 pub(super) struct Item {
     connection: Connection,
@@ -357,7 +350,7 @@ impl Item {
         let mut builder = builder(bus)
             .map_err(failed)?
             .method_timeout(CALL_TIMEOUT)
-            .name(name.as_str())
+            .name(name.clone())
             .map_err(failed)?
             .serve_at(PATH, item)
             .map_err(failed)?;
@@ -368,7 +361,7 @@ impl Item {
             };
             builder = builder.serve_at(MENU_PATH, menu).map_err(failed)?;
         }
-        let connection = builder.build().map_err(failed)?;
+        let connection = connect(builder).map_err(failed)?;
         Ok(Self { connection, name })
     }
 
@@ -427,7 +420,7 @@ impl Drop for Item {
 /// A connection to the session bus whose calls wait at most [`CALL_TIMEOUT`].
 pub(super) fn session_bus() -> Result<Connection, String> {
     builder(None)
-        .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
+        .and_then(|builder| connect(builder.method_timeout(CALL_TIMEOUT)))
         .map_err(|e| format!("the session bus: {e}"))
 }
 
@@ -484,9 +477,7 @@ pub(super) fn observe(
 ) -> Result<Observer, String> {
     let failed = |e: zbus::Error| format!("cannot watch for a StatusNotifierItem watcher: {e}");
     let connection = builder(bus)
-        .map_err(failed)?
-        .method_timeout(CALL_TIMEOUT)
-        .build()
+        .and_then(|builder| connect(builder.method_timeout(CALL_TIMEOUT)))
         .map_err(failed)?;
     let bus_proxy = zbus::blocking::Proxy::new(
         &connection,

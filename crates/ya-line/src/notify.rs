@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -181,14 +182,8 @@ impl Notifier {
     /// notifications. It must not wait for anything itself.
     pub fn start(bus: Option<&str>, clicked: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
         let failed = |e: zbus::Error| format!("the session bus: {e}");
-        let builder = match bus {
-            Some(address) => zbus::blocking::connection::Builder::address(address),
-            None => zbus::blocking::connection::Builder::session(),
-        }
-        .map_err(failed)?;
-        let connection = builder
-            .method_timeout(CALL_TIMEOUT)
-            .build()
+        let connection = crate::bus::builder(bus)
+            .and_then(|builder| crate::bus::connect(builder.method_timeout(CALL_TIMEOUT)))
             .map_err(failed)?;
         // From the notification service alone: another client could send the signal too.
         let rule = MatchRule::builder()
@@ -288,11 +283,11 @@ impl Drop for Notifier {
 }
 
 /// Asks, every [`SERVICE_LOOK`] on a thread of its own, whether a notification service serves the
-/// session bus, so that whoever reads the answer never waits on the bus. Dropping it stops it.
+/// session bus, so that whoever reads the answer never waits on the bus. Dropping it stops it, and
+/// does not wait for its thread, which a bus that never answers holds.
 pub struct ServiceWatch {
     value: Arc<Mutex<&'static str>>,
     stopping: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
 }
 
 impl std::fmt::Debug for ServiceWatch {
@@ -305,19 +300,26 @@ impl std::fmt::Debug for ServiceWatch {
 
 /// How often [`ServiceWatch`] asks.
 const SERVICE_LOOK: Duration = Duration::from_secs(2);
+/// How long whoever starts a [`ServiceWatch`] waits for its first answer.
+const FIRST_ANSWER: Duration = Duration::from_secs(2);
 
 impl ServiceWatch {
-    /// Starts asking the session bus at `bus` (the one the environment names for `None`): the
-    /// first answer before it returns, the next ones on its own thread.
+    /// Starts asking the session bus at `bus` (the one the environment names for `None`). It
+    /// returns with the first answer, or without one when the bus does not give it soon.
     pub fn start(bus: Option<String>) -> Self {
-        let mut connection: Option<Connection> = None;
-        let first = Self::ask(bus.as_deref(), &mut connection);
-        let value = Arc::new(Mutex::new(first));
+        let value = Arc::new(Mutex::new(crate::status::notifications::UNKNOWN));
         let stopping = Arc::new(AtomicBool::new(false));
-        let thread = {
+        let (told, first) = channel();
+        {
             let (value, stopping) = (Arc::clone(&value), Arc::clone(&stopping));
             std::thread::spawn(move || {
+                let mut connection = None;
                 loop {
+                    let now = Self::ask(bus.as_deref(), &mut connection);
+                    if let Ok(mut value) = value.lock() {
+                        *value = now;
+                    }
+                    let _ = told.send(());
                     let until = std::time::Instant::now() + SERVICE_LOOK;
                     while std::time::Instant::now() < until {
                         if stopping.load(Ordering::SeqCst) {
@@ -325,30 +327,21 @@ impl ServiceWatch {
                         }
                         std::thread::sleep(Duration::from_millis(100));
                     }
-                    let now = Self::ask(bus.as_deref(), &mut connection);
-                    if let Ok(mut value) = value.lock() {
-                        *value = now;
-                    }
                 }
-            })
-        };
-        Self {
-            value,
-            stopping,
-            thread: Some(thread),
+            });
         }
+        let _ = first.recv_timeout(FIRST_ANSWER);
+        Self { value, stopping }
     }
 
     /// Whether a notification service serves the bus, on `connection`, made anew when it is
-    /// missing or failed: a value of the status's `notifications` key.
+    /// missing or failed: a value of the status's `notifications` key. A new connection has no
+    /// time limit, as each one given up would leave a thread behind ([`crate::bus::connect`]).
     fn ask(bus: Option<&str>, connection: &mut Option<Connection>) -> &'static str {
         if connection.is_none() {
-            *connection = match bus {
-                Some(address) => zbus::blocking::connection::Builder::address(address),
-                None => zbus::blocking::connection::Builder::session(),
-            }
-            .and_then(|b| b.method_timeout(CALL_TIMEOUT).build())
-            .ok();
+            *connection = crate::bus::builder(bus)
+                .and_then(|builder| builder.method_timeout(CALL_TIMEOUT).build())
+                .ok();
         }
         let served = connection.as_ref().map(|c| crate::bus::served(c, NAME));
         if matches!(served, Some(Err(_))) {
@@ -368,9 +361,6 @@ impl ServiceWatch {
 impl Drop for ServiceWatch {
     fn drop(&mut self) {
         self.stopping.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 

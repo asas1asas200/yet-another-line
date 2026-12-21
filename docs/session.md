@@ -177,7 +177,9 @@ every ten seconds, and tells the windows and the tray as `unknown` meanwhile; on
 gets five seconds for an answer. As it starts, it waits longer, as it decides then what it does for
 the Session: ten seconds for a start, as at a login the display may only come up, and three for a
 Session it adopts. When the display does not answer by then, the Supervisor runs without the Tray
-bridge (`event=tray bridge=failed`), and starts the Popup watch once the display answers.
+bridge (`event=tray bridge=failed`), and starts the Popup watch once the display answers. A session
+bus that hangs is given two seconds for a connection too, and `notifications` is `unknown` until it
+answers.
 
 A watch of its own stops each Wine file browser that a program of the Session starts, as LINE's
 "Open folder" starts one, as soon as it starts, and the Supervisor hands the folder it was started

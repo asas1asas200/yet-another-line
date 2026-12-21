@@ -566,13 +566,9 @@ const SHOW_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A connection to the session bus at `bus`, the one the environment names for `None`.
 fn session_bus(bus: Option<&str>, timeout: Duration) -> Result<zbus::blocking::Connection, String> {
-    let failed = |e: zbus::Error| format!("the session bus: {e}");
-    match bus {
-        Some(address) => zbus::blocking::connection::Builder::address(address),
-        None => zbus::blocking::connection::Builder::session(),
-    }
-    .and_then(|builder| builder.method_timeout(timeout).build())
-    .map_err(failed)
+    crate::bus::builder(bus)
+        .and_then(|builder| crate::bus::connect(builder.method_timeout(timeout)))
+        .map_err(|e| format!("the session bus: {e}"))
 }
 
 /// Whether the session bus at `bus` has the Host's file manager: running, or one it starts when

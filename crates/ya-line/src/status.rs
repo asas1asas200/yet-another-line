@@ -169,7 +169,7 @@ impl Probe {
         }
         let presented = if bridge {
             if self.bus.is_none() {
-                self.bus = within(crate::tray::session_bus);
+                self.bus = crate::tray::session_bus().ok();
             }
             let host = self.bus.as_ref().map(crate::tray::host_registered);
             if matches!(host, Some(Err(_))) {
@@ -191,7 +191,7 @@ impl Probe {
             return value;
         }
         if self.bus.is_none() {
-            self.bus = within(crate::tray::session_bus);
+            self.bus = crate::tray::session_bus().ok();
         }
         let served = self
             .bus
@@ -204,19 +204,6 @@ impl Probe {
         self.notifications = Some((std::time::Instant::now(), value));
         value
     }
-}
-
-/// How long a status may wait for a connection to the session bus.
-const CONNECT_LIMIT: Duration = Duration::from_secs(2);
-
-/// What `connect` gives, unless it fails or takes longer than [`CONNECT_LIMIT`]: a bus that does
-/// not answer must not hold a status up. One that answers too late is left to its thread.
-fn within<T: Send + 'static>(connect: fn() -> Result<T, String>) -> Option<T> {
-    let (answer, answered) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = answer.send(connect());
-    });
-    answered.recv_timeout(CONNECT_LIMIT).ok()?.ok()
 }
 
 /// What is known of the Session when a status record is built: the Supervisor knows it; a command
