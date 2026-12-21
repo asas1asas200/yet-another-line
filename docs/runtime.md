@@ -63,6 +63,13 @@ itself in the first program it ran there, but before the other steps are checked
 an empty home, so that Wine does not link the Prefix's personal folders to the Host's
 (`docs/provisioning.md`, `docs/folders.md`).
 
+Wine tells one Wine from another by the time of its `wine.inf`, which it compares with the
+Prefix's `.update-timestamp`, and ya-line unpacks a Runtime's files with the times its archive
+gives them: the Runtimes unpacked from one archive, its revisions with ya-line's patches and the
+archive plain, are one Wine to the Prefix, and a change between them, an update or a Rollback,
+leaves the Prefix as it is. A Runtime an earlier ya-line unpacked has the time it was unpacked, so
+that the first change from or to it brings the Prefix up once.
+
 ```bash
 ya-line runtime list
 ```

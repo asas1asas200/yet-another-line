@@ -6,7 +6,8 @@
 //! absolute, leads out of the Runtime or runs through another link of the archive. Links are made
 //! after every file is written, so no file is ever written through a link from the archive, and
 //! then every link is resolved by the kernel beneath the Runtime's directory as a second check.
-//! Files keep only their permission bits, never set-user-ID, set-group-ID or sticky. Nothing
+//! Files keep only their permission bits, never set-user-ID, set-group-ID or sticky, and the time
+//! they were packed with, as Wine tells one Wine from another by its `wine.inf`'s. Nothing
 //! becomes visible to the rest of ya-line here: the caller unpacks into a partial directory and
 //! renames it when everything succeeded.
 
@@ -16,6 +17,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use rustix::fs::{Mode, OFlags, ResolveFlags};
 use rustix::io::Errno;
@@ -222,6 +224,14 @@ pub fn unpack(
                 // The mode a file was created with is masked by the umask; set it as packed.
                 fs::set_permissions(&dest, fs::Permissions::from_mode(mode))
                     .map_err(|e| failed(format!("{}: {e}", dest.display())))?;
+                // And the time it was packed with, as tar keeps it: Wine brings a Prefix up to
+                // another Wine when its `wine.inf` has another time than the Prefix's
+                // `.update-timestamp` holds, so that revisions of ya-line's Runtime unpacked from
+                // one archive would otherwise each bring the Prefix up again (ADR 0009).
+                if let Ok(packed) = entry.header().mtime() {
+                    file.set_modified(UNIX_EPOCH + Duration::from_secs(packed))
+                        .map_err(|e| failed(format!("{}: {e}", dest.display())))?;
+                }
             }
             EntryType::Symlink => {
                 let target_path = entry
@@ -343,6 +353,9 @@ mod tests {
         }
     }
 
+    /// The time the entries of a test archive were packed with.
+    const PACKED: u64 = 1_761_907_860;
+
     /// One entry of a test archive.
     enum Made<'a> {
         /// A regular file: path, content, mode.
@@ -358,7 +371,7 @@ mod tests {
         let mut tar = tar::Builder::new(liblzma::write::XzEncoder::new(file, 0));
         for entry in entries {
             let mut header = tar::Header::new_gnu();
-            header.set_mtime(0);
+            header.set_mtime(PACKED);
             match entry {
                 Made::Link(name, target) => {
                     header.set_mode(0o777);
@@ -476,5 +489,23 @@ mod tests {
         assert_eq!(mode("bin/setgid"), 0o750);
         assert_eq!(mode("share/sticky"), 0o644);
         assert_eq!(mode("share/unreadable"), 0o600);
+    }
+
+    #[test]
+    fn files_keep_the_time_they_were_packed_with() {
+        // Unpacked at any time, a `wine.inf` has its archive's time: Wine takes revisions of a
+        // Runtime unpacked from one archive for the same Wine, and updates no Prefix between them.
+        let (dir, result) = unpack_entries(&[
+            Made::File("top/share/wine/wine.inf", b"[Version]", 0o644),
+            Made::File("top/share/unreadable", b"x", 0o000),
+        ]);
+        result.unwrap();
+        for path in ["share/wine/wine.inf", "share/unreadable"] {
+            let time = fs::metadata(dir.path().join("target").join(path))
+                .unwrap()
+                .modified()
+                .unwrap();
+            assert_eq!(time, UNIX_EPOCH + Duration::from_secs(PACKED), "{path}");
+        }
     }
 }

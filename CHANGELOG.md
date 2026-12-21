@@ -32,6 +32,11 @@ The changes to ya-line a user can see, newest first. The format is based on
   them. The next start now installs it again with this build's files, which downloads it once
   more with the AppImage that does not carry it; until then ya-line says it cannot tell which
   fixes it has.
+- A Runtime update between revisions of the same Wine, such as from `ya-line4` to `ya-line5`,
+  made the next start bring the Wine prefix up to date again, which takes time and was not
+  needed: ya-line gave a Runtime's files the time it unpacked them, and Wine tells one Wine from
+  another by that time. ya-line now keeps the times the Runtime's archive gives them; a change
+  from a Runtime an earlier build unpacked still brings the prefix up once.
 
 ## 1.0.1 - 2026-12-21
 

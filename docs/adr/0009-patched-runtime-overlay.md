@@ -206,3 +206,15 @@ window with `WS_EX_NOACTIVATE` then, which LINE's shadow windows are not, and no
 whether it passes over a tool window. The same windows, topmost, were the parent the twelfth patch
 gave the screenshot portal's question; an eighteenth patch gives it a window the window manager
 manages.
+
+## Amendment, 2026-12-22: one archive, one Wine to the Prefix
+
+The third revision's amendment holds that a change between ya-line's Runtimes brings no Prefix up,
+as they share one archive. It did not hold: ya-line gave a Runtime's files the time it unpacked
+them, so each install's `wine.inf` had a time of its own, and every update, Rollback and install
+again brought the Prefix up with `wineboot --update` at the next start. ya-line now unpacks a
+Runtime's files with the times its archive gives them, as tar does, so that the Runtimes of one
+archive are one Wine to the Prefix; what a revision adds that Wine registers only as it brings a
+Prefix up stays the `winrt-classes` step's, as before. Wine loads its own libraries from the
+Runtime even where a Prefix holds copies of another revision's, so a Prefix left as it is runs the
+revision's code.

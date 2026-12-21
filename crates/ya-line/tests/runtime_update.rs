@@ -6,6 +6,10 @@
 //! - A later list recommends the other identifier: `ya-line status` offers it with its size, and
 //!   nothing is downloaded until `ya-line runtime update`, which installs it while the Session runs
 //!   on the first; the Session goes on, on the first.
+//! - The update unpacked the Runtime's files with the times its archive gives them: its
+//!   `wine.inf` has the time of the Prefix's Wine, as each revision of a Runtime unpacked from one
+//!   archive has, and the next start leaves the Prefix as it is and runs the Stand-in on the new
+//!   Runtime, with no drive to the Host's root and the personal folders still the Host's.
 //! - With the new Runtime's `wine.inf` of another time, as another Wine build's is, the next start
 //!   brings the Prefix up to it (Wine's `.update-timestamp` then holds that time), checks again the
 //!   steps that were satisfied before, and the Stand-in runs on it (its wine server is the new
@@ -74,6 +78,40 @@ fn inf_time(dir: &Path) -> i64 {
     fs::metadata(dir.join("share/wine/wine.inf"))
         .expect("the Runtime's wine.inf")
         .mtime()
+}
+
+/// The time the pinned Runtime's archive gives its `wine.inf`, as it was packed.
+fn packed_inf_time() -> i64 {
+    let list = List::built_in();
+    let pin = list
+        .runtimes
+        .iter()
+        .find(|r| r.id == list.recommended)
+        .expect("the built-in list names its recommended Runtime");
+    let archive = common::stand_in::assets().join(pin.url.rsplit('/').next().expect("a file name"));
+    let file = fs::File::open(&archive).expect("the pinned Runtime's archive");
+    let mut tar = tar::Archive::new(liblzma::read::XzDecoder::new(std::io::BufReader::new(file)));
+    let inf = Path::new(&pin.root).join("share/wine/wine.inf");
+    for entry in tar.entries().expect("the archive's entries") {
+        let entry = entry.expect("an entry of the archive");
+        if entry.path().expect("an entry's name").ends_with(&inf) {
+            return i64::try_from(entry.header().mtime().expect("an entry's time"))
+                .expect("a time");
+        }
+    }
+    panic!("{} has no {}", archive.display(), inf.display());
+}
+
+/// Gives the Runtime's `wine.inf` the time `secs`.
+fn set_inf_time(f: &Fixture, id: &str, secs: i64) {
+    let time = std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(u64::try_from(secs).expect("a time after 1970"));
+    fs::File::options()
+        .write(true)
+        .open(runtime_dir(f, id).join("share/wine/wine.inf"))
+        .expect("wine.inf")
+        .set_modified(time)
+        .expect("another time");
 }
 
 /// The time the Prefix was last brought up to a Wine by.
@@ -310,17 +348,39 @@ fn an_update_and_a_rollback_with_the_stand_in_running() {
     assert_eq!(keys.len(), ALL_VIDEO_CLASS_KEYS, "{keys:?}");
     assert!(keys.iter().all(|(_, marked)| !marked), "{keys:?}");
 
+    // The update unpacked wine.inf with the time the archive gives it, which every revision of a
+    // Runtime unpacked from that archive has: the Prefix, brought up to the first, is the new one's
+    // too, and the next start leaves it as it is. The store's Runtime the Prefix was made with may
+    // be an older ya-line's, which gave its files the time it unpacked them: the new one gets the
+    // store's time here, as it would have had it had both been unpacked as they are now.
+    let before = inf_time(&runtime_dir(&f, &pinned));
+    assert_eq!(prefix_time(&f), before);
+    assert_eq!(inf_time(&runtime_dir(&f, OTHER)), packed_inf_time());
+    set_inf_time(&f, OTHER, before);
+    let run = start(&f);
+    let reported = steps(&run);
+    eprintln!("the steps of the start on {OTHER}, of the same archive: {reported:?}");
+    assert!(
+        reported.iter().any(|s| s == "prefix satisfied"),
+        "{reported:?}"
+    );
+    assert!(
+        !reported.iter().any(|s| s == "prefix applied"),
+        "{reported:?}"
+    );
+    assert_eq!(prefix_time(&f), before);
+    assert_eq!(get(&f.status(), "runtime.id"), OTHER);
+    assert_eq!(
+        wineserver_of(&f),
+        fs::canonicalize(runtime_dir(&f, OTHER)).expect("the new Runtime")
+    );
+    assert_tidy(&f, "on the new Runtime, of the same archive");
+    assert_shared(&f, &home, "on the new Runtime, of the same archive");
+    f.succeed(&["stop"]);
+
     // Another Wine build's wine.inf: the next start brings the Prefix up to it, then checks again
     // the steps that were satisfied before it.
-    let before = inf_time(&runtime_dir(&f, &pinned));
-    let other_inf = runtime_dir(&f, OTHER).join("share/wine/wine.inf");
-    let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs((before + 86_400) as u64);
-    fs::File::options()
-        .write(true)
-        .open(&other_inf)
-        .expect("wine.inf")
-        .set_modified(later)
-        .expect("another time");
+    set_inf_time(&f, OTHER, before + 86_400);
     let run = start(&f);
     eprintln!("the steps of the start on {OTHER}: {:?}", steps(&run));
     assert_brought_up(&run);
