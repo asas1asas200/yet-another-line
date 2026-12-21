@@ -10,7 +10,9 @@
 //!
 //! - The capture asks the portal once, not interactively, before the capture's window shows, where
 //!   the window manager is wlroots', as sway's is: with the window that shows already, the main
-//!   window, as its parent. Each part holds what the portal's picture holds there.
+//!   window, as its parent, though the Stand-in's Shadow windows lie above it in Windows' stacking,
+//!   topmost as LINE's, as the window manager shows none of them. Each part holds what the portal's
+//!   picture holds there.
 //! - A copy as the capture's window closes, as LINE copies the part chosen, takes the same picture,
 //!   the portal unasked.
 //! - A picture twice the screen's size, as a desktop scaled to 200% gives, maps the same way.
@@ -39,6 +41,9 @@
 //! where it drew it, and no picture is left in the user's folders. In Xfce's and KDE Plasma's own
 //! Benches, on X11, the portal is not asked: the root window holds what the desktop's compositor
 //! shows, the screen under the transparent window, and its mark where it drew it.
+//!
+//! In every Bench, as the capture's window closes, no window of the Stand-in's but its main window is
+//! the window manager's: a Shadow window that Wine activates then stays hidden.
 //!
 //! Needs the built Stand-in, the pinned Runtime's archive and its overlay.
 
@@ -191,6 +196,32 @@ fn assert_parts_hold_the_picture(capture: &Value, size: (u32, u32)) {
     }
 }
 
+/// Ends the capture, closing its window, and checks that no window of the Stand-in's but its main
+/// window is then the window manager's to show. The capture's window has the activation, and as it
+/// closes, Wine activates the next window that shows, in Windows' stacking: the Stand-in's Shadow
+/// windows lie above every other window of the application's, topmost, as LINE's do, and are
+/// enabled. A window that shows already, bypassing the window manager, must not be handed to it as
+/// it is activated: sway would float it in the middle of the screen, 75 by 50 at least.
+fn end_capture(f: &Fixture) {
+    let main = f.ask("state")["x_window"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .expect("the main window's X window");
+    f.ask("capture-end");
+    std::thread::sleep(Duration::from_secs(2));
+    let windows = f.bench.x11_windows().expect("the windows");
+    let pid = windows.iter().find(|w| w.id == main).and_then(|w| w.pid);
+    assert!(pid.is_some(), "the main window has no process: {windows:?}");
+    let handed: Vec<_> = windows
+        .iter()
+        .filter(|w| w.pid == pid && w.id != main && w.viewable && !w.override_redirect)
+        .collect();
+    assert!(
+        handed.is_empty(),
+        "windows of the Stand-in's that the window manager shows, its main window aside: {handed:?}"
+    );
+}
+
 /// The Stand-in's copy of a part of the screen, from its window thread.
 fn grab(f: &Fixture, x: i64, y: i64, width: i64, height: i64) -> Value {
     f.ask(&format!("grab {x} {y} {width} {height}"))
@@ -282,7 +313,7 @@ fn the_capture_copies_the_screen_through_the_portal_in_a_sway_bench() {
             "{part}"
         );
     }
-    f.ask("capture-end");
+    end_capture(&f);
 
     // Copies made over and over for four seconds, as a screen shared in a call is copied: one
     // question, the picture while it serves, then the root window.
@@ -388,7 +419,7 @@ fn the_capture_reads_the_x_server_and_shows_where_it_draws_in_an_x11_bench() {
     assert_eq!(requests(&f), Vec::<Value>::new(), "the portal was asked");
     assert!(shot.exists(), "the picture's file is gone");
     assert_drawn_where_shown(&f, &capture, window);
-    f.ask("capture-end");
+    end_capture(&f);
     f.succeed(&["stop"]);
 }
 
@@ -656,7 +687,7 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal() {
         "the portal's picture is left"
     );
     assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
-    f.ask("capture-end");
+    end_capture(&f);
     f.succeed(&["stop"]);
 }
 
@@ -725,7 +756,7 @@ fn the_capture_sees_the_screen_through_sway_s_own_portal_where_the_output_is_off
         "the screen shows too few colours to tell parts apart: {colours:?}; the capture: {capture}"
     );
     assert!(wrong.is_empty(), "{wrong:#?}\nthe capture: {capture}");
-    f.ask("capture-end");
+    end_capture(&f);
     f.succeed(&["stop"]);
 }
 
@@ -821,7 +852,7 @@ fn the_capture_sees_the_screen(kind: Kind) {
     }
     assert_drawn_where_shown(&f, &capture, window);
     assert_eq!(pictures_under(&f.bench.home()), before, "a picture is left");
-    f.ask("capture-end");
+    end_capture(&f);
     f.succeed(&["stop"]);
 }
 

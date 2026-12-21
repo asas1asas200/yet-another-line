@@ -516,7 +516,8 @@ a topmost window that had the activation closes, as LINE's capture window does: 
 windows are topmost tool windows it leaves enabled, the first windows Wine finds below it. On
 `ya-line4` and earlier Runtimes, Wine then hands it to the window manager, which places it as its
 own: sway shows it in the middle of the screen, at least 75 by 50. `ya-line5` keeps a window that
-shows already override-redirect when Wine activates it (`docs/runtime.md`, the seventeenth patch).
+shows already override-redirect when Wine activates it (`docs/runtime.md`, the seventeenth patch),
+and the Stand-in's Shadow windows, made as LINE's are, stay hidden as its capture's window closes.
 The session log notes the setting as the Supervisor starts (`event=shadows hide=on|off`), and a
 Popup watch that could not start as above; `windows.shadow` counts the Shadow windows that show,
 none while they are hidden. Switched off, the setting reaches a Supervisor started again, and the

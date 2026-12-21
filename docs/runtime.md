@@ -447,7 +447,12 @@ activates is left as Wine has it: Microsoft documents that Windows passes over a
 `WS_EX_NOACTIVATE` then, which LINE's shadow windows are not, and no public source says whether it
 passes over a tool window. Under sway, the active window then stays the hidden shadow window until
 the user or LINE activates another, as it did before this patch, when sway gave it the keyboard's
-focus.
+focus. Proven with the Stand-in, its Shadow windows made as LINE's are, its main window floating
+smaller than the screen in a sway Bench and an i3 Bench (`crates/ya-line/tests/shadows.rs`): on
+the fifth revision as amended for the sixteenth patch, the Shadow window Wine activated as the
+capture's window closed showed, managed, 630 by 50 in the middle of sway's screen and 628 by 50
+under i3; with the seventeenth patch, none of the Stand-in's windows but its main window is the
+window manager's.
 
 The eighteenth patch (`0018`, from the fifth revision on) asks the portal with a window the window
 manager manages as the parent of its question. The driver took the topmost window of the process
@@ -459,7 +464,11 @@ question belong to a window that does not show. It is now the topmost window of 
 the window manager manages, one that does not bypass it, as a dialog belongs to no other window,
 counted before the window manager shows it: LINE's main window under sway, and its capture window
 where the window manager manages that, as GNOME's does, though it may not show yet as the copies
-begin.
+begin. Proven with the Stand-in, its Shadow windows made as LINE's, in a sway Bench with a fake
+portal: the question's parent was a Shadow window before the eighteenth patch, and is the main
+window with it; and in GNOME's own Bench the question shows over the capture's window, where a
+first version of the patch, which counted a window only once it was mapped, had it belong to the
+main window, the capture's window not mapped yet as its copies began.
 
 The `ntdll.so` patch:
 Wine 11.21 does

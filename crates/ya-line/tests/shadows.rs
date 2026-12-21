@@ -10,13 +10,17 @@
 //!   edge reaches the window beneath, though the test stacks the Shadow window there above it, and
 //!   once the focus moves to that window the band where a Shadow window lies shows it, blue, by the
 //!   screen's pixels: the root window's on X11, what sway shows on sway, and X stacks no Shadow
-//!   window that shows above it. A file dialog of the Stand-in's, a window of the same class that
-//!   is no Shadow window, shows. The strip, a window of the Stand-in's that bypasses the window
-//!   manager and is as thin as a Shadow window, is hidden as it maps and shows once it grows
-//!   thicker at once, as a menu that opens growing would; made as thin again while it shows, it is
-//!   hidden, and stays so made smaller and as thin again; hidden by the Stand-in and grown later,
-//!   it stays hidden, as the watch cannot tell that from a window the Stand-in shows; shown again
-//!   by the Stand-in, it shows; shown a pixel small and grown into a Shadow window, it is hidden.
+//!   window that shows above it. As a topmost window that has the activation closes, as LINE's
+//!   capture window does, Wine activates a Shadow window of the main window's, topmost and enabled
+//!   as LINE's are: it stays hidden, and no window of the Stand-in's but its main window is the
+//!   window manager's, which would place it as its own. A file dialog of the Stand-in's, a window
+//!   of the same class that is no Shadow window, shows. The strip, a window of the Stand-in's that
+//!   bypasses the window manager and is as thin as a Shadow window, is hidden as it maps and shows
+//!   once it grows thicker at once, as a menu that opens growing would; made as thin again while it
+//!   shows, it is hidden, and stays so made smaller and as thin again; hidden by the Stand-in and
+//!   grown later, it stays hidden, as the watch cannot tell that from a window the Stand-in shows;
+//!   shown again by the Stand-in, it shows; shown a pixel small and grown into a Shadow window, it
+//!   is hidden.
 //!   The Shadow windows of another Prefix's Stand-in all show, and go on showing. A drag from the main window's edge outward
 //!   is tried, and what it did is printed for the record.
 //! - With it off, the Shadow windows show: the band is not blue once the focus has moved to the
@@ -39,8 +43,9 @@ mod common;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use bench::fakes::portal::Choice;
 use bench::x11::XWindow;
-use bench::{Bench, Kind, Options};
+use bench::{Bench, Fake, Kind, Options};
 use common::fixture::Fixture;
 use common::maps::{Maps, SHOWN_AT_MOST};
 use common::stand_in::{StandIn, eventually, managed_runtime};
@@ -401,8 +406,47 @@ fn lay_out(f: &Fixture) -> (u32, Beneath) {
     (main, beneath)
 }
 
+/// A topmost window that has the activation closes, as LINE's capture window does: Wine activates
+/// the first window below it that shows and is enabled, a Shadow window of the main window's,
+/// topmost as LINE's are. It stays hidden, bypassing the window manager, which would place it as its
+/// own: no window of the Stand-in's but its main window, `main`, is the window manager's.
+fn capture_closes(f: &Fixture, kind: Kind, main: u32) {
+    f.ask("capture");
+    eventually("the capture's window to have the activation", || {
+        (f.ask("state")["active"] == "capture").then_some(())
+    });
+    f.ask("capture-end");
+    std::thread::sleep(Duration::from_secs(2));
+    eprintln!(
+        "{kind:?}: the window active once the capture's window closed: {}",
+        f.ask("state")["active"]
+    );
+    let shown = shown_shadows(f);
+    assert!(shown.is_empty(), "Shadow windows show: {shown:?}");
+    let members = f.members();
+    let handed: Vec<XWindow> = f
+        .bench
+        .x11_windows()
+        .expect("the windows")
+        .into_iter()
+        .filter(|w| {
+            w.viewable
+                && !w.override_redirect
+                && w.id != main
+                && w.pid.is_some_and(|p| members.contains(&p))
+                && w.class.as_deref().is_some_and(|c| c.contains("stand-in"))
+        })
+        .collect();
+    assert!(
+        handed.is_empty(),
+        "windows of the Stand-in's that the window manager shows, its main window aside: {handed:?}"
+    );
+}
+
 fn exercise(kind: Kind) {
-    let f = Fixture::prepared_with_options(&Options::new(kind).compositor(&[FLOAT]));
+    // The fake portal answers the capture's question, which the Runtime asks under sway.
+    let f =
+        Fixture::prepared_with_options(&Options::new(kind).compositor(&[FLOAT]).with(Fake::Portal));
 
     // Hidden, the default.
     let maps = Maps::start(&f.bench);
@@ -469,6 +513,13 @@ fn exercise(kind: Kind) {
     assert_eq!(screen(&f.bench, kind, point.0, point.1), BLUE);
     let above = shadows_above(&f, beneath.window);
     assert!(above.is_empty(), "Shadow windows stacked above: {above:?}");
+    msg(&f.bench, &format!("[id={main}] focus"));
+    std::thread::sleep(Duration::from_secs(1));
+    f.bench
+        .portal()
+        .expect("the Bench's portal")
+        .answer_with(Some(Choice::Cancel));
+    capture_closes(&f, kind, main);
     // A window of the same class that is no Shadow window shows: the file dialog.
     f.ask("file-dialog");
     let dialog = eventually("the file dialog", || {
@@ -693,7 +744,9 @@ fn shadow_windows_in_a_sway_bench() {
 }
 
 /// On a desktop's own Bench: the Shadow windows of the main window, a second window and a Popup
-/// are hidden as they show, and the Popup they lay around shows. As X shows it: what the desktop's
+/// are hidden as they show, and the Popup they lay around shows. In Xfce and KDE Plasma, on X11, as
+/// the capture's window closes, the Shadow window Wine activates stays hidden and no window of the
+/// Stand-in's but its main window is the window manager's. As X shows it: what the desktop's
 /// compositor makes of the screen is no X window's, so no pixel of it is asked.
 fn shadow_windows_stay_hidden(kind: Kind) {
     let f = Fixture::prepared(kind);
@@ -758,6 +811,11 @@ fn shadow_windows_stay_hidden(kind: Kind) {
     f.shot(&format!("{}-shadows-hidden", kind.name()));
     f.ask("close-second");
     f.ask("close-popups");
+    // Where the capture copies the root window, asking no portal: on X11. GNOME's portal asks the
+    // user under Xwayland, as `screen_capture` answers it.
+    if !matches!(kind, Kind::Gnome) {
+        capture_closes(&f, kind, main_window(&f));
+    }
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
 }

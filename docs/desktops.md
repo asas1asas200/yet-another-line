@@ -60,7 +60,11 @@ and the Shadow windows hidden under KWin. The GNOME tests that are proven:
   does, it stays shown.
 - Shadow windows (`crates/ya-line/tests/shadows.rs`): the twelve Shadow windows of a main window, a
   second window and a Popup are hidden as they first show, and the Popup shows, as X shows them:
-  what mutter composites is no X window's, so the test reads no pixel.
+  what mutter composites is no X window's, so the test reads no pixel. On Xfce and KDE Plasma
+  (passed on 2026-12-22), as the Stand-in's capture window closes, the Shadow window that Wine
+  activates, topmost as LINE's are, stays hidden, and no window of the Stand-in's but its main
+  window is the window manager's; on GNOME the capture asks the user through the portal, which the
+  capture's suite answers.
 - Resize zones (`crates/ya-line/tests/resize_zones.rs`, passed on 2026-12-19, as on Xfce,
   KDE Plasma, i3 and sway): as the settings are at first, the main window without a frame holds the
   seven zones of its bottom, left and right sides and bottom corners; two pixels inside each, the
@@ -101,7 +105,10 @@ it; the copy holds the screen, the picture taken before the window shows, and th
 nothing; what the window draws shows where it is and takes the clicks there, and a key pressed on
 sway's seat reaches it, though sway keeps the keyboard's focus on the window that had it. With the
 output away from the layout's origin, each part of the copy holds what sway showed there. On
-`ya-line4` the copy held black, and so did the screen while the capture window showed.
+`ya-line4` the copy held black, and so did the screen while the capture window showed. As the
+capture window closes, the Shadow window that Wine activates stays hidden (passed on 2026-12-22 in
+sway and i3 Benches, `crates/ya-line/tests/shadows.rs`), where before the Runtime's seventeenth
+patch sway showed it, managed, in the middle of the screen, at least 75 by 50.
 Without a compositor, on X11 (i3 with none), LINE's capture window shows black where it is
 transparent, and its capture shows its own window.
 
