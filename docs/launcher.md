@@ -8,8 +8,8 @@ operation itself: it runs `ya-line` commands and renders the records they report
 ## The adapter
 
 The frontend reaches `ya-line` only through the adapter in `launcher/src/adapter/types.ts`, which
-has no product logic: two operations that run `ya-line`, and two that reach what of the desktop a
-page cannot, for the Diagnostic report (`docs/report.md`):
+has no product logic: two operations that run `ya-line`, two that reach what of the desktop a page
+cannot, for the Diagnostic report (`docs/report.md`), and one that ends the window:
 
 - `run(args, onLine)`: run `ya-line <args>`, call `onLine` for each line of its output as it
   arrives, resolve to the exit status.
@@ -20,6 +20,8 @@ page cannot, for the Diagnostic report (`docs/report.md`):
   labelled in the window's language and opened on the Documents folder, else the home folder,
   and write it there; resolve to whether it was written, false when the user cancelled; a failure
   says why in a few words.
+- `quit()`: close the window and end its program, once `ya-line update relaunch` has opened the
+  window of the new version (`docs/update.md`).
 
 On the Rust side each stream ends with a message carrying the exit status, sent on the same
 channel as the lines, so the frontend never sees the end before the last line. Reloading the page
@@ -103,6 +105,13 @@ button has a tooltip that says why. The flow is `launcher/src/composables/flow.t
   details. The notice is `launcher/src/components/UpdateNotice.vue`, which runs its commands itself
   (`docs/update.md`); the update belongs to the window, so that it goes on, and shows, when the
   guide took the main view's place meanwhile.
+- While the status names another Runtime the Compatibility list recommends (`runtime.update`,
+  `docs/runtime.md`), a notice names it by its Wine version and the revision of ya-line's fixes it
+  carries, and offers Update, with the size it downloads or that it downloads nothing, which runs
+  `ya-line runtime update` and shows its progress. Update waits, with a tooltip that says why, while
+  another change of the Runtime or a reset runs; an update that failed shows its message below the
+  button. The notice is `launcher/src/components/RuntimeUpdateNotice.vue`; the Runtime settings
+  offer and show the same update.
 - As the window opens while no Supervisor runs, so while the application does not run, it looks for
   a newer release once, unless `update.check` is off (`ya-line update check --opening`).
 - While the status says the Supervisor is of another version of ya-line (`supervisor.current=no`),
@@ -310,7 +319,10 @@ and Enter, save it once it differs from ya-line's, and a command ya-line refuses
 field. Both reach a running application at its next folder, so neither says it waits for a restart.
 Under "Opening files", a select says how a file the application opens opens (`files.open_with`,
 `docs/handoff.md`): with the desktop's applications or with Wine's programs, each with a sentence on
-what it does; a change made while the application runs says it takes effect when it restarts.
+what it does. Under "File dialogs", a select says whose dialogs the application shows to choose and
+save files (`folders.dialogs`, `docs/folders.md`): the desktop's own or Wine's, each with a sentence
+on what it does. A change of either made while the application runs says it takes effect when it
+restarts.
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback
@@ -330,8 +342,8 @@ saying why when there is none, and a field for the full path of a Wine with a bu
 (`ya-line runtime use`), and a sentence that says ya-line cannot tell whether such a Wine has its
 fixes. A Runtime ya-line refuses shows the error code's message. A change made while the application
 runs says it takes effect when the application restarts. The status summary names the system's Wine
-or a Wine at a path as such, says the list does not know them, that the application runs on the
-Runtime it started with until it restarts, and the update the list recommends.
+or a Wine at a path as such, says the list does not know them, and that the application runs on the
+Runtime it started with until it restarts.
 
 Maintenance holds the reset levels (`docs/reset.md`): Repair, Reinstall and Wipe, each with one
 sentence on what it keeps and removes and a button that runs `ya-line reset`. While the application
@@ -403,11 +415,12 @@ cd launcher && YA_LINE_BIN=../target/debug/ya-line npx tauri dev
 
 `scripts/check` runs the frontend's formatting, lint, type check, unit tests (Vitest) and browser
 tests (Playwright against the fake adapter, in Chromium). `tests/e2e/flow.spec.ts` runs every
-state and transition of the main view in each of the three languages, with the expected words
-read from the translation files; `tests/e2e/settings.spec.ts` does the same for the settings
-dialog, `tests/e2e/guide.spec.ts` every page of the installation guide with Back, Skip, a reload
-on every page, failure and retry and the guide run again, `tests/e2e/compatibility.spec.ts`
-the Compatibility list's summary, advice and General section, and `tests/e2e/update.spec.ts` the
+state and transition of the main view, each scenario in one of the three languages, or in all three
+as the whole check does (`YA_LINE_E2E_LANGUAGES=all`), with the expected words read from the
+translation files; `tests/e2e/settings.spec.ts` does the same for the settings,
+`tests/e2e/guide.spec.ts` every page of the installation guide with Back, Skip, a reload on every
+page, failure and retry and the guide run again, `tests/e2e/compatibility.spec.ts` the
+Compatibility list's summary, advice and General section, and `tests/e2e/update.spec.ts` the
 notice of a newer release, an update with its progress and the new version's window, the look as
 the window opens, and the updates in General. A Rust test, `crates/ya-line/tests/launcher_words.rs`, checks that every state,
 Provisioning step, progress step, stop level, place and place state ya-line reports has a

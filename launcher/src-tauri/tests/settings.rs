@@ -1,4 +1,4 @@
-//! The settings dialog of the real Launcher window with the real `ya-line`, in a Bench of each
+//! The settings of the real Launcher window with the real `ya-line`, in a Bench of each
 //! kind: the places as `ya-line paths` reports them for the window's root, each measured; and a
 //! language chosen in General written with `ya-line config set` and shown at once.
 //!

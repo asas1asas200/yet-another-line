@@ -13,7 +13,8 @@ export interface SaveLabels {
 /**
  * The adapter between the Launcher window and the `ya-line` command. It runs `ya-line` and has no
  * product logic: everything the window shows comes from the records `ya-line` reports. Besides, it
- * reaches the two things of the Host's desktop a page cannot: its clipboard and its file chooser.
+ * reaches the two things of the Host's desktop a page cannot, its clipboard and its file chooser,
+ * and ends the window.
  */
 export interface Adapter {
   /**

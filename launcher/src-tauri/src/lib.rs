@@ -4,7 +4,8 @@
 //! to status", and contains no product logic: which command to run and what its lines mean is
 //! decided by the frontend and by `ya-line` (ADR 0001). Besides, it reaches the two things of the
 //! desktop a page cannot, for the Diagnostic report: the clipboard, and the file
-//! chooser that asks where to save a text.
+//! chooser that asks where to save a text; and it ends the window, once an update has opened the
+//! new version's.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
