@@ -11,9 +11,9 @@
 # then, never silently (docs/checks.md).
 # The summary says of each part whether it passed, passed with a warning, passed earlier, failed,
 # was interrupted or was not run, with its time and its log; names the tests run again alone, with
-# both logs of each; gives the time of the whole; lists what only real LINE or a person can prove
-# as pending, never as proven; and records what the result applies to: the commit, ya-line's
-# version, the Runtime, and each distribution's desktop image.
+# both logs of each; gives the time of the whole; lists what no part proves, as it takes real LINE,
+# a person or the previous release, as pending, never as proven; and records what the result applies
+# to: the commit, ya-line's version, the Runtime, and each distribution's desktop image.
 #
 #   scripts/release-check              every part that did not pass on this commit yet
 #   scripts/release-check --fresh      every part, whatever passed before
@@ -165,6 +165,7 @@ pending=(
     "real LINE after a person logs in: tray, Popups, Shadow windows, typing, links and files"
     "a call with real LINE, both ways, with sound"
     "Hyprland, which has no Bench yet"
+    "the previous release's AppImage updating itself to this one (scripts/check-appimage-update, which takes the two)"
 )
 
 # The self-test: this script, copied into a git repository of its own, runs parts that are short
@@ -1221,7 +1222,7 @@ done
         done
     fi
     echo
-    echo "Pending: what only real LINE or a person can prove, never counted as proven here."
+    echo "Pending: what no part here proves, never counted as proven."
     echo
     printf -- '- %s\n' "${pending[@]}"
 } >"$summary"

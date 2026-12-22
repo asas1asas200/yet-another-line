@@ -14,7 +14,7 @@ uncertain and for a release, not for every change.
 | Before a release, and after a change to how ya-line updates itself | `scripts/check-appimage-update OLD.AppImage NEW.AppImage`, from the previous release's plain AppImage, or from one built before the change, to the new one (`docs/update.md`) | a real AppImage updating itself to the new one, through ya-line's own update | 5 seconds, past the desktop image's build |
 | Before a release, and after a change to the Session, the tray, notifications or Shadow windows | `scripts/check-desktop-suites gnome`, `xfce` and `kde` | ya-line's tests on GNOME's, Xfce's and KDE Plasma's own Benches, in their desktop images (`docs/desktops.md`) | 143 to 193 seconds each, past the image and the first build |
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | a minute each, past the image |
-| Before a release | `scripts/release-check` | the whole check and every row after it, side by side where they can be (below) | not timed as a whole since the check's tests run side by side; the rows above are its parts |
+| Before a release | `scripts/release-check` | the whole check and the rows after it, side by side where they can be (below), but the update of an AppImage, which takes the previous release's | not timed as a whole since the check's tests run side by side; the rows above are its parts |
 
 The times are those of a cloud machine with four cores and 15 GiB of memory, on 2026-12-22, once
 the first builds are made, unless a row names another. The first quick check of a checkout builds
@@ -386,8 +386,9 @@ again alone, with both logs of each; the time of the whole by the clock, and the
 up; the commit, ya-line's version, the recommended Runtime, the AppImages by their checksums, and
 each image the result applies to, the build image with the day of its packages; where the results
 are kept; and, as pending, what no part proves: real LINE from a new Environment
-(`scripts/check-line`) and in a Fresh-install run, real LINE after a person logs in, calls, and
-Hyprland, which has no Bench yet.
+(`scripts/check-line`) and in a Fresh-install run, real LINE after a person logs in, calls,
+Hyprland, which has no Bench yet, and the previous release's AppImage updating itself to this one
+(`scripts/check-appimage-update`).
 
 ### Its self-test
 
