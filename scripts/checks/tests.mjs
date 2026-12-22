@@ -164,7 +164,7 @@ async function names({ program, cwd }, ...more) {
 export function namingFrontend(root = '.') {
   const { status, stdout, stderr } = spawnSync(
     'git',
-    ['-C', root, 'grep', '--untracked', '-lF', 'launcher/src/', '--', '*.rs'],
+    ['-C', root, 'grep', '--untracked', '--no-color', '-lF', 'launcher/src/', '--', '*.rs'],
     { encoding: 'utf8' },
   )
   // 1 says that none does.

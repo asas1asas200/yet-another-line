@@ -188,6 +188,8 @@ test('a run takes the tests of its mode and those named', () => {
 test('the tests that read the frontend are those whose sources name a file of it', () => {
   const crate = path.join(dir, 'checkout')
   spawnSync('git', ['init', '--quiet', crate])
+  // As one may have it in one's own configuration.
+  spawnSync('git', ['-C', crate, 'config', 'color.ui', 'always'])
   assert.deepEqual(tests.namingFrontend(crate), [])
   for (const [name, text] of Object.entries({
     'crates/ya-line/tests/words.rs': 'include_str!("../../launcher/src/words.json")',

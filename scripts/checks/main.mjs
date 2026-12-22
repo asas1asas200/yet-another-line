@@ -190,16 +190,16 @@ function selected(base, table) {
 /**
  * The environment every part and test runs in. The builds the check tests are the ones it makes: a
  * development build, which fetches from addresses only a Bench's local server answers, and the
- * static one, given no address (docs/compatibility.md); an address set for another build, and a
- * binary the caller names, are not theirs. The whole check makes its own prepared Environments
- * (docs/checks.md), in a store it empties first and removes as it ends, so that it never uses one an
- * earlier run made; the other modes use the store `cargo test` does, which persists.
+ * static one, given no address (docs/compatibility.md). What the caller has set for a build of
+ * another kind, as crates/ya-line/build.rs reads it, and a binary the caller names, are not theirs.
+ * The whole check makes its own prepared Environments (docs/checks.md), in a store it empties first
+ * and removes as it ends, so that it never uses one an earlier run made; the other modes use the
+ * store `cargo test` does, which persists.
  */
 function environment(whole) {
   const env = { ...process.env, CARGO_TARGET_DIR: target }
-  delete env.YA_LINE_COMPATIBILITY_URL
-  delete env.YA_LINE_TEST_BINARY
-  delete env.YA_LINE_STATIC_BINARY
+  const others = ['BUILD_ID', 'COMPATIBILITY_URL', 'RELEASES_URL', 'DEFAULT_PROFILE']
+  for (const name of [...others, 'TEST_BINARY', 'STATIC_BINARY']) delete env[`YA_LINE_${name}`]
   if (whole) env.YA_LINE_TEST_ENVIRONMENTS = path.join(target, 'test-environments-check')
   return env
 }
