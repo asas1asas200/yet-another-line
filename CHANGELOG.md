@@ -3,6 +3,80 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+Fixes throughout: stopping and starting LINE, the tray, notifications, sway and i3, and ya-line's
+own window.
+
+### Security
+
+- A Java program sent under a harmless name, such as `photos.zip`, could run on your computer when
+  you opened it from LINE, on a desktop that xdg-open does not know, such as sway, where it goes by
+  what a file holds. ya-line now looks at that first, and opens no program, whatever its name.
+- The address of your proxy, and a user name and password in the address of a download mirror,
+  went into the log and the Diagnostic report when a download got no answer.
+
+### Changed
+
+- An install takes less time: after each step that runs Wine, ya-line waited four to eight seconds
+  for Wine to end by itself.
+
+### Fixed
+
+- Stopping LINE, and bringing its Wine prefix up to date after a change of the Runtime, also
+  started the programs that are set to start with Windows, LINE among them if you had set it so. A
+  stop then took half a minute.
+- An update of the Wine prefix that failed or was cut short passed for a finished one at the next
+  start. ya-line now updates it again until it is done.
+- LINE started again within seconds of its end could fail to start, as ya-line asked the LINE that
+  had gone to show its window.
+- A Shared folder on a server that does not answer kept LINE from starting. ya-line now waits ten
+  seconds for it, then starts LINE without it until the next start.
+- A display or a session bus that takes a connection and never answers held ya-line up without end,
+  `ya-line stop` too, and a stop gave up where ya-line's own background process hung. A stop now
+  ends LINE all the same.
+- Every `ya-line status` left a connection open while LINE's state stayed the same; after many of
+  them, ya-line's background process took LINE for ended, and ended itself.
+- LINE could not be installed where the path of ya-line's data folder holds an emoji or a rare
+  character.
+- What an interrupted install left counted as used disk space, so that a computer just short of
+  space for that alone could not install again.
+- On Xfce, LINE hidden in its tray could not be shown again from ya-line's window, the application
+  menu, a notification or `ya-line show`.
+- One processor was busy all the time while GNOME's screen was locked, and on i3 after i3 was
+  restarted.
+- LINE's tray icon could vanish from a panel that had just started, on a busy computer.
+- After one desktop notification that failed, LINE's popups showed until LINE was started again,
+  and popups LINE had closed long before came back and stayed on the screen.
+- On a Wayland desktop, a popup that came where the pointer had last left a window of LINE's was
+  neither hidden nor told of in a notification.
+- On sway, a popup could take the keyboard from the Wayland window you were typing into, until the
+  popup closed.
+- On sway and i3, on a busy computer, the window of a LINE call could be tiled where it should
+  float, and LINE's main window could stay in full screen after it was shown again or a dialog
+  closed.
+- "Open folder" for a file with a comma in its name, such as `1,000.xlsx`, showed another folder.
+- An update of ya-line that did not finish made the update to a later release fail with a checksum
+  mismatch, and two updates, or two downloads of a font, at once made each other fail.
+- A newer Compatibility list that gave the Runtime in use another archive had the next start
+  download that and use it, without asking you.
+- A Wipe left behind what an unfinished update of ya-line had downloaded, up to a whole AppImage,
+  and the programs of an install that was interrupted.
+- A Reinstall whose download failed had removed the installer ya-line keeps for a repair offline.
+- In ya-line's window, the Enter that accepts the text of a Chinese or Japanese input method also
+  acted in the field: a folder was shared, a command saved or a Wine chosen before its name was
+  whole.
+- Closing the settings hid the progress of a font's download or of an update of ya-line, and why it
+  failed, and the settings then offered to start it once more.
+- The settings went on showing what held before another Runtime was chosen or LINE was wiped, and
+  the note that a change waits for a restart could go although LINE had not read the change yet.
+- The notice of a Runtime update also showed why another change of the Runtime had failed.
+- Before a Wipe, ya-line's window did not say that files LINE saved in folders of its own go too,
+  and after one it said that everything was removed though it had kept your settings.
+- A screen reader was not told the state of a step or a check.
+- In Traditional Chinese and Japanese, the choice of the AppImage an update downloads named the
+  Runtime in English.
+
 ## 1.1.0 - 2026-12-22
 
 LINE's capture tool on sway, with the Runtime `ya-line5`, and a word from ya-line when the
