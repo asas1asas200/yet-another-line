@@ -159,6 +159,21 @@ on a desktop with no tray, `ya-line show` brought LINE 26.7.0.4043 back within a
 in a row. With start on login on, the application starts hidden there too: show it the same way. An
 AppIndicator extension added to GNOME's own session was not tried.
 
+## An empty tray icon after the panel started again
+
+When the tray that holds the application's icon goes and a tray comes, as when a panel starts again,
+or a panel starts after ya-line's Tray bridge took its place, Wine docks the icon in the new tray.
+On a busy machine the icon can then stay empty there: it has its place, and no change of the
+application's state fills it. Seen with the Stand-in (2026-12-22) in a tray that asks for icons
+without transparency: beside ten busy loops on four cores, in four of five tries. The Tray bridge
+asks for icons with transparency, and none stayed empty there. The fault is Wine's, in 11.21 as in
+12.0-rc3: it makes the icon's window over one connection to the display and prepares to draw on it
+over another, without waiting until the display has made it; the display then refuses whatever Wine
+draws there. With Wine made to wait, the icon showed in ten of ten tries.
+
+What to do: start the application again (`ya-line stop`, then as usual), or the panel once more when
+the computer has less to do.
+
 ## Clicks that do not reach the application after a start
 
 With LINE 26.7.0.4043, the first clicks after a start did not reach LINE: once in an i3 Bench,

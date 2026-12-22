@@ -259,6 +259,17 @@ fn idle_in_the_tray(si: &StandIn, what: &str) -> u32 {
     }
 }
 
+/// Waits until a tray that took the selection from the bridge holds the icon, and it shows there.
+/// What it shows is not looked at: Wine makes a new window for each docking, which the bridge never
+/// held, and on a busy machine can leave it empty (docs/known-issues.md).
+fn back_in_the_tray(si: &StandIn) {
+    eventually("the icon to show in the tray that took it back", || {
+        si.docked_icon()
+            .filter(|&icon| viewable(si.bench, icon))
+            .map(|_| ())
+    });
+}
+
 /// What the Bench's XEmbed tray recorded and what the display says of the icon it holds, for a
 /// failure's message.
 fn tray_tells(si: &StandIn) -> String {
@@ -735,7 +746,7 @@ fn with_the_bridge_first(kind: Kind) {
         .expect("a tray takes the selection");
     {
         let mut si = again(&bench, &wine, port);
-        idle_in_the_tray(&si, "the idle icon in the tray");
+        back_in_the_tray(&si);
         let_go(&bench, &tray, false);
         click_shows(&mut si, "a click on the docked icon", |si| {
             si.click_tray_icon();
@@ -820,7 +831,7 @@ fn with_a_tray_first(kind: Kind) {
     {
         let mut si = again(&bench, &wine, port);
         let_go(&bench, &tray, false);
-        idle_in_the_tray(&si, "the idle icon in the tray again");
+        back_in_the_tray(&si);
         si.ask("exit");
         si.disconnect();
     }
