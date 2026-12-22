@@ -53,7 +53,10 @@ async function main(asked) {
   const messages = path.join(logs, 'test-programs.json')
   const all = partsOf({ target, messages, suiteOnly, shipped: asked.shipped, whole })
   const passes = new Kept(path.join(target, 'check-passed.json'))
-  const digests = digestsOf(all, whole)
+  // What the quick check would run: the whole check runs each part of it, some with more, so that
+  // what passes there need not run again here.
+  const quickParts = partsOf({ target, messages })
+  const digests = digestsOf(quickParts)
   const before = asked.fresh || only ? new Map() : passedBefore(all, digests, passes)
   const parts = taken(all, {
     wanted: (name) => !only || name === TESTS || name === STATIC_BUILD,
@@ -93,7 +96,7 @@ async function main(asked) {
     },
   )
   if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
-  if (!only) keepPasses(digests, digestsOf(all, whole), results, passes)
+  if (!only) keepPasses(digests, digestsOf(quickParts), results, passes)
   return finish(asked, { parts, before, results })
 }
 
@@ -179,12 +182,11 @@ function environment(whole) {
  * The digest of what each part does and reads, by its name, for those that say what they read: a
  * part that passed passes again as long as that and the tools that run it are the same.
  */
-function digestsOf(parts, whole) {
+function digestsOf(parts) {
   const checkout = new Checkout('.')
   const tools = `${process.version} ${execFileSync('rustc', ['-vV'], { encoding: 'utf8' })}`
-  const digest = ({ name, reads, commands, does, env }) => {
-    const done = [commands, String(does), env, name === TESTS && whole]
-    const text = JSON.stringify([checkout.digest(reads), ...done, tools])
+  const digest = ({ reads, commands, does, env }) => {
+    const text = JSON.stringify([checkout.digest(reads), commands, String(does), env, tools])
     return createHash('sha256').update(text).digest('hex')
   }
   return new Map(parts.filter((part) => part.reads).map((part) => [part.name, digest(part)]))
