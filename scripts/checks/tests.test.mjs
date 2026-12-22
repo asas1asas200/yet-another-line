@@ -3,12 +3,13 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 
 import * as tests from './tests.mjs'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-tests-'))
-after(() => fs.rmSync(dir, { recursive: true }))
+// Not `after`, which runs once the tests before this file's own `await` are done.
+process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))
 
 const TABLE = `
 # What each file is.
