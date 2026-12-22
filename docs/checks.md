@@ -97,11 +97,12 @@ They run side by side:
   four at least, a test on real Wine counted as two. More start, each once the processors can have
   worked off the one before it, while less than three quarters of their time goes to work that does
   not give way, more than 2 GiB of memory is available and more than 4 GiB is free where the Benches
-  are; at most two and a half times as many as the cores. More at once are done no sooner, as the
-  processors are busy with these, and some fail that pass otherwise. The check says so when memory
-  or the disk, and not the processors, kept it from starting more: a whole check writes about 6 GB
-  beside its builds, and took much longer on a disk that had less. `YA_LINE_CHECK_JOBS=N` runs N at
-  once, whatever room there is.
+  are; at most two and a half times as many as the cores, and sixteen on any machine. More at once
+  are done no sooner, as the processors are busy with these, and some fail that pass otherwise; and
+  the Benches of all of them share the X displays, of which sway takes none above 32. The check says
+  so when memory or the disk, and not the processors, kept it from starting more: a whole check
+  writes about 6 GB beside its builds, and took much longer on a disk that had less.
+  `YA_LINE_CHECK_JOBS=N` runs N at once, whatever room there is.
 - **Each within a limit**: four times what it took the last time, five minutes at least, and ten for
   a test never timed. One that outlasts it is ended, and fails, with a last line in its log that
   says so; the Benches it left are ended too. On 2026-12-19 one test waited four hours for an X

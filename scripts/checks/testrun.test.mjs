@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 
-import { runTests } from './testrun.mjs'
+import { atOnce, runTests } from './testrun.mjs'
 import { readTable } from './tests.mjs'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-testrun-'))
@@ -62,6 +62,13 @@ const ran = (options) =>
     ...options,
   })
 const ids = ({ results }) => results.map(({ id }) => id).sort()
+
+test('as many run at once as the cores work off, and no more than have displays', () => {
+  assert.deepEqual(atOnce(2), { least: 4, most: 5 })
+  assert.deepEqual(atOnce(4), { least: 4, most: 10 })
+  for (const cores of [16, 64]) assert.deepEqual(atOnce(cores), { least: 16, most: 16 })
+  assert.deepEqual(atOnce(16, 40), { least: 40, most: 40 }, 'a caller knows better')
+})
 
 test('a run says which of the tests ran, and whether they were all', async () => {
   const quick = await ran({ quick: true })

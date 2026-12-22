@@ -24,12 +24,30 @@ const WORK = { wine: 5000, quick: 1000 }
  */
 const MOST_PER_CORE = 2.5
 /**
+ * And how many at most, however many cores: the Benches of all of them share the X displays, of
+ * which sway takes none above 32, and a test may have more than one Bench. Of the tests on real
+ * Wine, beside forty on sixteen cores, a fifth failed, most of them for want of a display; beside
+ * sixteen all passed, and were done sooner.
+ */
+const MOST = 16
+/**
  * A test that starts no real Wine is to take no longer than this, in seconds, beside all else that
  * a check runs, where it takes about three times as long as alone; longer is said.
  */
 const QUICK_LIMIT = 30
 /** More failures than this in one run are no matter of load: none of them runs again alone. */
 const MOST_AGAIN = 10
+
+/**
+ * How many tests run at once on a machine of so many `cores`: the `least`, whatever room it says it
+ * has, and the `most`. The number a caller sets, `jobs`, is both.
+ */
+export function atOnce(cores, jobs) {
+  return {
+    least: jobs ?? Math.min(MOST, Math.max(4, cores)),
+    most: jobs ?? Math.min(MOST, Math.ceil(cores * MOST_PER_CORE)),
+  }
+}
 
 /**
  * Runs the tests a check takes, the longest first; one that fails keeps no other from running.
@@ -82,8 +100,7 @@ export async function runTests(check) {
 
   const held = new Set()
   await pool(jobs, {
-    least: check.jobs ?? Math.max(4, cores),
-    most: check.jobs ?? Math.ceil(cores * MOST_PER_CORE),
+    ...atOnce(cores, check.jobs),
     takes: ({ test }) => (!check.jobs && tests.onWine(table, test) ? 2 : 1),
     apart: ({ test }) => {
       const work = tests.onWine(table, test) ? WORK.wine : WORK.quick
