@@ -17,7 +17,8 @@
 #
 # With --plan, any of these prints what it would run and runs nothing. With --fresh, it leaves out
 # nothing that passed before, as the whole check never does. With --again, a test that failed runs
-# once more, alone, and one that passes then is a warning, with both its logs, not a failure.
+# once more, alone, and one that passes then is a warning, with both its logs, not a failure. One
+# check runs at a time in a checkout: another is refused.
 #
 # With YA_LINE_CHECK_JOBS set to a number, that many tests run at once, whatever room the machine
 # has. With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared

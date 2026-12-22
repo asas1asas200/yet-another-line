@@ -70,6 +70,19 @@ test('the changes since a base select tests, also when none of them is a new fil
   assert.match(out, /^scripts\/check --changed HEAD would run:$/m)
 })
 
+test('a check beside another of the checkout is refused', (t) => {
+  if (process.getuid() === 0) return t.skip('root is refused for being root')
+  // Taken here, or held already by the check that runs this.
+  fs.mkdirSync('target', { recursive: true })
+  const lock = fs.openSync('target/check.lock', 'a')
+  spawnSync('flock', ['--nonblock', '3'], { stdio: ['ignore', 'ignore', 'ignore', lock] })
+  const { status, out, said } = check(['--test', 'cli'])
+  fs.closeSync(lock)
+  assert.equal(status, 2, out)
+  assert.match(said, /another check runs in this checkout/)
+  assert.deepEqual(fs.readdirSync(target), [])
+})
+
 test('what the parts of the quick check open of the checkout is among what they read', () => {
   const parts = partsOf({ target, messages: path.join(target, 'messages') })
   const read = (name, files) => {

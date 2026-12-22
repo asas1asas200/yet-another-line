@@ -2,7 +2,7 @@
 // tests among them, and says what failed, how long each took, and what it left out as passed
 // before.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -48,6 +48,7 @@ async function main(asked) {
   const suiteOnly = only && files.every((file) => !file.includes('/'))
   const unknown = files.filter((file) => !file.includes('/') && !table.has(file))
   if (unknown.length > 0) refuse(`no test file of ya-line: ${unknown.join(', ')}`)
+  if (!asked.plan) begin()
 
   const messages = path.join(logs, 'test-programs.json')
   const all = partsOf({ target, messages, suiteOnly, shipped: asked.shipped, whole })
@@ -68,12 +69,6 @@ async function main(asked) {
   const naming = before.has(OTHER_TESTS) ? tests.namingFrontend() : []
   const passed = (file) => before.has(OTHER_TESTS) && !tests.readsFrontend(naming, file)
   if (asked.plan) return plan(asked, { parts, before, table, named, quick, passed })
-  if (process.getuid() === 0 && parts.some((part) => part.name === TESTS)) {
-    refuse(
-      'The tests need a user whom file modes bind, as some take a permission away from ya-line:\n' +
-        'run scripts/check as another user than root (docs/agents/cloud-session.md)',
-    )
-  }
 
   fs.mkdirSync(logs, { recursive: true })
   for (const [name, at] of before) say(`left out, as it passed on the same files at ${at}: ${name}`)
@@ -107,6 +102,28 @@ async function main(asked) {
   if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
   passes.keep(results, before)
   return finish(asked, { parts, before, results })
+}
+
+/**
+ * Makes ready for a run that does more than plan. Two checks of one checkout at a time would write
+ * the same files, the built frontend and the test programs' list among them, and the tests of
+ * each would wait on the other's: the second is refused, wherever Cargo builds. The lock goes as
+ * this process does, however it ends.
+ */
+function begin() {
+  if (process.getuid() === 0) {
+    refuse(
+      'The tests need a user whom file modes bind, as some take a permission away from ya-line:\n' +
+        'run scripts/check as another user than root (docs/agents/cloud-session.md)',
+    )
+  }
+  fs.mkdirSync('target', { recursive: true })
+  const lock = fs.openSync('target/check.lock', 'a')
+  const { status, error } = spawnSync('flock', ['--nonblock', '3'], {
+    stdio: ['ignore', 'inherit', 'inherit', lock],
+  })
+  if (status === 1) refuse('scripts/check: another check runs in this checkout: wait for its end')
+  if (status !== 0) throw error ?? new Error(`flock ended with ${status}`)
 }
 
 /** What the caller asks for. */
