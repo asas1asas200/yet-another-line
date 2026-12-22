@@ -62,6 +62,13 @@ test('tests asked for by name run with the builds they need, and nothing else', 
   assert.ok(planned(['--static', '--test', 'tray']).parts.includes(STATIC_BUILD))
 })
 
+test('the changes since a base select tests, also when none of them is a new file', () => {
+  const { status, out, said } = check(['--changed', 'HEAD', '--plan'])
+  assert.equal(status, 0, said)
+  assert.match(out, /the changes since HEAD select: /)
+  assert.match(out, /^scripts\/check --changed HEAD would run:$/m)
+})
+
 test('what it cannot do it refuses before it does anything', () => {
   for (const [args, reason, env] of [
     [['--test'], /^usage: /],

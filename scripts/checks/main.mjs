@@ -148,7 +148,7 @@ function upstream() {
 /** The test files the changes since `base`, committed or not, can affect, by scripts/check-map. */
 function selected(base, table) {
   const changed = [
-    git('diff', '--name-only', git('merge-base', 'HEAD', base)),
+    git('diff', '--no-renames', '--name-only', git('merge-base', 'HEAD', base)),
     git('ls-files', '--others', '--exclude-standard'),
   ]
   const names = execFileSync('scripts/check-select', {

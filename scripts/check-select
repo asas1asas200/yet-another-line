@@ -87,11 +87,16 @@ if [ "${1:-}" = --self-test ]; then
         echo "check-map: a changed test file does not select itself" >&2
         status=1
     }
+    # A blank line, as a list of no path leaves, selects nothing and is no failure.
+    printf 'crates/ya-line/tests/fonts.rs\n\n' | scripts/check-select | cmp -s - <(echo fonts) || {
+        echo "check-select: a blank line among the paths fails it" >&2
+        status=1
+    }
     exit "$status"
 fi
 
 selected=$(while read -r path; do
-    [ -n "$path" ] && select_path "$path"
+    [ -z "$path" ] || select_path "$path"
 done | sort -u)
 if grep -qx ALL <<<"$selected"; then
     echo ALL
