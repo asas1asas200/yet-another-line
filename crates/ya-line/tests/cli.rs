@@ -497,6 +497,16 @@ fn a_client_that_has_gone_leaves_nothing_with_the_supervisor() {
     assert!(stays.any(|status| status.contains("session=stopped")));
 }
 
+/// A Supervisor that finds no Session and is asked for none does not stay: the command that started it
+/// may have been ended before it asked.
+#[test]
+fn a_supervisor_without_a_session_ends_by_itself() {
+    let dirs = TestDirs::new();
+    let mut supervisor = Supervisor::start(&dirs, 1024, &[]);
+    let ended = eventually("the Supervisor to end", || supervisor.0.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+}
+
 /// A Supervisor that can open no more files, here as too many clients stay, cannot see what runs.
 /// It does not take that for the end of the Session, and serves clients again once some have gone.
 #[test]
