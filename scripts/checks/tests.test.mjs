@@ -212,6 +212,13 @@ test('the tests that read the frontend are those whose sources name a file of it
   assert.ok(tests.readsFrontend(shared, 'cli') && !tests.readsFrontend(shared, 'bench/bench'))
 })
 
+test('what is asked for starts real Wine when a test it names does', () => {
+  for (const name of ['tray', 'tray::shows', 'launcher/flow', 'provision', 'provision::installs'])
+    assert.equal(tests.namesWine(table, name), true, name)
+  for (const name of ['cli', 'cli::help', 'provision::asks', 'bench/bench'])
+    assert.equal(tests.namesWine(table, name), false, name)
+})
+
 test('a run takes no quick test whose file passed before, but one it is asked for', () => {
   const passed = (file) => ['cli', 'bench/bench'].includes(file)
   const taken = (options) =>

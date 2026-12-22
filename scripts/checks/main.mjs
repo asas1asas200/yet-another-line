@@ -51,7 +51,8 @@ async function main(asked) {
   if (!asked.plan) begin()
 
   const messages = path.join(logs, 'test-programs.json')
-  const all = partsOf({ target, messages, suiteOnly, shipped: asked.shipped, whole })
+  const wine = whole || named.some((name) => tests.namesWine(table, name))
+  const all = partsOf({ target, messages, suiteOnly, shipped: asked.shipped, wine, whole })
   const passes = new Passes(path.join(target, 'check-passed.json'), {
     // What the quick check would run: the whole check runs each part of it, some with more, so that
     // what passes there need not run again here.

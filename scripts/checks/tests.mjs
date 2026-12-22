@@ -191,6 +191,14 @@ export function onWine(table, { file, id }) {
   return entry !== undefined && (entry.kind === 'wine' || entry.wine.has(id.slice(file.length + 2)))
 }
 
+/** Whether any test that `name` names starts real Wine: a whole file's, or the one test it names. */
+export function namesWine(table, name) {
+  const [file, test] = name.split('::')
+  if (test) return onWine(table, { file, id: name })
+  const entry = table.get(file)
+  return entry !== undefined && (entry.kind === 'wine' || entry.wine.size > 0)
+}
+
 /**
  * The tests of `tests` that a run takes: with `quick`, every one that starts no real Wine, but
  * those whose file `passed` says passed before; with `whole`, every one; and those `named`, a file or

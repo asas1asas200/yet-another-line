@@ -783,9 +783,10 @@ fn before_provisioning_the_environment_checks_say_what_is_missing() {
         .find(|r| get(r, "step") == "runtime")
         .expect("the Runtime's step");
     assert_eq!(get(runtime_step, "result"), "failed", "{}", empty.stdout);
-    // With the Runtime installed, only the Prefix and the application are missing, and the menu
-    // entry of the AppImage ya-line was started from.
-    f.ready_to_provision();
+    // With a Runtime, only the Prefix and the application are missing, and the menu entry of the
+    // AppImage ya-line was started from. Nothing here is what Wine does, so ya-line's double of Wine
+    // is enough.
+    f.ready_to_provision_on_double();
     f.started_from_an_appimage();
     let before = f.doctor();
     assert_eq!(before.status, 0, "{}", before.stdout);
@@ -800,18 +801,25 @@ fn before_provisioning_the_environment_checks_say_what_is_missing() {
         get(finding(&before, "environment/stamp"), "stamp"),
         "unknown"
     );
+    // Before Provisioning every step of the Stand-in's profile is needed, in the order Provisioning
+    // applies them, but the Runtime's, and the one that is for a fix of ya-line's, which it does not
+    // take a Wine at a path to have. The pinned Runtime has them all, and the first Provisioning on
+    // it applies every step (`tests/provision.rs`). Whether a font is to be downloaded, this
+    // machine's fonts say (`tests/fonts.rs`).
+    let fonts = |step: &str| step == "font-downloads";
     let steps: Vec<(&str, &str)> = findings(&before, "environment/step")
         .iter()
         .map(|r| (get(r, "step"), get(r, "result")))
+        .filter(|(step, _)| !fonts(step))
         .collect();
-    // Before Provisioning every step of the Stand-in's profile is needed but the Runtime's, in
-    // the order Provisioning applies them.
     let profile = ya_line::profile::Profile::built_in("stand-in").expect("the Stand-in's profile");
     let expected: Vec<(&str, &str)> = ya_line::provision::steps(&profile)
         .iter()
-        .map(|step| {
-            let id = step.id();
-            (id, if id == "runtime" { "passed" } else { "failed" })
+        .map(|step| step.id())
+        .filter(|step| !fonts(step))
+        .map(|step| match step {
+            "runtime" | "winrt-classes" => (step, "passed"),
+            _ => (step, "failed"),
         })
         .collect();
     assert_eq!(steps, expected, "{}", before.stdout);

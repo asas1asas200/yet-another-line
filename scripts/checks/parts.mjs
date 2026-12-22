@@ -93,10 +93,19 @@ const clippy = (...args) => [
  * `target` is Cargo's target directory, and `messages` the file Cargo's messages of the test
  * programs' build go to. With `suiteOnly`, only ya-line's own test program is built, which needs no
  * built frontend; with `shipped`, a static build of ya-line, as the AppImage ships, is made too;
- * with `whole`, the browser tests run in every language. Lints and workspaces of their own build in
- * a directory of their own, as Cargo does one thing at a time in each.
+ * with `wine`, the test assets hold the overlay of the pinned Runtime too, which only the tests on
+ * real Wine install, and which Docker builds; with `whole`, the browser tests run in every language.
+ * Lints and workspaces of their own build in a directory of their own, as Cargo does one thing at a
+ * time in each.
  */
-export function partsOf({ target, messages, suiteOnly = false, shipped = false, whole = false }) {
+export function partsOf({
+  target,
+  messages,
+  suiteOnly = false,
+  shipped = false,
+  wine = false,
+  whole = false,
+}) {
   const inTarget = (name) => ['--target-dir', path.join(target, name)]
   const checker = ['--manifest-path', 'packaging/check/Cargo.toml', ...inTarget('packaging-check')]
   const standIn = ['--manifest-path', 'standin/Cargo.toml', ...inTarget('stand-in-build')]
@@ -133,7 +142,7 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
       // The tests serve the Runtime's archive, among others, from a Bench's local server.
       name: 'test assets',
       after: [BUILD],
-      commands: [['scripts/fetch-test-assets']],
+      commands: [['scripts/fetch-test-assets', ...(wine ? [] : ['--without-overlay'])]],
       env: { YA_LINE_BUILT: path.join(target, 'debug/ya-line') },
       prepares: true,
     },

@@ -8,8 +8,11 @@
 # runtime-overlay there, which the tests give ya-line as YA_LINE_RUNTIME_OVERLAY: Docker builds one
 # the first time, and an overlay already built as the manifest pins it is kept.
 #
-#   scripts/fetch-test-assets           the Runtime archives
-#   scripts/fetch-test-assets --line    and LINE's installer, for scripts/check-line
+#   scripts/fetch-test-assets                      the Runtime archives, the fonts and the overlays
+#   scripts/fetch-test-assets --without-overlay    but the overlays, and the sources they are built
+#                                                  from: what the tests that start no real Wine
+#                                                  need, without Docker
+#   scripts/fetch-test-assets --line               and LINE's installer, for scripts/check-line
 #
 # With YA_LINE_BUILT naming a ya-line built from this checkout, that one says what the files are, as
 # scripts/check has it; else Cargo builds one.
@@ -21,11 +24,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 line=
+overlay=yes
 case "${1:-}" in
     "") ;;
+    --without-overlay) overlay= ;;
     --line) line=yes ;;
     *)
-        echo "usage: scripts/fetch-test-assets [--line]" >&2
+        echo "usage: scripts/fetch-test-assets [--without-overlay | --line]" >&2
         exit 2
         ;;
 esac
@@ -69,13 +74,15 @@ while IFS= read -r record; do
     fetch "$(field url "$record")" "$(field sha256 "$record")"
     # The Wine release's source ya-line's overlay is built from (ADR 0009).
     source=$(field overlay_source "$record")
-    if [ -n "$source" ] && [ "$source" != '""' ]; then
+    if [ -n "$overlay" ] && [ -n "$source" ] && [ "$source" != '""' ]; then
         fetch "$source" "$(field overlay_source_sha256 "$record")"
     fi
 done <<<"$records"
 
 # ya-line's overlays, as the AppImage carries them.
-YA_LINE_TEST_ASSETS="$ASSETS" scripts/build-runtime-overlay "$ASSETS/runtime-overlay"
+if [ -n "$overlay" ]; then
+    YA_LINE_TEST_ASSETS="$ASSETS" scripts/build-runtime-overlay "$ASSETS/runtime-overlay"
+fi
 
 if [ -n "$line" ]; then
     url=$(sed -n 's/^url = "\(https:[^"]*\)"$/\1/p' crates/ya-line/src/profile/line.toml | head -n1)

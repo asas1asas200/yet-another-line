@@ -64,7 +64,10 @@ crate's unit tests, the Bench's, the Launcher window's but `flow` and `guide`, a
 tests (below). It makes no static build and runs no container tests, and no tests in the
 documentation of the code: there are none. It builds the Stand-in and fetches the test assets only
 because quick tests need them: some serve the Stand-in's installer and the pinned Runtime's archive
-from a Bench, and one takes libraries of the archive, once.
+from a Bench, and one takes libraries of the archive, once. It needs no Docker: what Docker makes
+among the assets, the overlay of the pinned Runtime, built from Wine's source the first time
+(`docs/runtime.md`), is for the tests on real Wine alone, and only a check that runs one of them
+asks for it.
 
 It also checks that the Launcher window it tests is the one the AppImage ships. The AppImage builds
 the window by itself (`cargo build -p ya-line-launcher`), the checks with the workspace's other
@@ -260,12 +263,13 @@ hold once the wine server ended, a kill while Wine makes the Prefix or changes i
 installer's own process, the menu builder, the install from end to end, one Repair, one Reinstall
 and one Wipe with the install after it.
 
-A test on the double says in its comment why the double suffices, and where what it does not show is
-proven on Wine: in `provision.rs`, a directory in the Prefix's place, the kills while the installer
-downloads and after it finished, the download cut short, the Prefix an interrupted run was making,
-the stamp, and each failure's code; in `reset.rs`, a Wipe cut short; in `doctor.rs`, the blockers
-once the provisioning lock is held; in `desktop.rs`, the Wipe of the desktop's folders; and in
-`report.rs`, the logs' folder, named and opened.
+A test on the double says in its comment why the double suffices, and where what it does not show
+is proven on Wine: in `provision.rs`, a directory in the Prefix's place, the kills while the
+installer downloads and after it finished, the download cut short, the Prefix an interrupted run
+was making, the stamp, and each failure's code; in `reset.rs`, a Wipe cut short; in `doctor.rs`,
+what is missing before Provisioning, and the blockers once the provisioning lock is held; in
+`desktop.rs`, the Wipe of the desktop's folders; and in `report.rs`, the logs' folder, named and
+opened.
 
 ## What the Popup watch saw
 

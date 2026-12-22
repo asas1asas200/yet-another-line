@@ -47,6 +47,8 @@ On Debian or Ubuntu (other distributions have the same tools under similar names
 - For the tests that run Benches and drive the real window: an X server, i3, sway with XWayland, a
   session bus, `tauri-driver` and `WebKitWebDriver` (`docs/bench.md` lists the rest).
 - The distribution's Wine (`wine64`), which one Provisioning test uses as a System runtime.
+- Docker, for the tests on real Wine alone, which the quick check leaves out: it builds ya-line's
+  overlay of the pinned Runtime, once (`docs/runtime.md`).
 
 ```bash
 rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
