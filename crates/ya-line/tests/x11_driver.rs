@@ -201,21 +201,20 @@ fn clicks_reach_the_window_under_the_pointer_when_the_output_begins_away_from_th
         (AWAY.0 + ON_IT.0).to_string(),
         (AWAY.1 + ON_IT.1).to_string(),
     );
-    msg(
-        &f,
-        &[
-            &format!("[id={main}]"),
-            "move",
-            "absolute",
-            "position",
-            &x,
-            &y,
-        ],
-    );
-    // sway places the window's frame there, a pixel's or a title bar's worth from the window.
+    // sway places the window's frame there, a pixel's or a title bar's worth from the window. Asked
+    // until it is there: sway tells of the output's new place before it moved the window along.
+    let there = [
+        &format!("[id={main}]"),
+        "move",
+        "absolute",
+        "position",
+        &x,
+        &y,
+    ];
     eventually(
         "sway to put the main window at its place on the moved output",
         || {
+            msg(&f, &there);
             let w = x_window(&f, main)?;
             let near = |at: i32, place: i64| (i64::from(at) - place).abs() <= 40;
             (near(w.x, AWAY.0 + ON_IT.0) && near(w.y, AWAY.1 + ON_IT.1)).then_some(())
