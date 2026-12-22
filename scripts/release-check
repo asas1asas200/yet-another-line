@@ -504,6 +504,7 @@ EOF
     loaded=$(sed -n 's/.*; its log under load \([^ ]*\), alone .*/\1/p' <<<"$said")
     own=$(sed -n 's/.*, alone \([^ ]*\)$/\1/p' <<<"$said")
     [ "$status" -eq 0 ] && row check "passed, with a warning" && row later passed &&
+        grep -q "^Tests that failed beside others" <<<"$summary" &&
         grep -q "failed under load, passed alone, in 3.0 s" <<<"$said" ||
         fail "a whole check with a test that passes alone is not as it should be: $out"
     [[ $loaded == target/release-check/* ]] && [[ $own == target/release-check/* ]] &&
@@ -526,8 +527,9 @@ EOF
             "too did not fail it: $summary"
     echo lints >"$tmp/check-mode"
     run again --jobs 2
-    [ "$status" -ne 0 ] && row check failed && ! grep -q "^- check:" <<<"$summary" ||
-        fail "a check that failed otherwise than in tests names one: $summary"
+    [ "$status" -ne 0 ] && row check failed &&
+        ! grep -q "^- check:\|^Tests that failed beside others" <<<"$summary" ||
+        fail "a check that failed otherwise than in tests names one, or says that it does: $summary"
     echo partly >"$tmp/check-mode"
     run again --jobs 2
     [ "$status" -ne 0 ] && row check failed ||
@@ -1212,14 +1214,15 @@ done
         [ -z "${seconds[$name]:-}" ] || log="$logs/$name.log"
         echo "| $name | $result | ${seconds[$name]:--} | $log |"
     done
-    if [ -n "${ran_again[*]}" ]; then
+    again=$(for name in "${names[@]}"; do
+        [ -z "${ran_again[$name]:-}" ] || sed "s/^/- $name: /" <<<"${ran_again[$name]}"
+    done)
+    if [ -n "$again" ]; then
         echo
         echo "Tests that failed beside others and ran again alone (docs/checks.md); the check passes"
         echo "with a warning when each passed so, and fails when one failed again:"
         echo
-        for name in "${names[@]}"; do
-            [ -z "${ran_again[$name]:-}" ] || sed "s/^/- $name: /" <<<"${ran_again[$name]}"
-        done
+        echo "$again"
     fi
     echo
     echo "Pending: what no part here proves, never counted as proven."
