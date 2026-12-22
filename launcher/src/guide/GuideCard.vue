@@ -26,8 +26,8 @@ import WelcomePage from './WelcomePage.vue'
  * and the settings tabs' controls; only Welcome (the terms), Shared folders and Menu and login ask.
  * Back goes to the page before, but not while an installation runs; a page whose action is done
  * already offers Skip; a guide run again from the settings can be left. While a reset runs, Install,
- * Continue and Start wait for it, as the main view's actions do; after a Wipe every page is made
- * anew, as the settings' tabs are.
+ * Continue, Start and Try again wait for it, as the main view's actions do; after a Wipe every page
+ * is made anew, as the settings' tabs are.
  */
 const props = defineProps<{ yaLine: YaLineState; flow: Flow; adapter: Adapter }>()
 const { t, te } = useI18n()
@@ -256,9 +256,10 @@ const kept = computed(() => (guide.state.failure ? failureText(guide.state.failu
             :flow="flow.state"
             :status="status"
             :installed="installed"
+            :held="held"
             @retry="flow.run('install')"
           />
-          <FinishPage v-else :flow="flow.state" @retry="start" />
+          <FinishPage v-else :flow="flow.state" :held="held" @retry="start" />
         </div>
       </v-stepper-window-item>
     </v-stepper-window>

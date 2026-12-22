@@ -2883,8 +2883,15 @@ for (const lang of LANGUAGES) {
             ],
           },
           'runtime list': { lines: [] },
+          start: {
+            exitCode: 1,
+            lines: ['@@error code=session/start-failed message="the application did not start"'],
+          },
         }),
       )
+      // A start that failed, which the main view offers to try again.
+      await page.getByTestId('action-primary').click()
+      await expect(page.getByTestId('retry')).toBeEnabled()
       await openMaintenance(page)
       await page.getByTestId('reset-repair-button').click()
       await reached(page, 'repair')
@@ -2904,6 +2911,8 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('settings')).toBeHidden()
       await expect(page.getByTestId('action-primary')).toBeDisabled()
       await expect.poll(() => reasonAt(page, 'action-primary-area')).toBe(t('action.why.reset'))
+      await expect(page.getByTestId('retry')).toBeDisabled()
+      await expect.poll(() => reasonAt(page, 'retry-area')).toBe(t('action.why.reset'))
       // Opened again, the reset is still shown as under way.
       await openMaintenance(page)
       await expect(page.getByTestId('reset-repair-button')).toBeDisabled()
@@ -2914,6 +2923,7 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('reset-reinstall-button')).toBeEnabled()
       await page.getByTestId('settings-close').click()
       await expect(page.getByTestId('action-primary')).toBeEnabled()
+      await expect(page.getByTestId('retry')).toBeEnabled()
     })
 
     test('while ya-line installs the levels wait and say why, and while the state is not known each stops the application first', async ({

@@ -157,6 +157,7 @@ const showSteps = computed(
           v-if="shownFailure"
           class="mt-4"
           :failure="shownFailure"
+          :held="held"
           @retry="emit('run', shownFailure.activity)"
         />
         <ErrorAlert

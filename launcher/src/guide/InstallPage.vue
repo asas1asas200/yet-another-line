@@ -10,9 +10,15 @@ import type { FlowState } from '../composables/flow'
  * Installing: the main view's installation, unchanged: `ya-line provision`'s steps, the progress of
  * the one under way with its numbers, and what failed with Try again, which goes on from the step
  * that failed. An installation another ya-line runs is waited for; one that did not finish says so,
- * and the guide's Continue starts it again; nothing starts by itself when the page opens.
+ * and the guide's Continue starts it again; nothing starts by itself when the page opens. Try again
+ * waits while `held` says why.
  */
-const props = defineProps<{ flow: FlowState; status: Record<string, string>; installed: boolean }>()
+const props = defineProps<{
+  flow: FlowState
+  status: Record<string, string>
+  installed: boolean
+  held: string
+}>()
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 
@@ -43,7 +49,13 @@ const elsewhere = computed(() => !busy.value && props.status.state === 'provisio
         {{ t('guide.install.interrupted') }}
       </p>
       <StepList v-if="flow.steps.length > 0 || flow.progress" :flow="flow" />
-      <FailureAlert v-if="failure" class="mt-4" :failure="failure" @retry="emit('retry')" />
+      <FailureAlert
+        v-if="failure"
+        class="mt-4"
+        :failure="failure"
+        :held="held"
+        @retry="emit('retry')"
+      />
     </template>
   </div>
 </template>

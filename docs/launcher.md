@@ -367,7 +367,8 @@ text exactly as shown and say what they did, a save cancelled too, and why one f
 that opens the folder of the logs with `ya-line logs --open`. Building the report and opening the
 logs' folder wait while a reset runs. A report built stays shown when the Settings are closed and
 opened again. While a reset runs, the main view's actions, the guide's Install, Continue and Start,
-the Supervisor notice's restart and the Runtime's changes are disabled and say why.
+Try again in either, the Supervisor notice's restart and the Runtime's changes are disabled and say
+why.
 
 About carries the first-run notice's statement, with the button that opens the terms of use;
 ya-line's version, the selected Runtime with its version and, for one of ya-line's own, its

@@ -72,6 +72,8 @@ own window.
 - The settings went on showing what held before another Runtime was chosen or LINE was wiped, and
   the note that a change waits for a restart could go although LINE had not read the change yet.
 - The notice of a Runtime update also showed why another change of the Runtime had failed.
+- "Try again" in ya-line's window could be pressed while a Repair, a Reinstall or a Wipe was under
+  way.
 - Before a Wipe, ya-line's window did not say that files LINE saved in folders of its own go too,
   and after one it said that everything was removed though it had kept your settings.
 - A screen reader was not told the state of a step or a check.

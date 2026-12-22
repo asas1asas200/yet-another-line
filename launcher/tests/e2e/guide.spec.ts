@@ -705,7 +705,14 @@ for (const language of LANGUAGES) {
           { status: STATUS.stopped },
         ],
       }
-      await open(page, scenario('login', { provision: [failing, going] }))
+      const repair: FakeResponse = {
+        script: [
+          { out: '@@reset level=repair state=started' },
+          { hold: 'repair' },
+          { out: '@@reset level=repair state=done' },
+        ],
+      }
+      await open(page, scenario('login', { provision: [failing, going], 'reset repair': repair }))
       await forward(page, 'guide-install').click()
       await onPage(page, 'install')
       await reached(page, 'download')
@@ -722,6 +729,17 @@ for (const language of LANGUAGES) {
       )
       await expect(page.getByTestId('guide-back')).toBeEnabled()
       await expect(forward(page, 'guide-continue')).toHaveCount(0)
+
+      // A reset from the settings: Try again waits for it.
+      await page.getByTestId('open-settings').click()
+      await page.getByTestId('tab-maintenance').click()
+      await page.getByTestId('reset-repair-button').click()
+      await reached(page, 'repair')
+      await page.getByTestId('settings-close').click()
+      await expect(page.getByTestId('retry')).toBeDisabled()
+      expect(await tooltipOf(page, 'retry-area')).toBe(t('action.why.reset'))
+      await release(page, 'repair')
+      await expect(page.getByTestId('retry')).toBeEnabled()
 
       await page.getByTestId('retry').click()
       await reached(page, 'fonts')
