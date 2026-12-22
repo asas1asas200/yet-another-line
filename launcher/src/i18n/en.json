@@ -245,7 +245,7 @@
         "remedy": "Quit the application, wait a moment, then try again."
       },
       "provision/prefix-failed": {
-        "message": "The Environment's Prefix could not be created.",
+        "message": "The Environment's Prefix could not be created, or could not be updated for the Runtime.",
         "remedy": "Check that the disk is not full and that the Runtime is ready, then try again."
       },
       "provision/registry-failed": {

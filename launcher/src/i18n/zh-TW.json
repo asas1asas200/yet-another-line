@@ -245,7 +245,7 @@
         "remedy": "請結束應用程式，稍候片刻後再試一次。"
       },
       "provision/prefix-failed": {
-        "message": "無法建立環境的 Prefix。",
+        "message": "無法建立環境的 Prefix，或無法為目前的執行環境更新它。",
         "remedy": "請確認磁碟未滿且執行環境已就緒，然後再試一次。"
       },
       "provision/registry-failed": {

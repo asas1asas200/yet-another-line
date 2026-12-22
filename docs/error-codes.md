@@ -164,7 +164,7 @@ Programs still run in the Environment, so it could not be changed.
 
 ### `provision/prefix-failed`
 
-The Environment's Prefix could not be created.
+The Environment's Prefix could not be created, or could not be updated for the Runtime.
 
 **What to do:** Check that the disk is not full and that `ya-line runtime list` shows the Runtime as ready, then try again.
 

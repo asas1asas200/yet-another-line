@@ -141,7 +141,7 @@ registry! {
         "Programs still run in the Environment, so it could not be changed.",
         "Quit the application, wait a moment, then try again.";
     PROVISION_PREFIX_FAILED: "provision/prefix-failed" =>
-        "The Environment's Prefix could not be created.",
+        "The Environment's Prefix could not be created, or could not be updated for the Runtime.",
         "Check that the disk is not full and that `ya-line runtime list` shows the Runtime as ready, then try again.";
     PROVISION_REGISTRY_FAILED: "provision/registry-failed" =>
         "A setting could not be written to the Environment's registry.",
