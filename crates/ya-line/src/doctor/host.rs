@@ -677,12 +677,9 @@ pub fn shared_folders(cx: &Context) -> Vec<Finding> {
     );
     // Each finding names a folder by its place in the Prefix, never by its path on the Host, which
     // can hold the user's name: Doctor's report goes into Diagnostic reports.
-    let name = |f: &crate::folders::Folder| {
-        if f.letter.is_some() {
-            format!("Drive {}", f.windows)
-        } else {
-            f.windows.clone()
-        }
+    let name = |f: &crate::folders::Folder| match f.letter {
+        Some(letter) => format!("Drive {}", letter.to_ascii_uppercase()),
+        None => f.windows.clone(),
     };
     let mut findings = Vec::new();
     if crate::folders::profile_is_link(&prefix) {
@@ -937,9 +934,9 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "Drive D:: its folder gives no answer, as one on a server out of reach, so the \
+                "Drive D: its folder gives no answer, as one on a server out of reach, so the \
                  drive is left out",
-                "Drive E:: its folder is not on the Host, so the drive is left out",
+                "Drive E: its folder is not on the Host, so the drive is left out",
             ]
         );
     }
