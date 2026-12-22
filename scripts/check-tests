@@ -4,7 +4,7 @@
 #                 quick check runs it: but for the tests named under it, a line each, which do
 #   wine          it starts real Wine, or real LINE: the quick check leaves it out
 # and then the ya-line it tests in the whole check:
-#   static        the one the AppImage ships, the static binary; elsewhere the development build
+#   static        a static release build, as the AppImage ships; elsewhere the development build
 #   development   the development build, which some tests need, as it fetches the Compatibility
 #                 list from a Bench's server
 # Every file of ya-line's has its line, which the check enforces: one left out would run nowhere,

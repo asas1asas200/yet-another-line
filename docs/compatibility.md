@@ -124,8 +124,8 @@ A development build (Cargo's `debug` profile) given none fetches from
 `https://compatibility.ya-line.invalid/compatibility-1.json`: a host under `.invalid`, which no
 network resolves, so that only a mirror on the same machine answers it, as a Bench's local server
 does for the tests. Without one, its fetch fails at once and asks no resolver for the name
-(`docs/runtime.md`). The tests of a build without an address run on the static release build
-(`crates/ya-line/tests/compatibility.rs`, run by `scripts/check --whole`).
+(`docs/runtime.md`). The tests of a build without an address run on the whole check's static build, a
+release build (`crates/ya-line/tests/compatibility.rs`, `docs/checks.md`).
 
 ## The application's version
 

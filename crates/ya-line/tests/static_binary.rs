@@ -1,4 +1,5 @@
-//! The release build of `ya-line` is a static binary: no program interpreter, no shared libraries.
+//! The static build of `ya-line`, which the AppImage ships, needs no program interpreter and no shared
+//! libraries.
 //!
 //! `scripts/check` builds it for the musl target and runs this test with `YA_LINE_STATIC_BINARY`
 //! naming the result. Run alone, the test is ignored rather than passed.

@@ -14,7 +14,9 @@ export const TESTS = 'the tests'
 
 /** The machine the AppImage's static build of ya-line is for, as Cargo names it. */
 const MUSL = 'x86_64-unknown-linux-musl'
-export const staticBinary = (target) => path.join(target, MUSL, 'release/ya-line')
+/** How the static build is made here: Cargo.toml says what it leaves out of a release build. */
+const STATIC_PROFILE = 'static-check'
+export const staticBinary = (target) => path.join(target, MUSL, STATIC_PROFILE, 'ya-line')
 
 /** What the Launcher's frontend is made from, checked by and tested on. */
 const FRONTEND = {
@@ -63,7 +65,7 @@ const clippy = (...args) => [
  *
  * `target` is Cargo's target directory, and `messages` the file Cargo's messages of the test
  * programs' build go to. With `suiteOnly`, only ya-line's own test program is built, which needs no
- * built frontend; with `shipped`, the static build, the ya-line the AppImage ships, is made too;
+ * built frontend; with `shipped`, a static build of ya-line, as the AppImage ships, is made too;
  * with `whole`, the browser tests run in every language. Lints and workspaces of their own build in
  * a directory of their own, as Cargo does one thing at a time in each.
  */
@@ -101,9 +103,14 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
     },
     { name: 'stand-in build', commands: [['scripts/build-stand-in', '--here']], prepares: true },
     shipped && {
-      // The ya-line the AppImage ships.
+      // Many tests wait for it.
       name: STATIC_BUILD,
-      commands: [['cargo', 'build', '--release', '--locked', '-p', 'ya-line', '--target', MUSL]],
+      commands: [
+        [
+          ...['cargo', 'build', '--profile', STATIC_PROFILE, '--locked'],
+          ...['-p', 'ya-line', '--target', MUSL],
+        ],
+      ],
     },
     {
       name: 'rust lints',

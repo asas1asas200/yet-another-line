@@ -24,6 +24,14 @@ todo = "deny"
 lto = "thin"
 strip = true
 
+# The static build the whole check tests (docs/checks.md): the release build, but for what takes most
+# of its time, optimising across the crates and building ya-line's own anew. The AppImage ships the
+# release build, on which the AppImage's tests and the Fresh-install runs are.
+[profile.static-check]
+inherits = "release"
+lto = "off"
+incremental = true
+
 # The development build, which most tests run, optimises nothing, its dependencies included: SHA-256
 # ran there at a seventeenth of its speed in a release build, and ya-line hashes the Runtime's 816 MB
 # each time it records or compares a Runtime, and unpacks its archive through liblzma, whose C code
