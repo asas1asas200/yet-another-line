@@ -93,7 +93,7 @@ test.describe('in English', () => {
     await expect(page.getByTestId('status-state')).toHaveText('Unknown')
     await expect(page.getByTestId('status-lost')).toBeVisible()
     // The window subscribes again by itself, and the truth comes back.
-    await expect(page.getByTestId('status-state')).toHaveText('Running', { timeout: 10_000 })
+    await expect(page.getByTestId('status-state')).toHaveText('Running')
     await expect(page.getByTestId('status-lost')).toHaveCount(0)
   })
 

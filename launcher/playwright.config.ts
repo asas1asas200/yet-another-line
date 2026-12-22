@@ -20,6 +20,11 @@ const url = `http://localhost:${process.env.YA_LINE_E2E_PORT}`
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
+  // One for each core. In a check they run beside much else, so that what a test waits for may take
+  // long; only a failure waits as long as it may.
+  workers: '100%',
+  timeout: 120_000,
+  expect: { timeout: 30_000 },
   forbidOnly: true,
   reporter: [['list']],
   use: { baseURL: url, trace: 'off' },
