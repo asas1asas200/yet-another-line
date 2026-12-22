@@ -65,7 +65,8 @@ signature_line() {
     seed=$(printf '%s' "$3" | sha256sum | cut -d ' ' -f 1)
     {
         echo '-----BEGIN PRIVATE KEY-----'
-        printf '%s%s' "$2" "$seed" | xxd -r -p | base64 -w 64
+        # The bytes these hexadecimal digits name.
+        printf '%b' "$(printf '%s%s' "$2" "$seed" | sed 's/../\\x&/g')" | base64 -w 64
         echo '-----END PRIVATE KEY-----'
     } >"$work/test-key-$1.pem"
     echo "signature $1 $(openssl pkeyutl -sign -inkey "$work/test-key-$1.pem" -rawin \
