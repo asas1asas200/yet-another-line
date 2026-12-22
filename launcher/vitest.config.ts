@@ -7,6 +7,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.ts'],
+    // One left behind would have the others not run, and the run pass.
+    allowOnly: false,
     server: { deps: { inline: ['vuetify'] } },
   },
 })
