@@ -210,7 +210,8 @@ onMounted(() => {
       <p v-if="drives.length === 0" class="text-body-medium" data-testid="drives-none">
         {{ t('settings.files.noDrives') }}
       </p>
-      <v-list v-else density="compact" data-testid="drives">
+      <!-- Not of one line, the default, which cuts a sentence that says why there is no drive. -->
+      <v-list v-else :lines="false" density="compact" data-testid="drives">
         <v-list-item
           v-for="drive in drives"
           :key="drive.letter"

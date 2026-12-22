@@ -57,6 +57,8 @@ own window.
   float, and LINE's main window could stay in full screen after it was shown again or a dialog
   closed.
 - "Open folder" for a file with a comma in its name, such as `1,000.xlsx`, showed another folder.
+- The Files tab cut the sentence that says why there is no drive for a Shared folder, and what to do
+  about it, at the end of the line.
 - An update of ya-line that did not finish made the update to a later release fail with a checksum
   mismatch, and two updates, or two downloads of a font, at once made each other fail.
 - A newer Compatibility list that gave the Runtime in use another archive had the next start

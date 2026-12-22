@@ -2221,6 +2221,11 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('drive-g')).toContainText(
         t('settings.files.driveNoAnswer', { path: '/srv/films' }),
       )
+      // Each sentence shows whole, with what to do at its end.
+      for (const letter of ['d', 'e', 'f', 'g']) {
+        const about = page.getByTestId(`drive-${letter}`).locator('.v-list-item-subtitle')
+        expect(await about.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+      }
       // No letter left: ya-line says so, and nothing is added.
       await page.getByTestId('drive-path').locator('input').fill('/home/someone/More')
       await page.getByTestId('drive-add').click()
