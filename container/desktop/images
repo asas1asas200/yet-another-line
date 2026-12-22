@@ -10,12 +10,16 @@
 #
 # A `#` starts a comment. A distribution's name appears once; repeated bench or ya-line lines of one
 # package manager add up. A distribution of a package manager that has a Dockerfile here is one
-# more distribution line.
+# more distribution line. With apt, a `-` after a package's name leaves it out.
+#
+# Kubuntu goes without its package manager, muon, and the index of all packages there are that is
+# made as muon is installed: over the compressed lists of Ubuntu's image, that alone took more than
+# ten minutes. Nothing a run or a Bench does opens either.
 
 distribution ubuntu-22.04 ubuntu:22.04 apt ubuntu-desktop-minimal
 distribution arch archlinux:latest pacman gnome
 distribution xubuntu-22.04 ubuntu:22.04 apt xubuntu-core
-distribution kubuntu-22.04 ubuntu:22.04 apt kubuntu-desktop
+distribution kubuntu-22.04 ubuntu:22.04 apt kubuntu-desktop muon- apt-xapian-index-
 
 bench apt xvfb i3-wm sway xwayland tigervnc-standalone-server wayvnc xdotool
 bench pacman xorg-server-xvfb i3-wm sway xorg-xwayland tigervnc wayvnc diffutils xdotool

@@ -143,7 +143,7 @@ packages of its default desktop installation:
 | `ubuntu-22.04` | The oldest ya-line supports: glibc 2.35. | `ubuntu-desktop-minimal`, with what it recommends: the installer's minimal installation. |
 | `arch` | A current rolling one. | The `gnome` group. |
 | `xubuntu-22.04` | Xfce, whose own Bench runs in this image too (`docs/desktops.md`). | `xubuntu-core`. |
-| `kubuntu-22.04` | KDE Plasma, whose own Bench runs in this image too. | `kubuntu-desktop`. |
+| `kubuntu-22.04` | KDE Plasma, whose own Bench runs in this image too. | `kubuntu-desktop`, without its package manager `muon`, whose index of packages took most of the image's build. |
 
 Adding a distribution is one `distribution` line in the list when its package manager has a
 Dockerfile beside it (`apt.Dockerfile`, `pacman.Dockerfile`). Another package manager needs its

@@ -157,12 +157,12 @@ as_checker env -u HTTPS_PROXY scripts/fresh-install-run ubuntu-22.04
 
 What they took here, each from nothing: both AppImages 8 minutes, past a build image of 7 minutes
 and 4 GB and the overlays' of 9 minutes and 2 GB; the check image 8 minutes and 7 GB; the desktop
-images 5 to 21 minutes and 3 to 5.5 GB each, Kubuntu's the longest and the largest. Once they are
-there, the plain AppImage's tests take a minute and a half, and a Fresh-install run 36 to 74
-seconds. All of them do not fit beside the checks' own builds, 6 GB each in `target/debug` and
-`target/container`: build the desktop images one after another, and remove by name what is done
-with. `docker image prune` also takes the steps the classic builder (`DOCKER_BUILDKIT=0`) keeps to
-go on from, and it starts from nothing again.
+images 5 to 8 minutes and 3 to 5.5 GB each, Kubuntu's the largest. Once they are there, the plain
+AppImage's tests take a minute and a half, and a Fresh-install run 36 to 74 seconds. All of them do
+not fit beside the checks' own builds, 6 GB each in `target/debug` and `target/container`: build the
+desktop images one after another, and remove by name what is done with. `docker image prune` also
+takes the steps the classic builder (`DOCKER_BUILDKIT=0`) keeps to go on from, and it starts from
+nothing again.
 
 ### Network
 
