@@ -58,12 +58,17 @@ async function main(asked) {
     parts: partsOf({ target, messages }),
     tools: `${process.version} ${execFileSync('rustc', ['-vV'], { encoding: 'utf8' })}`,
   })
-  const before = asked.fresh || only ? new Map() : passes.before()
-  const parts = taken(all, {
-    wanted: (name) => !only || name === TESTS || name === STATIC_BUILD,
-    // What is asked for by name runs whatever passed before.
-    done: (name) => before.has(name) && !(name === TESTS && named.length > 0),
-  })
+  const before = asked.fresh ? new Map() : passes.before()
+  const wanted = (name) => !only || name === TESTS || name === STATIC_BUILD
+  // What is asked for by name runs whatever passed before.
+  const done = (name) => before.has(name) && !(name === TESTS && named.length > 0)
+  if (only) {
+    // Beside the tests themselves, only what they need is of this run: the built frontend, if any.
+    const needs = taken(all, { wanted, done: () => false }).map((part) => part.name)
+    for (const name of before.keys())
+      if (name === TESTS || !needs.includes(name)) before.delete(name)
+  }
+  const parts = taken(all, { wanted, done })
   const quick = !only && !whole && !before.has(TESTS)
   // Whether a test file's quick tests are left out, as they passed on the same files.
   const naming = before.has(OTHER_TESTS) ? tests.namingFrontend() : []
