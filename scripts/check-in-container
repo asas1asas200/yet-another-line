@@ -25,8 +25,10 @@
 # part it ended (docs/checks.md).
 #
 # The checkout is mounted at its own path, so a path that a test gives to a container it starts
-# through the Host's Docker names the same file there. Cargo builds into target/container, apart
-# from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
+# through the Host's Docker names the same file there. Of a linked git worktree, whose repository
+# is elsewhere, that is mounted too, read-only: the check asks git which files the checkout holds,
+# and a build which commit it is of. Cargo builds into target/container, apart from what the Host's
+# own toolchain builds into target/; the downloaded test assets are shared.
 # The container's home, with npm's cache and Playwright's browser, and Cargo's registry are kept
 # between runs in the volumes ya-line-check-home-UID and ya-line-check-cargo-UID, a pair for each
 # user of the Host: the container runs as the user who starts it, and what one keeps there, another
@@ -63,6 +65,10 @@ for var in HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy YA_LI
         args+=(-e "$var")
     fi
 done
+if [ -f .git ]; then
+    repository=$(git rev-parse --path-format=absolute --git-common-dir)
+    args+=(-v "$repository:$repository:ro")
+fi
 if [ -S "$SOCKET" ]; then
     args+=(-v "$SOCKET:$SOCKET" --group-add "$(stat -c %g "$SOCKET")")
 fi

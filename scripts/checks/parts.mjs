@@ -274,7 +274,12 @@ export function partsOf({
       name: "the check's own logic",
       commands: [['node', '--test', 'scripts/checks/*.test.mjs']],
       // Its plans read the whole checkout, but nothing it holds them to depends on more than this.
-      reads: { of: ['scripts/', 'container/Dockerfile', 'packaging/check/src/'] },
+      reads: {
+        of: [
+          ...['scripts/', 'container/Dockerfile', 'container/check.Dockerfile'],
+          'packaging/check/src/',
+        ],
+      },
     },
     { name: 'test selection map', commands: [['scripts/check-select', '--self-test']] },
     // The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
