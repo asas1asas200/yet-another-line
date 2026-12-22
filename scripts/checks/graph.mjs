@@ -3,10 +3,11 @@
 /**
  * Runs `parts`, in their order, at most `most` at once, and resolves to each one's result by its
  * name. A part is `{ name, after, run }`: `after` names the parts before it that it waits for, and
- * `run` resolves to its result, whose `passed` says how it went. A part that fails keeps only those
- * that wait for it from running, whose result names it in `waited`; every other runs on, so that
- * one run names all that fails. No part starts once `stopped` says that an interrupt came. `told`
- * hears of each result as it comes.
+ * `run` resolves to its result, whose `passed` says how it went. One that `pools` runs work of its
+ * own side by side, as the machine has room, and takes no other's place. A part that fails keeps
+ * only those that wait for it from running, whose result names it in `waited`; every other runs on,
+ * so that one run names all that fails. No part starts once `stopped` says that an interrupt came.
+ * `told` hears of each result as it comes.
  */
 export async function runParts(parts, { most, stopped = () => false, told = () => {} }) {
   const known = new Set()
@@ -18,6 +19,7 @@ export async function runParts(parts, { most, stopped = () => false, told = () =
   }
   const results = new Map()
   const running = new Map()
+  const full = () => [...running.keys()].filter((part) => !part.pools).length >= most
   const settle = (part, result) => {
     results.set(part.name, result)
     told(part, result)
@@ -30,8 +32,9 @@ export async function runParts(parts, { most, stopped = () => false, told = () =
       const failed = after.find((name) => results.has(name) && !results.get(name).passed)
       if (stopped()) settle(part, { passed: false, waited: 'an interrupt' })
       else if (failed) settle(part, { passed: false, waited: failed })
-      else if (running.size >= most || !after.every((name) => results.has(name))) later.push(part)
-      else running.set(part.name, start(part))
+      else if (!after.every((name) => results.has(name)) || (!part.pools && full()))
+        later.push(part)
+      else running.set(part, start(part))
     }
     waiting = later
     if (running.size > 0) await Promise.race(running.values())
@@ -45,7 +48,7 @@ export async function runParts(parts, { most, stopped = () => false, told = () =
     } catch (error) {
       result = { passed: false, said: error.stack }
     }
-    running.delete(part.name)
+    running.delete(part)
     settle(part, result)
   }
 }

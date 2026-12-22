@@ -38,6 +38,11 @@ test('more run while the machine has room, up to the most', async () => {
   assert.equal(highest, 5)
 })
 
+test('a job that takes more leaves room for fewer beside it', async () => {
+  const { highest } = await atOnce(8, { least: 4, most: 8, room: () => false, takes: () => 2 })
+  assert.equal(highest, 2)
+})
+
 test('above the least, each starts once the one before it had its time, not together', async () => {
   const started = []
   await pool([80, 20, 80, 0], {

@@ -56,12 +56,14 @@ const clippy = (...args) => [
 ]
 
 /**
- * The parts, in the order they start in while there is room: what a build waits for first, then
- * what takes longest. Each has its commands (`commands`), run one after another, or a function
- * (`does`); the parts it waits for (`after`); what it reads (`reads`), when the quick check may
- * leave it out as passed on the same files; what it makes (`makes`); what it adds to its commands'
- * environment (`env`); how much it gives way to other work (`nice`); and whether it only makes
- * ready for others (`prepares`), so that it runs only when one of them does.
+ * The parts, in the order they start in while there is room: the tests and what they wait for
+ * first, as they wait most of their time, then what takes longest, which fills the processors
+ * meanwhile. Each has its commands (`commands`), run one after another, or a function (`does`); the
+ * parts it waits for (`after`); what it reads (`reads`), when the quick check may leave it out as
+ * passed on the same files; what it makes (`makes`); what it adds to its commands' environment
+ * (`env`); how much it gives way to other work (`nice`); whether it only makes ready for others
+ * (`prepares`), so that it runs only when one of them does; and whether it runs work of its own side
+ * by side, as the machine has room (`pools`).
  *
  * `target` is Cargo's target directory, and `messages` the file Cargo's messages of the test
  * programs' build go to. With `suiteOnly`, only ya-line's own test program is built, which needs no
@@ -102,6 +104,20 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
       prepares: true,
     },
     { name: 'stand-in build', commands: [['scripts/build-stand-in', '--here']], prepares: true },
+    {
+      // The tests serve the Runtime's archive, among others, from a Bench's local server.
+      name: 'test assets',
+      after: [BUILD],
+      commands: [['scripts/fetch-test-assets']],
+      env: { YA_LINE_BUILT: path.join(target, 'debug/ya-line') },
+      prepares: true,
+    },
+    {
+      name: TESTS,
+      after: [BUILD, 'stand-in build', 'test assets'],
+      reads: TESTED,
+      pools: true,
+    },
     shipped && {
       // Many tests wait for it.
       name: STATIC_BUILD,
@@ -126,12 +142,14 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
       prepares: true,
     },
     {
+      // With a browser for each core, but for half of them in the whole check: the tests on real
+      // Wine take longer than these there, and pass more surely beside fewer.
       name: 'launcher browser tests',
       after: ['launcher browser'],
-      commands: [npm('test:e2e')],
+      commands: [[...npm('test:e2e'), ...(whole ? ['--', '--workers=50%'] : [])]],
       env: whole ? { YA_LINE_E2E_LANGUAGES: 'all' } : {},
       reads: FRONTEND,
-      nice: 5,
+      nice: 10,
     },
     {
       name: "the release check's logic",
@@ -207,15 +225,6 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
     { name: 'test selection map', commands: [['scripts/check-select', '--self-test']] },
     // The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
     { name: "READMEs' tables of desktops", commands: [['scripts/desktop-table', '--check']] },
-    {
-      // The tests serve the Runtime's archive, among others, from a Bench's local server.
-      name: 'test assets',
-      after: [BUILD],
-      commands: [['scripts/fetch-test-assets']],
-      env: { YA_LINE_BUILT: path.join(target, 'debug/ya-line') },
-      prepares: true,
-    },
-    { name: TESTS, after: [BUILD, 'stand-in build', 'test assets'], reads: TESTED },
   ].filter(Boolean)
 }
 

@@ -18,8 +18,16 @@ import * as tests from './tests.mjs'
  * can have worked that off.
  */
 const WORK = { wine: 5000, quick: 1000 }
-/** A test that starts no real Wine is to take no longer than this, in seconds; longer is said. */
-const QUICK_LIMIT = 10
+/**
+ * How many tests run at once for each core, whatever room there is: beside sixteen on four cores,
+ * tests failed that pass beside ten, and the rest was no sooner done.
+ */
+const MOST_PER_CORE = 2.5
+/**
+ * A test that starts no real Wine is to take no longer than this, in seconds, beside all else that
+ * a check runs, where it takes about three times as long as alone; longer is said.
+ */
+const QUICK_LIMIT = 30
 /** More failures than this in one run are no matter of load: none of them runs again alone. */
 const MOST_AGAIN = 10
 
@@ -64,10 +72,10 @@ export async function runTests(check) {
     `${count(jobs.length, 'test process', 'test processes')}, of ${count(files.size, 'test file')}`,
   )
 
-  const wine = makers.size > 0 || wanted.some((test) => tests.onWine(table, test))
   await pool(jobs, {
-    least: check.jobs ?? (wine ? Math.max(2, Math.ceil(cores / 2)) : cores),
-    most: check.jobs ?? cores * (wine ? 4 : 2),
+    least: check.jobs ?? Math.max(4, cores),
+    most: check.jobs ?? Math.ceil(cores * MOST_PER_CORE),
+    takes: ({ test }) => (!check.jobs && tests.onWine(table, test) ? 2 : 1),
     apart: ({ test }) => {
       const work = tests.onWine(table, test) ? WORK.wine : WORK.quick
       return Math.min(work, last(test) * 1000) / cores

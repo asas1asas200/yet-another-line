@@ -58,6 +58,19 @@ test('a failed part keeps only those that wait for it from running', async () =>
   assert.match(results.get('thrown').said, /it broke/)
 })
 
+test('a part that pools work of its own takes no place of the others', async () => {
+  const ran = []
+  let release
+  const others = new Promise((resolve) => (release = resolve))
+  const ends = {
+    pool: () => others.then(() => ({ passed: true })),
+    other: async () => release(),
+  }
+  const [pool, ...rest] = parts(['pool', 'first', 'other'], { ran, ends })
+  await runParts([{ ...pool, pools: true }, ...rest], { most: 1 })
+  assert.deepEqual(ran, ['pool', 'first', 'other'])
+})
+
 test('no more parts run at once than `most`, and none starts after an interrupt', async () => {
   let running = 0
   let highest = 0

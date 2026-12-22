@@ -9,29 +9,34 @@ const TICK = 250
 
 /**
  * Runs `jobs`, in their order, and resolves once all ended. A job whose `ready` does not say yes
- * yet is passed over until it does. `least` run at once whatever the machine says, and more, `most`
- * in all, while `room` says that it has room, each as many milliseconds after the last one started
- * as `apart` says of that one: most tests wait for a window or a program most of their time, so
- * that a machine that ran one a core would stand idle, and a test on real Wine takes several cores
- * as it starts, so that many started at once would outlast each other's waits. `start` runs one job
- * and resolves as it ended; none starts once `stopped` says that an interrupt came.
+ * yet is passed over until it does. They run at once whatever the machine says until they take
+ * `least` in all, each what `takes` says of it, and more, `most` of them, while `room` says that it
+ * has room, each as many milliseconds after the last one started as `apart` says of that one: most
+ * tests wait for a window or a program most of their time, so that a machine that ran one a core
+ * would stand idle, and a test on real Wine takes several cores as it starts, so that many started
+ * at once would outlast each other's waits. `start` runs one job and resolves as it ended; none
+ * starts once `stopped` says that an interrupt came.
  */
-export async function pool(
-  jobs,
-  { least, most, room, start, stopped = () => false, tick = TICK, apart = () => 1000 },
-) {
+export async function pool(jobs, options) {
+  const { least, most, room, start } = options
+  const { takes = () => 1, apart = () => 1000, stopped = () => false, tick = TICK } = options
   const waiting = [...jobs]
   const running = new Set()
+  let taken = 0
   let next = 0
   while (running.size > 0 || (waiting.length > 0 && !stopped())) {
     while (running.size < most && !stopped()) {
       const at = waiting.findIndex((job) => job.ready?.() ?? true)
       if (at < 0) break
-      if (running.size >= least && (performance.now() < next || !room())) break
+      if (taken >= least && (performance.now() < next || !room())) break
       const [job] = waiting.splice(at, 1)
       next = performance.now() + apart(job)
+      taken += takes(job)
       const one = Promise.resolve(start(job))
-      const ended = one.finally(() => running.delete(ended))
+      const ended = one.finally(() => {
+        running.delete(ended)
+        taken -= takes(job)
+      })
       running.add(ended)
     }
     const look = new AbortController()
@@ -48,7 +53,8 @@ export async function pool(
  * processors' time went, over the last second or more, to work that is not nice, which gives way;
  * more than `free` bytes of its memory are available; and more than `spare` bytes are free where
  * the tests have their Benches, as one that installs an Environment from nothing writes 630 MB
- * there. Other work on the machine counts too.
+ * there. Other work on the machine counts too. More tests at once are done no sooner, as the
+ * processors are busy then, and some fail that pass otherwise.
  */
 export function machineRoom({
   busy = 0.75,
