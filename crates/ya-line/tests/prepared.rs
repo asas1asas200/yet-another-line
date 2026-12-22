@@ -34,7 +34,6 @@ use bench::{Kind, Options};
 use common::Run;
 use common::fixture::{Fixture, get};
 use common::prepared::{self, Files};
-use common::stand_in::target_dir;
 use ya_line::records::Record;
 use ya_line::registry::{Hive, Value};
 
@@ -353,10 +352,11 @@ fn first_use(store: &Path, barrier: &Barrier) -> (bool, PathBuf, Fixture) {
 
 #[test]
 fn two_first_uses_at_once_make_one_template_and_copies_share_no_file_that_is_written() {
-    let store = tempfile::Builder::new()
-        .prefix("test-environments-")
-        .tempdir_in(target_dir())
-        .expect("a store of its own");
+    // In the store of all, so that the whole check, which removes that, leaves nothing of a run cut
+    // short.
+    let all = prepared::store();
+    fs::create_dir_all(&all).expect("the store");
+    let store = tempfile::tempdir_in(all).expect("a store of its own");
     let barrier = Barrier::new(2);
     let (one, other) = std::thread::scope(|s| {
         let other = s.spawn(|| first_use(store.path(), &barrier));
