@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 
-import { Checkout, Kept, isRead } from './kept.mjs'
+import { Checkout, Kept, Passes, isRead } from './kept.mjs'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'check-kept-'))
 after(() => fs.rmSync(root, { recursive: true }))
@@ -79,4 +79,80 @@ test('what is kept is read again, and a file that does not read is empty', () =>
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['kept.json', 'out'])
   fs.writeFileSync(file, '{ "a": ')
   assert.deepEqual(new Kept(file).entries, {})
+})
+
+/** The parts of a check: a build, the tests, a share of which does not read `front/`, and a lint. */
+const PARTS = [
+  { name: 'build', reads: { of: ['front/'] }, commands: [['make']], makes: ['made/front'] },
+  {
+    name: 'tests',
+    reads: { of: [''] },
+    share: { name: 'other tests', reads: { of: [''], not: ['front/'] } },
+  },
+  { name: 'lint', reads: { of: ['back/'] }, commands: [['lint', '--all']] },
+  { name: 'always' },
+]
+const kept = path.join(root, 'made/passed.json')
+const passes = (parts = PARTS, tools = 'v1') => new Passes(kept, { parts, tools, root })
+/** What a run now leaves out, by name. */
+const leftOut = (...of) => [
+  ...passes(...of)
+    .before()
+    .keys(),
+]
+/** Keeps that `names` passed, or did not, in a run that left out what passed before. */
+function ran(names, { passed = true, meanwhile = () => {} } = {}) {
+  const one = passes()
+  const before = one.before()
+  meanwhile()
+  one.keep(new Map(names.map((name) => [name, { passed }])), before)
+}
+
+test('what passed is left out as long as it reads and does the same, with the same tools', () => {
+  write('front/window', 'one\n')
+  write('back/source', 'one\n')
+  write('made/front', 'built\n')
+  assert.deepEqual(leftOut(), [])
+  ran(['build', 'tests', 'lint', 'always'], { passed: false })
+  assert.deepEqual(leftOut(), [], 'nothing passed')
+  ran(['build', 'tests', 'lint', 'always'])
+  assert.deepEqual(leftOut(), ['build', 'tests', 'lint'])
+  assert.deepEqual(leftOut(PARTS, 'v2'), [], 'other tools')
+  const others = PARTS.map((part) => ({ ...part, commands: [['another']] }))
+  assert.deepEqual(leftOut(others), [], 'other commands')
+})
+
+test('a change leaves out what does not read it, and the share of a part that does not', () => {
+  write('front/window', 'two\n')
+  assert.deepEqual(leftOut(), ['other tests', 'lint'])
+  // The rest of the tests passed: now they all have on these files.
+  write('made/front', 'built again\n')
+  ran(['build', 'tests'])
+  assert.deepEqual(leftOut(), ['build', 'tests', 'lint'])
+  write('back/source', 'two\n')
+  assert.deepEqual(leftOut(), ['build'], 'the share reads this')
+  ran(['tests', 'lint'], { meanwhile: () => write('back/source', 'three\n') })
+  assert.deepEqual(leftOut(), ['build'], 'what changed as they ran, they may not have read')
+})
+
+test('a pass counts again once the files are as they were, but for what is made of them', () => {
+  ran(['tests', 'lint'])
+  write('front/window', 'one\n')
+  write('back/source', 'one\n')
+  // What the build made is of other files, whatever its time says.
+  const later = new Date(Date.now() + 10_000)
+  fs.utimesSync(path.join(root, 'made/front'), later, later)
+  assert.deepEqual(leftOut(), ['tests', 'lint'])
+  ran(['build'])
+  assert.deepEqual(leftOut(), ['build', 'tests', 'lint'])
+  fs.rmSync(path.join(root, 'made/front'))
+  assert.deepEqual(leftOut(), ['tests', 'lint'], 'what it made is gone')
+  // The last few, not every one.
+  const at = (n) => write('back/source', `state ${n}\n`)
+  for (let n = 0; n < 12; n++) {
+    at(n)
+    ran(['lint'])
+  }
+  const left = Array.from({ length: 12 }, (_, n) => (at(n), leftOut().includes('lint')))
+  assert.deepEqual(left, [...Array(4).fill(false), ...Array(8).fill(true)])
 })

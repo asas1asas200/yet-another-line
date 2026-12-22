@@ -3,7 +3,6 @@
 // before.
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,8 +10,8 @@ import { parseArgs } from 'node:util'
 
 import { endAll, run } from './command.mjs'
 import { runParts, taken } from './graph.mjs'
-import { Checkout, Kept } from './kept.mjs'
-import { STATIC_BUILD, TESTS, partsOf } from './parts.mjs'
+import { Passes } from './kept.mjs'
+import { OTHER_TESTS, STATIC_BUILD, TESTS, partsOf } from './parts.mjs'
 import { count, duration, say, shown } from './say.mjs'
 import { runTests } from './testrun.mjs'
 import * as tests from './tests.mjs'
@@ -52,19 +51,23 @@ async function main(asked) {
 
   const messages = path.join(logs, 'test-programs.json')
   const all = partsOf({ target, messages, suiteOnly, shipped: asked.shipped, whole })
-  const passes = new Kept(path.join(target, 'check-passed.json'))
-  // What the quick check would run: the whole check runs each part of it, some with more, so that
-  // what passes there need not run again here.
-  const quickParts = partsOf({ target, messages })
-  const digests = digestsOf(quickParts)
-  const before = asked.fresh || only ? new Map() : passedBefore(all, digests, passes)
+  const passes = new Passes(path.join(target, 'check-passed.json'), {
+    // What the quick check would run: the whole check runs each part of it, some with more, so that
+    // what passes there need not run again here.
+    parts: partsOf({ target, messages }),
+    tools: `${process.version} ${execFileSync('rustc', ['-vV'], { encoding: 'utf8' })}`,
+  })
+  const before = asked.fresh || only ? new Map() : passes.before()
   const parts = taken(all, {
     wanted: (name) => !only || name === TESTS || name === STATIC_BUILD,
     // What is asked for by name runs whatever passed before.
     done: (name) => before.has(name) && !(name === TESTS && named.length > 0),
   })
   const quick = !only && !whole && !before.has(TESTS)
-  if (asked.plan) return plan(asked, { parts, before, table, named, quick })
+  // Whether a test file's quick tests are left out, as they passed on the same files.
+  const naming = before.has(OTHER_TESTS) ? tests.namingFrontend() : []
+  const passed = (file) => before.has(OTHER_TESTS) && !tests.readsFrontend(naming, file)
+  if (asked.plan) return plan(asked, { parts, before, table, named, quick, passed })
   if (process.getuid() === 0 && parts.some((part) => part.name === TESTS)) {
     refuse(
       'The tests need a user whom file modes bind, as some take a permission away from ya-line:\n' +
@@ -78,7 +81,7 @@ async function main(asked) {
   const results = new Map()
   const stopped = () => interrupted !== undefined
   const check = {
-    ...{ table, suite, named, asked: asked.names, quick, whole },
+    ...{ table, suite, named, asked: asked.names, quick, whole, passed },
     ...{ shipped: asked.shipped, again: asked.again },
     ...{ target, logs, messages, env, cores, jobs: asked.jobs, stopped },
     built: () => results.get(STATIC_BUILD),
@@ -96,7 +99,7 @@ async function main(asked) {
     },
   )
   if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
-  if (!only) keepPasses(digests, digestsOf(quickParts), results, passes)
+  if (!only) passes.keep(results, before)
   return finish(asked, { parts, before, results })
 }
 
@@ -178,41 +181,6 @@ function environment(whole) {
   return env
 }
 
-/**
- * The digest of what each part does and reads, by its name, for those that say what they read: a
- * part that passed passes again as long as that and the tools that run it are the same.
- */
-function digestsOf(parts) {
-  const checkout = new Checkout('.')
-  const tools = `${process.version} ${execFileSync('rustc', ['-vV'], { encoding: 'utf8' })}`
-  const digest = ({ reads, commands, does, env }) => {
-    const text = JSON.stringify([checkout.digest(reads), commands, String(does), env, tools])
-    return createHash('sha256').update(text).digest('hex')
-  }
-  return new Map(parts.filter((part) => part.reads).map((part) => [part.name, digest(part)]))
-}
-
-/** The parts that passed before on the same files, and whose work is in place, with when. */
-function passedBefore(parts, digests, passes) {
-  const checkout = new Checkout('.')
-  const passed = parts.filter(({ name, makes = [], reads }) => {
-    if (!digests.has(name) || passes.entries[name]?.digest !== digests.get(name)) return false
-    // What a part made must be there, and none of it older than what it was made from.
-    const made = makes.map((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0)
-    return made.length === 0 || Math.min(...made) >= checkout.newest(reads)
-  })
-  return new Map(passed.map(({ name }) => [name, passes.entries[name].at]))
-}
-
-/** Keeps which parts passed, on the files as they were before the run and still are after it. */
-function keepPasses(before, after, results, passes) {
-  const at = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
-  const passed = [...before].filter(
-    ([name, digest]) => results.get(name)?.passed && after.get(name) === digest,
-  )
-  passes.write(Object.fromEntries(passed.map(([name, digest]) => [name, { digest, at }])))
-}
-
 /** Runs one part: its function, or its commands one after another, up to one that fails. */
 async function runPart({ name, commands = [], does, env: more, nice, out }, env, check) {
   const began = performance.now()
@@ -228,7 +196,7 @@ async function runPart({ name, commands = [], does, env: more, nice, out }, env,
 }
 
 /** Prints what a run would do; nothing is run. */
-function plan(asked, { parts, before, table, named, quick }) {
+function plan(asked, { parts, before, table, named, quick, passed }) {
   const lines = [`${title(asked)} would run:`]
   for (const { name, after } of parts) {
     lines.push(`  ${name}${after.length > 0 ? `, after: ${after.join(', ')}` : ''}`)
@@ -242,7 +210,7 @@ function plan(asked, { parts, before, table, named, quick }) {
       .filter((test) => test.startsWith(one))
       .map((test) => test.slice(one.length))
     const all = asked.mode === 'whole' || named.includes(name)
-    const most = !all && quick && kind === 'quick'
+    const most = !all && quick && kind === 'quick' && !passed(name)
     if (!all && !most && single.length === 0) continue
     const left = most ? [...wine].filter((test) => !single.includes(test)) : []
     let line = `  ${name}`

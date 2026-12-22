@@ -1,7 +1,7 @@
 // The tests of the check: which there are, which a run takes, and how each is run, a process of its
 // own (docs/checks.md).
 
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -153,6 +153,34 @@ async function names({ program, cwd }, ...more) {
   return [...stdout.matchAll(/^(.*): test$/gm)].map((found) => found[1])
 }
 
+/**
+ * The Rust sources of the checkout that name a file of the Launcher's frontend, among them those of
+ * the tests that read it.
+ */
+export function namingFrontend(root = '.') {
+  const { status, stdout, stderr } = spawnSync(
+    'git',
+    ['-C', root, 'grep', '--untracked', '-lF', 'launcher/src/', '--', '*.rs'],
+    { encoding: 'utf8' },
+  )
+  // 1 says that none does.
+  if (status > 1) throw new Error(stderr)
+  return stdout.split('\n').filter(Boolean)
+}
+
+/**
+ * Whether the tests of `file` read the Launcher's frontend, by the sources `naming` it: the
+ * Launcher's do, whose window it is; a file of ya-line's does when it names it, or what the files
+ * share does; and another program of a crate's when any source of the crate's does.
+ */
+export function readsFrontend(naming, file) {
+  const [crate, program] = file.split('/')
+  const tests = 'crates/ya-line/tests/'
+  if (crate === 'launcher') return true
+  const its = program ? [`crates/${crate}/`] : [`${tests}${file}.rs`, `${tests}common/`]
+  return naming.some((source) => its.some((place) => source.startsWith(place)))
+}
+
 /** Whether `test` starts real Wine, by the table: one of ya-line's files or of another crate's. */
 export function onWine(table, { file, id }) {
   const entry = table.get(file)
@@ -160,19 +188,19 @@ export function onWine(table, { file, id }) {
 }
 
 /**
- * The tests of `tests` that a run takes: with `quick`, every one that starts no real Wine; with
- * `whole`, every one; and those `named`, a file or a test. An ignored one needs what most runs do
- * not have, and is taken only when its file is in `given`: the files whose needs this run meets.
+ * The tests of `tests` that a run takes: with `quick`, every one that starts no real Wine, but
+ * those whose file `passed` says passed before; with `whole`, every one; and those `named`, a file or
+ * a test. An ignored one needs what most runs do not have, and is taken only when its file is in
+ * `given`: the files whose needs this run meets.
  */
-export function chosen(
-  tests,
-  { table, quick = false, whole = false, named = [], given = new Set() },
-) {
+export function chosen(tests, options) {
+  const { table, quick = false, whole = false, named = [], given = new Set() } = options
+  const { passed = () => false } = options
   const wanted = new Set(named)
   return tests.filter((test) => {
     if (test.ignored && !given.has(test.file)) return false
     if (whole || wanted.has(test.file) || wanted.has(test.id)) return true
-    return quick && !test.ignored && !onWine(table, test)
+    return quick && !test.ignored && !onWine(table, test) && !passed(test.file)
   })
 }
 

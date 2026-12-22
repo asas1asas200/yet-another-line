@@ -11,6 +11,8 @@ const exec = promisify(execFile)
 export const BUILD = 'rust test programs'
 export const STATIC_BUILD = 'static build of ya-line'
 export const TESTS = 'the tests'
+/** The share of the tests that a change to the frontend alone leaves out. */
+export const OTHER_TESTS = "the tests that read nothing of the Launcher's frontend"
 
 /** The machine the AppImage's static build of ya-line is for, as Cargo names it. */
 const MUSL = 'x86_64-unknown-linux-musl'
@@ -43,6 +45,12 @@ const TESTED = {
   ],
 }
 
+/** What the tests read that read nothing of the Launcher's frontend. */
+const TESTED_BESIDE_IT = {
+  of: [...TESTED.of, 'launcher/src-tauri/'],
+  not: [...TESTED.not, 'launcher/'],
+}
+
 const npm = (script) => ['npm', '--prefix', 'launcher', 'run', '--silent', script]
 const clippy = (...args) => [
   'cargo',
@@ -60,7 +68,8 @@ const clippy = (...args) => [
  * first, as they wait most of their time, then what takes longest, which fills the processors
  * meanwhile. Each has its commands (`commands`), run one after another, or a function (`does`); the
  * parts it waits for (`after`); what it reads (`reads`), when the quick check may leave it out as
- * passed on the same files; what it makes (`makes`); what it adds to its commands' environment
+ * passed on the same files; a share of it that reads less, and may be left out by itself (`share`,
+ * its name and what it reads); what it makes (`makes`); what it adds to its commands' environment
  * (`env`); how much it gives way to other work (`nice`); whether it only makes ready for others
  * (`prepares`), so that it runs only when one of them does; and whether it runs work of its own side
  * by side, as the machine has room (`pools`).
@@ -116,6 +125,7 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
       name: TESTS,
       after: [BUILD, 'stand-in build', 'test assets'],
       reads: TESTED,
+      share: { name: OTHER_TESTS, reads: TESTED_BESIDE_IT },
       pools: true,
     },
     shipped && {

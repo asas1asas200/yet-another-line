@@ -7,6 +7,9 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
+/** On how many states of the files it reads a part's pass is kept, for who goes back to one. */
+const PASSES = 8
+
 /** The files of a checkout: every one git tracks, and every new one it does not ignore. */
 export class Checkout {
   constructor(root) {
@@ -84,5 +87,82 @@ export class Kept {
     const draft = `${this.file}.${process.pid}`
     fs.writeFileSync(draft, `${JSON.stringify(this.entries, null, 1)}\n`)
     fs.renameSync(draft, this.file)
+  }
+}
+
+/**
+ * Which of `parts`, the quick check's, passed on which files, kept in `file`: what passed passes
+ * again as long as the files it reads (`reads`), what it does and the `tools` that run it are the
+ * same. A share of a part's work that reads less (`share`) has passes of its own.
+ */
+export class Passes {
+  constructor(file, { parts, tools, root = '.' }) {
+    this.kept = new Kept(file)
+    this.parts = parts.filter((part) => part.reads)
+    this.tools = tools
+    this.root = root
+    this.digests = this.#digests()
+  }
+
+  /**
+   * The parts that passed before on the files as they are, and whose work is in place, each with
+   * when; and of one that did not, its share that did.
+   */
+  before() {
+    const checkout = new Checkout(this.root)
+    const known = (name) => this.#of(name).find((pass) => pass.digest === this.digests.get(name))
+    const inPlace = ({ name, makes = [], reads }) => {
+      if (makes.length === 0) return true
+      // Of its last pass, all of it there, and none older than what it was made from.
+      const made = makes
+        .map((file) => fs.statSync(path.join(this.root, file), { throwIfNoEntry: false }))
+        .map((stat) => stat?.mtimeMs ?? 0)
+      return known(name) === this.#of(name)[0] && Math.min(...made) >= checkout.newest(reads)
+    }
+    const before = new Map()
+    for (const part of this.parts) {
+      const { name, share } = part
+      if (known(name) && inPlace(part)) before.set(name, known(name).at)
+      else if (share && known(share.name)) before.set(share.name, known(share.name).at)
+    }
+    return before
+  }
+
+  /**
+   * Keeps which parts passed, by their `results`, and their shares, on the files as they were when
+   * this was made and still are. What the run left out, as passed `before`, stays as it was.
+   */
+  keep(results, before) {
+    const at = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    const now = this.#digests()
+    const passed = this.parts
+      .filter(({ name }) => results.get(name)?.passed)
+      .flatMap(({ name, share }) => [name, ...(share ? [share.name] : [])])
+      .filter((name) => !before.has(name) && now.get(name) === this.digests.get(name))
+    const passes = (name) => {
+      const digest = now.get(name)
+      const others = this.#of(name).filter((pass) => pass.digest !== digest)
+      return [{ digest, at }, ...others].slice(0, PASSES)
+    }
+    this.kept.write(Object.fromEntries(passed.map((name) => [name, passes(name)])))
+  }
+
+  /** The passes kept of `name`, the last first: the digest of the files, and when. */
+  #of(name) {
+    return [this.kept.entries[name] ?? []].flat()
+  }
+
+  /** The digest of what each part, and each share, reads and does, by its name. */
+  #digests() {
+    const checkout = new Checkout(this.root)
+    const digest = ({ reads, commands, does, env }) => {
+      const text = JSON.stringify([checkout.digest(reads), commands, String(does), env, this.tools])
+      return createHash('sha256').update(text).digest('hex')
+    }
+    const all = this.parts.flatMap((part) => [
+      part,
+      ...(part.share ? [{ ...part, ...part.share }] : []),
+    ])
+    return new Map(all.map((part) => [part.name, digest(part)]))
   }
 }

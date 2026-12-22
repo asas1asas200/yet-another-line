@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -176,6 +177,39 @@ test('a run takes the tests of its mode and those named', () => {
     taken({ whole: true, given: new Set(['tray']) }),
     listed.map((one) => one.id),
   )
+})
+
+test('the tests that read the frontend are those whose sources name a file of it', () => {
+  const crate = path.join(dir, 'checkout')
+  spawnSync('git', ['init', '--quiet', crate])
+  assert.deepEqual(tests.namingFrontend(crate), [])
+  for (const [name, text] of Object.entries({
+    'crates/ya-line/tests/words.rs': 'include_str!("../../launcher/src/words.json")',
+    'crates/ya-line/tests/cli.rs': 'include_bytes!("../../launcher/src-tauri/icon.png")',
+    'crates/ya-line/src/codes.rs': '// launcher/src/codes.ts',
+    'crates/ya-line/tests/notes.md': 'launcher/src/',
+    'crates/bench/src/lib.rs': 'pub fn bench() {}',
+  })) {
+    fs.mkdirSync(path.dirname(path.join(crate, name)), { recursive: true })
+    fs.writeFileSync(path.join(crate, name), `${text}\n`)
+  }
+  const naming = tests.namingFrontend(crate)
+  assert.deepEqual(naming, ['crates/ya-line/src/codes.rs', 'crates/ya-line/tests/words.rs'])
+  const read = (file) => tests.readsFrontend(naming, file)
+  assert.ok(read('words') && read('ya-line/lib') && read('launcher/window'))
+  assert.ok(!read('cli') && !read('bench/bench'))
+  // What the files share, each of them may read.
+  const shared = [...naming, 'crates/ya-line/tests/common/fixture.rs']
+  assert.ok(tests.readsFrontend(shared, 'cli') && !tests.readsFrontend(shared, 'bench/bench'))
+})
+
+test('a run takes no quick test whose file passed before, but one it is asked for', () => {
+  const passed = (file) => ['cli', 'bench/bench'].includes(file)
+  const taken = (options) =>
+    tests.chosen(listed, { table, passed, ...options }).map((one) => one.id)
+  assert.deepEqual(taken({ quick: true }), ['ya-line/lib, unit tests'])
+  assert.deepEqual(taken({ quick: true, named: ['cli'] }), ['ya-line/lib, unit tests', 'cli::help'])
+  assert.equal(taken({ whole: true }).length, listed.filter((one) => !one.ignored).length)
 })
 
 test('a test is run by its exact name, and must be the one that ran', () => {
