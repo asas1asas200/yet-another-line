@@ -18,6 +18,8 @@ const SUITE = 'suite'
  */
 const LEAST_LIMIT = 300
 const UNKNOWN_LIMIT = 600
+/** How long a test program has to name its tests, in milliseconds, which it does at once. */
+const LIST_LIMIT = 60_000
 
 /**
  * Reads the table of test files, `scripts/check-tests`: each name with its `kind`, `quick` or
@@ -150,6 +152,7 @@ async function names({ program, cwd }, ...more) {
   const { stdout } = await exec(program, ['--list', '--format', 'terse', ...more], {
     cwd,
     maxBuffer: 2 ** 26,
+    timeout: LIST_LIMIT,
   })
   return [...stdout.matchAll(/^(.*): test$/gm)].map((found) => found[1])
 }

@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
 
 import { endAll, run } from './command.mjs'
 
@@ -11,6 +10,19 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-command-'))
 after(() => fs.rmSync(dir, { recursive: true }))
 const log = (name) => path.join(dir, `${name}.log`)
 const read = (file) => fs.readFileSync(file, 'utf8')
+
+/** The state of the process whose id is in the file `pid`. */
+function stateOf(pid) {
+  const id = read(pid).trim()
+  assert.match(id, /^\d+$/)
+  try {
+    return /^State:\s+(\S)/m.exec(read(`/proc/${id}/status`))[1]
+  } catch {
+    return 'gone'
+  }
+}
+/** Gone, or dead and only not yet waited for by whoever took it in. */
+const ENDED = /^(gone|Z|X)$/
 
 test('a command passes by its exit status, and its log holds what it printed', async () => {
   const shell = (script, name, more) =>
@@ -44,20 +56,20 @@ test('a command that outruns its limit is ended with all it started, what will n
   assert.equal(result.outran, true)
   assert.match(read(result.log), /did not end within its limit of 1 s, and was ended/)
   assert.ok(result.seconds < 10, `${result.seconds}`)
-  // Each goes, or is dead and only not yet waited for by whoever took it in: at once, but for a
-  // busy machine.
-  const states = () =>
-    pids.map((pid) => {
-      try {
-        return /^State:\s+(\S)/m.exec(read(`/proc/${read(pid).trim()}/status`))[1]
-      } catch {
-        return 'gone'
-      }
-    })
-  const ended = () => states().every((state) => /^(gone|Z|X)$/.test(state))
-  for (let tries = 0; tries < 100 && !ended(); tries += 1) await sleep(50)
-  assert.ok(ended(), `${states()}`)
-  for (const pid of pids) assert.match(read(pid), /^\d+\n$/)
+  for (const pid of pids) assert.match(stateOf(pid), ENDED)
+})
+
+test('what a command that was ended leaves running is ended too, before it is told of', async () => {
+  const pid = path.join(dir, 'left')
+  // It ends as it is told to, and its child, in a session of its own as a Bench's programs are, not.
+  const child = `setsid sh -c "trap '' TERM; echo \\$\\$ >${pid}; while :; do sleep 0.05; done" &`
+  const result = await run(['sh', '-c', `${child} wait`], {
+    log: log('left'),
+    limit: 1,
+    grace: 0.3,
+  })
+  assert.equal(result.outran, true)
+  assert.match(stateOf(pid), ENDED)
 })
 
 test('a command that gives way does so with its session too, where Linux shares by session', async (t) => {
