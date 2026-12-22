@@ -9,10 +9,14 @@
 # usr/share/ya-line/runtime-overlay have. A patch whose header names the revision that first
 # carries it (a line `Revision: N`) goes into the overlay of that revision, the Runtime whose
 # identifier ends in `-ya-lineN`, and of the later ones alone, so that an earlier revision, which a
-# release froze, is built from the patches it was built from (docs/runtime.md). An overlay whose files in OUT are already the ones the
-# manifest pins is kept. What was built is checked against the manifest: a file that is not the one
-# it pins fails the build. Each file is printed as the manifest names it, `path= sha256= size=`, so
-# that a new overlay's entry is written from what this prints.
+# release froze, is built from the patches it was built from (docs/runtime.md). The revisions of one
+# Wine release are built one after another in one tree, each from exactly its patches: make builds
+# again what a revision's patches change, and not the rest of Wine once more for each of them.
+#
+# An overlay whose files in OUT are already the ones the manifest pins is kept. What was built is
+# checked against the manifest: a file that is not the one it pins fails the build. Each file is
+# printed as the manifest names it, `path= sha256= size=`, so that a new overlay's entry is written
+# from what this prints.
 #
 #   scripts/build-runtime-overlay [OUT]    OUT is target/runtime-overlay unless named
 #
@@ -45,13 +49,13 @@ target_of() {
 }
 
 if [ "${1:-}" = --here ]; then
-    # Inside the container: the source at /assets, the checkout at /src, the overlay to /out.
+    # Inside the container: the source at /assets, the checkout at /src, each overlay to /out/ID.
     : "${WINE:?the Wine release}" "${SOURCE_FILE:?the file of the source}"
-    : "${FILES:?the paths of the overlay}" "${REVISION:?the revision of the overlay}"
+    : "${OVERLAYS:?a line for each overlay, in the order of their revisions: REVISION ID PATH...}"
     # One fixed path, so that two builds compile the same names.
     work=/tmp/overlay
     rm -rf "$work"
-    mkdir -p "$work"
+    mkdir -p "$work/released"
     tar -xJf "/assets/$SOURCE_FILE" -C "$work"
     cd "$work/wine-$WINE"
     patches=(/src/packaging/runtime/patches/"$WINE"/*.patch)
@@ -59,53 +63,79 @@ if [ "${1:-}" = --here ]; then
         echo "no patches for Wine $WINE in packaging/runtime/patches/$WINE" >&2
         exit 1
     fi
-    # In their names' order, each exactly as written: with no fuzz, a patch that no longer fits the
-    # release's source stops the build, rather than land a few lines off, where it changes
-    # something else. A patch a later revision first carries stays out.
-    for patch in "${patches[@]}"; do
-        first=$(sed -n '/^--- /q; s/^Revision: \([0-9][0-9]*\)$/\1/p' "$patch")
-        if [ -n "$first" ] && [ "$first" -gt "$REVISION" ]; then
-            continue
-        fi
-        patch -p1 --quiet --forward --fuzz=0 <"$patch"
+    # Every file a patch changes, adds or removes, and those of them the release has, as it has them.
+    mapfile -t touched < <(
+        sed -n -E 's,^(---|\+\+\+) [ab]/([^[:space:]]+).*,\2,p' "${patches[@]}" | sort -u
+    )
+    for file in "${touched[@]}"; do
+        [ ! -f "$file" ] || cp --parents "$file" "$work/released"
     done
-    # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A Windows
-    # library gets no link time in its header, so that two builds give the same file. GStreamer, for
-    # winegstreamer, is the container's, as are X and the libraries the X11 driver loads, each asked
-    # for by name, so that one the container lacks fails the build rather than leave the driver
-    # without it.
-    if ! ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
-        CROSSLDFLAGS=-Wl,--no-insert-timestamp \
-        --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
-        --with-x --with-xcomposite --with-xcursor --with-xfixes --with-xinerama --with-xinput \
-        --with-xinput2 --with-xrandr --with-xrender --with-xshape --with-xshm --with-xxf86vm \
-        --with-opengl --with-vulkan \
-        --without-freetype --without-wayland --without-alsa --without-pulse \
-        --with-gstreamer --without-cups --with-dbus \
-        --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
-        --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
-        --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1; then
-        tail -n 40 "$work/configure.log" >&2
-        exit 1
-    fi
-    targets=()
-    for path in $FILES; do
-        read -r target _ <<<"$(target_of "$path")"
-        if [ -z "${target:-}" ]; then
-            echo "no rule builds the overlay's $path" >&2
+    while read -r revision id files <&3; do
+        # The files this revision's patches make of the release's: in the patches' names' order, each
+        # exactly as written: with no fuzz, a patch that no longer fits the release's source stops the
+        # build, rather than land a few lines off, where it changes something else. A patch a later
+        # revision first carries stays out.
+        rm -rf "$work/patched"
+        cp -r "$work/released" "$work/patched"
+        for patch in "${patches[@]}"; do
+            first=$(sed -n '/^--- /q; s/^Revision: \([0-9][0-9]*\)$/\1/p' "$patch")
+            if [ -n "$first" ] && [ "$first" -gt "$revision" ]; then
+                continue
+            fi
+            patch -d "$work/patched" -p1 --quiet --forward --fuzz=0 <"$patch"
+        done
+        # Only those that differ from the revision's before go into the tree, for make to see.
+        for file in "${touched[@]}"; do
+            if [ ! -f "$work/patched/$file" ]; then
+                rm -f "$file"
+            elif ! cmp -s "$work/patched/$file" "$file"; then
+                install -D -m 644 "$work/patched/$file" "$file"
+            fi
+        done
+        # The pinned build's own prefix, so that the paths Wine keeps in the library are its. A
+        # Windows library gets no link time in its header, so that two builds give the same file.
+        # GStreamer, for winegstreamer, is the container's, as are X and the libraries the X11 driver
+        # loads, each asked for by name, so that one the container lacks fails the build rather than
+        # leave the driver without it. All of that stands for the later revisions, whose files may
+        # include others: Wine's own `make depend` reads anew which.
+        if [ -f Makefile ]; then
+            make depend >"$work/configure.log" 2>&1
+        else
+            ./configure -q CPPFLAGS=-I/src/packaging/runtime/include \
+                CROSSLDFLAGS=-Wl,--no-insert-timestamp \
+                --prefix="/home/runner/build_wine/wine-$WINE-amd64" --enable-archs=i386,x86_64 \
+                --with-x --with-xcomposite --with-xcursor --with-xfixes --with-xinerama \
+                --with-xinput --with-xinput2 --with-xrandr --with-xrender --with-xshape --with-xshm \
+                --with-xxf86vm --with-opengl --with-vulkan \
+                --without-freetype --without-wayland --without-alsa --without-pulse \
+                --with-gstreamer --without-cups --with-dbus \
+                --without-gnutls --without-sdl --without-udev --without-usb --without-v4l2 \
+                --without-fontconfig --without-krb5 --without-netapi --without-pcap --without-sane \
+                --without-gphoto --without-capi --without-ffmpeg >"$work/configure.log" 2>&1
+        fi || {
+            tail -n 40 "$work/configure.log" >&2
+            exit 1
+        }
+        targets=()
+        for path in $files; do
+            read -r target _ <<<"$(target_of "$path")"
+            if [ -z "${target:-}" ]; then
+                echo "no rule builds the overlay's $path" >&2
+                exit 1
+            fi
+            targets+=("$target")
+        done
+        echo "Building the overlay of $id"
+        if ! make -j"$(nproc)" "${targets[@]}" >"$work/make.log" 2>&1; then
+            tail -n 40 "$work/make.log" >&2
             exit 1
         fi
-        targets+=("$target")
-    done
-    if ! make -j"$(nproc)" "${targets[@]}" >"$work/make.log" 2>&1; then
-        tail -n 40 "$work/make.log" >&2
-        exit 1
-    fi
-    for path in $FILES; do
-        read -r target how <<<"$(target_of "$path")"
-        mkdir -p "/out/${path%/*}"
-        "$how" --strip-unneeded -o "/out/$path" "$target"
-    done
+        for path in $files; do
+            read -r target how <<<"$(target_of "$path")"
+            mkdir -p "/out/$id/${path%/*}"
+            "$how" --strip-unneeded -o "/out/$id/$path" "$target"
+        done
+    done 3<<<"$OVERLAYS"
     exit 0
 fi
 
@@ -146,12 +176,17 @@ pinned_files_there() {
     done <<<"$listing"
 }
 
-failed=0
+# The paths of ID's overlay, as the manifest names them.
+pinned_paths() {
+    awk -v id="$1" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | LC_ALL=C sort
+}
+
+# What is to be built, `WINE SOURCE REVISION ID` a line, by the Wine release and the revision.
+wanted=
 while read -r kind id wine source sum; do
     [ "$kind" = runtime ] || continue
-    dir=$OUT/$id
-    if pinned_files_there "$id" "$dir"; then
-        echo "The overlay of $id in $dir is the one the manifest pins."
+    if pinned_files_there "$id" "$OUT/$id"; then
+        echo "The overlay of $id in $OUT/$id is the one the manifest pins."
         continue
     fi
     tarball=$ASSETS/${source##*/}
@@ -160,45 +195,58 @@ while read -r kind id wine source sum; do
             "scripts/fetch-test-assets" >&2
         exit 1
     fi
-    recipe=$(sha256sum packaging/runtime/overlay.Dockerfile | cut -d' ' -f1)
-    have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" \
-        2>/dev/null ||
-        true)
-    if [ "$have" != "$recipe" ]; then
-        docker build -q --label "ya-line.recipe=$recipe" -t "$IMAGE" \
-            -f packaging/runtime/overlay.Dockerfile packaging/runtime >/dev/null
-    fi
     if [[ ! $id =~ -ya-line([0-9]+)$ ]]; then
         echo "$id names an overlay, and no revision of ya-line's fixes: its identifier must end" \
             "in -ya-lineN" >&2
         exit 1
     fi
-    revision=${BASH_REMATCH[1]}
-    rm -rf "$dir"
-    mkdir -p "$dir"
-    echo "Building the overlay of $id from ${source##*/}"
+    wanted+="$wine ${source##*/} ${BASH_REMATCH[1]} $id"$'\n'
+done <<<"$listing"
+[ -n "$wanted" ] || exit 0
+wanted=$(sort -k1,2 -k3,3n <<<"${wanted%$'\n'}")
+
+recipe=$(sha256sum packaging/runtime/overlay.Dockerfile | cut -d' ' -f1)
+have=$(docker image inspect -f '{{index .Config.Labels "ya-line.recipe"}}' "$IMAGE" 2>/dev/null ||
+    true)
+if [ "$have" != "$recipe" ]; then
+    docker build -q --label "ya-line.recipe=$recipe" -t "$IMAGE" \
+        -f packaging/runtime/overlay.Dockerfile packaging/runtime >/dev/null
+fi
+
+failed=0
+while read -r wine source; do
+    overlays=
+    mounts=()
+    while read -r revision id; do
+        rm -rf "${OUT:?}/$id"
+        mkdir -p "$OUT/$id"
+        mounts+=(-v "$OUT/$id:/out/$id")
+        overlays+="$revision $id $(pinned_paths "$id" | tr '\n' ' ')"$'\n'
+    done < <(awk -v wine="$wine" '$1 == wine { print $3, $4 }' <<<"$wanted")
+    echo "Building from $source"
     # The compile has no network: what it uses was fetched and checked before.
-    files=$(awk -v id="$id" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | tr '\n' ' ')
     docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e WINE="$wine" \
-        -e SOURCE_FILE="${source##*/}" -e FILES="$files" -e REVISION="$revision" \
-        -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" \
-        -v "$dir:/out" \
+        -e SOURCE_FILE="$source" -e OVERLAYS="${overlays%$'\n'}" \
+        -v "$ROOT:/src:ro" -v "$ASSETS:/assets:ro" "${mounts[@]}" \
         -w /src "$IMAGE" bash scripts/build-runtime-overlay --here </dev/null
-    # What was built, as the manifest names it, and whether it is what the manifest pins.
-    (cd "$dir" && find . -type f | LC_ALL=C sort) | while read -r file; do
-        file=${file#./}
+done < <(awk '{ print $1, $2 }' <<<"$wanted" | uniq)
+
+# What was built, as the manifest names it, and whether it is what the manifest pins.
+while read -r _ _ _ id; do
+    dir=$OUT/$id
+    echo "The overlay of $id:"
+    built=$(cd "$dir" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+    while read -r file; do
         echo "path=$file sha256=$(sha256sum "$dir/$file" | cut -d' ' -f1)" \
             "size=$(stat -c %s "$dir/$file")"
-    done
+    done <<<"$built"
     if ! pinned_files_there "$id" "$dir"; then
         echo "The overlay of $id built here is not the one the manifest pins." >&2
         failed=1
     fi
-    pinned=$(awk -v id="$id" '$1 == "file" && $2 == id { print $3 }' <<<"$listing" | LC_ALL=C sort)
-    built=$(cd "$dir" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
-    if [ "$pinned" != "$built" ]; then
+    if [ "$(pinned_paths "$id")" != "$built" ]; then
         echo "The overlay of $id has other files than the manifest names." >&2
         failed=1
     fi
-done <<<"$listing"
+done <<<"$wanted"
 exit "$failed"

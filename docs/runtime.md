@@ -495,10 +495,12 @@ moves the pin back to a plain build.
   configured as the pinned build was, with its prefix, so that the paths Wine keeps in the library
   are the build's. It builds each file the overlay names: a Unix library
   (`lib/wine/x86_64-unix/NAME.so`, stripped) or a Windows library
-  (`lib/wine/{x86_64,i386}-windows/NAME.dll`, linked with no time in its header), from the
-  patches its revision carries (above). Two builds give the same bytes; what was built is checked
-  against the manifest, and a file that is not the one it pins fails the build, which prints each
-  file as the manifest names it.
+  (`lib/wine/{x86_64,i386}-windows/NAME.dll`, linked with no time in its header), from the patches
+  its revision carries (above). The revisions of one Wine release are built one after another in
+  one tree, in which each finds exactly the files its patches make, so that only what a revision
+  changes is compiled again. Two builds give the same bytes; what was built is checked against the
+  manifest, and a file that is not the one it pins fails the build, which prints each file as the
+  manifest names it.
 - Both AppImages carry each overlay in `usr/share/ya-line/runtime-overlay/<id>/`, each file at its
   path in the Runtime; their build builds it again and fails unless it is the one the manifest pins
   (`docs/appimage.md`). `YA_LINE_RUNTIME_OVERLAY` names another folder of the same layout: the tests

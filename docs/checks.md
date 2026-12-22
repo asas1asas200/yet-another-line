@@ -19,9 +19,8 @@ uncertain and for a release, not for every change.
 The times are those of a cloud machine with four cores and 15 GiB of memory, on 2026-12-22, once
 the first builds are made, unless a row names another. The first quick check of a checkout builds
 everything, and takes four and a half minutes past its downloads. The first check that runs a test
-on real Wine has Docker build ya-line's overlays of the Runtimes besides, a quarter of an hour, ten
-minutes of it downloads from Ubuntu's snapshot service. A machine with more cores runs more tests
-at once.
+on real Wine has Docker build ya-line's overlays of the Runtimes besides, twelve minutes, nine of
+them downloads from Ubuntu's snapshot service. A machine with more cores runs more tests at once.
 
 `scripts/check --plan` before any mode prints the parts and the tests it would run, and what each
 quick test file leaves out, and runs nothing.
