@@ -31,7 +31,8 @@ own window.
 - LINE started again within seconds of its end could fail to start, as ya-line asked the LINE that
   had gone to show its window.
 - A Shared folder on a server that does not answer kept LINE from starting. A start now waits thirty
-  seconds for it, then goes on without it until the next start.
+  seconds for it, then goes on without it until the next start, and the settings and Doctor say that
+  it gives no answer.
 - A display or a session bus that takes a connection and never answers held ya-line up without end,
   `ya-line stop` too, and a stop gave up where ya-line's own background process hung. A stop now
   ends LINE all the same.

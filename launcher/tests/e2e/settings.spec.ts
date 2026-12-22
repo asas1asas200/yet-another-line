@@ -1861,6 +1861,9 @@ const folderLine = (
 ): string =>
   `@@folder kind=${kind} windows=${windows} shared=${shared} host=${host} exists=${exists} prefix=${shared === 'yes' && exists === 'yes' ? 'link' : 'folder'}${extra}`
 
+/** What the line of a folder whose file system gave no answer says besides. */
+const NO_ANSWER = ' answers=no'
+
 const PERSONAL = [
   ['desktop', 'Desktop'],
   ['documents', 'Documents'],
@@ -1903,6 +1906,7 @@ for (const lang of LANGUAGES) {
             lines: folderLines({
               pictures: folderLine('pictures', 'Pictures', 'no', '/home/someone/Pictures'),
               videos: folderLine('videos', 'Videos', 'yes', '/home/someone/Videos', 'no'),
+              documents: folderLine('documents', 'Documents', 'yes', '/srv/docs', 'no', NO_ANSWER),
               desktop: folderLine('desktop', 'Desktop', 'yes', '', 'no'),
             }),
           },
@@ -1918,6 +1922,9 @@ for (const lang of LANGUAGES) {
       await expect(folder('pictures')).toContainText(t('settings.files.notShared'))
       await expect(folder('videos')).toContainText(
         t('settings.files.missing', { path: '/home/someone/Videos' }),
+      )
+      await expect(folder('documents')).toContainText(
+        t('settings.files.noAnswer', { path: '/srv/docs' }),
       )
       await expect(folder('desktop')).toContainText(t('settings.files.notLocated'))
       await expect(page.getByTestId('drives-none')).toHaveText(t('settings.files.noDrives'))
@@ -2182,6 +2189,7 @@ for (const lang of LANGUAGES) {
                 driveLine('d', '/home/someone/Gone', 'no'),
                 folderLine('drive', 'E:', 'yes', '/', 'yes', ' letter=e refused=root'),
                 '@@folder kind=drive windows=F: shared=yes host=/home/someone/Media exists=yes prefix=other-link letter=f',
+                folderLine('drive', 'G:', 'yes', '/srv/films', 'no', ` letter=g${NO_ANSWER}`),
               ],
             ),
           },
@@ -2209,6 +2217,9 @@ for (const lang of LANGUAGES) {
       await expect(page.getByTestId('drive-e')).toContainText(t('settings.files.driveRefusedRoot'))
       await expect(page.getByTestId('drive-f')).toContainText(
         t('settings.files.driveTaken', { path: '/home/someone/Media' }),
+      )
+      await expect(page.getByTestId('drive-g')).toContainText(
+        t('settings.files.driveNoAnswer', { path: '/srv/films' }),
       )
       // No letter left: ya-line says so, and nothing is added.
       await page.getByTestId('drive-path').locator('input').fill('/home/someone/More')

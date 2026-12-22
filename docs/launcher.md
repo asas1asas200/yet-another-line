@@ -302,27 +302,27 @@ Files holds the Shared folders, as `ya-line folders` reports them (`docs/folders
 sentence that says they keep things tidy and are not a security boundary. Each of Desktop,
 Documents, Downloads, Pictures and Videos has a switch, `folders.<name>`, with the Host folder it is
 while shared, or a sentence that says the application keeps a folder of its own: not shared, not
-named by the user-directory settings, not there, the computer's root folder, or inside the
-application's own folders; and, when the application's own files in it were set aside, where they
-are now. Below them, the folders shared as drives, each with its letter, its path or why the
-application has no drive for it, and a button that stops sharing it (`ya-line config unset`), and a
-field for the full path of another folder with a button that shares it (`ya-line folders share`,
-which picks the letter); the button is disabled, and says why, until the field holds a full path
-other than the root. A change made while the application runs says it takes effect when the
-application restarts. A list `ya-line folders` could not give, or a change ya-line refused, says
-why, and a list that failed shows no folder. Under "Opening folders", a select says how a folder the
-application opens shows (`folders.open_with`, `docs/handoff.md`): in the file manager, in Wine's
-file browser, or with a command, each with a sentence that says where shared and other folders go.
-With a command, a field holds it (`folders.open_command`), with a sentence on `%f` and `%d` and,
-while there is none, one that says folders open in Wine's file browser meanwhile; its Save button,
-and Enter, save it once it differs from ya-line's, and a command ya-line refuses says why beside the
-field. Both reach a running application at its next folder, so neither says it waits for a restart.
-Under "Opening files", a select says how a file the application opens opens (`files.open_with`,
-`docs/handoff.md`): with the desktop's applications or with Wine's programs, each with a sentence on
-what it does. Under "File dialogs", a select says whose dialogs the application shows to choose and
-save files (`folders.dialogs`, `docs/folders.md`): the desktop's own or Wine's, each with a sentence
-on what it does. A change of either made while the application runs says it takes effect when it
-restarts.
+named by the user-directory settings, without an answer (as on a server out of reach), not there,
+the computer's root folder, or inside the application's own folders; and, when the application's own
+files in it were set aside, where they are now. Below them, the folders shared as drives, each with
+its letter, its path or why the application has no drive for it, and a button that stops sharing it
+(`ya-line config unset`), and a field for the full path of another folder with a button that shares
+it (`ya-line folders share`, which picks the letter); the button is disabled, and says why, until
+the field holds a full path other than the root. A change made while the application runs says it
+takes effect when the application restarts. A list `ya-line folders` could not give, or a change
+ya-line refused, says why, and a list that failed shows no folder. Under "Opening folders", a select
+says how a folder the application opens shows (`folders.open_with`, `docs/handoff.md`): in the file
+manager, in Wine's file browser, or with a command, each with a sentence that says where shared and
+other folders go. With a command, a field holds it (`folders.open_command`), with a sentence on `%f`
+and `%d` and, while there is none, one that says folders open in Wine's file browser meanwhile; its
+Save button, and Enter, save it once it differs from ya-line's, and a command ya-line refuses says
+why beside the field. Both reach a running application at its next folder, so neither says it waits
+for a restart. Under "Opening files", a select says how a file the application opens opens
+(`files.open_with`, `docs/handoff.md`): with the desktop's applications or with Wine's programs,
+each with a sentence on what it does. Under "File dialogs", a select says whose dialogs the
+application shows to choose and save files (`folders.dialogs`, `docs/folders.md`): the desktop's own
+or Wine's, each with a sentence on what it does. A change of either made while the application runs
+says it takes effect when it restarts.
 
 Runtime holds the selected Runtime (`docs/runtime.md`): which it is, as the status says; that the
 application runs on the Runtime it started with until it restarts, after an update or a Rollback

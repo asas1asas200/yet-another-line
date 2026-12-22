@@ -21,6 +21,7 @@ function about(folder: SharedFolder): string[] {
     folder.kept.length > 0 ? [t('settings.files.kept', { names: folder.kept.join('”, “') })] : []
   if (!folder.shared) return [t('settings.files.notShared'), ...kept]
   if (folder.host === '') return [t('settings.files.notLocated'), ...kept]
+  if (!folder.answers) return [t('settings.files.noAnswer', { path: folder.host }), ...kept]
   if (!folder.exists) return [t('settings.files.missing', { path: folder.host }), ...kept]
   if (folder.refused === 'root') return [t('settings.files.refusedRoot'), ...kept]
   if (folder.refused === 'prefix') {

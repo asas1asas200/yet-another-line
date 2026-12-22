@@ -8,6 +8,24 @@ const downloads = (shared: string): FakeResponse => ({
   ],
 })
 
+describe('a Shared folder ya-line reported', () => {
+  it('answered unless ya-line says it gave no answer', async () => {
+    const drive = (letter: string, more: string): string =>
+      `@@folder kind=drive letter=${letter} shared=yes host=/srv/${letter} exists=no${more}`
+    const folders = createFolders(
+      new FakeAdapter({
+        responses: {
+          folders: {
+            lines: [drive('d', ' answers=no'), drive('e', ' answers=yes'), drive('f', '')],
+          },
+        },
+      }),
+    )
+    await folders.load()
+    expect(folders.state.folders?.map((folder) => folder.answers)).toEqual([false, true, true])
+  })
+})
+
 describe('the Shared folders two parts of the window show', () => {
   it('are the ones ya-line reported last at both, and a report that failed hides them where it was asked for', async () => {
     const adapter = new FakeAdapter({

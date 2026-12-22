@@ -17,6 +17,8 @@ export interface SharedFolder {
   host: string
   /** Whether the Host's folder is there. */
   exists: boolean
+  /** Whether the Host's folder gave an answer; one that gave none counts as not there. */
+  answers: boolean
   /** Why ya-line does not share a Host folder that is there: `root`, `prefix`, or empty. */
   refused: string
   /** What the Prefix has for it now: `link`, `folder`, `other-link` or `missing`. */
@@ -97,6 +99,7 @@ export function createFolders(adapter: Adapter): Folders {
           shared: get(record, 'shared') === 'yes',
           host: get(record, 'host') ?? '',
           exists: get(record, 'exists') === 'yes',
+          answers: get(record, 'answers') !== 'no',
           refused: get(record, 'refused') ?? '',
           prefix: get(record, 'prefix') ?? '',
           kept: (get(record, 'kept') ?? '').split(', ').filter((name) => name !== ''),

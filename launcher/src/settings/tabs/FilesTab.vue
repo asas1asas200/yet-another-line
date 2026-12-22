@@ -33,6 +33,7 @@ const drives = computed(() => (folders.state.folders ?? []).filter((f) => f.kind
 
 /** What a drive is now: its folder, or why the application has no drive for it. */
 function aboutDrive(drive: SharedFolder): string {
+  if (!drive.answers) return t('settings.files.driveNoAnswer', { path: drive.host })
   if (!drive.exists) return t('settings.files.driveMissing', { path: drive.host })
   if (drive.refused === 'root') return t('settings.files.driveRefusedRoot')
   if (drive.refused === 'prefix')
