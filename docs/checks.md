@@ -16,10 +16,12 @@ uncertain and for a release, not for every change.
 | Before a release, and after a change to a desktop's own Bench | `scripts/check-desktop-bench gnome`, `xfce` and `kde` | the Bench's own tests of that kind (`docs/bench.md`) | under a minute each, past the image |
 | Before a release | `scripts/release-check` | the whole check and every row after it, side by side where they can be (below) | not timed as a whole since the check's tests run side by side; the rows above are its parts |
 
-The times are those of a cloud machine with four cores and 15 GiB of memory, on 2026-12-22, once the
-first builds are made, unless a row names another. The first quick check of a checkout builds
-everything, and takes four and a half minutes past its downloads. A machine with more cores runs
-more tests at once.
+The times are those of a cloud machine with four cores and 15 GiB of memory, on 2026-12-22, once
+the first builds are made, unless a row names another. The first quick check of a checkout builds
+everything, and takes four and a half minutes past its downloads. The first check that runs a test
+on real Wine has Docker build ya-line's overlays of the Runtimes besides, a quarter of an hour, ten
+minutes of it downloads from Ubuntu's snapshot service. A machine with more cores runs more tests
+at once.
 
 `scripts/check --plan` before any mode prints the parts and the tests it would run, and what each
 quick test file leaves out, and runs nothing.
