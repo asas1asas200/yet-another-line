@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 
-import { STATIC_BUILD, TESTS } from './parts.mjs'
+import { isRead } from './kept.mjs'
+import { STATIC_BUILD, TESTS, partsOf } from './parts.mjs'
 
 const target = fs.mkdtempSync(path.join(os.tmpdir(), 'check-main-'))
 after(() => fs.rmSync(target, { recursive: true }))
@@ -67,6 +68,37 @@ test('the changes since a base select tests, also when none of them is a new fil
   assert.equal(status, 0, said)
   assert.match(out, /the changes since HEAD select: /)
   assert.match(out, /^scripts\/check --changed HEAD would run:$/m)
+})
+
+test('what the parts of the quick check open of the checkout is among what they read', () => {
+  const parts = partsOf({ target, messages: path.join(target, 'messages') })
+  const read = (name, files) => {
+    const { reads } = parts.find((part) => part.name === name)
+    assert.deepEqual(
+      files.filter((file) => !isRead(file, reads)),
+      [],
+      name,
+    )
+  }
+  for (const { name, reads, commands } of parts) {
+    if (reads && commands)
+      read(
+        name,
+        commands.flat().filter((word) => /^[\w.-]+\/.*\w$/.test(word)),
+      )
+  }
+  // The packaging checks open what their own lists name.
+  const source = (name) => fs.readFileSync(`packaging/check/src/${name}.rs`, 'utf8')
+  const strings = (text) => [...text.matchAll(/"([^"\n]+)"/g)].map((found) => found[1])
+  const lists = [
+    ...source('inputs').matchAll(/^pub const (SOURCES|REDIRECTS): [^=]* = \[$([^\]]*)\];$/gm),
+  ]
+  assert.deepEqual(
+    lists.map(([, name]) => name),
+    ['SOURCES', 'REDIRECTS'],
+  )
+  const [manifest] = strings(/^pub const MANIFEST: .*$/m.exec(source('runtime'))[0])
+  read('packaging checks', [manifest, ...lists.flatMap(([, , list]) => strings(list))])
 })
 
 test('what it cannot do it refuses before it does anything', () => {

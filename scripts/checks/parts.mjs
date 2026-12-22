@@ -20,14 +20,29 @@ const MUSL = 'x86_64-unknown-linux-musl'
 const STATIC_PROFILE = 'static-check'
 export const staticBinary = (target) => path.join(target, MUSL, STATIC_PROFILE, 'ya-line')
 
-/** What the Launcher's frontend is made from, checked by and tested on. */
+/**
+ * What Cargo, rustc, Clippy and rustfmt would take their settings from, were it at the root of the
+ * checkout: they look for it above whatever they work on.
+ */
+const RUST = [
+  '.cargo/',
+  'rust-toolchain',
+  'clippy.toml',
+  '.clippy.toml',
+  'rustfmt.toml',
+  '.rustfmt.toml',
+]
+/** What the Launcher's frontend is made from, checked by and tested on, and Prettier's settings. */
 const FRONTEND = {
-  of: ['launcher/', 'compatibility/', 'crates/ya-line/tests/vectors/'],
+  of: ['launcher/', 'compatibility/', 'crates/ya-line/tests/vectors/', '.editorconfig'],
   not: ['launcher/src-tauri/'],
 }
 /** What Cargo builds the workspace from, its tests included. */
 const CRATES = {
-  of: ['Cargo.toml', 'Cargo.lock', 'crates/', 'launcher/src-tauri/', 'compatibility/', 'LICENSE'],
+  of: [
+    ...RUST,
+    ...['Cargo.toml', 'Cargo.lock', 'crates/', 'launcher/src-tauri/', 'compatibility/', 'LICENSE'],
+  ],
 }
 /** What the tests read: everything but writing, of which three documents are held to the code. */
 const TESTED = {
@@ -68,11 +83,12 @@ const clippy = (...args) => [
  * first, as they wait most of their time, then what takes longest, which fills the processors
  * meanwhile. Each has its commands (`commands`), run one after another, or a function (`does`); the
  * parts it waits for (`after`); what it reads (`reads`), when the quick check may leave it out as
- * passed on the same files; a share of it that reads less, and may be left out by itself (`share`,
- * its name and what it reads); what it makes (`makes`); what it adds to its commands' environment
- * (`env`); how much it gives way to other work (`nice`); whether it only makes ready for others
- * (`prepares`), so that it runs only when one of them does; and whether it runs work of its own side
- * by side, as the machine has room (`pools`).
+ * passed on the same files, for which that must name every file its commands open, as
+ * `strace -f -y -e trace=openat` shows them; a share of it that reads less, and may be left out by
+ * itself (`share`, its name and what it reads); what it makes (`makes`); what it adds to its
+ * commands' environment (`env`); how much it gives way to other work (`nice`); whether it only makes
+ * ready for others (`prepares`), so that it runs only when one of them does; and whether it runs work
+ * of its own side by side, as the machine has room (`pools`).
  *
  * `target` is Cargo's target directory, and `messages` the file Cargo's messages of the test
  * programs' build go to. With `suiteOnly`, only ya-line's own test program is built, which needs no
@@ -164,7 +180,8 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
     {
       name: "the release check's logic",
       commands: [['scripts/release-check', '--self-test']],
-      reads: { of: ['scripts/'] },
+      // Its parts are named after the version and the distributions there are.
+      reads: { of: ['scripts/', 'Cargo.toml', 'container/desktop/images'] },
     },
     {
       name: 'launcher types',
@@ -207,14 +224,17 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
         (manifest) => [...['cargo', 'fmt', '--manifest-path', manifest, '--all', '--', '--check']],
       ),
       reads: {
-        of: ['Cargo.toml', 'crates/', 'launcher/src-tauri/', 'standin/', 'packaging/check/'],
+        of: [
+          ...RUST,
+          ...['Cargo.toml', 'crates/', 'launcher/src-tauri/', 'standin/', 'packaging/check/'],
+        ],
       },
       nice: 10,
     },
     {
       name: 'stand-in lints',
       commands: [clippy(...standIn, '--target', 'x86_64-pc-windows-gnu')],
-      reads: { of: ['standin/'] },
+      reads: { of: [...RUST, 'standin/'] },
       nice: 10,
     },
     {
@@ -224,13 +244,28 @@ export function partsOf({ target, messages, suiteOnly = false, shipped = false, 
         ['cargo', 'test', ...checker, '--locked'],
         ['node', '--test', 'packaging/appimage/components.test.mjs'],
       ],
-      reads: { of: ['packaging/'] },
+      // And what names where the AppImage's build fetches from (packaging/check/src/inputs.rs).
+      reads: {
+        of: [
+          ...RUST,
+          ...[
+            'packaging/',
+            'Cargo.lock',
+            'launcher/package-lock.json',
+            'launcher/.npmrc',
+            '.npmrc',
+          ],
+          ...['crates/ya-line/src/runtime/manifest.toml', 'container/Dockerfile'],
+          ...['scripts/build-container', 'scripts/build-runtime-overlay'],
+        ],
+      },
       nice: 10,
     },
     {
       name: "the check's own logic",
       commands: [['node', '--test', 'scripts/checks/*.test.mjs']],
-      reads: { of: ['scripts/', 'container/Dockerfile'] },
+      // Its plans read the whole checkout, but nothing it holds them to depends on more than this.
+      reads: { of: ['scripts/', 'container/Dockerfile', 'packaging/check/src/'] },
     },
     { name: 'test selection map', commands: [['scripts/check-select', '--self-test']] },
     // The READMEs' tables of desktops are made from docs/desktops.md; a change to one alone fails.
