@@ -87,7 +87,11 @@ async function main(asked) {
     ...{ target, logs, messages, env, cores, jobs: asked.jobs, stopped },
     built: () => results.get(STATIC_BUILD),
   }
-  if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
+  const own = [env.YA_LINE_TEST_SHARED, ...(whole ? [env.YA_LINE_TEST_ENVIRONMENTS] : [])]
+  const emptied = () => {
+    for (const folder of own) fs.rmSync(folder, { recursive: true, force: true })
+  }
+  emptied()
   await runParts(
     parts.map((part) => ({
       ...part,
@@ -105,7 +109,7 @@ async function main(asked) {
       },
     },
   )
-  if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
+  emptied()
   passes.keep(results, before)
   return finish(asked, { parts, before, results })
 }
@@ -200,13 +204,16 @@ function selected(base, table) {
  * another kind, as crates/ya-line/build.rs reads it, and a binary the caller names, are not theirs.
  * The whole check makes its own prepared Environments (docs/checks.md), in a store it empties first
  * and removes as it ends, so that it never uses one an earlier run made; the other modes use the
- * store `cargo test` does, which persists.
+ * store `cargo test` does, which persists. What the tests' copies of those share is copied once
+ * beside the Benches, for this run, where no link leads there from the store, as in the check
+ * container.
  */
 function environment(whole) {
   const env = { ...process.env, CARGO_TARGET_DIR: target }
   const others = ['BUILD_ID', 'COMPATIBILITY_URL', 'RELEASES_URL', 'DEFAULT_PROFILE']
   for (const name of [...others, 'TEST_BINARY', 'STATIC_BINARY']) delete env[`YA_LINE_${name}`]
   if (whole) env.YA_LINE_TEST_ENVIRONMENTS = path.join(target, 'test-environments-check')
+  env.YA_LINE_TEST_SHARED = path.join(os.tmpdir(), `check-shared-${process.pid}`)
   return env
 }
 

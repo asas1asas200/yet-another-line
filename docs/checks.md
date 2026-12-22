@@ -203,7 +203,10 @@ and the Fresh-install runs.
 - **What copies share**: Wine's own programs, libraries and language tables, nearly all of a
   Prefix's 630 MB. A copy links to the template's, which are read-only, so that it takes a few
   megabytes and a moment, and so that nothing written through a link changes the template or another
-  copy. A test that has its Prefix updated, as a Repair or another Runtime does, starts from
+  copy. No link leads from the store into another file system or mount, as into the check
+  container's `/tmp`, where the Benches are: the check then has those files copied there once
+  (`YA_LINE_TEST_SHARED`), and the copies link to that. Under `cargo test` alone each copy has its
+  own there. A test that has its Prefix updated, as a Repair or another Runtime does, starts from
   `Fixture::prepared_for_updates`, whose files are its own. Everything else is copied, the registry
   among it, which Wine rewrites in place.
 - **What a copy is not**: an Environment installed in the test's Bench as the test leaves it before

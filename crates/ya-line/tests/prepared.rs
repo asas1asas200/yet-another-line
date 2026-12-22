@@ -388,9 +388,13 @@ fn two_first_uses_at_once_make_one_template_and_copies_share_no_file_that_is_wri
     let restored = prepared::restore(store.path(), &next.bench, &data, Files::Own);
     assert!(!restored.made, "the template was made again");
     provisioned(&next);
-    // The copies that asked for no files of their own share Wine's programs and libraries, where the
-    // file system can link them; the one that did shares none.
+    // The copies that asked for no files of their own share Wine's programs and libraries, as
+    // `scripts/check` always lets them; the one that did shares none.
     let linked = shared_files(&one.2.prefix());
+    assert!(
+        linked > 0 || std::env::var_os(prepared::SHARED_VAR).is_none(),
+        "each copy has Wine's files of its own"
+    );
     assert_eq!(linked, shared_files(&other.2.prefix()));
     assert_eq!(shared_files(&next.prefix()), 0);
     let library = "drive_c/windows/system32/kernel32.dll";

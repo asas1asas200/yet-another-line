@@ -15,7 +15,10 @@
 //! are not copied: a copy's are links to the template's files, which are read-only, as only an
 //! update of the Prefix writes them and one that wrote through a link would change the template and
 //! every other copy. A test that has its Prefix updated, as a Repair or another Runtime does, asks
-//! for files of its own ([`Files`]). On another file system than the store's, they are copied.
+//! for files of its own ([`Files`]). No link leads from the store into another file system or
+//! mount, as the check container's `/tmp` with the Benches is. There the copies are links to one
+//! copy of those files, in the folder beside the Benches that `YA_LINE_TEST_SHARED` names, which
+//! `scripts/check` gives the tests; without one, each copy has its own.
 //!
 //! Templates live in a store, `YA_LINE_TEST_ENVIRONMENTS` or `test-environments` in the target
 //! directory: one for each binary under test and Bench kind, replaced when its key changes. The
@@ -27,6 +30,7 @@
 
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -42,6 +46,9 @@ use super::stand_in::{built, target_dir};
 pub const STORE_VAR: &str = "YA_LINE_TEST_ENVIRONMENTS";
 /// The variable that, set and not empty, has every prepared Fixture install from nothing.
 pub const FRESH_VAR: &str = "YA_LINE_TEST_FRESH";
+/// The variable that names the folder, on the Benches' file system, for one copy of what the copies
+/// of a template share, where no link leads to them from the store.
+pub const SHARED_VAR: &str = "YA_LINE_TEST_SHARED";
 
 /// What a template does not carry, in each Environment's directory: the caches, which name the
 /// Bench the template was made in and which fontconfig and Wine make again (`fontconfig-cache`,
@@ -344,23 +351,50 @@ fn is_wines_own(path: &Path) -> bool {
             .is_ok_and(|()| first == *b"MZ")
 }
 
-/// Puts what [`set_apart`] moved into `shared` at its places in `environments`: links to it, or
-/// copies of its own.
+/// Puts what [`set_apart`] moved into `shared` at its places in `environments`: links to it, or to
+/// the copy of it beside the Benches, or copies of its own.
 fn lay_out(shared: &Path, environments: &Path, files: Files) {
-    let all = shared.join(".");
     let linked = files == Files::Shared
-        && Command::new("cp")
-            .args(["-a", "--link", "--"])
-            .args([&all, environments])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .expect("cp runs")
-            .success();
+        && (link(shared, environments)
+            || beside_the_benches(shared).is_some_and(|near| link(&near, environments)));
     if !linked {
         let how = ["-a", "--reflink=auto", "--remove-destination", "--"];
-        execute("cp", &how, &[&all, environments]);
+        execute("cp", &how, &[&shared.join("."), environments]);
         execute("chmod", &["-R", "u+w", "--"], &[environments]);
     }
+}
+
+/// Links every file of `shared` at its place in `environments`, or says that no link leads there.
+fn link(shared: &Path, environments: &Path) -> bool {
+    Command::new("cp")
+        .args(["-a", "--link", "--"])
+        .args([&shared.join("."), environments])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("cp runs")
+        .success()
+}
+
+/// The copy of `shared` in the folder [`SHARED_VAR`] names, if it names one: the first who asks
+/// makes it, while the others wait.
+fn beside_the_benches(shared: &Path) -> Option<PathBuf> {
+    let folder = std::env::var_os(SHARED_VAR).filter(|v| !v.is_empty())?;
+    let folder = PathBuf::from(folder);
+    fs::create_dir_all(&folder).expect("the folder beside the Benches");
+    // A template made again, in the place of the one before, is another folder.
+    let of = fs::metadata(shared).expect("the template's files");
+    let near = folder.join(format!("{}-{}-{}", of.ino(), of.mtime(), of.mtime_nsec()));
+    let lock = fs::File::create(folder.join("lock")).expect("the folder's lock");
+    lock.lock().expect("the folder's lock, alone");
+    if !near.is_dir() {
+        let draft = folder.join("draft");
+        if draft.is_dir() {
+            fs::remove_dir_all(&draft).expect("a copy left half made is thrown away");
+        }
+        copy(shared, &draft);
+        fs::rename(&draft, &near).expect("the copy beside the Benches");
+    }
+    Some(near)
 }
 
 /// Runs `program` with `args` and `paths`, which must succeed.
