@@ -33,27 +33,42 @@ test('a command passes by its exit status, and its log holds what it printed', a
   assert.equal(read(apart.log), 'note\n')
 })
 
-test('a command that outruns its limit is ended with its children, one that will not end too', async () => {
-  const pid = path.join(dir, 'child')
-  // The child ignores the order to end, so that only the killing ends it.
-  const script = `trap '' TERM; sh -c "trap '' TERM; echo \\$\\$ >${pid}; while :; do sleep 0.05; done" & wait; while :; do sleep 0.05; done`
-  const result = await run(['sh', '-c', script], { log: log('hangs'), limit: 0.5, grace: 0.3 })
+test('a command that outruns its limit is ended with all it started, what will not end too', async () => {
+  const pids = ['child', 'apart'].map((name) => path.join(dir, name))
+  // The children ignore the order to end, so that only the killing ends them; one is in a session
+  // of its own, as the browser tests' server is.
+  const child = (pid) => `sh -c "trap '' TERM; echo \\$\\$ >${pid}; while :; do sleep 0.05; done" &`
+  const script = `trap '' TERM; ${child(pids[0])} setsid ${child(pids[1])} wait; while :; do sleep 0.05; done`
+  const result = await run(['sh', '-c', script], { log: log('hangs'), limit: 1, grace: 0.3 })
   assert.equal(result.passed, false)
   assert.equal(result.outran, true)
-  assert.match(read(result.log), /did not end within its limit of 0\.5 s, and was ended/)
+  assert.match(read(result.log), /did not end within its limit of 1 s, and was ended/)
   assert.ok(result.seconds < 10, `${result.seconds}`)
-  const child = read(pid).trim()
-  // It goes, or is dead and only not yet waited for by whoever took it in: at once, but for a busy
-  // machine.
-  const state = () => {
-    try {
-      return /^State:\s+(\S)/m.exec(read(`/proc/${child}/status`))[1]
-    } catch {
-      return 'gone'
-    }
+  // Each goes, or is dead and only not yet waited for by whoever took it in: at once, but for a
+  // busy machine.
+  const states = () =>
+    pids.map((pid) => {
+      try {
+        return /^State:\s+(\S)/m.exec(read(`/proc/${read(pid).trim()}/status`))[1]
+      } catch {
+        return 'gone'
+      }
+    })
+  const ended = () => states().every((state) => /^(gone|Z|X)$/.test(state))
+  for (let tries = 0; tries < 100 && !ended(); tries += 1) await sleep(50)
+  assert.ok(ended(), `${states()}`)
+  for (const pid of pids) assert.match(read(pid), /^\d+\n$/)
+})
+
+test('a command that gives way does so with its session too, where Linux shares by session', async (t) => {
+  const group = '/proc/self/autogroup'
+  if (!fs.existsSync(group)) return t.skip('this Linux knows no groups of a session')
+  const all = ['one', 'two', 'three'].map((name) =>
+    run(['sh', '-c', `nice; cat ${group}`], { log: log(`nice-${name}`), limit: 60, nice: 7 }),
+  )
+  for (const { log: file } of await Promise.all(all)) {
+    assert.match(read(file), /^7\n\/autogroup-\d+ nice 7\n$/)
   }
-  for (let tries = 0; tries < 100 && !/^(gone|Z|X)$/.test(state()); tries += 1) await sleep(50)
-  assert.match(state(), /^(gone|Z|X)$/)
 })
 
 test('an interrupt ends every command that runs', async () => {
