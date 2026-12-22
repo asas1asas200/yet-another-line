@@ -69,3 +69,10 @@ opt-level = 3
 
 [profile.dev.package.num-traits]
 opt-level = 3
+
+# What only runs while a development build is made, build scripts and macros, gets no debug
+# information, said outright. Left to Cargo, such a crate gets it when something else in the same
+# build uses the crate too, so that ya-line was built twice over: for all test programs, and for
+# those `scripts/check --test` names.
+[profile.dev.build-override]
+debug = false
