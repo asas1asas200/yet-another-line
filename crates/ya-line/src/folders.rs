@@ -272,19 +272,19 @@ pub enum Look {
     NoAnswer,
 }
 
-/// How long a look waits for an answer: a disk that sleeps takes seconds to wake, and a Shared
-/// folder taken for one that is not there has no place in the Prefix until the next start.
+/// How long a look waits for an answer: a disk that sleeps takes seconds to wake. Provisioning's
+/// waits longer ([`folders_within`]).
 const LOOK_LIMIT: Duration = Duration::from_secs(10);
 
 /// How long a look waits before it sees again whether its programs have ended.
 const LOOK_TICK: Duration = Duration::from_millis(5);
 
-/// Looks at the folders `paths`, all at once, for at most [`LOOK_LIMIT`]. A folder of the Host's is
+/// Looks at the folders `paths`, all at once, for at most `limit`. A folder of the Host's is
 /// looked at here before anything else is asked of it: a file system that gives no answer holds
 /// whoever asks it, and may not let them end even when they are killed. So a program of its own
 /// asks for each folder, not a thread of ya-line's, which would keep ya-line itself from ending.
-pub fn look(paths: &[PathBuf]) -> Vec<Look> {
-    look_with(paths, LOOK_LIMIT, |path| {
+fn look(paths: &[PathBuf], limit: Duration) -> Vec<Look> {
+    look_with(paths, limit, |path| {
         let mut asking = crate::childenv::command("/bin/sh", std::iter::empty::<(&str, &str)>());
         asking.args(["-c", r#"test -d "$1""#, "sh"]).arg(path);
         asking
@@ -330,9 +330,9 @@ fn look_with(paths: &[PathBuf], limit: Duration, asking: impl Fn(&Path) -> Comma
 }
 
 /// The path of each of the folders `paths` with every link in it followed; `None` for one that is
-/// not there or gives no answer ([`look`]).
+/// not there or gives no answer within [`LOOK_LIMIT`] ([`look`]).
 pub fn real_paths(paths: &[PathBuf]) -> Vec<Option<PathBuf>> {
-    look(paths)
+    look(paths, LOOK_LIMIT)
         .into_iter()
         .zip(paths)
         .map(|(look, path)| {
@@ -382,10 +382,19 @@ impl Folder {
 }
 
 /// Every Shared folder: the five personal folders, shared or not, then the drives, those that are
-/// shared looked at on the Host. One that is not is not looked at, so that a folder that gives no
-/// answer holds nothing up once it is no longer shared. Settings that cannot be read, `None`, are
-/// taken to say the defaults.
+/// shared looked at on the Host, for at most [`LOOK_LIMIT`]. One that is not is not looked at, so
+/// that a folder that gives no answer holds nothing up once it is no longer shared. Settings that
+/// cannot be read, `None`, are taken to say the defaults.
 pub fn folders(
+    config: Option<&Config>,
+    host: &BTreeMap<&'static str, Option<PathBuf>>,
+) -> Vec<Folder> {
+    folders_within(LOOK_LIMIT, config, host)
+}
+
+/// [`folders`], with those that are shared looked at for at most `limit`.
+pub fn folders_within(
+    limit: Duration,
     config: Option<&Config>,
     host: &BTreeMap<&'static str, Option<PathBuf>>,
 ) -> Vec<Folder> {
@@ -409,18 +418,19 @@ pub fn folders(
         host: Some(path),
         look: None,
     }));
-    look_at(&mut all, |folder| folder.shared);
+    look_at(&mut all, limit, |folder| folder.shared);
     all
 }
 
-/// Looks at the Host's folder of each of `folders` that `wanted` names ([`look`]).
-fn look_at(folders: &mut [Folder], wanted: impl Fn(&Folder) -> bool) {
+/// Looks at the Host's folder of each of `folders` that `wanted` names, for at most `limit`
+/// ([`look`]).
+fn look_at(folders: &mut [Folder], limit: Duration, wanted: impl Fn(&Folder) -> bool) {
     let (folders, paths): (Vec<&mut Folder>, Vec<PathBuf>) = folders
         .iter_mut()
         .filter(|folder| wanted(folder))
         .filter_map(|folder| folder.host.clone().map(|host| (folder, host)))
         .unzip();
-    for (folder, look) in folders.into_iter().zip(look(&paths)) {
+    for (folder, look) in folders.into_iter().zip(look(&paths, limit)) {
         folder.look = Some(look);
     }
 }
@@ -839,7 +849,7 @@ pub fn records(prefix: &Path, folders: &[Folder]) -> Vec<crate::records::Record>
     let profile = profile(prefix);
     let links = drive_links(prefix);
     let mut folders = folders.to_vec();
-    look_at(&mut folders, |folder| !folder.shared);
+    look_at(&mut folders, LOOK_LIMIT, |folder| !folder.shared);
     folders
         .iter()
         .map(|folder| {
@@ -992,7 +1002,7 @@ mod tests {
 
     /// `folder` as [`folders`] gives it.
     fn looked_at(mut folder: Folder) -> Folder {
-        look_at(std::slice::from_mut(&mut folder), |f| f.shared);
+        look_at(std::slice::from_mut(&mut folder), LOOK_LIMIT, |f| f.shared);
         folder
     }
 
@@ -1290,7 +1300,7 @@ mod tests {
         fs::write(&file, "x").expect("a file");
         let paths = [there, file, dir.path().join("gone")];
         let looks = [Look::There, Look::Missing, Look::Missing];
-        assert_eq!(look(&paths), looks);
+        assert_eq!(look(&paths, LOOK_LIMIT), looks);
         // A program that sleeps gives no answer, as one held by a file system does.
         let begun = Instant::now();
         let sleeping = |_: &Path| {

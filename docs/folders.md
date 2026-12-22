@@ -43,10 +43,13 @@ directory may be, is left as it is.
 
 A file system on a server that is out of reach may give no answer and hold the program that asks it,
 even once that program is killed. So programs of their own ask for the Shared folders on the Host,
-all at once and for at most ten seconds, before ya-line itself touches one. A folder that gives no
-answer by then counts as one that is not there: the Prefix has a folder of its own in its place, or
-no drive, until the next start. No start asks for a folder that is not shared, so unsharing one is
-enough to be rid of the wait.
+all at once and for a limited time, before ya-line itself touches one. A folder that gives no answer
+by then counts as one that is not there. A start waits thirty seconds, as Provisioning does whenever
+it runs: a folder it takes for one that is not there has a folder of the Prefix's own in its place,
+or no drive, until the next start, and a server that sleeps may take that long to wake. All else
+waits ten: Doctor, `ya-line folders`, and a file or folder the application opens, which would be
+held up each time. No start asks for a folder that is not shared, so unsharing one is enough to be
+rid of the wait.
 
 The links are made again from the settings and the Host's user directories as they are at every
 start, so a Prefix that moves to another account, or a user directory that moves, is followed; no
@@ -210,11 +213,12 @@ user has the five user directories, Downloads under a name of its own (`Téléch
 - With the Bench user's Videos directory removed, Doctor warns that Videos is not on the Host, and
   a Session starts all the same, with a Videos folder of the Prefix's own.
 - By hand, with a folder of a FUSE file system that answers no request shared as D:, in an X11
-  Bench: the start took ten seconds more and left the drive out; a file of the Prefix's own opened
-  at once; a folder the application opened reached the file manager after ten seconds, while
+  Bench: the start took thirty seconds more and left the drive out; a file of the Prefix's own
+  opened at once; a folder the application opened reached the file manager after ten seconds, while
   `ya-line status` answered at once. `ya-line folders` and Doctor ended after ten seconds too, and
   Doctor said that the folder gives no answer. Once it was unshared, neither the start nor Doctor
-  waited.
+  waited. Where the file system answered again twenty seconds after the start began, the start took
+  twenty seconds more and had the drive.
 
 `tests/folders.rs` does not run in a sway Bench: what it checks is the Prefix and Wine's own dialog,
 which do not depend on the compositor, and a drag from a Wayland program into Wine's X11 window goes

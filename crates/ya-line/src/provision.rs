@@ -60,6 +60,10 @@ const PREFIX_TIMEOUT: Duration = Duration::from_secs(300);
 const REGISTRY_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long processes left in the Prefix by an interrupted run may take to end by themselves.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the Shared folders may take to answer: longer than anything else gives them, as one
+/// taken here for one that is not there has no place in the Prefix until the next start, and a
+/// server that sleeps takes longer to wake than a disk of the Host's.
+const FOLDERS_TIMEOUT: Duration = Duration::from_secs(30);
 /// Prefixes being created start with this; one left by an interrupted run is removed.
 const PARTIAL_PREFIX: &str = "prefix.partial-";
 
@@ -1726,7 +1730,8 @@ pub struct FoldersStep;
 fn shared_folders<'a>(cx: &'a Context<'_>) -> &'a [crate::folders::Folder] {
     cx.folders.get_or_init(|| {
         let config = Config::load(cx.paths).ok();
-        crate::folders::folders(config.as_ref(), &crate::folders::host_dirs())
+        let host = crate::folders::host_dirs();
+        crate::folders::folders_within(FOLDERS_TIMEOUT, config.as_ref(), &host)
     })
 }
 
