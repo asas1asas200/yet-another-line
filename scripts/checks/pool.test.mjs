@@ -94,6 +94,7 @@ test('the machine has room by its processors, its memory and the space for Bench
   let available = 8 * 2 ** 20
   let blocks = 5 * 2 ** 18
   let at = 0
+  let lacks
   const room = machineRoom({
     busy: 0.75,
     free: 2 ** 31,
@@ -102,19 +103,26 @@ test('the machine has room by its processors, its memory and the space for Bench
     memory: () => `MemTotal:       16000000 kB\nMemAvailable:   ${available} kB\n`,
     disk: () => ({ bavail: blocks, bsize: 4096 }),
     now: () => at,
+    lacks: (what) => (lacks = what),
   })
   const over = (ms, add) => {
+    lacks = undefined
     at += ms
     times = times.map((time, index) => time + add[index])
     return room()
   }
   assert.equal(over(1000, [90, 0, 5, 5, 0, 0, 0, 0]), false, 'busy at 95 percent')
+  assert.equal(lacks, undefined, 'nothing else is wanting')
   assert.equal(over(100, [0, 0, 0, 100, 0, 0, 0, 0]), false, 'too soon to look again')
   assert.equal(over(1000, [30, 0, 10, 60, 0, 0, 0, 0]), true, 'mostly idle')
   assert.equal(over(1000, [20, 75, 5, 0, 0, 0, 0, 0]), true, 'nice work gives way')
   available = 2 ** 20
   assert.equal(over(1000, [0, 0, 0, 100, 0, 0, 0, 0]), false, 'too little memory')
+  assert.equal(lacks, 'less than 2 GiB of memory is available')
   available = 8 * 2 ** 20
   blocks = 2 ** 18
   assert.equal(over(1000, [0, 0, 0, 100, 0, 0, 0, 0]), false, 'too little space')
+  assert.match(lacks, /^less than 4 GiB is free in \//)
+  assert.equal(over(1000, [90, 0, 5, 5, 0, 0, 0, 0]), false, 'busy, and too little space')
+  assert.equal(lacks, undefined, 'the processors are what it waits for')
 })

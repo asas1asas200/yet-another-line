@@ -54,7 +54,8 @@ export async function pool(jobs, options) {
  * more than `free` bytes of its memory are available; and more than `spare` bytes are free where
  * the tests have their Benches, as one that installs an Environment from nothing writes 630 MB
  * there. Other work on the machine counts too. More tests at once are done no sooner, as the
- * processors are busy then, and some fail that pass otherwise.
+ * processors are busy then, and some fail that pass otherwise. `lacks` hears what else is wanting
+ * while the processors have time to spare.
  */
 export function machineRoom({
   busy = 0.75,
@@ -64,6 +65,7 @@ export function machineRoom({
   memory = () => fs.readFileSync('/proc/meminfo', 'utf8'),
   disk = () => fs.statfsSync(os.tmpdir()),
   now = () => performance.now(),
+  lacks = () => {},
 } = {}) {
   let last = { at: now(), ...processors(stat()) }
   let used = 0
@@ -74,9 +76,14 @@ export function machineRoom({
       used = (next.busy - last.busy) / Math.max(1, next.all - last.all)
       last = { at, ...next }
     }
+    if (used >= busy) return false
     const available = Number(/^MemAvailable:\s+(\d+) kB$/m.exec(memory())?.[1] ?? 0) * 1024
     const { bavail, bsize } = disk()
-    return used < busy && available > free && bavail * bsize > spare
+    if (available <= free) lacks(`less than ${free / 2 ** 30} GiB of memory is available`)
+    else if (bavail * bsize <= spare)
+      lacks(`less than ${spare / 2 ** 30} GiB is free in ${os.tmpdir()}`)
+    else return true
+    return false
   }
 }
 

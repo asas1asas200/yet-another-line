@@ -37,8 +37,9 @@ const MOST_AGAIN = 10
  * for, whether the `quick` ones run, the `whole`, whether the static build is made (`shipped`), and
  * whether one that failed runs `again`, alone. Resolves to a part's result, with every test's
  * (`results`), the slow quick ones (`slow`), those run again (`again`), those that made the prepared
- * Environment again (`remade`) and what was left out for want of something (`skipped`); with whether
- * only `some` of what the quick check runs did, or `none`.
+ * Environment again (`remade`), what was left out for want of something (`skipped`) and what kept
+ * fewer from running at once than the processors had time for (`held`); with whether only `some` of
+ * what the quick check runs did, or `none`.
  */
 export async function runTests(check) {
   const { table, target, env, messages, built, stopped, cores } = check
@@ -79,6 +80,7 @@ export async function runTests(check) {
     `${count(jobs.length, 'test process', 'test processes')}, of ${count(files.size, 'test file')}`,
   )
 
+  const held = new Set()
   await pool(jobs, {
     least: check.jobs ?? Math.max(4, cores),
     most: check.jobs ?? Math.ceil(cores * MOST_PER_CORE),
@@ -87,7 +89,12 @@ export async function runTests(check) {
       const work = tests.onWine(table, test) ? WORK.wine : WORK.quick
       return Math.min(work, last(test) * 1000) / cores
     },
-    room: machineRoom(),
+    room: machineRoom({
+      lacks: (what) => {
+        if (!held.has(what)) say(`fewer tests run at once for now, as ${what}`)
+        held.add(what)
+      },
+    }),
     stopped,
     start: async (job) => {
       const result = await job.run()
@@ -118,6 +125,7 @@ export async function runTests(check) {
       .filter(({ job, seconds }) => seconds > QUICK_LIMIT && !tests.onWine(table, job.test))
       .map(({ id, seconds }) => `${id} took ${duration(seconds)}`),
     remade: check.whole ? tests.madeAgain(env.YA_LINE_TEST_ENVIRONMENTS) : [],
+    held: [...held],
     skipped: [
       ...(check.whole && !docker ? ['the container tests, as Docker does not answer'] : []),
       ...(idle.length > 0 ? [`${idle.join(', ')}, whose tests need more than this run has`] : []),

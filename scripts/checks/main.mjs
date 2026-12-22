@@ -269,7 +269,15 @@ function finish(asked, { parts, before, results }) {
     return 128 + os.constants.signals[interrupted]
   }
   const suite = results.get(TESTS) ?? {}
-  const { results: ran = [], again = [], slow = [], remade = [], skipped = [], said } = suite
+  const {
+    results: ran = [],
+    again = [],
+    slow = [],
+    remade = [],
+    skipped = [],
+    held = [],
+    said,
+  } = suite
   const line = (name, seconds) => console.log(`${duration(seconds).padStart(10)}  ${name}`)
   const longest = (all) => all.sort((a, b) => b[1] - a[1])
   console.log('\nHow long each part took, side by side:')
@@ -285,6 +293,11 @@ function finish(asked, { parts, before, results }) {
       line(id, seconds)
   }
   console.log(`In all: ${duration(performance.now() / 1000)}`)
+  if (held.length > 0) {
+    console.log(
+      `\nWarning: for a while fewer tests ran at once than the processors had time for, as ${held.join(', and ')}.`,
+    )
+  }
   if (slow.length > 0) {
     console.log(
       `\nWarning: tests that start no real Wine and yet took long:\n  ${slow.join('\n  ')}`,
