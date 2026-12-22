@@ -178,7 +178,8 @@ address_of() {
 }
 for image in "$plain" "$full"; do
     [ -f "$image" ] || die "$image is missing: run scripts/publish-release $VERSION --check first"
-    reported=$(APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version)
+    # The copy an AppImage makes of itself to start so stays in TMPDIR, 300 MB.
+    reported=$(TMPDIR=$probe APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version)
     [ "$reported" = "ya-line $VERSION+$commit" ] ||
         die "$image reports \"$reported\", not of $commit: run scripts/publish-release $VERSION --check"
     rm -rf "$probe/squashfs-root"

@@ -32,7 +32,12 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/update-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-version_of() { APPIMAGE_EXTRACT_AND_RUN=1 "$1" --version | sed -n 's/^ya-line \([^+]*\).*/\1/p'; }
+# Started by extracting itself, for a Host without FUSE, an AppImage leaves the copy it makes in
+# TMPDIR, 300 MB.
+version_of() {
+    TMPDIR=$work APPIMAGE_EXTRACT_AND_RUN=1 "$1" --version |
+        sed -n 's/^ya-line \([^+]*\).*/\1/p'
+}
 old_version=$(version_of "$old")
 new_version=$(version_of "$new")
 [ -n "$old_version" ] && [ -n "$new_version" ] || fail "an image does not answer --version as ya-line"
