@@ -296,7 +296,8 @@ for the application, with its size and licence, the credit its licence asks for 
 one, and a button that runs `ya-line fonts download`, its progress shown as it comes; a download
 that fails says why below the offer. A font downloaded while the application runs says it takes
 effect when the application restarts. The tab asks `ya-line fonts` again when what the selected
-Runtime can do changes, and while it runs, the tab says it is loading.
+Runtime can do changes, once a download under way has ended, and while it runs, the tab says it is
+loading.
 
 Files holds the Shared folders, as `ya-line folders` reports them (`docs/folders.md`), under one
 sentence that says they keep things tidy and are not a security boundary. Each of Desktop,

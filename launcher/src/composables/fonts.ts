@@ -109,7 +109,10 @@ function offerOf(record: YaLineRecord): FontOffer {
 
 export interface Fonts {
   readonly state: FontsState
-  /** Asks ya-line again, unless a download runs, which ends with the same report. */
+  /**
+   * Asks ya-line again; while a download runs, once it has ended, as one that went well ends with
+   * the same report.
+   */
   load(): Promise<void>
   /** Downloads an offer into the Environment; resolves to whether it was downloaded. */
   download(offer: string): Promise<boolean>
@@ -176,31 +179,40 @@ export function createFonts(adapter: Adapter): Fonts {
     state.offers = []
   }
 
+  /** Whether a load was asked for while a download ran. */
+  let asked = false
+
+  async function load(): Promise<void> {
+    if (state.downloading) {
+      asked = true
+      return
+    }
+    state.loading = true
+    state.failure = null
+    const report = collector()
+    try {
+      const { exitCode, error } = await runCommand(adapter, ['fonts'], report.take)
+      if (error || exitCode !== 0) {
+        state.failure = { error, exitCode }
+        forget()
+      } else {
+        report.done()
+      }
+    } catch {
+      state.failure = { error: null, exitCode: null }
+      forget()
+    }
+    state.loading = false
+  }
+
   return {
     state,
-    async load() {
-      if (state.downloading) return
-      state.loading = true
-      state.failure = null
-      const report = collector()
-      try {
-        const { exitCode, error } = await runCommand(adapter, ['fonts'], report.take)
-        if (error || exitCode !== 0) {
-          state.failure = { error, exitCode }
-          forget()
-        } else {
-          report.done()
-        }
-      } catch {
-        state.failure = { error: null, exitCode: null }
-        forget()
-      }
-      state.loading = false
-    },
+    load,
     async download(offer) {
       state.downloading = offer
       state.progress = null
       state.downloadFailure = null
+      asked = false
       const report = collector()
       let downloaded = false
       try {
@@ -234,7 +246,11 @@ export function createFonts(adapter: Adapter): Fonts {
       }
       state.downloading = null
       state.progress = null
-      return state.downloadFailure === null
+      const failed = state.downloadFailure !== null
+      // No report ended it, and the fonts may be others by now: a load waited for it, or the font
+      // came all the same.
+      if (failed && (asked || downloaded)) await load()
+      return !failed
     },
   }
 }
