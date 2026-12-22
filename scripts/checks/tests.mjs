@@ -67,9 +67,10 @@ export function suiteOf(dir) {
  * What the table and the files disagree on, a line each: a file of `crates/ya-line/tests/` that
  * the table or the suite does not name would run in no check, with nothing said, and a name the
  * table leaves out of the quick check that no test has would leave out nothing. The names of tests
- * are known only once the programs are built: until then, `tests` is not given.
+ * are known only once the programs are built: until then, `tests` is not given. With `suiteOnly`,
+ * only ya-line's own test program is, and none of another crate's.
  */
-export function disagreements(table, { files, suite, tests }) {
+export function disagreements(table, { files, suite, tests, suiteOnly = false }) {
   const said = []
   const modules = new Set([...suite.matchAll(/^mod ([a-z0-9_]+);$/gm)].map((found) => found[1]))
   for (const file of files) {
@@ -79,12 +80,12 @@ export function disagreements(table, { files, suite, tests }) {
     }
   }
   const names = new Set(tests?.map((test) => test.id))
-  // Another crate's programs are not in a build of ya-line's suite alone.
-  const others = new Set(tests?.map((test) => test.file).filter((file) => file.includes('/')))
+  const others = new Set(tests?.map((test) => test.file))
   for (const [name, { wine }] of table) {
-    if (name.includes('/') ? others.size > 0 && !others.has(name) : !files.includes(name)) {
-      said.push(`scripts/check-tests names ${name}, which is no test file`)
-    }
+    const there = name.includes('/')
+      ? !tests || suiteOnly || others.has(name)
+      : files.includes(name)
+    if (!there) said.push(`scripts/check-tests names ${name}, which is no test file`)
     for (const test of wine) {
       if (tests && !names.has(`${name}::${test}`)) {
         said.push(`scripts/check-tests names ${test}, which is no test of tests/${name}.rs`)

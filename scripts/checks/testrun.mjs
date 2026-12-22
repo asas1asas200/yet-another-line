@@ -43,7 +43,8 @@ const MOST_AGAIN = 10
 export async function runTests(check) {
   const { table, target, env, messages, built, stopped, cores } = check
   const list = await tests.testsOf(tests.programsOf(fs.readFileSync(messages, 'utf8')))
-  const amiss = tests.disagreements(table, { ...check.suite, tests: list })
+  const { suite, suiteOnly } = check
+  const amiss = tests.disagreements(table, { ...suite, tests: list, suiteOnly })
   if (amiss.length > 0) return { passed: false, said: amiss.join('\n') }
 
   const docker = check.shipped && (await dockerAnswers())

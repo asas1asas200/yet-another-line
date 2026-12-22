@@ -76,7 +76,7 @@ async function main(asked) {
   const results = new Map()
   const stopped = () => interrupted !== undefined
   const check = {
-    ...{ table, suite, named, asked: asked.names, quick, whole, passed },
+    ...{ table, suite, suiteOnly, named, asked: asked.names, quick, whole, passed },
     ...{ shipped: asked.shipped, again: asked.again },
     ...{ target, logs, messages, env, cores, jobs: asked.jobs, stopped },
     built: () => results.get(STATIC_BUILD),

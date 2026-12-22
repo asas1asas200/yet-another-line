@@ -53,10 +53,16 @@ test('the table, the files and the suite must name the same', () => {
   ]
   assert.deepEqual(tests.disagreements(table, { files, suite }), [])
   assert.deepEqual(tests.disagreements(table, { files, suite, tests: known }), [])
+  const own = { files, suite, tests: known.slice(0, 1) }
   assert.deepEqual(
-    tests.disagreements(table, { files, suite, tests: known.slice(0, 1) }),
+    tests.disagreements(table, { ...own, suiteOnly: true }),
     [],
     "a build of ya-line's suite alone has no other crate's programs",
+  )
+  assert.deepEqual(
+    tests.disagreements(table, own),
+    ['scripts/check-tests names launcher/flow, which is no test file'],
+    'a build of every program has',
   )
   assert.deepEqual(tests.disagreements(table, { files: [...files, 'new'], suite }), [
     'tests/new.rs is no module of tests/suite.rs',
