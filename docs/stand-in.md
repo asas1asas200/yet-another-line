@@ -159,6 +159,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `capture-end` | closes the capture's window | nothing |
 | `flash` | flashes the main window until it comes to the foreground, as an application does for something new: Wine asks the window manager for attention for it | |
 | `maximize` / `restore` | maximizes the main window, as the application's own maximize button does (LINE's draws its own), or restores it | |
+| `full-screen on` / `full-screen off` | turns the main window full screen, or back, as an application does of its own accord, such as a video player: a popup without any frame over its whole monitor; fails when it is so already | |
 | `second` | opens the second window, or shows it | |
 | `close-second` | closes the second window | |
 | `call X Y` | opens the call window at `X`, `Y`: a 304 by 66 popup with a system menu and a sizing frame it draws no part of, a topmost tool window shown without activation, owned by no window, as a call plug-in's Popup for a call coming in is under Wine; the window manager manages it as resizable | |

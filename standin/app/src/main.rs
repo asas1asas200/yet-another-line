@@ -66,18 +66,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MINMAXINFO, MSG, MoveWindow, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE,
     SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetCursor, SetDlgItemTextW,
-    SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
-    SystemParametersInfoW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-    WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE,
-    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT,
-    WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE,
-    WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS,
-    WS_DISABLED, WS_EX_CLIENTEDGE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetCursor, SetDlgItemTextW, SetForegroundWindow, SetProcessDPIAware, SetTimer, SetWindowLongW,
+    SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP,
+    WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
+    WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
+    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_CLIENTEDGE,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME,
+    WS_VISIBLE,
 };
 
 use crate::control::{Request, WM_CONTROL, quote};
@@ -140,6 +141,8 @@ struct State {
     mutex: HANDLE,
     version: String,
     main: HWND,
+    /// The main window's style and place from before it turned full screen, while it is.
+    before_full_screen: Option<(i32, RECT)>,
     edit: HWND,
     link: HWND,
     chosen_label: HWND,
@@ -203,6 +206,7 @@ impl State {
             mutex: null_mut(),
             version: String::new(),
             main: null_mut(),
+            before_full_screen: None,
             edit: null_mut(),
             link: null_mut(),
             chosen_label: null_mut(),
@@ -1121,6 +1125,52 @@ fn run_menu_item(id: u32) {
     }
 }
 
+// The main window's own full screen.
+
+/// Turns the main window full screen, or back, as an application does of its own accord, such as a
+/// video player: a popup without any frame, over its whole monitor.
+fn set_full_screen(on: bool) -> Result<(), String> {
+    let (main, before) = with(|s| (s.main, s.before_full_screen));
+    // SAFETY: the main window belongs to this thread, and both structures live for the calls.
+    unsafe {
+        let (style, place) = match (on, before) {
+            (true, None) => {
+                let mut place: RECT = std::mem::zeroed();
+                GetWindowRect(main, &mut place);
+                let style = GetWindowLongW(main, GWL_STYLE);
+                with(|s| s.before_full_screen = Some((style, place)));
+                let mut monitor: MONITORINFO = std::mem::zeroed();
+                monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                GetMonitorInfoW(
+                    MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST),
+                    &mut monitor,
+                );
+                (
+                    (WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS) as i32,
+                    monitor.rcMonitor,
+                )
+            }
+            (false, Some(before)) => {
+                with(|s| s.before_full_screen = None);
+                before
+            }
+            (true, _) => return Err("the main window is full screen already".into()),
+            (false, _) => return Err("the main window is not full screen".into()),
+        };
+        SetWindowLongW(main, GWL_STYLE, style);
+        SetWindowPos(
+            main,
+            null_mut(),
+            place.left,
+            place.top,
+            place.right - place.left,
+            place.bottom - place.top,
+            SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER,
+        );
+    }
+    Ok(())
+}
+
 // The second window.
 
 fn open_second() {
@@ -1821,6 +1871,14 @@ fn run(
         "restore" => {
             // SAFETY: the main window belongs to this thread.
             unsafe { ShowWindow(main, SW_RESTORE) };
+            done(Answer::new())
+        }
+        "full-screen" => {
+            set_full_screen(match word {
+                "on" => true,
+                "off" => false,
+                _ => return Err("full-screen takes on or off".into()),
+            })?;
             done(Answer::new())
         }
         "second-start-delay" => {
