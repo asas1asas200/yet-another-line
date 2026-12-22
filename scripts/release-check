@@ -271,6 +271,7 @@ check)
         printf '\nFAILED: rust lints\n'
         status=1
         ;;
+    partly) printf '\nAll checks passed, except the container tests, as Docker does not answer.\n' ;;
     esac
     ;;
 esac
@@ -484,7 +485,10 @@ EOF
     # shellcheck disable=SC2016 # JavaScript, whose template strings are not the shell's.
     grep -qF 'console.log(`Ran again: ${one.said}`)' "$checks/main.mjs" &&
         grep -qF '`its log under load ${placeOf(loaded)}, alone ${placeOf(log)}`' \
-            "$checks/testrun.mjs" ||
+            "$checks/testrun.mjs" &&
+        grep -qF "whole: 'All checks passed'," "$checks/main.mjs" &&
+        grep -qF '[`except ${skipped.join(' "$checks/main.mjs" &&
+        grep -qF "[passed, ...but].join(', ')" "$checks/main.mjs" ||
         fail "scripts/check no longer prints what the release check reads"
     cat >"$tmp/again" <<EOF
 part check - $fake check check
@@ -523,12 +527,17 @@ EOF
     run again --jobs 2
     [ "$status" -ne 0 ] && row check failed && ! grep -q "^- check:" <<<"$summary" ||
         fail "a check that failed otherwise than in tests names one: $summary"
+    echo partly >"$tmp/check-mode"
+    run again --jobs 2
+    [ "$status" -ne 0 ] && row check failed ||
+        fail "a whole check that left the container tests out passed: $summary"
     grep -q " scripts/check --whole --again$" <<<"$("$self" --list)" &&
         grep -q " scripts/check --whole$" <<<"$("$self" --list --strict)" ||
         fail "the whole check does not run failed tests again, or does so with --strict"
     echo "the tests run again: a whole check whose failed test passed alone passed with a warning," \
         "with both logs, and the next run took it up so; with --strict it was not taken up; one" \
-        "with a test that fails alone too failed, and so did one that failed otherwise"
+        "with a test that fails alone too failed, and so did one that failed otherwise, and one" \
+        "that left tests out for want of Docker"
 
     # --from: the parts before it are not run, and the parts that wait for them start.
     new_commit "a commit for --from"
@@ -924,14 +933,18 @@ run_logged() {
 # run), so that those of a part that was ended can be removed. A whole check that passed only as a
 # test that failed beside others passed alone passed with a warning: `scripts/check --again` says
 # each on a line, with where its logs are, which the next check would replace, so every test's are
-# kept with this run's.
+# kept with this run's. One that passed but for the container tests, as Docker did not answer it,
+# failed: a release needs them.
 run_part() {
     local name=$1 began=$SECONDS status code signalled="" result=passed again=""
     trap 'signalled=yes' INT TERM HUP
     export YA_LINE_CONTAINER_LABEL="ya-line.release-check=$run/$name"
     run_logged "$logs/$name.log" "${command[$name]}"
     code=$status
-    [ "$name" != check ] || again=$(sed -n 's/^Ran again: //p' "$logs/$name.log")
+    if [ "$name" = check ]; then
+        again=$(sed -n 's/^Ran again: //p' "$logs/$name.log")
+        ! grep -q '^All checks passed, except ' "$logs/$name.log" || code=1
+    fi
     if [ -n "$again" ]; then
         cp -r target/container/check-logs "$logs/check-logs"
         again=${again//target\/container\/check-logs/$logs/check-logs}
