@@ -358,8 +358,8 @@ fn the_capture_copies_the_screen_through_the_portal_in_a_sway_bench() {
 }
 
 /// The capture's window, which reaches beyond the screen, stays where the Stand-in put it, its X
-/// window fitted to the screen by the window manager; what it draws shows where it is (its mark,
-/// copied in the capture's run), and a click there lands there.
+/// window fitted to the screen by the window manager; what it draws shows where it is (its mark, as
+/// a copy of the screen has it), and a click there lands there.
 fn assert_drawn_where_shown(f: &Fixture, capture: &Value, window: u64) {
     let size = f.bench.screen_size().expect("the Bench's screen");
     let (width, height) = (i64::from(size.0), i64::from(size.1));
@@ -380,7 +380,16 @@ fn assert_drawn_where_shown(f: &Fixture, capture: &Value, window: u64) {
         (0, 0, size.0, size.1),
         "the window manager did not fit the capture's window to the screen"
     );
-    let mark = &capture["mark"];
+    // The capture's run copies the mark's part too, last, some thirty milliseconds after its window
+    // opened, and a compositor draws a new window some frames after the X server has it: the part is
+    // copied again until the mark shows there. A portal's picture has it from the first, as it is
+    // taken once the user agreed.
+    let mut mark = capture["mark"].clone();
+    let until = Instant::now() + Duration::from_secs(10);
+    while mark["common"] != MARK && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+        mark = grab(f, MARK_AT, MARK_AT, MARK_SIZE, MARK_SIZE);
+    }
     assert_eq!(
         mark["common"], MARK,
         "the mark is not where the window drew it: {mark}"
