@@ -88,7 +88,13 @@ async function main(asked) {
   }
   if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
   await runParts(
-    parts.map((part) => ({ ...part, run: () => runPart(part, env, check) })),
+    parts.map((part) => ({
+      ...part,
+      run: () => {
+        passes.begins(part.name)
+        return runPart(part, env, check)
+      },
+    })),
     {
       most: Math.max(3, cores),
       stopped,
@@ -99,7 +105,7 @@ async function main(asked) {
     },
   )
   if (whole) fs.rmSync(env.YA_LINE_TEST_ENVIRONMENTS, { recursive: true, force: true })
-  if (!only) passes.keep(results, before)
+  passes.keep(results, before)
   return finish(asked, { parts, before, results })
 }
 
@@ -192,6 +198,8 @@ async function runPart({ name, commands = [], does, env: more, nice, out }, env,
   if (name === TESTS) result = await runTests(check)
   else if (does) result = await does(command)
   for (const argv of commands) if (result.passed) result = await command(argv)
+  // What an interrupt ended has not failed.
+  if (interrupted && !result.passed) result = { ...result, waited: 'an interrupt' }
   return { log, ...result, seconds: (performance.now() - began) / 1000 }
 }
 

@@ -37,7 +37,8 @@ const MOST_AGAIN = 10
  * for, whether the `quick` ones run, the `whole`, whether the static build is made (`shipped`), and
  * whether one that failed runs `again`, alone. Resolves to a part's result, with every test's
  * (`results`), the slow quick ones (`slow`), those run again (`again`), those that made the prepared
- * Environment again (`remade`) and what was left out for want of something (`skipped`).
+ * Environment again (`remade`) and what was left out for want of something (`skipped`); with whether
+ * only `some` of what the quick check runs did, or `none`.
  */
 export async function runTests(check) {
   const { table, target, env, messages, built, stopped, cores } = check
@@ -56,7 +57,11 @@ export async function runTests(check) {
   )
   if (idle.length > 0) {
     const why = 'there is none, or it needs the static build (--static), Docker or a desktop image'
-    return { passed: false, said: `no test runs by the name ${idle.join(', ')}: ${why}` }
+    return {
+      passed: false,
+      none: true,
+      said: `no test runs by the name ${idle.join(', ')}: ${why}`,
+    }
   }
 
   const times = new Kept(path.join(target, 'check-times.json'))
@@ -112,6 +117,7 @@ export async function runTests(check) {
       .map(({ id, seconds }) => `${id} took ${duration(seconds)}`),
     remade: check.whole ? tests.madeAgain(env.YA_LINE_TEST_ENVIRONMENTS) : [],
     skipped: check.whole && !docker ? ['the container tests, as Docker does not answer'] : [],
+    some: !check.quick && !check.whole,
   }
 
   /** What runs `test`, and once it can. */

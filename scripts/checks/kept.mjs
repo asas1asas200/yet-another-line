@@ -10,7 +10,10 @@ import path from 'node:path'
 /** On how many states of the files it reads a part's pass is kept, for who goes back to one. */
 const PASSES = 8
 
-/** The files of a checkout: every one git tracks, and every new one it does not ignore. */
+/**
+ * The files of a checkout as they are when this is made: every one git tracks, and every new one it
+ * does not ignore.
+ */
 export class Checkout {
   constructor(root) {
     this.root = root
@@ -20,6 +23,14 @@ export class Checkout {
       { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 },
     )
     this.paths = [...new Set(listed.split('\0').filter(Boolean))].sort()
+    // Before any is read, so that what changes from here on is told by them. A file git tracks may be
+    // gone.
+    this.stats = new Map(
+      this.paths.map((file) => [
+        file,
+        fs.lstatSync(path.join(root, file), { throwIfNoEntry: false }),
+      ]),
+    )
     this.sums = new Map()
   }
 
@@ -29,27 +40,39 @@ export class Checkout {
    */
   digest(reads) {
     const sum = createHash('sha256')
-    for (const file of this.paths.filter((path) => isRead(path, reads))) {
-      sum.update(`${file}\0${this.#sum(file)}\0`)
-    }
+    for (const file of this.#read(reads)) sum.update(`${file}\0${this.#sum(file)}\0`)
     return sum.digest('hex')
   }
 
   /** When the newest of the files `reads` names was written, in milliseconds. */
   newest(reads) {
-    const read = this.paths.filter((path) => isRead(path, reads))
-    const stats = read.map((file) =>
-      fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false }),
+    return Math.max(0, ...this.#read(reads).map((file) => this.stats.get(file)?.mtimeMs ?? 0))
+  }
+
+  /**
+   * Whether the files `reads` names were left alone from here to `later`, another of the same
+   * checkout: one written meanwhile, and written back as it was, was not, as who read it in between
+   * read something else. A file that came and went again goes unseen.
+   */
+  untouched(reads, later) {
+    const [then, now] = [this.#read(reads), later.#read(reads)]
+    const changed = (checkout, file) => checkout.stats.get(file)?.ctimeMs
+    return (
+      then.length === now.length &&
+      then.every((file, at) => file === now[at] && changed(this, file) === changed(later, file))
     )
-    return Math.max(0, ...stats.map((stat) => stat?.mtimeMs ?? 0))
+  }
+
+  #read(reads) {
+    return this.paths.filter((file) => isRead(file, reads))
   }
 
   #sum(file) {
     let sum = this.sums.get(file)
     if (!sum) {
       const place = path.join(this.root, file)
-      const stat = fs.lstatSync(place, { throwIfNoEntry: false })
-      // A file git tracks may be gone, a link and a program are told from a plain file.
+      const stat = this.stats.get(file)
+      // A link and a program are told from a plain file.
       if (!stat) sum = 'gone'
       else if (stat.isSymbolicLink()) sum = `link ${fs.readlinkSync(place)}`
       else if (!stat.isFile()) sum = 'no file'
@@ -101,7 +124,8 @@ export class Passes {
     this.parts = parts.filter((part) => part.reads)
     this.tools = tools
     this.root = root
-    this.digests = this.#digests()
+    this.checkout = new Checkout(root)
+    this.digests = this.#digests(this.checkout)
   }
 
   /**
@@ -109,7 +133,6 @@ export class Passes {
    * when; and of one that did not, its share that did.
    */
   before() {
-    const checkout = new Checkout(this.root)
     const known = (name) => this.#of(name).find((pass) => pass.digest === this.digests.get(name))
     const inPlace = ({ name, makes = [], reads }) => {
       if (makes.length === 0) return true
@@ -117,7 +140,7 @@ export class Passes {
       const made = makes
         .map((file) => fs.statSync(path.join(this.root, file), { throwIfNoEntry: false }))
         .map((stat) => stat?.mtimeMs ?? 0)
-      return known(name) === this.#of(name)[0] && Math.min(...made) >= checkout.newest(reads)
+      return known(name) === this.#of(name)[0] && Math.min(...made) >= this.checkout.newest(reads)
     }
     const before = new Map()
     for (const part of this.parts) {
@@ -129,22 +152,38 @@ export class Passes {
   }
 
   /**
-   * Keeps which parts passed, by their `results`, and their shares, on the files as they were when
-   * this was made and still are. What the run left out, as passed `before`, stays as it was.
+   * Forgets the passes of the part `name`, if it makes something, as it begins to: what is in place
+   * from then on is of its last run alone, on whatever files, and of none before it has passed.
+   */
+  begins(name) {
+    if (this.parts.some((part) => part.name === name && part.makes)) this.kept.write({ [name]: [] })
+  }
+
+  /**
+   * Keeps how the parts went, by their `results`. One that passed, and its share, did so on the files
+   * as they were when this was made, unless one of them was touched since; one that passed in
+   * part (`some`) shows nothing of the rest. One that failed has passed on those files no longer,
+   * nor on those there are now, whatever run found it so. What did not run (`none`), or not to its
+   * end (`waited`), stays as it was, and so does what the run left out as passed `before`.
    */
   keep(results, before) {
     const at = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
-    const now = this.#digests()
-    const passed = this.parts
-      .filter(({ name }) => results.get(name)?.passed)
-      .flatMap(({ name, share }) => [name, ...(share ? [share.name] : [])])
-      .filter((name) => !before.has(name) && now.get(name) === this.digests.get(name))
-    const passes = (name) => {
-      const digest = now.get(name)
-      const others = this.#of(name).filter((pass) => pass.digest !== digest)
-      return [{ digest, at }, ...others].slice(0, PASSES)
+    const now = new Checkout(this.root)
+    const digests = this.#digests(now)
+    const kept = {}
+    for (const { name, reads, makes, share } of this.parts) {
+      const { passed, some, none, waited } = results.get(name) ?? { none: true }
+      if (none || waited) continue
+      const all = [{ name, reads }, ...(share && !before.has(share.name) ? [share] : [])]
+      for (const one of all) {
+        const digest = this.digests.get(one.name)
+        const others = (...of) => this.#of(one.name).filter((pass) => !of.includes(pass.digest))
+        if (!passed) kept[one.name] = others(digest, digests.get(one.name))
+        else if (!some && this.checkout.untouched(one.reads, now))
+          kept[one.name] = [{ digest, at }, ...others(digest)].slice(0, makes ? 1 : PASSES)
+      }
     }
-    this.kept.write(Object.fromEntries(passed.map((name) => [name, passes(name)])))
+    this.kept.write(kept)
   }
 
   /** The passes kept of `name`, the last first: the digest of the files, and when. */
@@ -152,9 +191,8 @@ export class Passes {
     return [this.kept.entries[name] ?? []].flat()
   }
 
-  /** The digest of what each part, and each share, reads and does, by its name. */
-  #digests() {
-    const checkout = new Checkout(this.root)
+  /** The digest of what each part, and each share, reads in `checkout` and does, by its name. */
+  #digests(checkout) {
     const digest = ({ reads, commands, does, env }) => {
       const text = JSON.stringify([checkout.digest(reads), commands, String(does), env, this.tools])
       return createHash('sha256').update(text).digest('hex')

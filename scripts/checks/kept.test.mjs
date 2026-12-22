@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { Checkout, Kept, Passes, isRead } from './kept.mjs'
 
@@ -100,12 +101,16 @@ const leftOut = (...of) => [
     .before()
     .keys(),
 ]
-/** Keeps that `names` passed, or did not, in a run that left out what passed before. */
-function ran(names, { passed = true, meanwhile = () => {} } = {}) {
+/**
+ * Keeps that `names` passed, or did not, in a run that left out what passed before, with what more a
+ * `result` says of each.
+ */
+function ran(names, { passed = true, meanwhile = () => {}, ...result } = {}) {
   const one = passes()
   const before = one.before()
+  for (const name of names) one.begins(name)
   meanwhile()
-  one.keep(new Map(names.map((name) => [name, { passed }])), before)
+  one.keep(new Map(names.map((name) => [name, { passed, ...result }])), before)
 }
 
 test('what passed is left out as long as it reads and does the same, with the same tools', () => {
@@ -155,4 +160,70 @@ test('a pass counts again once the files are as they were, but for what is made 
   }
   const left = Array.from({ length: 12 }, (_, n) => (at(n), leftOut().includes('lint')))
   assert.deepEqual(left, [...Array(4).fill(false), ...Array(8).fill(true)])
+})
+
+test('what fails has not passed on those files any more, whatever passed on them before', () => {
+  write('back/source', 'steady\n')
+  write('front/window', 'steady\n')
+  write('made/front', 'built of it\n')
+  const all = ['build', 'tests', 'lint']
+  ran(all)
+  assert.deepEqual(leftOut(), all)
+  ran(['lint'], { passed: false })
+  assert.deepEqual(leftOut(), ['build', 'tests'])
+  // Only some of the tests ran, by name: one that fails is one of them all, of whichever share.
+  ran(['tests'], { passed: false, some: true })
+  assert.deepEqual(leftOut(), ['build'])
+  // With the share left out, the rest failed: the share has passed all the same.
+  ran(['tests'])
+  write('front/window', 'broken\n')
+  assert.deepEqual(leftOut(), ['other tests'])
+  ran(['tests'], { passed: false })
+  assert.deepEqual(leftOut(), ['other tests'])
+  // Not on the files there were as it began, nor on those there are as it ends.
+  write('back/source', 'one more\n')
+  ran(['lint'])
+  write('back/source', 'steady\n')
+  ran(['lint'], { passed: false, meanwhile: () => write('back/source', 'one more\n') })
+  assert.ok(!leftOut().includes('lint'))
+})
+
+test('what did not run to its end, or ran in part, leaves what is kept as it was', () => {
+  ran(['tests', 'lint'])
+  const kept = leftOut()
+  assert.deepEqual(kept, ['tests', 'lint'])
+  for (const how of [{ waited: 'an interrupt' }, { none: true }]) {
+    ran(['tests', 'lint'], { passed: false, ...how })
+    assert.deepEqual(leftOut(), kept)
+  }
+  write('back/source', 'new again\n')
+  ran(['tests'], { some: true })
+  assert.deepEqual(leftOut(), [], 'some of the tests are not all')
+})
+
+test('what passed as a file it reads was changed and changed back is not kept', async () => {
+  // Longer than the clock of a file's changes takes to tell two apart.
+  const meanwhile = () => write('back/source', 'something else\n') && write('back/source', 'same\n')
+  write('back/source', 'same\n')
+  await sleep(50)
+  ran(['tests', 'lint'], { meanwhile })
+  assert.deepEqual(leftOut(), [])
+  ran(['tests', 'lint'], { meanwhile: () => write('docs/text.md', 'and more\n') })
+  assert.deepEqual(leftOut(), ['lint'], 'the tests read the text, the lint does not')
+})
+
+test('what a part made of other files is not in place, even with these files older', () => {
+  write('made/front', 'built of these\n')
+  ran(['build'])
+  assert.ok(leftOut().includes('build'))
+  // A run that built it with one file more, and one an interrupt ended half way.
+  for (const result of [{}, { passed: false, waited: 'an interrupt' }]) {
+    const more = write('front/another', 'one more\n')
+    ran(['build'], { ...result, meanwhile: () => write('made/front', 'built of one more\n') })
+    fs.rmSync(more)
+    assert.ok(!leftOut().includes('build'))
+    write('made/front', 'built of these\n')
+    ran(['build'])
+    assert.ok(leftOut().includes('build'))
+  }
 })
