@@ -17,7 +17,7 @@
 //! - **What runs beside the Session**, the Stand-in in another Prefix and a program that is not
 //!   Wine's, is neither counted with it nor ended by a stop: one test for each level a stop ends by,
 //!   as two of them only come after what a program, or the wine server, that does not answer is
-//!   given (`docs/session.md`).
+//!   given (`docs/session.md`). After those two the application starts again.
 //! - **A killed Supervisor**, whose Session `ya-line status` and a start adopt; and two Supervisors
 //!   at once, of which one stays.
 //! - **A start that sees no window** fails, and a stop ends one that still waits for it.
@@ -638,7 +638,8 @@ fn what_runs_beside_a_session_is_not_counted_and_outlives_an_end_of_session() {
     f.bench.stop().expect("the Bench stops");
 }
 
-/// An application that refuses the end of the session is ended with the wine server.
+/// An application that refuses the end of the session is ended with the wine server. It starts again
+/// after that, as after any stop.
 #[test]
 fn what_runs_beside_a_session_outlives_the_end_of_its_wine_server() {
     let f = Fixture::prepared(Kind::X11);
@@ -647,10 +648,12 @@ fn what_runs_beside_a_session_outlives_the_end_of_its_wine_server() {
     f.ask("end-session refuse");
     stop_by(&f, "wineserver");
     beside.untouched();
+    assert_started(&f, &f.succeed(&["start"]));
     f.bench.stop().expect("the Bench stops");
 }
 
-/// With a wine server that does not answer, the Session is ended by force.
+/// With a wine server that does not answer, the Session is ended by force. The application starts
+/// again after that too.
 #[test]
 fn what_runs_beside_a_session_outlives_its_end_by_force() {
     let f = Fixture::prepared(Kind::X11);
@@ -663,6 +666,7 @@ fn what_runs_beside_a_session_outlives_its_end_by_force() {
     signal(server.pid, Signal::STOP);
     stop_by(&f, "force");
     beside.untouched();
+    assert_started(&f, &f.succeed(&["start"]));
     f.bench.stop().expect("the Bench stops");
 }
 
