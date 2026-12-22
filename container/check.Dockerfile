@@ -52,17 +52,6 @@ RUN curl --proto '=https' -sSf https://sh.rustup.rs \
     && mkdir /opt/cargo/registry \
     && chmod -R a+rwX /opt/cargo /opt/rustup
 
-# The check runs as the caller's user ID, whatever it is, with a home of its own; the user
-# database gets an entry for that ID as the container starts, for programs that look it up.
-RUN chmod a+w /etc/passwd \
-    && install -d -m 1777 /home/check \
-    && printf '%s\n' '#!/bin/sh' \
-        'if ! getent passwd "$(id -u)" >/dev/null; then' \
-        '    echo "check:x:$(id -u):$(id -g)::/home/check:/bin/bash" >>/etc/passwd' \
-        'fi' \
-        'exec "$@"' >/usr/local/bin/as-caller \
-    && chmod 755 /usr/local/bin/as-caller
-
 # For watching the Benches of a run from outside the container (scripts/check-in-container):
 # socat, a relay that joins a viewer to the VNC server of the newest Bench that has one, and
 # noVNC with websockify for a viewer in a web browser.
@@ -116,6 +105,18 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends xdg-desktop-portal xdg-desktop-portal-wlr \
         xdg-desktop-portal-gtk pipewire \
     && rm -rf /var/lib/apt/lists/*
+
+# The check runs as the caller's user ID, whatever it is, with a home of its own; the user
+# database gets an entry for that ID as the container starts, for programs that look it up. This
+# stands after every package: one that adds a user takes away again that anyone may write there.
+RUN chmod a+w /etc/passwd \
+    && install -d -m 1777 /home/check \
+    && printf '%s\n' '#!/bin/sh' \
+        'if ! getent passwd "$(id -u)" >/dev/null; then' \
+        '    echo "check:x:$(id -u):$(id -g)::/home/check:/bin/bash" >>/etc/passwd' \
+        'fi' \
+        'exec "$@"' >/usr/local/bin/as-caller \
+    && chmod 755 /usr/local/bin/as-caller
 
 ENV HOME=/home/check PLAYWRIGHT_BROWSERS_PATH=/home/check/playwright
 
