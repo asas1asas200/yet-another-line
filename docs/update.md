@@ -155,10 +155,11 @@ Bench's local server, with a program that stands in for an AppImage, and
 `scripts/check-appimage-update OLD.AppImage NEW.AppImage [DISTRIBUTION]` updates a real AppImage to
 a newer one, both of the plain variant, as a user's copy updates itself. The older one runs in a
 container of a desktop image (`ubuntu-22.04` by default), as in a Fresh-install run, with FUSE and
-no network; a server on the container's loopback interface serves the newer image and a release file
-of it signed with the test key, where the older one looks for releases, as a mirror would. It passes
-when the older one finds the newer, installs it, and the newer one is then in its place and answers
-`--version` with its version, the older kept beside it as `.NAME.prev`.
+no network; a server on the container's loopback interface serves the newer image and a release
+file of it signed with the test keys, where the older one looks for releases, as a mirror would.
+The Host needs Docker, and OpenSSL 3.5 or later, which signs that file. It passes when the older
+one finds the newer, installs it, and the newer one is then in its place and answers `--version`
+with its version, the older kept beside it as `.NAME.prev`.
 
 ## Publishing a release
 
