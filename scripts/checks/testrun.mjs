@@ -52,11 +52,12 @@ export async function runTests(check) {
     ? ['static_binary', 'compatibility', ...(docker ? ['doctor_containers'] : [])]
     : []
   const wanted = tests.chosen(list, { ...check, given: new Set(given) })
-  // A name the caller gave that takes no test would pass without having shown anything.
-  const idle = check.asked.filter(
+  // A name that takes no test would pass without having shown anything: one the caller gave fails,
+  // and those the changes select are named as left out.
+  const idle = check.named.filter(
     (name) => !wanted.some((test) => [test.file, test.id].includes(name)),
   )
-  if (idle.length > 0) {
+  if (idle.length > 0 && check.asked.length > 0) {
     const why = 'there is none, or it needs the static build (--static), Docker or a desktop image'
     return {
       passed: false,
@@ -117,7 +118,10 @@ export async function runTests(check) {
       .filter(({ job, seconds }) => seconds > QUICK_LIMIT && !tests.onWine(table, job.test))
       .map(({ id, seconds }) => `${id} took ${duration(seconds)}`),
     remade: check.whole ? tests.madeAgain(env.YA_LINE_TEST_ENVIRONMENTS) : [],
-    skipped: check.whole && !docker ? ['the container tests, as Docker does not answer'] : [],
+    skipped: [
+      ...(check.whole && !docker ? ['the container tests, as Docker does not answer'] : []),
+      ...(idle.length > 0 ? [`${idle.join(', ')}, whose tests need more than this run has`] : []),
+    ],
     some: !check.quick && !check.whole,
   }
 

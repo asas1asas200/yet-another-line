@@ -309,15 +309,14 @@ function finish(asked, { parts, before, results }) {
     whole: 'All checks passed',
     quick: 'The quick check passed: every part that starts no real Wine',
     test: `The tests ${asked.names.join(' ')} passed`,
-    changed:
-      `The quick check and the tests the changes since ${asked.base} select passed; ` +
-      'the whole check runs every test',
+    changed: `The quick check and the tests the changes since ${asked.base} select passed`,
   }[asked.mode]
   const but = [
     ...(skipped.length > 0 ? [`except ${skipped.join(' and ')}`] : []),
     ...(again.length > 0 ? ['with a warning: tests that failed beside others passed alone'] : []),
   ]
   console.log(`\n${[passed, ...but].join(', ')}.`)
+  if (asked.mode === 'changed') console.log('The whole check runs the other tests too.')
   return 0
 }
 
