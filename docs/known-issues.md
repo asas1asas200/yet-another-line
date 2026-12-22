@@ -120,6 +120,23 @@ screen Wine puts it in as it maps (`docs/session.md`). What remains:
 Checked with LINE 26.7.0.4043 and the rules on (2026-12-18): a chat popped out showed beside the
 main window, both tiled, on i3 and on sway; a call's window floated over it on both.
 
+## A window's own full screen on sway and i3
+
+When an application turns a window full screen itself, as for a video, Wine and the compositor do
+not always agree on it, with the Compositor rules on and off alike (seen with the Stand-in,
+2026-12-22):
+
+- On sway (1.9 and 1.12), the window may be back in its tile at once: in a quarter to half of the
+  tries after a window's first since it was shown, and on a busy machine at the first too. sway
+  answers the size Wine asks for with the tile's while it has yet to show the window full screen,
+  and Wine, which then takes the window for smaller than its monitor, ends the full screen. What to
+  do: sway's full-screen key (`fullscreen toggle`) shows the window full screen then, and the
+  application ends that as its own (tried).
+- On i3 4.24 and later, the application cannot end its full screen (tried on 4.25.1, the rules on):
+  i3 tells Wine that a tiled window is maximized, but does not answer as Wine then asks for that no
+  more, and Wine waits for the answer before it asks for anything else. What to do: i3's full-screen
+  key (`fullscreen toggle`) ends it.
+
 ## Maximizing after a panel or a dock changed, on an earlier Runtime
 
 On a Runtime before the recommended one's fourth revision, the application maximizes its window

@@ -122,11 +122,30 @@ pub fn asked_for<'a>(
         .or_else(|| held.first().filter(|_| settled))
 }
 
-/// The frame ya-line has the compositor give a window it shows without one.
-const FRAME: &str = "border pixel 1";
+/// What ya-line has a compositor change about how it holds one window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// Draw ya-line's frame around it, of a pixel, in place of its own.
+    Frame,
+    /// Have it float, at the size the application gave it.
+    Float,
+    /// Take it out of full screen.
+    OutOfFullScreen,
+}
+
+impl Change {
+    /// The command that asks for it, which i3 and sway share.
+    fn command(self) -> &'static str {
+        match self {
+            Change::Frame => "border pixel 1",
+            Change::Float => "floating enable",
+            Change::OutOfFullScreen => "fullscreen disable",
+        }
+    }
+}
 
 /// How the compositor holds one window: whether it draws a frame around it, whether it shows it
-/// full screen, and whether it tiled it.
+/// full screen, whether it tiled it, and at which size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Framing {
     /// Whether it draws a border or a title bar around the window: not for a border of none, of
@@ -134,9 +153,12 @@ pub struct Framing {
     pub framed: bool,
     /// Whether it shows the window full screen.
     pub full_screen: bool,
-    /// Whether it tiled the window of its own accord. i3 tells a window its user had it tile, by hand
-    /// or by a rule, which is not counted; sway does not.
+    /// Whether it tiled the window, but for one i3 tells its user had it tile: one that floated
+    /// before. Of a window a rule of the user's has it tile that it would have tiled anyway, i3
+    /// tells nothing, nor does sway of any.
     pub tiled: bool,
+    /// The size it gives the window itself, within its frame, when it tells it.
+    pub size: Option<(u32, u32)>,
 }
 
 /// How a compositor takes what ya-line asks for one window.
@@ -187,10 +209,20 @@ struct Node {
     /// i3 alone: whether it floats (`_on`) or not (`_off`), and by whose will (`auto`, `user`).
     #[serde(default)]
     floating: Option<String>,
+    /// Where its window is within it.
+    #[serde(default)]
+    window_rect: Option<Extent>,
     #[serde(default)]
     nodes: Vec<Node>,
     #[serde(default)]
     floating_nodes: Vec<Node>,
+}
+
+/// A rectangle of the tree's, but for where it is.
+#[derive(Deserialize)]
+struct Extent {
+    width: i64,
+    height: i64,
 }
 
 impl Node {
@@ -206,6 +238,10 @@ impl Node {
             framed,
             full_screen: self.fullscreen_mode != 0,
             tiled: !floats && self.floating.as_deref() != Some("user_off"),
+            size: self
+                .window_rect
+                .as_ref()
+                .and_then(|rect| Some((rect.width.try_into().ok()?, rect.height.try_into().ok()?))),
         }
     }
 }
@@ -364,28 +400,22 @@ impl Compositor {
         Ok(node_of(&tree, window, false).map(|(node, floats)| node.framing(floats)))
     }
 
-    /// Gives the X window `window` ya-line's frame when `frame`, and takes it out of full screen
-    /// when `out_of_full_screen`; asks nothing when neither.
-    pub fn frame(&self, window: u32, frame: bool, out_of_full_screen: bool) -> Result<(), String> {
-        let asked: Vec<&str> = [(frame, FRAME), (out_of_full_screen, "fullscreen disable")]
-            .into_iter()
-            .filter_map(|(ask, command)| ask.then_some(command))
-            .collect();
-        if asked.is_empty() {
+    /// Has the compositor make `changes` to how it holds the X window `window`, all at once; asks
+    /// nothing without any. An error when it did not answer: one that refuses, as sway does, no
+    /// longer holds the window, and nothing is left to change.
+    pub fn change(&self, window: u32, changes: &[Change]) -> Result<(), String> {
+        if changes.is_empty() || !self.asked() {
             return Ok(());
         }
-        self.run(&format!("[id={window}] {}", asked.join(", ")))
+        let commands: Vec<&str> = changes.iter().map(|change| change.command()).collect();
+        let command = format!("[id={window}] {}", commands.join(", "));
+        ask::<Vec<Outcome>>(&self.socket, RUN_COMMAND, &command).map(|_| ())
     }
 
     /// Whether it takes an X window once the display has mapped it, with the types the window has
     /// then, as sway does; i3 reads them first, and has the display map the window after.
     pub fn takes_mapped(&self) -> bool {
         self.kind == Kind::Sway
-    }
-
-    /// Has the X window `window` float, at the size the application gave it.
-    pub fn float(&self, window: u32) -> Result<(), String> {
-        self.run(&format!("[id={window}] floating enable"))
     }
 
     /// Runs `command`, one of [`Means::Command`]; an error when the compositor did not do it.
@@ -548,7 +578,7 @@ mod tests {
                                         ]}
                                     ]},
                                     {"id": 22, "type": "workspace", "name": "9", "nodes": [
-                                        {"id": 23, "type": "con", "name": "another title", "window": 42, "urgent": true, "border": "normal", "current_border_width": 2},
+                                        {"id": 23, "type": "con", "name": "another title", "window": 42, "urgent": true, "border": "normal", "current_border_width": 2, "window_rect": {"x": 2, "y": 0, "width": 636, "height": 773}},
                                         {"id": 24, "type": "con", "name": "a terminal", "app_id": "foot", "focused": true},
                                         {"id": 27, "type": "con", "name": "a full title", "window": 8, "border": "none", "current_border_width": 0, "fullscreen_mode": 1}
                                     ]}
@@ -560,11 +590,16 @@ mod tests {
                             {"id": 22, "name": "9", "visible": false, "focused": false}
                         ]),
                         RUN_COMMAND => {
-                            recorded
-                                .lock()
-                                .expect("the record")
-                                .push(String::from_utf8_lossy(&payload).into_owned());
-                            serde_json::json!([{"success": true}])
+                            let command = String::from_utf8_lossy(&payload).into_owned();
+                            let answer = if command.starts_with("[id=5]") {
+                                serde_json::json!([
+                                    {"success": false, "error": "No matching node."}
+                                ])
+                            } else {
+                                serde_json::json!([{"success": true}])
+                            };
+                            recorded.lock().expect("the record").push(command);
+                            answer
                         }
                         _ => serde_json::json!(null),
                     };
@@ -699,15 +734,31 @@ mod tests {
         assert_eq!(framing(3), Some((false, false)));
         // A window the compositor does not hold.
         assert_eq!(held(5), None);
-        sway.frame(8, true, true).expect("framed");
-        sway.frame(9, false, true).expect("out of full screen");
-        sway.frame(10, false, false).expect("nothing");
-        i3.frame(42, true, false).expect("framed");
+        // The window's own size, within the frame.
+        let size = |window| held(window).expect("held").size;
+        assert_eq!(size(42), Some((636, 773)));
+        assert_eq!(size(4), None, "not told");
+        sway.change(8, &[Change::Frame, Change::OutOfFullScreen])
+            .expect("framed");
+        sway.change(9, &[Change::OutOfFullScreen])
+            .expect("out of full screen");
+        sway.change(10, &[]).expect("nothing");
+        i3.change(42, &[Change::Frame]).expect("framed");
+        // One that went meanwhile: refused, which a compositor that does not answer is not.
+        assert!(sway.run("[id=5] focus").is_err());
+        sway.change(5, &[Change::Frame]).expect("answered");
+        let gone = Compositor {
+            kind: Kind::Sway,
+            socket: PathBuf::from("/nowhere/sway.sock"),
+        };
+        assert!(gone.change(8, &[Change::Frame]).is_err());
         assert_eq!(
             *sway_ipc.commands.lock().expect("the record"),
             [
                 "[id=8] border pixel 1, fullscreen disable",
-                "[id=9] fullscreen disable"
+                "[id=9] fullscreen disable",
+                "[id=5] focus",
+                "[id=5] border pixel 1"
             ]
         );
         assert_eq!(
@@ -728,10 +779,15 @@ mod tests {
         // Floating, as sway's tree has it and as i3's has it.
         assert!(!tiled(7));
         assert!(!tiled(6));
-        i3.float(3).expect("floated");
+        i3.change(3, &[Change::Float]).expect("floated");
+        i3.change(42, &[Change::Float, Change::OutOfFullScreen])
+            .expect("floated");
         assert_eq!(
             *ipc.commands.lock().expect("the record"),
-            ["[id=3] floating enable"]
+            [
+                "[id=3] floating enable",
+                "[id=42] floating enable, fullscreen disable"
+            ]
         );
     }
 

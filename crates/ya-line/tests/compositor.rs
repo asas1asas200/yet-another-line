@@ -56,6 +56,19 @@
 //!   on, and taken over by a Supervisor started again, the main window is framed and left in full
 //!   screen.
 //!
+//! In another Bench of each kind, with the rules on and the same main window:
+//!
+//! - A full screen of the application's own, as a video player's, is left alone, on i3 also its
+//!   next one soon after, and also when the Supervisor is halted as the application asks for it.
+//!   Once the application ends it, the window is framed at its tile's size, and Wine does not have
+//!   it full screen again. On sway Wine may end the application's full screen by itself, whatever
+//!   ya-line does (`docs/known-issues.md`): there it is asked for until it lasts.
+//! - A call's window that opens alone on its workspace while the Supervisor is halted is tiled over
+//!   the whole output, and Wine has it full screen. Once the Supervisor runs on, it floats at its
+//!   own size, out of full screen.
+//! - On i3, a frame of the user's own stays; when i3 took it away for a dialog while the Supervisor
+//!   was halted, the window gets ya-line's, and leaves the full screen Wine asked for meanwhile.
+//!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
@@ -971,8 +984,9 @@ fn hide_and_show(f: &Fixture, main: u32) -> u32 {
 }
 
 /// As [`hide_and_show`], with the Supervisor halted from before the Stand-in hides its main window
-/// until Wine has it full screen: the window that shows again then, out of full screen.
-fn hide_and_show_late(f: &Fixture, main: u32) -> u32 {
+/// until Wine has it full screen, and `meanwhile` done with it: the window that shows again then,
+/// out of full screen.
+fn hide_and_show_late(f: &Fixture, main: u32, meanwhile: impl FnOnce(u32)) -> u32 {
     let halted = Halted::supervisor(f);
     f.ask("hide");
     until(
@@ -983,9 +997,22 @@ fn hide_and_show_late(f: &Fixture, main: u32) -> u32 {
     f.ask("show");
     let main = held_main_window(f);
     full_screen_meanwhile(f, main, "shown again");
+    meanwhile(main);
     drop(halted);
     back_from_full_screen(f, main, "shown again");
     main
+}
+
+/// Opens a dialog over the main window `main` and closes it with the Supervisor halted, until Wine
+/// has the window full screen, as i3 took its frame away; then waits for the watch to take that
+/// back.
+fn dialog_late(f: &Fixture, main: u32) {
+    let halted = Halted::supervisor(f);
+    f.ask("file-dialog");
+    f.ask("file-dialog-cancel");
+    full_screen_meanwhile(f, main, "after a dialog");
+    drop(halted);
+    back_from_full_screen(f, main, "after a dialog");
 }
 
 /// Waits until Wine has the main window `main` full screen, while the Supervisor is halted.
@@ -1161,12 +1188,7 @@ fn frames(kind: Kind) {
     // The same with the Supervisor halted meanwhile: Wine has the window full screen on i3 by the
     // time the Popup watch comes to it, which frames it and takes the full screen back.
     if kind == Kind::X11 {
-        let halted = Halted::supervisor(&f);
-        f.ask("file-dialog");
-        f.ask("file-dialog-cancel");
-        full_screen_meanwhile(&f, main, "after a dialog");
-        drop(halted);
-        back_from_full_screen(&f, main, "after a dialog");
+        dialog_late(&f, main);
         framed(&f, main, size, first, "after a dialog, late");
     }
 
@@ -1180,7 +1202,7 @@ fn frames(kind: Kind) {
     };
     framed(&f, main, size, again, "shown again");
     if kind == Kind::X11 {
-        let main = hide_and_show_late(&f, main);
+        let main = hide_and_show_late(&f, main, |_| {});
         framed(&f, main, size, again, "shown again, late");
     }
 
@@ -1191,7 +1213,7 @@ fn frames(kind: Kind) {
         assert_eq!(done[0]["success"], true, "{done}");
         let main = hide_and_show(&f, main);
         framed(&f, main, size, Expect::Yals, "on a sway without borders");
-        let main = hide_and_show_late(&f, main);
+        let main = hide_and_show_late(&f, main, |_| {});
         framed(
             &f,
             main,
@@ -1251,6 +1273,154 @@ fn frames(kind: Kind) {
     assert!(full_screen(bench, main), "{}", about(&f, main));
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// How long a full screen is given to be taken back before it counts as left alone: well past the
+/// watch's second look at a window whose hints Wine set anew.
+const LEFT_ALONE: Duration = Duration::from_secs(1);
+/// How long the watch is given to see a window framed again that Wine set its hints anew for.
+const SEEN: Duration = Duration::from_millis(500);
+
+/// Opens the Stand-in's call window with the Supervisor halted on workspace `name`, where it is
+/// alone, and waits until Wine has it full screen there: the compositor tiled it over the whole
+/// output.
+fn call_alone_late(f: &Fixture, name: &str) -> (u32, Halted) {
+    show_workspace(f, name);
+    let halted = Halted::supervisor(f);
+    let (call, place) = open_call(f);
+    assert_eq!(place, (name.to_owned(), false), "{}", about(f, call.id));
+    full_screen_meanwhile(f, call.id, "for the call");
+    (call.id, halted)
+}
+
+/// Has the Stand-in turn its main window `main` full screen itself, which must last. On sway Wine
+/// may end it again by itself, whatever ya-line does (`docs/known-issues.md`): there it is asked for
+/// until it lasts.
+fn full_screen_left_alone(f: &Fixture, main: u32, when: &str) {
+    let tries = if f.bench.kind() == Kind::Sway { 10 } else { 1 };
+    for left in (0..tries).rev() {
+        f.ask("full-screen on");
+        std::thread::sleep(LEFT_ALONE);
+        if full_screen(&f.bench, main) {
+            return;
+        }
+        assert!(left > 0, "{when}: {}", about(f, main));
+        f.ask("full-screen off");
+        std::thread::sleep(LEFT_ALONE);
+    }
+}
+
+/// Has the Stand-in end its main window's own full screen. i3 4.24 and later tell Wine a window is
+/// maximized, and give no answer when Wine asks for that no more, as it did when the window turned
+/// full screen: Wine waits for the answer, and asks for nothing else (`docs/known-issues.md`). Its
+/// user takes it out of full screen then, by i3's key for that.
+fn end_full_screen(f: &Fixture, main: u32) {
+    f.ask("full-screen off");
+    let version = msg(&f.bench, &["-t", "get_version"]);
+    if f.bench.kind() == Kind::X11 && version["minor"].as_u64() >= Some(24) {
+        std::thread::sleep(LEFT_ALONE);
+        let done = msg(&f.bench, &[&format!("[id={main}] fullscreen disable")]);
+        assert_eq!(done[0]["success"], true, "{done}");
+    }
+}
+
+fn own_full_screen(kind: Kind) {
+    let f = Fixture::prepared_with_options(&Options::new(kind).without(Fake::XEmbed));
+    let bench = &f.bench;
+    let size = output_size(bench);
+    let first = if kind == Kind::X11 {
+        Expect::Yals
+    } else {
+        Expect::Either
+    };
+    f.next_start("frameless");
+    f.succeed(&["start"]);
+    let main = held_main_window(&f);
+    framed(&f, main, size, first, "as it started");
+    let home = place_of(bench, main).expect("the main window's place").0;
+
+    // The application's own full screen is left alone, however late the Popup watch comes to it,
+    // and the window is framed, and out of full screen, once the application ends it.
+    full_screen_left_alone(&f, main, "in time");
+    end_full_screen(&f, main);
+    if kind == Kind::X11 {
+        // So is its next one, soon after: within the two seconds in which the watch takes back one
+        // Wine asks for, as the window is framed anew. Not on sway, where Wine often ends any but a
+        // window's first since it mapped.
+        until(
+            "the main window to be framed again",
+            || border_of(bench, main) == ("pixel".to_owned(), 1),
+            || about(&f, main),
+        );
+        std::thread::sleep(SEEN);
+        full_screen_left_alone(&f, main, "again");
+        end_full_screen(&f, main);
+    }
+    std::thread::sleep(QUIET);
+    framed(&f, main, size, first, "full screen no more, in time");
+    let main = hide_and_show(&f, main);
+    std::thread::sleep(QUIET);
+    // Asked for while the Supervisor is halted, and there to stay before it runs on.
+    let halted = Halted::supervisor(&f);
+    full_screen_left_alone(&f, main, "before the watch");
+    drop(halted);
+    std::thread::sleep(LEFT_ALONE);
+    assert!(full_screen(bench, main), "late: {}", about(&f, main));
+    end_full_screen(&f, main);
+    std::thread::sleep(QUIET);
+    framed(&f, main, size, first, "full screen no more, late");
+
+    // A call's window that opens alone on its workspace while the Supervisor is halted: Wine has it
+    // full screen, as the compositor tiled it over the whole output, a sway without borders too.
+    // The watch has it float at its own size, out of full screen.
+    if kind == Kind::Sway {
+        let done = msg(bench, &["default_border none"]);
+        assert_eq!(done[0]["success"], true, "{done}");
+    }
+    let (call, halted) = call_alone_late(&f, "5");
+    drop(halted);
+    until(
+        "the call window to float at its own size, out of full screen",
+        || {
+            let window = x_window(&f, call);
+            place_of(bench, call).is_some_and(|(_, floats)| floats)
+                && !full_screen(bench, call)
+                && (window.width, window.height) == CALL_SIZE
+        },
+        || about(&f, call),
+    );
+    std::thread::sleep(LEFT_ALONE);
+    assert!(!full_screen(bench, call), "{}", about(&f, call));
+    call_unframed(&f, call);
+    close_call(&f, call);
+    show_workspace(&f, &home);
+
+    // A frame of the user's, as a rule of i3's gives, is there by the time the Popup watch comes to
+    // the window, and stays. A dialog has i3 take it away, as it does ya-line's: the watch, late,
+    // gives the window its own, and takes the full screen back that Wine asked for meanwhile.
+    if kind == Kind::X11 {
+        let theirs = ("pixel".to_owned(), 3);
+        let main = hide_and_show_late(&f, main, |main| {
+            let done = msg(bench, &[&format!("[id={main}] border pixel 3")]);
+            assert_eq!(done[0]["success"], true, "{done}");
+        });
+        assert_eq!(border_of(bench, main), theirs, "{}", about(&f, main));
+        dialog_late(&f, main);
+        framed(&f, main, size, Expect::Yals, "without the user's frame");
+    }
+
+    f.succeed(&["stop"]);
+    f.bench.stop().expect("the Bench stops");
+}
+
+#[test]
+fn own_full_screen_in_an_x11_bench() {
+    own_full_screen(Kind::X11);
+}
+
+#[test]
+fn own_full_screen_in_a_sway_bench() {
+    own_full_screen(Kind::Sway);
 }
 
 #[test]
