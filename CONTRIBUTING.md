@@ -71,7 +71,7 @@ scripts/check-in-container
 ```
 
 Any other command runs in it the same way, such as
-`scripts/check-in-container cargo test -p ya-line --test paths`.
+`scripts/check-in-container scripts/check --test paths`.
 
 Release builds run in the build container instead (`container/Dockerfile`, made by
 `scripts/build-container`): Ubuntu 22.04, so that nothing built there needs a glibc newer than
@@ -118,23 +118,31 @@ image fetches no list (`docs/compatibility.md`). How it is built and what it may
 
 | When | Command | Time |
 |---|---|---|
-| For each change, and before every push | `scripts/check`, the quick check: every part that starts no real Wine | 2 to 3 minutes |
+| For each change, and before every push | `scripts/check`, the quick check: every part and test that starts no real Wine, but the parts that passed before on the same files | a second to a minute and a half |
 | While working on a change | `scripts/check --changed [BASE]`: the quick check, then the test files the changes since BASE can affect | the quick check and those files |
-| A change to how ya-line meets Wine or a desktop, or a fault only a test on real Wine shows | `scripts/check --test FILE...`: those test files whole, with what they need | under ten minutes |
-| Before a release, when the maintainer asks | `scripts/release-check`: the whole check (`scripts/check --whole`, every part and every test file), both AppImages and their tests, the Fresh-install runs on every listed distribution, and each desktop's Bench and suites | about 47 minutes, by its parts' times |
+| A change to how ya-line meets Wine or a desktop, or a fault only a test on real Wine shows | `scripts/check --test NAME...`: those tests, a file (`tray`) or one test of it (`tray::NAME`), with the builds they need | seconds to a minute or two |
+| Before a release, when the maintainer asks | `scripts/release-check`: the whole check (`scripts/check --whole`, every part and every test file), both AppImages and their tests, the Fresh-install runs on every listed distribution, and each desktop's Bench and suites | not timed as a whole yet; the whole check in it takes 8 minutes on four cores |
 
-`scripts/check --plan` before a mode prints what it would run, and runs nothing. Each command stops
-at the first part that fails, names it, and exits non-zero. The release check's parts also run one
-by one (`scripts/release-check --list`): `scripts/check-appimage`, `scripts/fresh-install-run
-DISTRIBUTION` (`docs/fresh-install.md`), and `scripts/check-desktop-suites` and
-`scripts/check-desktop-bench` with `gnome`, `xfce` or `kde` (`docs/desktops.md`).
+`scripts/check --plan` before a mode prints what it would run, and runs nothing. A part that fails
+keeps only the parts that wait for it from running, so one run names everything that is wrong, as
+its last words, and exits non-zero; each part and each test has its log in `target/check-logs`. The
+check refuses to run as root, which no test of a missing permission binds. The release check's parts
+also run one by one (`scripts/release-check --list`): `scripts/check-appimage`,
+`scripts/fresh-install-run DISTRIBUTION` (`docs/fresh-install.md`), and
+`scripts/check-desktop-suites` and `scripts/check-desktop-bench` with `gnome`, `xfce` or `kde`
+(`docs/desktops.md`).
 
 A test asserts what is visible from outside the program: records, the exit status, windows by class
-and state, objects on a private session bus, files in a directory of its own. A test file that
-starts real Wine takes one to six minutes, where a test that does not takes seconds, so such a test
-is written only for what no cheaper test proves. A new test file of ya-line goes into one of
-`scripts/check`'s two lists, `QUICK_TESTS` or `WINE_TESTS`, which the check enforces, and gets a
-line in `scripts/check-map` when a narrower area than all of ya-line selects it.
+and state, objects on a private session bus, files in a directory of its own. A test on real Wine
+takes ten seconds to a minute, where a test on the double of Wine takes one or two, so such a test
+is written only for what no cheaper test proves (`docs/checks.md`, "Which tests start real Wine").
+Each test is a function of its own that holds one thing: the check runs each as a process of its
+own, side by side with the others, so what one test does in a row takes that long however many
+cores there are. A new test file of ya-line is a module that `crates/ya-line/tests/suite.rs` names;
+it gets a line in `scripts/check-tests`, which says whether it is quick or starts real Wine and
+which build the whole check tests with it, and one in `scripts/check-map` when a narrower area than
+all of ya-line selects it. The check refuses to run while a test file is missing from either of the
+first two.
 
 These documents are generated, and the quick check fails while one differs from what makes it:
 

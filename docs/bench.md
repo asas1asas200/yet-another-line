@@ -111,9 +111,11 @@ reconnects; with `YA_LINE_CHECK_VNC_WEB=6080` a web browser shows the same throu
 `http://HOST:6080/vnc.html?autoconnect=true&reconnect=true&view_only=true&resize=scale`. Open
 that page over plain HTTP: a page loaded over HTTPS may not open the unencrypted WebSocket it
 uses. A bare port is published on every interface of the Host; nothing asks for a password.
+The check runs tests side by side, each with a Bench of its own: `YA_LINE_CHECK_JOBS=1` has it run
+one at a time, so that the newest Bench is the test that runs.
 
 ```bash
-YA_LINE_CHECK_VNC=5900 YA_LINE_CHECK_VNC_WEB=6080 scripts/check-in-container cargo test -p ya-line --test session
+YA_LINE_CHECK_JOBS=1 YA_LINE_CHECK_VNC=5900 YA_LINE_CHECK_VNC_WEB=6080 scripts/check-in-container scripts/check --test session
 ```
 
 ## The GNOME Bench
