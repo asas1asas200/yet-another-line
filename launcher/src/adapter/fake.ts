@@ -12,21 +12,19 @@ export interface FakeResponse {
   script?: FakeEvent[]
   /** Its exit status. */
   exitCode?: number
-  /** How long it takes before it prints anything, in milliseconds. */
-  delayMs?: number
   /** Behave as if `ya-line` could not be started for this command. */
   unavailable?: boolean
 }
 
 /**
  * One thing a scripted command does: print a line, send a line to every status stream (the
- * status changing while the command runs), pause, or wait until the test calls `release(name)`.
+ * status changing while the command runs), or wait until the test calls `release(name)`. Nothing
+ * waits for a time: on a busy computer a test looks late, and must still find what it looks for.
  */
-export type FakeEvent =
-  | { out: string }
-  | { status: string }
-  | { sleepMs: number }
-  | { hold: string }
+export type FakeEvent = { out: string } | { status: string } | { hold: string }
+
+/** The hold the first lines of a status stream wait at. */
+export const STATUS_HOLD = 'status'
 
 export interface FakeScenario {
   /**
@@ -36,8 +34,8 @@ export interface FakeScenario {
   responses?: Record<string, FakeResponse | FakeResponse[]>
   /** Lines the status stream starts with; without them the stream waits for `pushStatus`. */
   status?: string[]
-  /** Delay before the first status lines, in milliseconds. */
-  statusDelayMs?: number
+  /** The stream starts with them once the test calls `release(STATUS_HOLD)`. */
+  statusHeld?: boolean
   /** Behave as if the ya-line command could not be started at all. */
   unavailable?: boolean
   /**
@@ -68,7 +66,9 @@ export class FakeAdapter implements Adapter {
   private readonly answered = new Map<string, number>()
   private readonly holds = new Map<string, { waiting: (() => void)[]; released: boolean }>()
 
-  constructor(private readonly scenario: FakeScenario = {}) {}
+  constructor(private readonly scenario: FakeScenario = {}) {
+    if (!scenario.statusHeld) this.release(STATUS_HOLD)
+  }
 
   async run(args: string[], onLine: (line: string) => void): Promise<number> {
     this.log(args)
@@ -77,12 +77,10 @@ export class FakeAdapter implements Adapter {
       if (this.scenario.unavailable) throw new Error('ya-line could not be started')
       const response = this.response(command)
       if (response.unavailable) throw new Error('ya-line could not be started')
-      if (response.delayMs) await sleep(response.delayMs)
       for (const line of response.lines ?? []) onLine(line)
       for (const event of response.script ?? []) {
         if ('out' in event) onLine(event.out)
         else if ('status' in event) this.pushStatus(event.status)
-        else if ('sleepMs' in event) await sleep(event.sleepMs)
         else await this.held(event.hold)
       }
       return response.exitCode ?? 0
@@ -97,9 +95,11 @@ export class FakeAdapter implements Adapter {
     this.subscribers.set(onLine, onEnd)
     const initial = this.scenario.status
     if (initial) {
-      void sleep(this.scenario.statusDelayMs ?? 0).then(() => {
-        for (const line of initial) onLine(line)
-      })
+      void this.nextTurn()
+        .then(() => this.held(STATUS_HOLD))
+        .then(() => {
+          if (this.subscribers.has(onLine)) for (const line of initial) onLine(line)
+        })
     }
     return () => {
       this.subscribers.delete(onLine)
@@ -129,8 +129,12 @@ export class FakeAdapter implements Adapter {
     for (const subscriber of this.subscribers.keys()) subscriber(line)
   }
 
-  /** Ends every status stream, as a `ya-line status --watch` that died would. */
+  /**
+   * Ends every status stream, as a `ya-line status --watch` that died would. The streams opened
+   * after it say nothing until the test calls `release(STATUS_HOLD)`: the window opens one by itself.
+   */
   endStatus(): void {
+    this.hold(STATUS_HOLD).released = false
     const ends = [...this.subscribers.values()]
     this.subscribers.clear()
     for (const end of ends) end()
@@ -201,8 +205,9 @@ export class FakeAdapter implements Adapter {
     if (hold.released) return Promise.resolve()
     return new Promise((resume) => hold.waiting.push(resume))
   }
-}
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  /** What another process prints comes once the window has gone on, never while it asks. */
+  private nextTurn(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve))
+  }
 }

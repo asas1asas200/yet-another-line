@@ -137,6 +137,9 @@ A test on real Wine is written for what no cheaper test proves:
   as long as all of it in a row, however many cores were idle.
 - It waits for what is to happen, never for a time to pass. Only what is *not* to happen is waited
   for by the clock, for as short as shows it.
+- What it has to see while something is under way stays until it has seen it: a fake that is to be
+  slow waits for the test to let it go on, as a scripted command of the window's fake `ya-line` does
+  at a `hold`, and never for a time. A test on a busy machine looks late.
 
 ## The selection
 

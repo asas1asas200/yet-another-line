@@ -340,14 +340,13 @@ for (const language of LANGUAGES) {
       await expect.poll(() => count(page, 'update check --opening')).toBe(1)
       // Once a window: a later status asks for no other look.
       await pushStatus(page, STATUS.notInstalled)
-      await page.waitForTimeout(200)
+      await expect(page.getByTestId('status-state')).toHaveText(t('status.state.not-installed'))
       expect(await count(page, 'update check --opening')).toBe(1)
     })
 
     test('the window makes no look as it opens while the application runs', async ({ page }) => {
       await open(page, { status: [STATUS.running] })
-      await expect(page.getByTestId('status-state')).toBeVisible()
-      await page.waitForTimeout(200)
+      await expect(page.getByTestId('status-state')).toHaveText(t('status.state.running'))
       expect(await count(page, 'update check --opening')).toBe(0)
     })
 

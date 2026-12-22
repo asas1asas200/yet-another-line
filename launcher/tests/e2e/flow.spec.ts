@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './window'
-import type { FakeEvent, FakeResponse } from '../../src/adapter/fake'
+import { STATUS_HOLD, type FakeEvent, type FakeResponse } from '../../src/adapter/fake'
 import {
   LANGUAGES,
   STATUS,
@@ -506,12 +506,16 @@ for (const language of LANGUAGES) {
           if (primary) note(seen.actions, `${primary.getAttribute('data-action')}|${loading}`)
         }).observe(document, { subtree: true, childList: true, attributes: true })
       })
-      await open(page, { status: [STATUS.running], statusDelayMs: 300 })
+      await open(page, { status: [STATUS.running], statusHeld: true })
+      await reached(page, STATUS_HOLD)
+      await release(page, STATUS_HOLD)
       await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'show')
 
       // Closing the window and opening it again.
       await page.reload()
       await expect(page.getByTestId('status-loading')).toBeVisible()
+      await reached(page, STATUS_HOLD)
+      await release(page, STATUS_HOLD)
       await expect(page.getByTestId('action-primary')).toHaveAttribute('data-action', 'show')
       await expect(page.getByTestId('action-stop')).toBeEnabled()
       await expect(page.getByTestId('status-state')).toHaveText(t('status.state.running'))
@@ -548,7 +552,7 @@ for (const language of LANGUAGES) {
     test('the summary says unknown until a status confirms each value', async ({ page }) => {
       await open(page, {
         status: [statusLine({ state: 'stopped', installed: 'yes', 'runtime.state': 'broken' })],
-        statusDelayMs: 800,
+        statusHeld: true,
       })
       const version = page.getByTestId('application-version')
       const runtime = page.getByTestId('runtime-version')
@@ -560,6 +564,8 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId('action-primary')).toBeDisabled()
 
       // Installed, but its version could not be read; a Runtime that does not answer.
+      await reached(page, STATUS_HOLD)
+      await release(page, STATUS_HOLD)
       await expect(page.getByTestId('status-state')).toHaveText(t('status.state.stopped'))
       await expect(version).toHaveText(t('status.summary.unknown'))
       await expect(runtime).toHaveText(t('status.summary.notWorking'))

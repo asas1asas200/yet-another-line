@@ -1,4 +1,5 @@
 import { expect, test } from './window'
+import { STATUS_HOLD } from '../../src/adapter/fake'
 import {
   LANGUAGES,
   NOT_INSTALLED,
@@ -6,6 +7,8 @@ import {
   endStatus,
   open,
   pushStatus,
+  reached,
+  release,
   statusLine,
   tr,
 } from './fake'
@@ -93,6 +96,8 @@ test.describe('in English', () => {
     await expect(page.getByTestId('status-state')).toHaveText('Unknown')
     await expect(page.getByTestId('status-lost')).toBeVisible()
     // The window subscribes again by itself, and the truth comes back.
+    await reached(page, STATUS_HOLD)
+    await release(page, STATUS_HOLD)
     await expect(page.getByTestId('status-state')).toHaveText('Running')
     await expect(page.getByTestId('status-lost')).toHaveCount(0)
   })
@@ -102,12 +107,17 @@ test.describe('in English', () => {
       status: [NOT_INSTALLED],
       responses: {
         'config get general.language': {
-          lines: ['@@config key=general.language value=ja default=system set=yes restart=no'],
-          delayMs: 800,
+          script: [
+            { hold: 'setting' },
+            { out: '@@config key=general.language value=ja default=system set=yes restart=no' },
+          ],
         },
       },
     })
+    await reached(page, 'setting')
     await expect(page.getByTestId('status-loading')).toBeVisible()
+    await expect(page.getByTestId('status-state')).toHaveCount(0)
+    await release(page, 'setting')
     await expect(page.getByTestId('status-state')).toHaveText('未インストール')
   })
 })
