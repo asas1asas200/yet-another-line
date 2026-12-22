@@ -39,8 +39,9 @@ fn pinned() -> String {
         .expect("the built-in manifest parses")
         .recommended
 }
-/// How long a Supervisor with no Session takes to end by itself, with a margin.
-const IDLE_END: Duration = Duration::from_secs(40);
+/// How long a Supervisor goes on running once it told of the list what it was to tell, for more
+/// than that to show, had it more to do: four of its looks, a request being the first of them's.
+const MORE: Duration = Duration::from_secs(1);
 
 /// The time the built-in list was published, moved by `seconds`.
 fn after_built_in(seconds: i64) -> String {
@@ -163,16 +164,28 @@ impl Server {
         list_requests(&self.bench)
     }
 
-    /// Runs a Supervisor with no Session until it ends by itself, and gives the session log it
-    /// wrote.
-    fn supervise(&self) -> String {
+    /// Runs a Supervisor with no Session until it told of the list `events` times in its session
+    /// log, and a moment longer; then has `ya-line stop` end it, which it would by itself after ten
+    /// seconds, and gives the log.
+    fn supervise(&self, events: usize) -> String {
+        let log = self.root.join("state/logs/default/session.log");
+        // The last one's.
+        let _ = fs::remove_file(&log);
+        let read = || fs::read_to_string(&log).unwrap_or_default();
         let mut command: Command = self.bench.command(&self.binary);
         command
             .args(["supervise", "--environment", "default"])
             .env("YA_LINE_ROOT", &self.root);
-        let finished = finish(command, IDLE_END);
+        let supervisor = std::thread::spawn(move || finish(command, LONG));
+        eventually("what the Supervisor tells of the list", || {
+            (compatibility_events(&read()).len() >= events).then_some(())
+        });
+        std::thread::sleep(MORE);
+        let stopped = self.ya_line(&["stop"]);
+        assert_eq!(stopped.status, 0, "{}", stopped.stdout);
+        let finished = supervisor.join().expect("the Supervisor ends");
         assert!(finished.status.success(), "{}", finished.stdout);
-        fs::read_to_string(self.root.join("state/logs/default/session.log")).unwrap_or_default()
+        read()
     }
 
     fn attempt_file(&self) -> PathBuf {
@@ -393,7 +406,7 @@ fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches
         "{}",
         run.stdout
     );
-    let log = s.supervise();
+    let log = s.supervise(1);
     let events = compatibility_events(&log);
     assert_eq!(events.len(), 1, "{log}");
     assert_eq!(get(&events[0], "fetch"), "off");
@@ -402,7 +415,7 @@ fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches
     // On, a Supervisor fetches as it starts, which the server sees.
     let set = s.ya_line(&["config", "set", "compatibility.fetch", "true"]);
     assert_eq!(set.status, 0, "{}", set.stdout);
-    let log = s.supervise();
+    let log = s.supervise(2);
     let events = compatibility_events(&log);
     assert_eq!(events.len(), 2, "{log}");
     assert_eq!(get(&events[0], "fetch"), "on");
@@ -412,13 +425,13 @@ fn with_the_setting_off_no_request_is_made_and_with_it_on_the_supervisor_fetches
     assert_eq!(get(&s.shown(), "source"), "fetched");
 
     // The next Supervisor of the day does not.
-    let log = s.supervise();
+    let log = s.supervise(1);
     assert_eq!(compatibility_events(&log).len(), 1, "{log}");
     assert_eq!(s.list_requests().len(), 1);
 
     // A day after the last attempt began, it does again.
     a_day_later(&s.attempt_file());
-    let log = s.supervise();
+    let log = s.supervise(2);
     let events = compatibility_events(&log);
     assert_eq!(events.len(), 2, "{log}");
     assert_eq!(get(&events[1], "outcome"), "not-newer", "{log}");
@@ -481,7 +494,7 @@ fn a_release_build_given_no_address_never_fetches() {
         "{}",
         run.stdout
     );
-    let log = s.supervise();
+    let log = s.supervise(1);
     let events = compatibility_events(&log);
     assert_eq!(events.len(), 1, "{log}");
     assert_eq!(get(&events[0], "fetch"), "unavailable");
