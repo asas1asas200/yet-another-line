@@ -229,12 +229,15 @@ fn menus_show(f: &Fixture) {
     }
     assert!(more_menu_open(f));
     // Of its two maps, only the first was undone, by the Stand-in as it moved it: none a moment
-    // after the map.
+    // after the map. But on sway the Popup watch maps it once more, at once, when it mapped before
+    // it had the type that keeps it from sway's focus, as it may on a busy machine.
     let (shown, mapped) = maps.shown_of(|w| w == menu);
-    assert_eq!(mapped, 2, "the menu's maps: {mapped}, shown for {shown:?}");
-    assert!(
-        shown.iter().all(|d| *d > SHOWN_AT_MOST),
-        "the menu was hidden after {shown:?}"
+    let undone = shown.iter().filter(|d| **d <= SHOWN_AT_MOST).count();
+    let late = usize::from(f.bench.kind() == Kind::Sway && mapped == 3);
+    assert_eq!(
+        (mapped, undone),
+        (2 + late, late),
+        "the menu's maps, and those undone a moment after: shown for {shown:?}"
     );
     drop(maps);
     escape_more_menu(f);

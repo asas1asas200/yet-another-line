@@ -116,11 +116,6 @@ screen Wine puts it in as it maps (`docs/session.md`). What remains:
   smart`, sway's `smart_borders on`) has the main window cover its output again as soon as it is
   alone, and Wine puts it in full screen (tried with the Stand-in). What to do: switch that setting
   off.
-- On i3, a dialog of the application's has Wine set the main window's motif hints anew, from which
-  i3 takes the window's frame away; ya-line gives it back at once, but a full screen Wine asks for
-  in that moment it leaves, as it cannot tell it from one the application asks for. No Bench has
-  shown it. What to do: i3's full-screen key (`fullscreen toggle`) takes the window out, and the
-  frame keeps it out after.
 
 Checked with LINE 26.7.0.4043 and the rules on (2026-12-18): a chat popped out showed beside the
 main window, both tiled, on i3 and on sway; a call's window floated over it on both.

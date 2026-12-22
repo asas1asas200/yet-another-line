@@ -47,6 +47,10 @@
 //!   the window's frame anew, and when hidden and shown again. The compositor holds none of the
 //!   Session's other windows, its Shadow windows among them, and a call's window, which the profile
 //!   does not call a main window, gets no frame of ya-line's.
+//! - While the Supervisor is halted, as on a machine too busy to let it run, the compositor tiles a
+//!   call's window, and Wine puts the main window in full screen as it shows again and, on i3, as a
+//!   dialog closes. Once it runs on, the Supervisor has the call's window float at its own size,
+//!   but not again after its user tiled it, and takes the main window out of full screen.
 //! - With the rules off, Wine has the main window full screen, and the second window opens on the
 //!   same workspace, tiled under it: i3 does not map it, and sway tells it is not visible. Switched
 //!   on, and taken over by a Supervisor started again, the main window is framed and left in full
@@ -167,6 +171,8 @@ fn about(f: &Fixture, main: u32) -> String {
 
 /// Where the Stand-in opens its call window.
 const CALL_AT: (i32, i32) = (700, 500);
+/// The size it gives it.
+const CALL_SIZE: (u32, u32) = (304, 66);
 
 /// Opens the Stand-in's call window and waits for the compositor to take it: the window, as X
 /// shows it then, and its place in the tree.
@@ -190,6 +196,26 @@ fn open_call(f: &Fixture) -> (XWindow, (String, bool)) {
         .find(|w| w.id == call.id)
         .expect("the call window");
     (call, place)
+}
+
+/// The Supervisor, stopped until this goes: as on a machine too busy to let it run.
+struct Halted(rustix::process::Pid);
+
+impl Halted {
+    fn supervisor(f: &Fixture) -> Self {
+        let pid = i32::try_from(f.supervisor_pid())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .expect("the Supervisor's pid");
+        rustix::process::kill_process(pid, rustix::process::Signal::STOP).expect("stopped");
+        Self(pid)
+    }
+}
+
+impl Drop for Halted {
+    fn drop(&mut self) {
+        let _ = rustix::process::kill_process(self.0, rustix::process::Signal::CONT);
+    }
 }
 
 /// The names of the workspaces the compositor shows now.
@@ -558,7 +584,7 @@ fn exercise(kind: Kind) {
     assert!(call.viewable, "{}", about(&f, call.id));
     assert_eq!(
         (call.width, call.height),
-        (304, 66),
+        CALL_SIZE,
         "{}",
         about(&f, call.id)
     );
@@ -944,6 +970,68 @@ fn hide_and_show(f: &Fixture, main: u32) -> u32 {
     held_main_window(f)
 }
 
+/// As [`hide_and_show`], with the Supervisor halted from before the Stand-in hides its main window
+/// until Wine has it full screen: the window that shows again then, out of full screen.
+fn hide_and_show_late(f: &Fixture, main: u32) -> u32 {
+    let halted = Halted::supervisor(f);
+    f.ask("hide");
+    until(
+        "the hidden main window to leave the tree",
+        || place_of(&f.bench, main).is_none(),
+        || about(f, main),
+    );
+    f.ask("show");
+    let main = held_main_window(f);
+    full_screen_meanwhile(f, main, "shown again");
+    drop(halted);
+    back_from_full_screen(f, main, "shown again");
+    main
+}
+
+/// Waits until Wine has the main window `main` full screen, while the Supervisor is halted.
+fn full_screen_meanwhile(f: &Fixture, main: u32, when: &str) {
+    until(
+        &format!("Wine to have the main window full screen {when}"),
+        || full_screen(&f.bench, main),
+        || about(f, main),
+    );
+}
+
+/// Waits until the Popup watch, late, has taken the main window `main` out of full screen, and for
+/// what comes of it to settle.
+fn back_from_full_screen(f: &Fixture, main: u32, when: &str) {
+    until(
+        &format!("the watch to take the full screen back {when}"),
+        || !full_screen(&f.bench, main),
+        || about(f, main),
+    );
+    std::thread::sleep(Duration::from_secs(1));
+}
+
+/// Checks that the call window `call` floats with no frame of ya-line's, and is resized from its
+/// Resize zones instead: seven, as the settings are at first, the top off.
+fn call_unframed(f: &Fixture, call: u32) {
+    assert_ne!(
+        border_of(&f.bench, call),
+        ("pixel".to_owned(), 1),
+        "{}",
+        about(f, call)
+    );
+    eventually("the call window's Resize zones", || {
+        (input_only_children(&f.bench, call) == 7).then_some(())
+    });
+}
+
+/// Closes the Stand-in's call window and waits for the compositor to let go of it.
+fn close_call(f: &Fixture, call: u32) {
+    f.ask("close-call");
+    until(
+        "the call window to leave the tree",
+        || place_of(&f.bench, call).is_none(),
+        || about(f, call),
+    );
+}
+
 /// Opens the Stand-in's second window and waits for the compositor to hold it, and for what comes
 /// of it to settle; gives the window and its node.
 fn open_second(f: &Fixture, main: u32) -> (u32, Value) {
@@ -1027,18 +1115,36 @@ fn frames(kind: Kind) {
     let (call, place) = open_call(&f);
     assert!(place.1, "{}", about(&f, call.id));
     std::thread::sleep(QUIET);
-    assert_ne!(
-        border_of(bench, call.id),
-        ("pixel".to_owned(), 1),
+    call_unframed(&f, call.id);
+    close_call(&f, call.id);
+
+    // Once more, with the Supervisor halted as the window opens: the compositor takes it before the
+    // Popup watch gives it the type a compositor floats, and tiles it. The watch has it float when
+    // it comes to it, at its own size and without a frame.
+    let halted = Halted::supervisor(&f);
+    let (call, place) = open_call(&f);
+    assert!(!place.1, "{}", about(&f, call.id));
+    drop(halted);
+    until(
+        "the call window the compositor tiled to float at its own size",
+        || {
+            let window = x_window(&f, call.id);
+            place_of(bench, call.id).is_some_and(|(_, floats)| floats)
+                && (window.width, window.height) == CALL_SIZE
+        },
+        || about(&f, call.id),
+    );
+    call_unframed(&f, call.id);
+    // Tiled by its user after, it stays tiled.
+    let tiled = msg(bench, &[&format!("[id={}] floating disable", call.id)]);
+    assert_eq!(tiled[0]["success"], true, "{tiled}");
+    std::thread::sleep(QUIET);
+    assert!(
+        place_of(bench, call.id).is_some_and(|(_, floats)| !floats),
         "{}",
         about(&f, call.id)
     );
-    // Floating without a frame of ya-line's, it is resized from its Resize zones: seven, as the
-    // settings are at first, the top off.
-    eventually("the call window's Resize zones", || {
-        (input_only_children(bench, call.id) == 7).then_some(())
-    });
-    f.ask("close-call");
+    close_call(&f, call.id);
 
     // Alone again, it does not cover the output, and stays out of full screen.
     std::thread::sleep(QUIET);
@@ -1052,6 +1158,18 @@ fn frames(kind: Kind) {
     std::thread::sleep(QUIET);
     framed(&f, main, size, first, "after a dialog");
 
+    // The same with the Supervisor halted meanwhile: Wine has the window full screen on i3 by the
+    // time the Popup watch comes to it, which frames it and takes the full screen back.
+    if kind == Kind::X11 {
+        let halted = Halted::supervisor(&f);
+        f.ask("file-dialog");
+        f.ask("file-dialog-cancel");
+        full_screen_meanwhile(&f, main, "after a dialog");
+        drop(halted);
+        back_from_full_screen(&f, main, "after a dialog");
+        framed(&f, main, size, first, "after a dialog, late");
+    }
+
     // Hidden and shown again, as from its tray. sway 1.9 takes a window shown again without a
     // frame, unlike the first time, and ya-line gives it its own then.
     let main = hide_and_show(&f, main);
@@ -1061,6 +1179,10 @@ fn frames(kind: Kind) {
         Expect::Either
     };
     framed(&f, main, size, again, "shown again");
+    if kind == Kind::X11 {
+        let main = hide_and_show_late(&f, main);
+        framed(&f, main, size, again, "shown again, late");
+    }
 
     // A sway without borders, as many are configured, gives the window no frame: ya-line gives it
     // its own.
@@ -1069,6 +1191,14 @@ fn frames(kind: Kind) {
         assert_eq!(done[0]["success"], true, "{done}");
         let main = hide_and_show(&f, main);
         framed(&f, main, size, Expect::Yals, "on a sway without borders");
+        let main = hide_and_show_late(&f, main);
+        framed(
+            &f,
+            main,
+            size,
+            Expect::Yals,
+            "on a sway without borders, late",
+        );
         second_shows(&f, main, size, Expect::Yals);
         std::thread::sleep(QUIET);
         framed(

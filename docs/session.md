@@ -462,14 +462,18 @@ from LineCall.exe, where it did not show. The viewer of LINE's media plug-in, Li
 which a photo opens, is another such window: when i3 tiled it beside LINE's main window and so
 halved that, LINE ended the viewer about a second later, and a float asked once the viewer had
 mapped came too late. Both float a window of the utility type, so the watch adds
-`_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, which Wine does
-well before it maps it, and again whenever Wine sets the window's types anew or the window grows
-into the rule; the window's own types stay first. i3 puts the floating window at the place the
-application gives it; sway centres a floating window of X's on its output, and takes the place the
-application moves it to after. A window of a fixed size floats on both without this, as i3 and sway
-float such windows of their own accord. The session log notes the duty as the Supervisor starts
-(`event=float windows=on|off`). A window that floats stays under a full-screen window
-(`docs/known-issues.md`).
+`_NET_WM_WINDOW_TYPE_UTILITY` to the window's types as soon as the window is made, and again
+whenever Wine sets the window's types anew or the window grows into the rule; the window's own types
+stay first. The Stand-in's call window maps about a millisecond after Wine made it, so on a busy
+machine the compositor may take a window, and tile it, before the watch comes to it. As a window the
+App profile floats maps, the watch therefore looks how the compositor holds it, on sway only when the
+type came after the map, and has it float when it is tiled (`[id=N] floating enable`): once a map, so
+that a user can tile it after, and on i3 not when a rule of the user's tiled it, which i3 tells. i3
+puts the floating window at the place the application gives it; sway centres a floating window of X's
+on its output, and takes the place the application moves it to after. A window of a fixed size floats
+on both without this, as i3 and sway float such windows of their own accord. The session log notes
+the duty as the Supervisor starts (`event=float windows=on|off`). A window that floats stays under a
+full-screen window (`docs/known-issues.md`).
 
 On sway and i3, unless the setting is `false`, the Popup watch also keeps the application's windows
 out of the full screen Wine puts a window in when it covers its whole monitor. A
@@ -493,11 +497,15 @@ the watch can frame it, and Wine may put it in full screen meanwhile, as Wine 11
 on sway: a full screen that comes before the window shows in the compositor's tree, or within two
 seconds after, the watch takes back (`[id=N] fullscreen disable`), once a map. Framed, or with
 sway's title bar, the window then stays out of full screen, alone on its workspace and beside
-others. A window full screen as it maps, as the application asked before it showed it, is left so.
-Past those two seconds a full screen is left alone, as the application's own is, a video player's;
-so is one that comes as Wine sets the window's hints anew, as it may be the application's too: on
-i3, a dialog may leave the window in full screen that way (`docs/known-issues.md`). The frame goes
-with the window: the compositor forgets it as the window unmaps. As the watch begins, as when a
+others. A window full screen as it maps, as the application asked before it showed it, is left so,
+unless the watch comes to the map more than three milliseconds late by the display's clock, as on a
+busy machine: Wine's own full screen may have come by then. Past those two seconds a full screen is
+left alone, as the application's own is, a video player's; so is one that comes as Wine sets the
+window's hints anew, as it does when the application changes the window's styles to go full screen.
+But when i3 made the window larger without its frame before the watch framed it again, as when a
+dialog closes on a busy machine, a full screen that comes within two seconds is taken back too: one
+the application asks for i3 tells of before it makes the window larger. The frame goes with the
+window: the compositor forgets it as the window unmaps. As the watch begins, as when a
 Supervisor started again takes the Session over, it frames the application's windows that show
 without a frame, and leaves one in full screen as it is: it cannot tell Wine's full screen from the
 application's. The session log notes the duty as the Supervisor starts (`event=frame
@@ -506,11 +514,12 @@ window cover its output again (`docs/known-issues.md`).
 
 ya-line never writes a compositor's configuration and adds no rule: what it asks of a compositor is
 for one window of the Session's, and goes with the window. Both take commands (`[id=N] focus`,
-`[id=N] border pixel 1`, `[id=N] fullscreen disable`, and on sway `[id=N] urgent enable`); i3 takes
-urgency, for which it has no command, as EWMH's `_NET_WM_STATE_DEMANDS_ATTENTION`, which a client
-other than the window's may ask a window manager for. Of the compositor's tree ya-line reads the
-kinds of its nodes, their ids, windows, urgency, borders and full-screen modes, never a window's
-title (ADR 0006). The session log notes the compositor and the setting as the Supervisor starts
+`[id=N] border pixel 1`, `[id=N] fullscreen disable`, `[id=N] floating enable`, and on sway
+`[id=N] urgent enable`); i3 takes urgency, for which it has no command, as EWMH's
+`_NET_WM_STATE_DEMANDS_ATTENTION`, which a client other than the window's may ask a window manager
+for. Of the compositor's tree ya-line reads the kinds of its nodes, their ids, windows, urgency,
+borders, full-screen modes and whether they float, never a window's title (ADR 0006). The session log
+notes the compositor and the setting as the Supervisor starts
 (`event=compositor kind=sway|i3|hyprland|none rules=on|off`), each window brought into view or
 marked urgent (`event=compositor action=bring` or `action=urgent`, and `failed` with why), and a
 question the compositor did not answer while a look ran (`action=query failed=...`). After a

@@ -4,12 +4,12 @@
 //!
 //! ya-line never writes a compositor's configuration and adds no rule: what it asks of a compositor
 //! is for one window of the Session's, and goes with the window: to focus it, to mark it urgent, to
-//! give it a frame, or to take it out of full screen. sway takes each as a command; i3 has no
-//! command for urgency, and takes it as EWMH's demands-attention state, which a client other than
-//! the window's may ask a window manager for (`Display::demand_attention`). Of the compositor's
-//! tree ya-line reads the kinds of its nodes, their ids, windows, urgency, borders and full-screen
-//! modes, and never a window's title (ADR 0006). Its messages carry no socket path, which can hold
-//! a user's name (i3's default is under `/tmp/i3-<user>.*`).
+//! give it a frame, to take it out of full screen, or to float it. sway takes each as a command; i3
+//! has no command for urgency, and takes it as EWMH's demands-attention state, which a client other
+//! than the window's may ask a window manager for (`Display::demand_attention`). Of the compositor's
+//! tree ya-line reads the kinds of its nodes, their ids, windows, urgency, borders, full-screen modes
+//! and whether they float, and never a window's title (ADR 0006). Its messages carry no socket path,
+//! which can hold a user's name (i3's default is under `/tmp/i3-<user>.*`).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -125,8 +125,8 @@ pub fn asked_for<'a>(
 /// The frame ya-line has the compositor give a window it shows without one.
 const FRAME: &str = "border pixel 1";
 
-/// How the compositor holds one window: whether it draws a frame around it, and whether it shows
-/// it full screen.
+/// How the compositor holds one window: whether it draws a frame around it, whether it shows it
+/// full screen, and whether it tiled it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Framing {
     /// Whether it draws a border or a title bar around the window: not for a border of none, of
@@ -134,6 +134,9 @@ pub struct Framing {
     pub framed: bool,
     /// Whether it shows the window full screen.
     pub full_screen: bool,
+    /// Whether it tiled the window of its own accord. i3 tells a window its user had it tile, by hand
+    /// or by a rule, which is not counted; sway does not.
+    pub tiled: bool,
 }
 
 /// How a compositor takes what ya-line asks for one window.
@@ -181,6 +184,9 @@ struct Node {
     /// 0 for none, 1 for full screen on its output, 2 for full screen across outputs.
     #[serde(default)]
     fullscreen_mode: u8,
+    /// i3 alone: whether it floats (`_on`) or not (`_off`), and by whose will (`auto`, `user`).
+    #[serde(default)]
+    floating: Option<String>,
     #[serde(default)]
     nodes: Vec<Node>,
     #[serde(default)]
@@ -188,8 +194,8 @@ struct Node {
 }
 
 impl Node {
-    /// How it holds its window.
-    fn framing(&self) -> Framing {
+    /// How it holds its window, which floats when `floats`.
+    fn framing(&self, floats: bool) -> Framing {
         let framed = match self.border.as_deref() {
             Some("none" | "csd") => false,
             Some("pixel") => self.current_border_width.unwrap_or(0) > 0,
@@ -199,6 +205,7 @@ impl Node {
         Framing {
             framed,
             full_screen: self.fullscreen_mode != 0,
+            tiled: !floats && self.floating.as_deref() != Some("user_off"),
         }
     }
 }
@@ -354,7 +361,7 @@ impl Compositor {
             return Ok(None);
         }
         let tree: Node = ask(&self.socket, GET_TREE, "")?;
-        Ok(node_of(&tree, window).map(Node::framing))
+        Ok(node_of(&tree, window, false).map(|(node, floats)| node.framing(floats)))
     }
 
     /// Gives the X window `window` ya-line's frame when `frame`, and takes it out of full screen
@@ -368,6 +375,17 @@ impl Compositor {
             return Ok(());
         }
         self.run(&format!("[id={window}] {}", asked.join(", ")))
+    }
+
+    /// Whether it takes an X window once the display has mapped it, with the types the window has
+    /// then, as sway does; i3 reads them first, and has the display map the window after.
+    pub fn takes_mapped(&self) -> bool {
+        self.kind == Kind::Sway
+    }
+
+    /// Has the X window `window` float, at the size the application gave it.
+    pub fn float(&self, window: u32) -> Result<(), String> {
+        self.run(&format!("[id={window}] floating enable"))
     }
 
     /// Runs `command`, one of [`Means::Command`]; an error when the compositor did not do it.
@@ -404,15 +422,17 @@ fn place_of(node: &Node, window: u32, within: Option<u64>) -> Option<(Option<u64
         .find_map(|child| place_of(child, window, within))
 }
 
-/// The node of the X window `window` below `node`.
-fn node_of(node: &Node, window: u32) -> Option<&Node> {
+/// The node of the X window `window` below `node`, and whether it floats, as all below `node` does
+/// when `floats`: sway's node of a floating window is itself a floating one, i3's is inside one.
+fn node_of(node: &Node, window: u32, floats: bool) -> Option<(&Node, bool)> {
     if node.window == Some(u64::from(window)) {
-        return Some(node);
+        return Some((node, floats));
     }
-    node.nodes
-        .iter()
-        .chain(&node.floating_nodes)
-        .find_map(|child| node_of(child, window))
+    let children = node.nodes.iter().map(|child| (child, floats));
+    let floating = node.floating_nodes.iter().map(|child| (child, true));
+    children
+        .chain(floating)
+        .find_map(|(child, floats)| node_of(child, window, floats))
 }
 
 /// A connection to the Unix socket at `path` that never waits to be made: a compositor that
@@ -520,8 +540,12 @@ mod tests {
                                 ]},
                                 {"id": 20, "type": "output", "name": "screen", "nodes": [
                                     {"id": 21, "type": "workspace", "name": "1", "nodes": [
-                                        {"id": 25, "type": "con", "name": "a third title", "window": 3, "border": "csd", "current_border_width": 2},
-                                        {"id": 26, "type": "con", "name": "a fourth title", "window": 4, "border": "pixel", "current_border_width": 1}
+                                        {"id": 25, "type": "con", "name": "a third title", "window": 3, "border": "csd", "current_border_width": 2, "floating": "auto_off"},
+                                        {"id": 26, "type": "con", "name": "a fourth title", "window": 4, "border": "pixel", "current_border_width": 1, "floating": "user_off"}
+                                    ], "floating_nodes": [
+                                        {"id": 28, "type": "floating_con", "nodes": [
+                                            {"id": 29, "type": "con", "name": "a fifth title", "window": 6, "border": "normal", "current_border_width": 2, "floating": "auto_on"}
+                                        ]}
                                     ]},
                                     {"id": 22, "type": "workspace", "name": "9", "nodes": [
                                         {"id": 23, "type": "con", "name": "another title", "window": 42, "urgent": true, "border": "normal", "current_border_width": 2},
@@ -665,19 +689,14 @@ mod tests {
         let sway = Compositor::detect(env(&[("SWAYSOCK", &sway_ipc.path())]), None).expect("sway");
         let i3 = Compositor::detect(env(&[("I3SOCK", &i3_ipc.path())]), None).expect("i3");
         let held = |window| i3.framing(window).expect("the tree");
-        let framing = |framed, full_screen| {
-            Some(Framing {
-                framed,
-                full_screen,
-            })
-        };
+        let framing = |window| held(window).map(|held| (held.framed, held.full_screen));
         // A title bar and a border of a pixel are frames.
-        assert_eq!(held(42), framing(true, false));
-        assert_eq!(held(4), framing(true, false));
+        assert_eq!(framing(42), Some((true, false)));
+        assert_eq!(framing(4), Some((true, false)));
         // A border of no width, none, and the window's own are not.
-        assert_eq!(held(7), framing(false, false));
-        assert_eq!(held(8), framing(false, true));
-        assert_eq!(held(3), framing(false, false));
+        assert_eq!(framing(7), Some((false, false)));
+        assert_eq!(framing(8), Some((false, true)));
+        assert_eq!(framing(3), Some((false, false)));
         // A window the compositor does not hold.
         assert_eq!(held(5), None);
         sway.frame(8, true, true).expect("framed");
@@ -694,6 +713,25 @@ mod tests {
         assert_eq!(
             *i3_ipc.commands.lock().expect("the record"),
             ["[id=42] border pixel 1"]
+        );
+    }
+
+    #[test]
+    fn a_window_the_compositor_tiled_is_told_and_floated() {
+        let ipc = i3();
+        let i3 = Compositor::detect(env(&[("I3SOCK", &ipc.path())]), None).expect("i3");
+        let tiled = |window| i3.framing(window).expect("the tree").expect("held").tiled;
+        // sway says nothing of whose will it is; i3 does.
+        assert!(tiled(42));
+        assert!(tiled(3));
+        assert!(!tiled(4), "its user had it tile");
+        // Floating, as sway's tree has it and as i3's has it.
+        assert!(!tiled(7));
+        assert!(!tiled(6));
+        i3.float(3).expect("floated");
+        assert_eq!(
+            *ipc.commands.lock().expect("the record"),
+            ["[id=3] floating enable"]
         );
     }
 
