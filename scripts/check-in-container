@@ -28,8 +28,10 @@
 # through the Host's Docker names the same file there. Cargo builds into target/container, apart
 # from what the Host's own toolchain builds into target/; the downloaded test assets are shared.
 # The container's home, with npm's cache and Playwright's browser, and Cargo's registry are kept
-# in the volumes ya-line-check-home and ya-line-check-cargo between runs. Seccomp is off in the
-# container: Wine needs `modify_ldt` for 32-bit programs, which Docker's default profile refuses.
+# between runs in the volumes ya-line-check-home-UID and ya-line-check-cargo-UID, a pair for each
+# user of the Host: the container runs as the user who starts it, and what one keeps there, another
+# may not write. Seccomp is off in the container: Wine needs `modify_ldt` for 32-bit programs, which
+# Docker's default profile refuses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -94,6 +96,6 @@ exec docker run --rm --init "${args[@]}" \
     --security-opt seccomp=unconfined --shm-size 2g \
     -v "$PWD:$PWD" -w "$PWD" \
     -e CARGO_TARGET_DIR="$PWD/target/container" -e YA_LINE_TEST_ASSETS="$PWD/target/test-assets" \
-    -v ya-line-check-home:/home/check \
-    -v ya-line-check-cargo:/opt/cargo/registry \
+    -v "ya-line-check-home-$(id -u):/home/check" \
+    -v "ya-line-check-cargo-$(id -u):/opt/cargo/registry" \
     "$IMAGE" "$@"
