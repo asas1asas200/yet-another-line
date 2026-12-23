@@ -64,6 +64,12 @@ fonts, those of its `share/wine/fonts` (Tahoma, Marlett, Symbol, Wingdings, Webd
 registers again at every start; one whose file is gone Wine drops by itself. Doctor checks that no
 colour or bitmap-only font is among the fonts Wine is shown, as Wine reads them (`host/fonts`).
 
+A fontconfig that does not know `<reset-dirs/>`, such as 2.13.1, which Ubuntu 22.04 has, passes it
+over. Wine is then shown the Host's own directories beside the links, with every font in them, and
+registers those at every start. So before it removes a font, the fonts step asks fontconfig what the
+configuration shows (`fc-list`), and removes none there: Wine would register it again, often in the
+very run that removes it, and the start would fail for it.
+
 ## Which font stands in for which
 
 The `fonts` Provisioning step (`docs/provisioning.md`) writes, under

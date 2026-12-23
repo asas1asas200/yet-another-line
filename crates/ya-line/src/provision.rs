@@ -1000,6 +1000,8 @@ const REGISTERED_FONTS: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fo
 const EXTERNAL_FONTS: &str = r"Software\Wine\Fonts\External Fonts";
 
 /// The fonts Wine registered that it is not shown ([`fonts::is_hidden`]), by key and value name.
+/// None where fontconfig shows it the Host's own directories all the same: one removed would be
+/// registered again as Wine next starts, which may be in the very run that removes it.
 fn hidden_registered_fonts(cx: &Context<'_>) -> Vec<(&'static str, String)> {
     let links = fonts::wine_fonts(&cx.environment.dir);
     let mut hidden = Vec::new();
@@ -1013,6 +1015,9 @@ fn hidden_registered_fonts(cx: &Context<'_>) -> Vec<(&'static str, String)> {
                 hidden.push((key, name.to_owned()));
             }
         }
+    }
+    if !hidden.is_empty() && !fonts::shows_links_alone(&cx.environment.dir) {
+        hidden.clear();
     }
     hidden
 }

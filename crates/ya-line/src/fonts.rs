@@ -763,6 +763,25 @@ pub fn is_hidden(registered: &str, links: &Path) -> bool {
     })
 }
 
+/// Whether fontconfig shows Wine's processes of the Environment whose directory is
+/// `environment_dir` the links alone ([`wine_fonts`]), as their font configuration asks. One that
+/// does not know `<reset-dirs/>` passes it over, as 2.13.1 does, Ubuntu 22.04's, and shows them the
+/// Host's own directories too, whose fonts Wine registers again at every start. Not so either when
+/// fontconfig does not say.
+pub fn shows_links_alone(environment_dir: &Path) -> bool {
+    let links = wine_fonts(environment_dir);
+    fontconfig(
+        "fc-list",
+        &scope_file(environment_dir),
+        &["--format", "%{file}\n"],
+    )
+    .is_ok_and(|listed| {
+        listed
+            .lines()
+            .all(|file| Path::new(file).starts_with(&links))
+    })
+}
+
 /// What Wine's processes of the Environment whose directory is `environment_dir` see of the fonts:
 /// through its font configuration when Provisioning has written it as it would now, else through a
 /// temporary copy of what it would write.

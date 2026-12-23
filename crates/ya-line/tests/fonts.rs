@@ -17,7 +17,8 @@
 //!   Session draws Thai with it.
 //! - Without ya-line's configuration, Wine sees the colour emoji font, and Windows gives no outline
 //!   metrics for it: what crashes a Qt application. Wine keeps it registered, by a name the fonts
-//!   step knows it by.
+//!   step knows it by, and the next Provisioning has Wine forget it; but not with a fontconfig that
+//!   shows Wine the Host's fonts whatever the configuration, as Ubuntu 22.04's does.
 //! - Installing downloads Noto Sans Thai, the one font the Host's fonts leave to download, from
 //!   the Bench's server, checked against its checksum, and the fonts step names it in the same run;
 //!   an Environment made ready before asks for nothing again. With `fonts.download` off, nothing is
@@ -49,6 +50,7 @@ use std::time::Duration;
 use bench::{Fake, Kind};
 use common::fixture::{Fixture, get};
 use common::stand_in::{assets, finish};
+use common::write_program;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use ya_line::paths::Paths;
@@ -499,13 +501,38 @@ fn fonts_in_an_x11_bench() {
         failures.iter().any(|n| n == "Noto Color Emoji"),
         "{failures:?}"
     );
-    let hive = Hive::read(&f.prefix().join("user.reg")).expect("user.reg");
-    let registered = hive.value(r"Software\Wine\Fonts\External Fonts", "Noto Color Emoji");
+    let registered = || {
+        let hive = Hive::read(&f.prefix().join("user.reg")).expect("user.reg");
+        match hive.value(r"Software\Wine\Fonts\External Fonts", "Noto Color Emoji") {
+            Some(Text(font)) => Some(font.clone()),
+            _ => None,
+        }
+    };
     let links = ya_line::fonts::wine_fonts(&environment(&f));
-    assert!(
-        matches!(registered, Some(Text(font)) if ya_line::fonts::is_hidden(font, &links)),
-        "{registered:?}"
+    let font = registered().expect("the colour font is registered");
+    assert!(ya_line::fonts::is_hidden(&font, &links), "{font}");
+    let fonts_step = || {
+        let run = f.succeed(&["provision"]);
+        let steps = run.of_kind("step");
+        let ours = steps.into_iter().filter(|r| get(r, "id") == "fonts");
+        ours.map(|r| get(r, "state").to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(fonts_step(), ["needed", "applying", "applied"]);
+    assert_eq!(registered(), None);
+
+    // A fontconfig that passes `<reset-dirs/>` over shows Wine the Host's directories whatever the
+    // configuration, and Wine registers their fonts at every start: they are left, and hold up no
+    // start.
+    let _ = stand_in_without_ya_line(&f);
+    write_program(
+        &f.bench.dir().join("bin/fc-list"),
+        b"#!/bin/sh\n\
+         older=$(mktemp)\n\
+         sed 's|<reset-dirs/>||' \"$FONTCONFIG_FILE\" > \"$older\"\n\
+         FONTCONFIG_FILE=$older /usr/bin/fc-list \"$@\"\n",
     );
+    assert_eq!(fonts_step(), ["satisfied"]);
+    assert_eq!(registered(), Some(font));
     f.bench.stop().expect("the Bench stops");
 }
 
