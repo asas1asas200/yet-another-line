@@ -912,11 +912,10 @@ fn a_supervisor_of_another_version_is_reported_kept_and_restarted_without_ending
         panic!("one Supervisor runs: {:?}", supervisors(&f.root));
     };
     assert_ne!(new, old);
-    assert_eq!(
-        stand_in(&f),
-        application,
-        "the application went on as it was"
-    );
+    // The program by which the start above asked it to show itself may still be ending.
+    eventually("the application to go on as it was", || {
+        (stand_in(&f) == application).then_some(())
+    });
     assert!(!f.main().is_empty(), "the application answers");
     let status = f.status();
     assert_eq!(get(&status, "state"), "running");
