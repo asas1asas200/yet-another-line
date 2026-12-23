@@ -1,13 +1,13 @@
 //! The Stand-in's pictures, drawn at run time so it carries no artwork: the tray icon in its two
-//! states, and the translucent edges of Shadow windows.
+//! states, and the translucent edges of Shadow windows; and how large its windows are.
 
 use std::ffi::c_void;
 
 use windows_sys::Win32::Foundation::{HWND, POINT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateBitmap,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP,
-    ReleaseDC, SelectObject,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
+    GetDeviceCaps, HBITMAP, LOGPIXELSY, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, HICON, ICONINFO, ULW_ALPHA, UpdateLayeredWindow,
@@ -21,6 +21,23 @@ const GREY: (u8, u8, u8) = (0x9e, 0x9e, 0x9e);
 pub const RED: (u8, u8, u8) = (0xe5, 0x39, 0x35);
 /// How dark a Shadow window is where it meets its window, out of 255.
 const SHADOW_ALPHA: u32 = 72;
+
+/// The DPI Windows has the program draw at, once it is DPI-aware: the Prefix's.
+pub fn dpi() -> i32 {
+    // SAFETY: the screen's device context is released right after.
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        dpi
+    }
+}
+
+/// As many pixels at that DPI as `pixels` are at 96, to the nearest one: how large a window opens,
+/// as LINE's grow with the DPI.
+pub fn scaled(pixels: i32) -> i32 {
+    (pixels * dpi() + 48) / 96
+}
 
 /// A 32-bit top-down bitmap whose pixels can be written: premultiplied 0xAARRGGBB.
 struct Dib {

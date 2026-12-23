@@ -19,8 +19,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
+use crate::draw;
+
 const CLASS: &str = "YaLineStandInViewer";
-/// The size of LINE's photo viewer as X saw it (LINE 26.7.0.4043, 2026-12-18).
+/// The size of LINE's photo viewer as X saw it at 96 DPI (LINE 26.7.0.4043, 2026-12-18).
 const SIZE: (i32, i32) = (602, 762);
 /// Where it opens, inside the Bench's screen.
 const PLACE: (i32, i32) = (340, 20);
@@ -89,8 +91,8 @@ pub fn run() -> ! {
             WS_POPUP | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             PLACE.0,
             PLACE.1,
-            SIZE.0,
-            SIZE.1,
+            draw::scaled(SIZE.0),
+            draw::scaled(SIZE.1),
             null_mut(),
             null_mut(),
             instance,

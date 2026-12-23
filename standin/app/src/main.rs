@@ -37,9 +37,9 @@ use windows_sys::Win32::Globalization::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_WINDOW, DEFAULT_GUI_FONT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, FillRect, FrameRect, GetDC, GetDeviceCaps, GetMonitorInfoW, GetStockObject,
-    GetSysColor, GetSysColorBrush, HBRUSH, HDC, LOGPIXELSY, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    EndPaint, FillRect, FrameRect, GetMonitorInfoW, GetStockObject, GetSysColor, GetSysColorBrush,
+    HBRUSH, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, PAINTSTRUCT, SetBkColor,
+    SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
@@ -97,7 +97,11 @@ const RUNNING_MUTEX: &str = r"Local\YaLineStandIn.Running";
 /// The address the link opens through the shell.
 const LINK_URL: &str = "https://example.com/ya-line-stand-in";
 
-/// How wide a Shadow window is, in pixels.
+/// The size the main window opens at. As every size here, in pixels at 96 DPI ([`draw::scaled`]).
+const MAIN_SIZE: (i32, i32) = (480, 300);
+/// The size the second window opens at.
+const SECOND_SIZE: (i32, i32) = (360, 240);
+/// How wide a Shadow window is.
 const SHADOW_THICKNESS: i32 = 12;
 /// A Popup's size and its distance from the work area's edges.
 const POPUP_SIZE: (i32, i32) = (320, 84);
@@ -326,8 +330,8 @@ fn main() {
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            480,
-            300,
+            draw::scaled(MAIN_SIZE.0),
+            draw::scaled(MAIN_SIZE.1),
             null_mut(),
             null_mut(),
             instance,
@@ -379,8 +383,8 @@ fn open_and_close_a_first_window(instance: HINSTANCE) {
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            320,
-            200,
+            draw::scaled(320),
+            draw::scaled(200),
             null_mut(),
             null_mut(),
             instance,
@@ -1189,8 +1193,8 @@ fn open_second() {
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            360,
-            240,
+            draw::scaled(SECOND_SIZE.0),
+            draw::scaled(SECOND_SIZE.1),
             null_mut(),
             null_mut(),
             instance,
@@ -1229,8 +1233,8 @@ fn open_call(x: i32, y: i32) -> Result<(), String> {
             WS_POPUP | WS_SYSMENU | WS_THICKFRAME,
             x,
             y,
-            CALL_SIZE.0,
-            CALL_SIZE.1,
+            draw::scaled(CALL_SIZE.0),
+            draw::scaled(CALL_SIZE.1),
             null_mut(),
             null_mut(),
             instance,
@@ -1355,9 +1359,10 @@ fn raise_popup(seconds: u32, text: &str) -> Result<usize, String> {
     unsafe {
         let mut work: RECT = std::mem::zeroed();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0);
-        let (width, height) = POPUP_SIZE;
-        let x = work.right - width - POPUP_MARGIN;
-        let y = work.bottom - (height + POPUP_MARGIN) * (index + 1);
+        let (width, height) = (draw::scaled(POPUP_SIZE.0), draw::scaled(POPUP_SIZE.1));
+        let margin = draw::scaled(POPUP_MARGIN);
+        let x = work.right - width - margin;
+        let y = work.bottom - (height + margin) * (index + 1);
         // Not activated, no caption or frame, owning nothing: Wine maps it override-redirect,
         // where it keeps the place it asked for.
         let popup = CreateWindowExW(
@@ -1523,7 +1528,10 @@ fn open_more_menu() {
         GetCursorPos(&mut at);
         let mut button: RECT = std::mem::zeroed();
         GetWindowRect(GetDlgItem(main, ID_MORE as i32), &mut button);
-        let (width, height) = MORE_MENU_SIZE;
+        let (width, height) = (
+            draw::scaled(MORE_MENU_SIZE.0),
+            draw::scaled(MORE_MENU_SIZE.1),
+        );
         let menu = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             wide(MORE_CLASS).as_ptr(),
@@ -1668,7 +1676,7 @@ fn update_shadows(target: HWND) {
         GetWindowRect(target, &mut rect);
         let (x, y) = (rect.left, rect.top);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        let t = SHADOW_THICKNESS;
+        let t = draw::scaled(SHADOW_THICKNESS);
         let places = [
             (Side::Left, x - t, y, t, h),
             (Side::Top, x - t, y - t, w + 2 * t, t),
@@ -2268,16 +2276,7 @@ fn run(
             let popups: Vec<String> = popups.into_iter().map(|(p, _)| rect_json(p)).collect();
             done(answer.raw("popups", &format!("[{}]", popups.join(","))))
         }
-        "dpi" => {
-            // SAFETY: the device context is released right after.
-            let dpi = unsafe {
-                let dc = GetDC(main);
-                let dpi = GetDeviceCaps(dc, LOGPIXELSY as i32);
-                ReleaseDC(main, dc);
-                dpi
-            };
-            done(Answer::new().number("dpi", dpi))
-        }
+        "dpi" => done(Answer::new().number("dpi", draw::dpi())),
         "update" => {
             let valid = !word.is_empty()
                 && word.len() <= 64

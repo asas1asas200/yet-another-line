@@ -66,6 +66,9 @@ plant what a plug-in download that did not finish leaves and see Repair clear it
 
 ## What it shows
 
+A window opens as much larger as the Prefix's DPI is higher than 96, as LINE's do: the sizes given
+here are those at 96 DPI. What a window shows keeps its size.
+
 - **A main window** with a text field, a link (`https://example.com/ya-line-stand-in`) that opens
   through the shell, a button that opens the file dialog, the chosen file's path appearing under
   it, and a More button that opens the More menu. Closing the window hides the Stand-in to its tray
@@ -266,7 +269,7 @@ against LINE itself:
 What it cannot reproduce belongs to the real-LINE layer:
 
 - anything of LINE's own UI toolkit: how it draws text and emoji, its own input fields and how
-  they talk to an input method, how it scales, and its defects under Wine;
+  they talk to an input method, how what its windows show scales, and its defects under Wine;
 - the exact window styles, sizes and placement of LINE's Popups, the sizes, number and placement
   of its Shadow windows (LINE draws a window's shadow with eight, one along each side and one at
   each corner), its tray icon's pictures and any states beyond idle and unread, and its menu's
