@@ -31,8 +31,8 @@ of this holds:
   through the compositor its program ends (`window.log` in the evidence);
 - after Stop, `ya-line status` reports the Session stopped with no process, and no process runs any
   of Wine's executables; the run says the level Stop needed (`docs/session.md`);
-- started again after Stop, the Session shows the application's main window again, and after its
-  Stop, as after the first, nothing of it runs;
+- started again after Stop, the Session shows the application's main window again, no Provisioning
+  step finding what it did undone, and after its Stop, as after the first, nothing of it runs;
 - after the Wipe, the user's home holds what it held before ya-line first ran: every folder by its
   path, every link by its path and where it leads, every file by its path and SHA-256, so that a
   file ya-line changed shows as well as one it left; the downloaded AppImage left aside

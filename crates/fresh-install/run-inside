@@ -477,6 +477,11 @@ say "The Session stopped at the ${level:-unnamed} level, and nothing of it runs.
 # Started again after Stop, as a person starts it the next day, the application shows its main
 # window again, and stops as cleanly.
 run start-second start || fail "a second Start after Stop failed: $(why start-second)"
+# Nothing changed since the first, so no Provisioning step has anything to do: one that finds what
+# it did undone at every start, by Wine or by the desktop, fails a start sooner or later.
+undone=$(sed -n 's/^@@step id=\([^ ]*\) state=needed reason=\(.*\)/\1, \2;/p' \
+    "$evidence/start-second.log" | tr '\n' ' ')
+[ -z "$undone" ] || fail "a second Start had steps to apply again: $undone"
 main_window window-second
 run stop-second stop || fail "Stop after the second Start failed: $(why stop-second)"
 run stopped-second status || fail "the status could not be read: $(why stopped-second)"
