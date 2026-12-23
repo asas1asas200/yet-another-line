@@ -542,7 +542,9 @@ impl<'a> StandIn<'a> {
     }
 
     /// Clicks the middle of the docked tray icon with the left button, as a person does. Wine's
-    /// docked icon answers a click near its middle; one near its corner does not reach it.
+    /// docked icon answers a click near its middle; one near its corner does not reach it. The
+    /// pointer leaves the icon then: over one it rests on, Wine shows a tooltip, which is a window
+    /// of Wine's shell that the tray tests watch for.
     pub fn click_tray_icon(&self) {
         let icon = self.docked_icon().expect("a docked tray icon");
         let (width, height) = self
@@ -552,16 +554,12 @@ impl<'a> StandIn<'a> {
             .into_iter()
             .find(|w| w.id == icon)
             .map_or((24, 24), |w| (w.width, w.height));
+        let (icon, middle) = (icon.to_string(), (height / 2).to_string());
         let mut command = self.bench.command("xdotool");
-        command.args([
-            "mousemove",
-            "--window",
-            &icon.to_string(),
-            &(width / 2).to_string(),
-            &(height / 2).to_string(),
-            "click",
-            "1",
-        ]);
+        command.args(["mousemove", "--window", &icon]);
+        command.args([&(width / 2).to_string(), &middle, "click", "1"]);
+        command.args(["mousemove", "--window", &icon]);
+        command.args([&(width * 2).to_string(), &middle]);
         let output = finish(command, SOON);
         assert!(output.status.success(), "xdotool: {}", output.status);
     }
