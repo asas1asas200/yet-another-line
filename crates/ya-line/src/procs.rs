@@ -79,14 +79,21 @@ pub fn is_wineserver(process: &Process) -> bool {
 }
 
 /// The programs Wine runs of its own accord in a Prefix, beside its desktop, all of them in
-/// `C:\windows\system32`: its services and what manages them, and the host of a console.
-const WINES_OWN: [&[u8]; 6] = [
-    b"services.exe",
-    b"winedevice.exe",
-    b"plugplay.exe",
-    b"svchost.exe",
-    b"rpcss.exe",
-    b"conhost.exe",
+/// `C:\windows\system32`: what manages its services, the programs of the services its setup
+/// registers there (`wine.inf`), and the host of a console. Wine starts most services once a
+/// program asks for them: LINE has it start `lsass.exe`, and the Stand-in does not.
+pub const WINES_OWN: [&str; 11] = [
+    "services.exe",
+    "winedevice.exe",
+    "plugplay.exe",
+    "svchost.exe",
+    "rpcss.exe",
+    "lsass.exe",
+    "spoolsv.exe",
+    "termsv.exe",
+    "winmgmt.exe",
+    "wuauserv.exe",
+    "conhost.exe",
 ];
 
 /// Whether a process is one Wine runs of its own accord, and keeps for some seconds once the last
@@ -103,7 +110,7 @@ fn names_wines_own(cmdline: &[u8]) -> bool {
     let program = program.to_ascii_lowercase();
     program
         .strip_prefix(br"c:\windows\system32\")
-        .is_some_and(|image| WINES_OWN.contains(&image))
+        .is_some_and(|image| WINES_OWN.iter().any(|own| own.as_bytes() == image))
         || explorer::read(cmdline) == Some(explorer::Asked::Desktop)
 }
 
@@ -361,6 +368,8 @@ mod tests {
             &b"C:\\windows\\system32\\services.exe\0"[..],
             b"c:\\Windows\\System32\\WineDevice.exe\0",
             b"C:\\windows\\system32\\svchost.exe\0-k\0LocalServiceNetworkRestricted\0",
+            // As Wine starts it for LINE.
+            b"C:\\windows\\system32\\lsass.exe\0",
             b"C:\\windows\\system32\\explorer.exe\0/desktop\0",
         ] {
             assert!(names_wines_own(own), "{}", String::from_utf8_lossy(own));

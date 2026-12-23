@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use bench::{Bench, Fake, Kind, Options};
 use common::{Run, ya_line_binary};
+use ya_line::procs::WINES_OWN;
 use ya_line::runtime::manifest::{BUILT_IN, Manifest};
 
 /// How long a fresh prefix and the program may take.
@@ -147,6 +148,26 @@ fn directwrite(bench: &Bench, wine: &Path, exe: &Path, font: &Path, case: &str) 
     text
 }
 
+/// Holds ya-line's list of the programs Wine runs of its own accord ([`WINES_OWN`]) to what this
+/// Runtime's setup registers as a service in `system32` (`%11%`): one left out passes for the
+/// application's, which then still runs for ya-line some seconds after it has ended. All but the
+/// Windows Installer's, `msiexec.exe`, which does the work of an installer the user runs.
+fn every_service_is_wines_own(runtime: &Path) {
+    let setup = std::fs::read(runtime.join("share/wine/wine.inf")).expect("the Runtime's wine.inf");
+    let setup = String::from_utf8_lossy(&setup);
+    let services: Vec<&str> = setup
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(r#"ServiceBinary="%11%\"#))
+        .filter_map(|command| command.split([' ', '"']).next())
+        .collect();
+    assert!(services.contains(&"rpcss.exe"), "{services:?}");
+    let unknown: Vec<&&str> = services
+        .iter()
+        .filter(|program| **program != "msiexec.exe" && !WINES_OWN.contains(*program))
+        .collect();
+    assert!(unknown.is_empty(), "{unknown:?}");
+}
+
 /// The line of the probe's output that `what` starts, without its padding.
 fn line_of<'a>(output: &'a str, what: &str) -> &'a str {
     output
@@ -214,13 +235,14 @@ fn the_pinned_runtime_starts_a_windows_program_in_both_bench_kinds() {
     let wine = PathBuf::from(installed.get("path").expect("the Runtime's wine"));
     // The new WoW64 mode: 32-bit Windows code, but no 32-bit Unix side that would need 32-bit
     // libraries on the Host.
-    let lib = wine
+    let runtime = wine
         .parent()
         .and_then(Path::parent)
-        .expect("the Runtime's directory")
-        .join("lib/wine");
+        .expect("the Runtime's directory");
+    let lib = runtime.join("lib/wine");
     assert!(lib.join("i386-windows").is_dir(), "{}", lib.display());
     assert!(!lib.join("i386-unix").exists(), "{}", lib.display());
+    every_service_is_wines_own(runtime);
 
     let probes: Vec<(PathBuf, &str)> = PROBES
         .iter()
