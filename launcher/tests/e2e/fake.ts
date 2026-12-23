@@ -14,12 +14,16 @@ export function noticeLine(acknowledged: boolean): string {
   return `@@notice version=1 acknowledged=${acknowledged ? 'yes' : 'no'} terms=https://terms.line.me/line_terms?lang=en`
 }
 
-/** Loads the window with the fake adapter set up for this scenario. */
+/**
+ * Loads the window with the fake adapter set up for this scenario, and waits until the adapter is
+ * there: the window imports it once its page has loaded, which takes a moment on a busy computer.
+ */
 export async function open(page: Page, scenario: FakeScenario): Promise<void> {
   await page.addInitScript((s) => {
     window.__yaLineFakeScenario = s
   }, scenario)
   await page.goto('/')
+  await page.waitForFunction(() => window.__yaLineFake !== undefined)
 }
 
 export async function pushStatus(page: Page, line: string): Promise<void> {
