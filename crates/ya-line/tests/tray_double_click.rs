@@ -10,6 +10,9 @@
 //! docks the icon nowhere until the Supervisor is asked to show the application: its Tray bridge
 //! then keeps the icon, and a double click on it shows the application from then on.
 //!
+//! An application that is ending has no icon to double-click, and one that has ended leaves Wine's
+//! own programs for some seconds: a start in either begins it anew.
+//!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in (`scripts/build-stand-in --here`) and the pinned Runtime's archive
 //! (`scripts/fetch-test-assets`); `scripts/check` provides both.
@@ -19,7 +22,7 @@ use crate::common;
 use bench::{Fake, Kind, Options};
 use common::fixture::get;
 use common::fixture::{Fixture, LONG};
-use common::stand_in::{eventually, finish};
+use common::stand_in::{SOON, StandIn, eventually, finish, managed_runtime};
 use ya_line::x11::{Display, TrayOwner};
 
 #[test]
@@ -48,6 +51,62 @@ fn with_no_tray_a_show_keeps_the_icon_for_a_double_click_in_a_sway_bench() {
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
 fn with_no_tray_a_show_keeps_the_icon_for_a_double_click_in_a_gnome_bench() {
     kept_icon_shows(&Options::new(Kind::Gnome).gnome_own_session());
+}
+
+/// LINE's end, as a start right after it meets it: its windows and its tray icon go first, its
+/// process a moment later, and what Wine keeps of the Session some seconds after that, the service
+/// that LINE has Wine start (`lsass.exe`) among it.
+#[test]
+fn a_start_while_the_application_ends_starts_it_anew_in_an_x11_bench() {
+    let (f, display) = started(&Options::new(Kind::X11));
+    let wine = StandIn {
+        prefix: f.prefix(),
+        ..StandIn::new(&f.bench, managed_runtime(&f.bench))
+    };
+    let runs = |image: &str| {
+        f.members()
+            .into_iter()
+            .any(|pid| ya_line::procs::image(pid).is_some_and(|i| i.eq_ignore_ascii_case(image)))
+    };
+    // Its Supervisor has it show its window as LINE is asked to, by a double click on its icon: it
+    // alone reads LINE's profile, as it starts.
+    let as_line = || {
+        f.succeed(&["config", "set", "environment.default.profile", "line"]);
+        f.succeed(&["restart-supervisor"]);
+        f.succeed(&["config", "set", "environment.default.profile", "stand-in"]);
+        let mut service = wine.wine();
+        service.args(["net", "start", "SamSs"]);
+        assert!(finish(service, SOON).status.success(), "the service starts");
+        assert!(runs("lsass.exe"));
+    };
+    let starts_anew = |when: &str| {
+        let start = f.succeed(&["start"]);
+        let events: Vec<_> = start
+            .of_kind("session")
+            .into_iter()
+            .map(|session| get(session, "event"))
+            .collect();
+        assert_eq!(events, ["started"], "{when}: {}", f.log());
+        assert_eq!(f.main(), "shown", "{when}");
+    };
+
+    as_line();
+    f.ask("exit 3");
+    eventually("the Stand-in's icon to go", || {
+        let icons = display.tray_icons(&f.members()).ok()?;
+        icons.is_empty().then_some(())
+    });
+    assert!(runs("stand-in.exe"), "it is still ending");
+    starts_anew("while it ends");
+
+    as_line();
+    f.ask("exit");
+    eventually("the Stand-in to end", || {
+        (!runs("stand-in.exe")).then_some(())
+    });
+    assert!(runs("lsass.exe"), "Wine keeps its service for a while");
+    starts_anew("once it has ended");
+    f.succeed(&["stop"]);
 }
 
 /// A Bench of `kind` without the fakes of an XEmbed tray and of a StatusNotifierItem host.

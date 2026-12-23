@@ -679,6 +679,35 @@ fn a_start_right_after_the_application_ended_waits_for_wine_to_end_and_provision
     assert!(!start.wait().unwrap().success(), "{said}");
 }
 
+/// An application that ends as a start asks it to show its window leaves the start without an
+/// answer: the start begins anew, with the Provisioning every start begins with.
+#[test]
+fn a_start_the_ending_application_left_without_an_answer_begins_anew() {
+    let dirs = TestDirs::new();
+    common::acknowledge_notice(&dirs.root());
+    let application = Program::start(&dirs, "wine-preloader");
+    // In the place of its Supervisor, which ends with it.
+    let socket = dirs.root().join("run/default.sock");
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let supervisor = UnixListener::bind(&socket).unwrap();
+    let start = dirs
+        .ya_line()
+        .arg("start")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (request, _) = supervisor.accept().unwrap();
+    let mut asked = String::new();
+    BufReader::new(&request).read_line(&mut asked).unwrap();
+    assert!(asked.contains("action=start"), "{asked}");
+    drop(application);
+    std::fs::remove_file(&socket).unwrap();
+    drop((supervisor, request));
+    let start = Run::from(start.wait_with_output().unwrap());
+    // Provisioning looks at the Host first, and there is no display.
+    assert_eq!(start.error_codes(), ["host/display"], "{}", start.stdout);
+}
+
 /// The Supervisor tells them apart too, for a request that reaches it then: it starts the
 /// application, which fails here as there is no display, in place of saying that it runs.
 #[test]

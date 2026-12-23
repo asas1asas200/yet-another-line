@@ -38,7 +38,12 @@ what is left. An application that ends before it shows a window fails it with
 show its window (`event=shown`). An application that has just ended, as when its user quit it, does
 not run, although Wine keeps its server and its own programs for some seconds more: a start waits
 for those and the Supervisor to end, ten seconds at most, and then provisions and starts it anew.
-`ya-line start --hidden`, which start on login runs
+Wine's own programs are told by their names (`procs::WINES_OWN`), those of every service its setup
+registers among them, as Wine starts one once a program asks for it: `lsass.exe` for LINE. An
+application that is still ending runs, though it has no window to show: LINE's process goes on for
+a moment once its windows and its tray icon have gone. A start that finds no icon to double-click
+gives it fifteen seconds to end, and goes on then as after its end; an icon that comes back
+meanwhile is double-clicked. `ya-line start --hidden`, which start on login runs
 (`docs/desktop.md`), brings no window into view and closes the application's main windows once the
 start is answered, as their close buttons would (`event=hide start=hidden windows=N` in the session
 log); while the application runs it starts nothing and shows nothing. A start that asks for the

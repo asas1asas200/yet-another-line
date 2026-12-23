@@ -349,6 +349,9 @@ pub enum Asked {
     Clicked,
 }
 
+/// Why [`ask_to_show`] fails when no tray holds the application's icon.
+pub const NO_ICON: &str = "the application's tray icon is in no tray";
+
 /// Asks the running application to show its window, the way its profile says. A double click
 /// goes to the tray icon of one of `members`, the Prefix's processes, on `display`; a start goes
 /// in the Session's `locale`.
@@ -367,9 +370,7 @@ pub fn ask_to_show(
             let failed = |reason: String| Failure::new(codes::SESSION_SHOW_FAILED, reason);
             let display = display.ok_or_else(|| failed("there is no X display".into()))?;
             let icons = display.tray_icons(members).map_err(failed)?;
-            let icon = icons
-                .first()
-                .ok_or_else(|| failed("the application's tray icon is in no tray".into()))?;
+            let icon = icons.first().ok_or_else(|| failed(NO_ICON.into()))?;
             display.double_click(icon).map_err(failed)?;
             Ok(Asked::Clicked)
         }

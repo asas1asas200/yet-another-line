@@ -286,9 +286,31 @@ fn relay(
 
 /// Sends one request to the Environment's Supervisor and passes its answers on until `done`
 /// accepts one. When no Supervisor answers, a new one is started, unless only a running Session
-/// needs one and none runs. A Supervisor that was ending as the request came closes the
-/// connection without a word, after it has let go of the Environment; the request then goes once
-/// more, to a new Supervisor.
+/// needs one and none runs. `None` without an answer: a Supervisor that was ending as the request
+/// came closes the connection without a word, after it has let go of the Environment.
+fn ask(
+    paths: &Paths,
+    name: &str,
+    record: &Record,
+    out: &mut Out,
+    limit: Duration,
+    done: &dyn Fn(&Record) -> bool,
+) -> Result<Option<Record>, Failure> {
+    let start = record.get("action") == Some("start");
+    let mut stream = match connect(paths, name) {
+        Some(stream) => stream,
+        None if start || session_runs(&Environment::new(paths, name)) => supervisor(paths, name)?,
+        None => return Ok(None),
+    };
+    // An ending Supervisor may not have taken it.
+    if send_record(&mut stream, record).is_err() {
+        return Ok(None);
+    }
+    relay(stream, out, limit, done)
+}
+
+/// [`ask`] for an action alone. Left without an answer, the request goes once more, to a new
+/// Supervisor.
 fn request(
     paths: &Paths,
     name: &str,
@@ -298,31 +320,8 @@ fn request(
     done: &dyn Fn(&Record) -> bool,
 ) -> Result<Option<Record>, Failure> {
     let record = Record::new(REQUEST).field("action", action);
-    request_record(paths, name, &record, out, limit, done)
-}
-
-/// [`request`] with a request record of the caller's, such as a start's that asks for no window.
-fn request_record(
-    paths: &Paths,
-    name: &str,
-    record: &Record,
-    out: &mut Out,
-    limit: Duration,
-    done: &dyn Fn(&Record) -> bool,
-) -> Result<Option<Record>, Failure> {
-    let environment = Environment::new(paths, name);
-    let start = record.get("action") == Some("start");
     for _ in 0..2 {
-        let mut stream = match connect(paths, name) {
-            Some(stream) => stream,
-            None if start || session_runs(&environment) => supervisor(paths, name)?,
-            None => return Ok(None),
-        };
-        // A request the ending Supervisor could not take goes again too.
-        if send_record(&mut stream, record).is_err() {
-            continue;
-        }
-        if let Some(last) = relay(stream, out, limit, done)? {
+        if let Some(last) = ask(paths, name, &record, out, limit, done)? {
             return Ok(Some(last));
         }
     }
@@ -340,27 +339,33 @@ fn is_event(record: &Record, events: &[&str]) -> bool {
 /// left as it is.
 pub fn start(paths: &Paths, name: &str, hidden: bool, out: &mut Out) -> Result<(), Failure> {
     let environment = Environment::new(paths, name);
-    // A Provisioning that runs, such as another start's, is waited for by this one; one that
-    // finds the application running by then, started by another start, leaves it be.
-    if !session_runs(&environment) {
-        provision::provision_for_start(paths, name, out)?;
-    }
-    let timeout = supervisor::start_timeout(&Config::load(paths)?);
-    // The Supervisor stops a start that sees no window in time, and then answers; this waits
-    // for that.
     let started = |r: &Record| is_event(r, &["started", "shown"]);
     let mut record = Record::new(REQUEST).field("action", "start");
     if hidden {
         record = record.field("hidden", "yes");
     }
-    match request_record(paths, name, &record, out, timeout + STOP_TIME, &started)? {
-        Some(record) if started(&record) || record.is(kind::ERROR) => Ok(()),
-        // What the Supervisor left running is adopted by the next command.
-        _ => Err(Failure::new(
-            codes::SESSION_SUPERVISOR_FAILED,
-            "it ended before the application showed a window",
-        )),
+    // An application that was ending as it was asked, as one its user has just quit, leaves no
+    // answer: the start begins anew then, with what a start makes ready first.
+    for _ in 0..2 {
+        // A Provisioning that runs, such as another start's, is waited for by this one; one that
+        // finds the application running by then, started by another start, leaves it be.
+        if !session_runs(&environment) {
+            provision::provision_for_start(paths, name, out)?;
+        }
+        // The Supervisor stops a start that sees no window in time, and then answers; this waits
+        // for that.
+        let limit = supervisor::start_timeout(&Config::load(paths)?) + STOP_TIME;
+        match ask(paths, name, &record, out, limit, &started)? {
+            Some(last) if started(&last) || last.is(kind::ERROR) => return Ok(()),
+            Some(_) => break,
+            None => {}
+        }
     }
+    // What the Supervisor left running is adopted by the next command.
+    Err(Failure::new(
+        codes::SESSION_SUPERVISOR_FAILED,
+        "it ended before the application showed a window",
+    ))
 }
 
 /// `ya-line open-url URL`: hands a link the application opened to the running Supervisor, which

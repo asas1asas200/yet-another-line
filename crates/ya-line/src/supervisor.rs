@@ -83,6 +83,9 @@ const TICK: Duration = Duration::from_millis(250);
 const IDLE_LIMIT: Duration = Duration::from_secs(10);
 /// How long `show` waits for a main window.
 const SHOW_TIME: Duration = Duration::from_secs(30);
+/// How long a start waits for an application that has taken its tray icon away to end: LINE, which
+/// its user has just quit, does within a second.
+const ENDING_TIME: Duration = Duration::from_secs(15);
 /// How long, after the programs a show request started have ended, its look waits for a main
 /// window shown anew before it takes the first one the compositor held already for the one asked
 /// for: the application shows none anew when its window was shown already, where the user does not
@@ -1141,8 +1144,9 @@ struct Supervisor {
     children: Vec<Child>,
     starting: Option<Starting>,
     showing: Vec<(Instant, Sender<Record>)>,
-    /// Show requests that wait for the tray icon the Tray bridge was asked to keep, to double-click
-    /// it: each with its deadline and what was noted before it.
+    /// Requests that wait for the tray icon, to double-click it: those made since the Tray bridge
+    /// was asked to keep it, and starts that found none, as the application may be ending. Each
+    /// with its deadline and what was noted before it.
     awaiting_icon: Vec<(Instant, Sender<Record>, Option<Before>)>,
     /// Whether the Tray bridge was asked to keep the tray icon ([`Supervisor::keep_icon`]).
     icon_kept: bool,
@@ -1676,7 +1680,7 @@ impl Supervisor {
             );
         }
         if !self.awaiting_icon.is_empty() {
-            self.click_kept_icon();
+            self.click_awaited_icon();
         }
         // A look that cannot tell the Session decides nothing: the next one may.
         let Some((record, members, windows)) = self.status() else {
@@ -2360,10 +2364,12 @@ impl Supervisor {
             let _ = waiter.send(codes::SESSION_NOT_RUNNING.record(None));
             return;
         }
-        self.ask_to_show(waiter);
+        self.ask_to_show(waiter, false);
     }
 
-    fn ask_to_show(&mut self, waiter: Sender<Record>) {
+    /// Asks the running application to show its window, for a show request or, as `starts` says,
+    /// for a start.
+    fn ask_to_show(&mut self, waiter: Sender<Record>, starts: bool) {
         let Some(wine) = self.wine.clone() else {
             let _ = waiter.send(codes::RUNTIME_NOT_FOUND.record(Some("the Runtime is not there")));
             return;
@@ -2404,6 +2410,12 @@ impl Supervisor {
                 self.awaiting_icon
                     .push((Instant::now() + SHOW_TIME, waiter, before));
             }
+            // An application whose user has just quit it takes its icon away a moment before its
+            // programs have ended: a start waits for that.
+            Err(failure) if starts && failure.reason == session::NO_ICON => {
+                self.awaiting_icon
+                    .push((Instant::now() + ENDING_TIME, waiter, before));
+            }
             Err(failure) => {
                 let _ = waiter.send(failure.code.record(Some(&failure.reason)));
             }
@@ -2426,20 +2438,27 @@ impl Supervisor {
         true
     }
 
-    /// Double-clicks the tray icon the bridge keeps for the show requests that wait for it, once
-    /// the bridge has read its picture, and so holds a window that stays; a request whose time
-    /// is up fails.
-    fn click_kept_icon(&mut self) {
-        let kept = self.bridge.as_ref().is_some_and(|bridge| {
-            let state = bridge.state();
-            state.manager
-                && state
-                    .looks
-                    .iter()
-                    .any(|(window, _)| state.icons.contains(window))
-        });
+    /// Double-clicks the tray icon for the requests that wait for it, once it is in a tray; one the
+    /// bridge keeps, once the bridge has read its picture, and so holds a window that stays. A
+    /// request whose time is up fails. When the application has ended meanwhile, there is nothing
+    /// left to show: the requests are let go without an answer, on which a start's client begins
+    /// anew, and a show's finds that it does not run.
+    fn click_awaited_icon(&mut self) {
+        if !session::runs(&self.environment.prefix()) {
+            self.awaiting_icon.clear();
+            return;
+        }
+        let docked = !self.icon_kept
+            || self.bridge.as_ref().is_some_and(|bridge| {
+                let state = bridge.state();
+                state.manager
+                    && state
+                        .looks
+                        .iter()
+                        .any(|(window, _)| state.icons.contains(window))
+            });
         let mut clicked = false;
-        if kept && let Some(wine) = self.wine.clone() {
+        if docked && let Some(wine) = self.wine.clone() {
             let members: Vec<u32> = procs::members(&self.environment.prefix())
                 .iter()
                 .map(|p| p.pid)
@@ -2465,10 +2484,7 @@ impl Supervisor {
             } else if now < deadline {
                 self.awaiting_icon.push((deadline, waiter, before));
             } else {
-                let _ = waiter.send(
-                    codes::SESSION_SHOW_FAILED
-                        .record(Some("the application's tray icon is in no tray")),
-                );
+                let _ = waiter.send(codes::SESSION_SHOW_FAILED.record(Some(session::NO_ICON)));
             }
         }
     }
@@ -2493,7 +2509,7 @@ impl Supervisor {
                 return Flow::Continue;
             }
             // It runs: starting it again shows it.
-            self.ask_to_show(waiter);
+            self.ask_to_show(waiter, true);
             return Flow::Continue;
         }
         // A start is worth a try, whatever came of the last one.
