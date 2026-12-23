@@ -3,7 +3,7 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.1.1 - 2026-12-24
 
 Fixes throughout: stopping and starting LINE, the tray, notifications, sway and i3, and ya-line's
 own window.
@@ -18,8 +18,8 @@ own window.
 
 ### Changed
 
-- An install takes less time: after each step that runs Wine, ya-line waited four to eight seconds
-  for Wine to end by itself.
+- An install takes less time, and so does stopping LINE: ya-line waited some seconds, after each
+  step of an install and at the end of a stop, for Wine to end by itself.
 
 ### Fixed
 
@@ -55,7 +55,8 @@ own window.
   popup closed.
 - At a display scale above 100 percent, the shadow around LINE's photo viewer, around the popup of a
   call coming in and around the login screen's dialogs stayed above your other windows and caught
-  their clicks; from 200 percent, so did the shadows of all of LINE's windows.
+  their clicks; from 200 percent, so did the shadows of all of LINE's windows. At any scale, so did
+  the shadow around a message of the photo viewer's own, such as that a video cannot be played.
 - On sway and i3, on a busy computer, the window of a LINE call could be tiled where it should
   float, and LINE's main window could stay in full screen after it was shown again or a dialog
   closed.
