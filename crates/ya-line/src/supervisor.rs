@@ -798,11 +798,11 @@ fn start_notifications(
     let hide = Arc::clone(&notifications.hide);
     // A menu the user opened is told from a Popup by the pointer's nearness, in the pixels the
     // application draws its buttons and menus in: the Prefix's DPI sets their size, and the size of
-    // the frame it draws, which the Resize zones lie in.
-    let dpi = crate::scale::prefix_dpi(environment).unwrap_or(crate::scale::BASE_DPI);
-    let menu_margin = popups::menu_margin(dpi);
+    // the frame it draws, which the Resize zones lie in, as it does the sizes in the App profile's
+    // window rules.
+    let menu_margin = popups::menu_margin(profile.dpi);
     let zones = duties.zones.map(|sides| popups::zones::Zoning {
-        sizes: popups::zones::sizes(dpi),
+        sizes: popups::zones::sizes(profile.dpi),
         sides,
     });
     let start_watch = move || {

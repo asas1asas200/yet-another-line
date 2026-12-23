@@ -59,6 +59,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
 use ya_line::profile::{WindowClass, WindowFacts};
+use ya_line::scale::log_pixels;
 
 /// The window beneath's colour.
 const BLUE: (u8, u8, u8) = (0, 0, 255);
@@ -752,16 +753,28 @@ fn shadow_windows_in_a_sway_bench() {
     exercise(Kind::Sway);
 }
 
-/// On a desktop's own Bench: the Shadow windows of the main window, a second window and a Popup
-/// are hidden as they show, and the Popup they lay around shows. In Xfce and KDE Plasma, on X11, as
-/// the capture's window closes, the Shadow window Wine activates stays hidden and no window of the
-/// Stand-in's but its main window is the window manager's. As X shows it: what the desktop's
-/// compositor makes of the screen is no X window's, so no pixel of it is asked.
-fn shadow_windows_stay_hidden(kind: Kind) {
-    let f = Fixture::prepared(kind);
+/// On a desktop's own Bench, and in the other two at a Display scale of `percent`: the Shadow
+/// windows of the main window, a second window and a Popup are hidden as they show, and the Popup
+/// they lay around shows. In Xfce and KDE Plasma, on X11, as the capture's window closes, the
+/// Shadow window Wine activates stays hidden and no window of the Stand-in's but its main window is
+/// the window manager's. As X shows it: what the desktop's compositor makes of the screen is no X
+/// window's, so no pixel of it is asked.
+fn shadow_windows_stay_hidden(kind: Kind, percent: u32) {
+    let desktop = !matches!(kind, Kind::X11 | Kind::Sway);
+    let mut f = if desktop {
+        Fixture::prepared(kind)
+    } else {
+        Fixture::prepared_with_options(&Options::new(kind).compositor(&[FLOAT]))
+    };
+    let dpi = log_pixels(percent);
+    f.profile = f.profile.clone().drawn_at(dpi);
+    if percent != 100 {
+        f.succeed(&["config", "set", "display.scale", &percent.to_string()]);
+    }
     let maps = Maps::start(&f.bench);
     f.succeed(&["start"]);
     f.main_until("shown");
+    assert_eq!(f.ask("dpi")["dpi"], dpi);
     assert!(f.log().contains("event=shadows hide=on"), "{}", f.log());
     f.ask("second");
     f.ask("popup 0 a Popup");
@@ -781,6 +794,15 @@ fn shadow_windows_stay_hidden(kind: Kind) {
         .map(|w| w.id)
         .collect();
     assert_eq!(ids.len(), 12, "the Shadow windows are there, hidden");
+    let thickness: HashSet<u32> = shadows(&f, |pid| members.contains(&pid))
+        .into_iter()
+        .map(|w| w.width.min(w.height))
+        .collect();
+    assert_eq!(
+        thickness,
+        HashSet::from([12 * percent / 100]),
+        "the Shadow windows are as thick as the scale makes them"
+    );
     // Wine maps no window that lies wholly off the screen. Where the window manager places a
     // window at the screen's top left corner, as KWin does on an empty screen, the window's left and
     // top Shadow windows lie there and never map, and so never show; each of the others maps and
@@ -821,31 +843,45 @@ fn shadow_windows_stay_hidden(kind: Kind) {
     f.ask("close-second");
     f.ask("close-popups");
     // Where the capture copies the root window, asking no portal: on X11. GNOME's portal asks the
-    // user under Xwayland, as `screen_capture` answers it.
-    if !matches!(kind, Kind::Gnome) {
+    // user under Xwayland, as `screen_capture` answers it. The other two Benches' own tests, above,
+    // have it.
+    if desktop && !matches!(kind, Kind::Gnome) {
         capture_closes(&f, kind, main_window(&f));
     }
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
 }
 
+/// At 125 percent the Stand-in draws its Shadow windows a quarter thicker than its App profile says
+/// at 96 DPI, as LINE does.
+#[test]
+fn shadow_windows_stay_hidden_at_a_larger_scale_in_an_x11_bench() {
+    shadow_windows_stay_hidden(Kind::X11, 125);
+}
+
+/// As in the X11 Bench. A user on sway saw those of LINE's photo viewer stay above other windows.
+#[test]
+fn shadow_windows_stay_hidden_at_a_larger_scale_in_a_sway_bench() {
+    shadow_windows_stay_hidden(Kind::Sway, 125);
+}
+
 /// In GNOME's own session. Runs in a desktop image: `scripts/check-desktop-suites gnome`.
 #[test]
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites gnome"]
 fn shadow_windows_stay_hidden_in_a_gnome_bench() {
-    shadow_windows_stay_hidden(Kind::Gnome);
+    shadow_windows_stay_hidden(Kind::Gnome, 100);
 }
 
 /// In Xfce. Runs in a desktop image: `scripts/check-desktop-suites xfce`.
 #[test]
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites xfce"]
 fn shadow_windows_stay_hidden_in_an_xfce_bench() {
-    shadow_windows_stay_hidden(Kind::Xfce);
+    shadow_windows_stay_hidden(Kind::Xfce, 100);
 }
 
 /// In KDE Plasma. Runs in a desktop image: `scripts/check-desktop-suites kde`.
 #[test]
 #[ignore = "runs in a desktop image: scripts/check-desktop-suites kde"]
 fn shadow_windows_stay_hidden_in_a_kde_bench() {
-    shadow_windows_stay_hidden(Kind::Kde);
+    shadow_windows_stay_hidden(Kind::Kde, 100);
 }

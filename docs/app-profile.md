@@ -92,6 +92,13 @@ matches is `other`. A condition left out always holds.
 | `min_length` | its larger side is at least this many pixels |
 | `images` | the program that made it is one of these image names, without regard to case, as `processes.images` names programs |
 
+The three sizes are in pixels at 96 DPI, as the windows were measured. An application draws its
+windows larger where the Prefix's DPI is higher (`docs/scale.md`), so ya-line holds a window against
+as many pixels as the DPI makes of a size: a largest one rounded up and a pixel more, as the
+application may make a side of parts it rounds each by itself, a smallest one rounded down. So a
+rule may say no more than was seen: LINE's say 11 pixels where its Shadow windows are 11 pixels
+thick, and take them where they are 14, at 125 percent.
+
 A rule may also say `float = true`, with `override_redirect = false`: a window it takes floats at
 the size and place the application gives it on sway and i3, which would tile it, while the
 Compositor rules are on (`docs/session.md`). A window that bypasses the window manager is placed by

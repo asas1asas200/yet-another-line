@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use crate::profile::{Profile, WindowClass, WindowFacts};
 use crate::records::Record;
+use crate::scale::BASE_DPI;
 
 /// How soon after a menu of the application's unmapped a map of the same window is the same menu,
 /// as when the application hides and shows it again as it moves it while it is open. A later map
@@ -503,6 +504,7 @@ pub fn watch_record(rules: &Rules) -> Record {
         .field("no-focus", yes(rules.no_focus))
         .field("hide-shadows", yes(rules.hide_shadows))
         .field("menu-margin", rules.menu_margin.to_string())
+        .field("dpi", rules.profile.dpi.to_string())
 }
 
 fn yes(value: bool) -> &'static str {
@@ -722,15 +724,19 @@ pub fn replay(text: &str) -> Result<Vec<Decided>, String> {
     Ok(decided)
 }
 
-/// The rules a `watch` record holds.
+/// The rules a `watch` record holds. One without a DPI was written before the record had it: 96.
 fn rules_in(record: &Record) -> Option<Rules> {
     let flag = |key: &str| match record.get(key)? {
         "yes" => Some(true),
         "no" => Some(false),
         _ => None,
     };
+    let dpi = match record.get("dpi") {
+        None => BASE_DPI,
+        Some(dpi) => dpi.parse().ok()?,
+    };
     Some(Rules {
-        profile: Profile::built_in(record.get("profile")?)?,
+        profile: Profile::built_in(record.get("profile")?)?.drawn_at(dpi),
         no_focus: flag("no-focus")?,
         hide_shadows: flag("hide-shadows")?,
         menu_margin: record.get("menu-margin")?.parse().ok()?,
@@ -1270,6 +1276,52 @@ mod tests {
             "@@mapped at=1500 window=0x1a00021 override-redirect=yes hide=yes app=yes \
              image=LINE.exe owner=0x1a00001 x=-4 y=797 width=246 height=60 \
              notification-type=no pointer=640,-1"
+        );
+    }
+
+    #[test]
+    fn the_shadow_windows_of_a_larger_display_scale_are_hidden_too() {
+        // The photo viewer's at 125 percent, an edge and a corner, a quarter thicker than the 11
+        // pixels the App profile says at 96 DPI; by a record without the DPI, they are none.
+        let decided = |dpi: &str| {
+            acts(&replayed(&format!(
+                "@@watch at=0 profile=line no-focus=no hide-shadows=yes menu-margin=40{dpi}\n\
+                 @@mapped at=100 window=0x4000011 override-redirect=yes hide=no app=yes \
+                 image=LineMediaPlayer.exe owner=0x4000010 x=413 y=274 width=14 height=953 \
+                 notification-type=yes pointer=640,400\n\
+                 @@mapped at=101 window=0x4000012 override-redirect=yes hide=no app=yes \
+                 image=LineMediaPlayer.exe owner=0x4000010 x=413 y=260 width=14 height=14 \
+                 notification-type=yes pointer=640,400\n"
+            )))
+        };
+        assert_eq!(
+            decided(" dpi=120"),
+            [vec![Act::Hide(0x4000011)], vec![Act::Hide(0x4000012)]]
+        );
+        assert_eq!(decided(""), [vec![], vec![]]);
+    }
+
+    #[test]
+    fn a_watchs_record_holds_the_rules_it_decides_by() {
+        let rules = Rules {
+            profile: Profile::built_in("line").unwrap().drawn_at(120),
+            no_focus: true,
+            hide_shadows: true,
+            menu_margin: 40,
+        };
+        let line = watch_record(&rules).to_line();
+        assert_eq!(
+            line,
+            "@@watch at=0 profile=line no-focus=yes hide-shadows=yes menu-margin=40 dpi=120"
+        );
+        let crate::records::Line::Record(record) = crate::records::parse_line(&line) else {
+            panic!("no record: {line}");
+        };
+        let read = rules_in(&record).expect("the rules");
+        assert_eq!(read.profile, rules.profile);
+        assert_eq!(
+            (read.no_focus, read.hide_shadows, read.menu_margin),
+            (true, true, 40)
         );
     }
 

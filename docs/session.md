@@ -570,7 +570,8 @@ window the user moves the focus to, where Wine stacks them, and they take the cl
 lies beneath them; sway draws them above every window. Unless the `shadows.hide` setting is
 `false`, the Popup watch hides each Shadow window of the application's, as the App profile tells
 them by Structural signals only (they bypass the window manager, belong to another window and are a
-few pixels thick), by unmapping it as it maps, and again whenever Wine maps it again; and those
+few pixels thick, more where the Prefix's DPI has the application draw larger,
+`docs/app-profile.md`), by unmapping it as it maps, and again whenever Wine maps it again; and those
 that show as the watch begins, as when a Supervisor started again takes the Session over. A window
 is told again at each map and as it changes size: one hidden that grows thicker out of the
 profile's rule within two seconds, as a menu the application first made thin would, shows again,

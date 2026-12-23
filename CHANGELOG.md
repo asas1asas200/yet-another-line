@@ -53,6 +53,9 @@ own window.
   neither hidden nor told of in a notification.
 - On sway, a popup could take the keyboard from the Wayland window you were typing into, until the
   popup closed.
+- At a display scale above 100 percent, the shadow around LINE's photo viewer, around the popup of a
+  call coming in and around the login screen's dialogs stayed above your other windows and caught
+  their clicks; from 200 percent, so did the shadows of all of LINE's windows.
 - On sway and i3, on a busy computer, the window of a LINE call could be tiled where it should
   float, and LINE's main window could stay in full screen after it was shown again or a dialog
   closed.

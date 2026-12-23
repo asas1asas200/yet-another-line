@@ -93,12 +93,14 @@ float = true
 class = "other"
 images = ["stand-in-call.exe"]
 
-# Shadow windows: override-redirect, owned by their window, 12 pixels wide.
+# Shadow windows: override-redirect, owned by their window, 12 pixels wide at 96 DPI, and no more
+# taken, as LINE's rules take no more than LINE's have: at a larger Display scale, a rule that did
+# not grow with it would leave them.
 [[windows]]
 class = "shadow"
 override_redirect = true
 transient = true
-max_thickness = 16
+max_thickness = 12
 min_length = 32
 
 # Popups: override-redirect and owned by nothing; Wine's 1 by 1 helper windows are too small.

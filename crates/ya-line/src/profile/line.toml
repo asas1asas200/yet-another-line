@@ -96,7 +96,8 @@ registry_key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LINE'
 registry_value = "DisplayVersion"
 
 # Window rules, in the shape the Stand-in's profile uses for a Qt application that draws its own
-# frame. LINE's windows are Content, observed with a test account alone. confirmed
+# frame. LINE's windows are Content, observed with a test account alone. Every size is as seen at 96
+# DPI; the rules' grow with the Prefix's (docs/app-profile.md). confirmed
 # 2026-12-16, from LINE 26.7.0.4043 in a Bench: the login, main and settings windows are managed and
 # owned by no window (Main); the "..." menu and the Popup for a message are override-redirect and
 # owned by no window (Popup); each window has eight Shadow windows, override-redirect and owned, 11

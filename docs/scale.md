@@ -11,6 +11,10 @@ scale in use, the guess and where it came from (`docs/records.md`); Doctor repor
 information (`host/scale`, `docs/doctor.md`); the Display tab offers the choice and says when the
 scale could not be detected (`docs/launcher.md`).
 
+What ya-line tells the application's windows by grows with the Prefix's DPI, as the windows do: the
+sizes in the App profile's window rules (`docs/app-profile.md`), how near the pointer a menu opens,
+and the Resize zones (`docs/session.md`).
+
 ## How Automatic guesses
 
 The rule lives beside the code, in `crates/ya-line/src/scale.rs`; in short, the first that applies:

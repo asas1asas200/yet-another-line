@@ -13,6 +13,7 @@ use crate::out::Failure;
 use crate::paths::Paths;
 use crate::profile::Profile;
 use crate::registry::{self, Hive};
+use crate::scale;
 
 /// The Environment v1 creates and uses.
 pub const DEFAULT: &str = "default";
@@ -67,12 +68,15 @@ impl Environment {
         lock_held(&self.provision_lock())
     }
 
-    /// The App profile the configuration names for this Environment.
+    /// The App profile the configuration names for this Environment, for the DPI the Prefix has the
+    /// application draw at.
     pub fn profile(&self, config: &Config) -> Profile {
         let id = config.value(&profile_key(&self.name));
         // The setting only takes built-in identifiers; an unreadable value gave way to the
         // default already.
-        Profile::built_in(&id).unwrap_or_else(|| panic!("no built-in profile {id:?}"))
+        Profile::built_in(&id)
+            .unwrap_or_else(|| panic!("no built-in profile {id:?}"))
+            .drawn_at(scale::prefix_dpi(self).unwrap_or(scale::BASE_DPI))
     }
 
     /// The Prefix's registry hive of the user, as the wine server last wrote it.
@@ -446,6 +450,23 @@ mod tests {
             env.host_path(r"%LOCALAPPDATA%\LINE\bin").unwrap(),
             users.join(WINDOWS_USER).join("AppData/Local/LINE/bin")
         );
+    }
+
+    #[test]
+    fn the_app_profile_is_for_the_dpi_the_prefix_holds() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let config = Config::load(&paths).unwrap();
+        let env = Environment::new(&paths, DEFAULT);
+        assert_eq!(env.profile(&config).dpi, 96);
+        fs::create_dir_all(env.prefix()).unwrap();
+        fs::write(
+            env.prefix().join("user.reg"),
+            "WINE REGISTRY Version 2\n#arch=win64\n\n\
+             [Control Panel\\\\Desktop] 1\n\"LogPixels\"=dword:00000078\n",
+        )
+        .unwrap();
+        assert_eq!(env.profile(&config).dpi, 120);
     }
 
     #[test]

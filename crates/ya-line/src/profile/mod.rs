@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use toml_edit::{DocumentMut, Item, TableLike};
 
+use crate::scale::BASE_DPI;
+
 /// The schema version of the profile format.
 pub const SCHEMA: i64 = 1;
 
@@ -47,8 +49,11 @@ pub struct Profile {
     pub show: Show,
     /// Where its installed version is read.
     pub version: VersionProbe,
-    /// How its windows are classified; the first rule that matches wins.
+    /// How its windows are classified; the first rule that matches wins. Their sizes are in pixels
+    /// at 96 DPI, and are held against windows drawn at `dpi`.
     pub windows: Vec<WindowRule>,
+    /// The DPI the application draws at: 96 as a profile is read ([`Profile::drawn_at`]).
+    pub dpi: u32,
     /// How the states of its tray icon are told apart; the first that matches wins, and an icon
     /// no rule matches is in no known state.
     pub tray: Vec<TrayState>,
@@ -403,7 +408,8 @@ pub struct WindowFacts {
     pub image: Option<String>,
 }
 
-/// One window rule: a class and conditions that must all hold. A condition left out holds.
+/// One window rule: a class and conditions that must all hold. A condition left out holds. Its sizes
+/// are in pixels at 96 DPI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowRule {
     /// The class a matching window has.
@@ -426,8 +432,27 @@ pub struct WindowRule {
     pub float: bool,
 }
 
+/// The largest a side may be in an application that draws at `dpi` for one of `pixels` at most at 96
+/// DPI: rounded up, and at another DPI a pixel more, as the application may make the side of parts
+/// it rounds each by itself.
+fn at_most(pixels: u32, dpi: u32) -> u32 {
+    if dpi <= BASE_DPI {
+        return pixels;
+    }
+    let drawn = (u64::from(pixels) * u64::from(dpi)).div_ceil(u64::from(BASE_DPI));
+    u32::try_from(drawn).unwrap_or(u32::MAX).saturating_add(1)
+}
+
+/// The smallest a side may be in an application that draws at `dpi` for one of `pixels` at least at
+/// 96 DPI: rounded down.
+fn at_least(pixels: u32, dpi: u32) -> u32 {
+    let drawn = u64::from(pixels) * u64::from(dpi.max(BASE_DPI)) / u64::from(BASE_DPI);
+    u32::try_from(drawn).unwrap_or(u32::MAX)
+}
+
 impl WindowRule {
-    fn matches(&self, facts: &WindowFacts) -> bool {
+    /// Whether the rule takes a window of an application that draws at `dpi`.
+    fn matches(&self, facts: &WindowFacts, dpi: u32) -> bool {
         let thickness = facts.width.min(facts.height);
         let length = facts.width.max(facts.height);
         self.images.as_ref().is_none_or(|images| {
@@ -439,9 +464,13 @@ impl WindowRule {
             .override_redirect
             .is_none_or(|v| v == facts.override_redirect)
             && self.transient.is_none_or(|v| v == facts.transient)
-            && self.max_thickness.is_none_or(|v| thickness <= v)
-            && self.min_thickness.is_none_or(|v| thickness >= v)
-            && self.min_length.is_none_or(|v| length >= v)
+            && self
+                .max_thickness
+                .is_none_or(|v| thickness <= at_most(v, dpi))
+            && self
+                .min_thickness
+                .is_none_or(|v| thickness >= at_least(v, dpi))
+            && self.min_length.is_none_or(|v| length >= at_least(v, dpi))
     }
 }
 
@@ -579,6 +608,14 @@ impl Profile {
             })
     }
 
+    /// The profile of an application that draws at `dpi`, the Prefix's: its windows grow with it, so
+    /// the sizes in its window rules do. Below 96 DPI they stay as they are.
+    #[must_use]
+    pub fn drawn_at(mut self, dpi: u32) -> Self {
+        self.dpi = dpi;
+        self
+    }
+
     /// The state a tray icon's picture shows: the first whose rule holds. `None` when no rule
     /// holds, an icon this profile does not know, or one that could not be seen: its state is
     /// unknown, and so is whether something is unread.
@@ -597,7 +634,7 @@ impl Profile {
     pub fn classify(&self, facts: &WindowFacts) -> WindowClass {
         self.windows
             .iter()
-            .find(|rule| rule.matches(facts))
+            .find(|rule| rule.matches(facts, self.dpi))
             .map_or(WindowClass::Other, |rule| rule.class)
     }
 
@@ -606,7 +643,7 @@ impl Profile {
     pub fn floats(&self, facts: &WindowFacts) -> bool {
         self.windows
             .iter()
-            .find(|rule| rule.matches(facts))
+            .find(|rule| rule.matches(facts, self.dpi))
             .is_some_and(|rule| rule.float)
     }
 
@@ -746,6 +783,7 @@ impl Profile {
                 registry_value: text_of(version, "registry_value")?,
             },
             windows: window_rules(root)?,
+            dpi: BASE_DPI,
             tray: tray_states(root)?,
             space,
             files,
@@ -1035,6 +1073,7 @@ fn tray_states(root: &dyn TableLike) -> Result<Vec<TrayState>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scale::{PERCENTS, log_pixels};
 
     fn stand_in() -> Profile {
         Profile::built_in("stand-in").unwrap()
@@ -1187,7 +1226,31 @@ mod tests {
         );
     }
 
-    /// The windows real LINE 26.7.0.4043 showed in a Bench (2026-12-16), as X saw them.
+    /// `facts` at each Display scale ya-line offers, as a window the application draws as much
+    /// larger there, each side to the pixel below and to the one above, with the profile as the
+    /// Supervisor has it there. Wine's helper windows are 1 by 1 at all of them.
+    fn at_each_scale(p: &Profile, facts: &WindowFacts) -> Vec<(Profile, WindowFacts)> {
+        let mut drawn = Vec::new();
+        for percent in PERCENTS {
+            let p = p.clone().drawn_at(log_pixels(percent));
+            for up in [0, 99] {
+                let side = |pixels: u32| match pixels {
+                    1 => 1,
+                    _ => (pixels * percent + up) / 100,
+                };
+                let facts = WindowFacts {
+                    width: side(facts.width),
+                    height: side(facts.height),
+                    ..facts.clone()
+                };
+                drawn.push((p.clone(), facts));
+            }
+        }
+        drawn
+    }
+
+    /// The windows real LINE 26.7.0.4043 showed in a Bench (2026-12-16), as X saw them at 96 DPI,
+    /// and as much larger at each Display scale.
     #[test]
     fn lines_windows_are_classified_as_they_were_observed() {
         let p = Profile::built_in("line").unwrap();
@@ -1226,14 +1289,17 @@ mod tests {
             (facts(false, false, 1, 1), WindowClass::Other),
         ];
         for (facts, class) in cases {
-            assert_eq!(p.classify(&facts), class, "{facts:?}");
-            assert!(!p.floats(&facts), "{facts:?}");
+            for (p, facts) in at_each_scale(&p, &facts) {
+                assert_eq!(p.classify(&facts), class, "at {} DPI: {facts:?}", p.dpi);
+                assert!(!p.floats(&facts), "at {} DPI: {facts:?}", p.dpi);
+            }
         }
     }
 
     /// The windows of LINE's call plug-in, LineCall.exe, as X saw them in a Bench (LINE
-    /// 26.7.0.4043, 2026-12-17): managed windows that float, never a main window, and Shadow
-    /// windows 29 pixels thick around the Popup for a call coming in.
+    /// 26.7.0.4043, 2026-12-17) at 96 DPI, and as much larger at each Display scale: managed
+    /// windows that float, never a main window, and Shadow windows 29 pixels thick around the Popup
+    /// for a call coming in.
     #[test]
     fn linecalls_windows_float_and_its_shadow_windows_are_shadow_windows() {
         let p = Profile::built_in("line").unwrap();
@@ -1311,8 +1377,10 @@ mod tests {
             ),
         ];
         for (facts, class, floats) in cases {
-            assert_eq!(p.classify(&facts), class, "{facts:?}");
-            assert_eq!(p.floats(&facts), floats, "{facts:?}");
+            for (p, facts) in at_each_scale(&p, &facts) {
+                assert_eq!(p.classify(&facts), class, "at {} DPI: {facts:?}", p.dpi);
+                assert_eq!(p.floats(&facts), floats, "at {} DPI: {facts:?}", p.dpi);
+            }
         }
     }
 
@@ -1379,8 +1447,10 @@ mod tests {
             ),
         ];
         for (facts, class, floats) in cases {
-            assert_eq!(p.classify(&facts), class, "{facts:?}");
-            assert_eq!(p.floats(&facts), floats, "{facts:?}");
+            for (p, facts) in at_each_scale(&p, &facts) {
+                assert_eq!(p.classify(&facts), class, "at {} DPI: {facts:?}", p.dpi);
+                assert_eq!(p.floats(&facts), floats, "at {} DPI: {facts:?}", p.dpi);
+            }
         }
         assert_eq!(
             p.dll_overrides,
@@ -1391,6 +1461,48 @@ mod tests {
             }]
         );
         assert_eq!(p.dll_overrides[0].order.registry_value(), "native,builtin");
+    }
+
+    #[test]
+    fn the_sizes_of_the_window_rules_grow_with_the_dpi_the_application_draws_at() {
+        // A strip of the photo viewer's shadow at 125 percent, as a user on sway saw it stay above
+        // other windows: 11 pixels at 96 DPI, 13.75 at 120.
+        let strip = |thickness| WindowFacts {
+            override_redirect: true,
+            transient: true,
+            width: thickness,
+            height: 953,
+            image: Some("LineMediaPlayer.exe".to_owned()),
+        };
+        let line = Profile::built_in("line").unwrap();
+        assert_eq!(line.dpi, BASE_DPI);
+        assert_eq!(line.classify(&strip(11)), WindowClass::Shadow);
+        assert_eq!(line.classify(&strip(12)), WindowClass::Other);
+        let drawn = line.drawn_at(120);
+        assert_eq!(drawn.classify(&strip(14)), WindowClass::Shadow);
+        assert_eq!(drawn.classify(&strip(16)), WindowClass::Other);
+        // Asked twice, they grow once.
+        assert_eq!(
+            drawn.clone().drawn_at(120).classify(&strip(16)),
+            WindowClass::Other
+        );
+        // The largest, up and a pixel more, but at 96 DPI and below as it is written; the smallest,
+        // down.
+        for (dpi, most, least) in [
+            (0, 11, 32),
+            (72, 11, 32),
+            (96, 11, 32),
+            (97, 13, 32),
+            (120, 15, 40),
+            (144, 18, 48),
+            (192, 23, 64),
+            (288, 34, 96),
+        ] {
+            assert_eq!(at_most(11, dpi), most, "{dpi} DPI");
+            assert_eq!(at_least(32, dpi), least, "{dpi} DPI");
+        }
+        assert_eq!(at_most(u32::MAX, u32::MAX), u32::MAX);
+        assert_eq!(at_least(u32::MAX, u32::MAX), u32::MAX);
     }
 
     #[test]
@@ -1859,7 +1971,7 @@ mod tests {
                 "no folder of the Prefix",
             ),
             (
-                good.replace("max_thickness = 16", "max_thickness = -1"),
+                good.replace("max_thickness = 12", "max_thickness = -1"),
                 "pixels",
             ),
             // The plug-ins lie inside a data folder, not in the programs, nor are they a whole
