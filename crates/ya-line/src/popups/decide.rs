@@ -1281,16 +1281,17 @@ mod tests {
 
     #[test]
     fn the_shadow_windows_of_a_larger_display_scale_are_hidden_too() {
-        // The photo viewer's at 125 percent, an edge and a corner, a quarter thicker than the 11
-        // pixels the App profile says at 96 DPI; by a record without the DPI, they are none.
+        // Those of a dialog of the photo viewer's at 125 percent, an edge and a corner, a quarter
+        // thicker than the 20 pixels the App profile says at 96 DPI; by a record without the DPI,
+        // they are none.
         let decided = |dpi: &str| {
             acts(&replayed(&format!(
                 "@@watch at=0 profile=line no-focus=no hide-shadows=yes menu-margin=40{dpi}\n\
                  @@mapped at=100 window=0x4000011 override-redirect=yes hide=no app=yes \
-                 image=LineMediaPlayer.exe owner=0x4000010 x=413 y=274 width=14 height=953 \
+                 image=LineMediaPlayer.exe owner=0x4000010 x=627 y=302 width=350 height=25 \
                  notification-type=yes pointer=640,400\n\
                  @@mapped at=101 window=0x4000012 override-redirect=yes hide=no app=yes \
-                 image=LineMediaPlayer.exe owner=0x4000010 x=413 y=260 width=14 height=14 \
+                 image=LineMediaPlayer.exe owner=0x4000010 x=602 y=302 width=25 height=25 \
                  notification-type=yes pointer=640,400\n"
             )))
         };

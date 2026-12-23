@@ -118,13 +118,17 @@ registry_value = "DisplayVersion"
 # 26.7.0.4043 in an i3 Bench): 602 by 762, managed and owned by no window, as a Main
 # window is, with eight Shadow windows 11 pixels thick. It floats from its start: when i3 tiled it
 # beside LINE's main window, LINE ended the viewer a second later, and a float asked after it had
-# mapped came too late. Anything else of the plug-in's is Other, as LineCall's is.
+# mapped came too late. Its dialogs, such as the one that says a video cannot be played, are managed
+# and belong to the viewer, with Shadow windows 20 pixels thick, as those of LINE's own dialogs; its
+# tooltips, 33 pixels high, are owned by no window (confirmed 2026-12-24, LINE 26.7.0.4043 in an i3
+# Bench at 125 percent, where they were 25 and 41). Anything else of the plug-in's is Other, as
+# LineCall's is.
 [[windows]]
 class = "shadow"
 images = ["LineMediaPlayer.exe"]
 override_redirect = true
 transient = true
-max_thickness = 11
+max_thickness = 20
 min_thickness = 2
 
 [[windows]]

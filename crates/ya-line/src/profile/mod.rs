@@ -1384,10 +1384,11 @@ mod tests {
         }
     }
 
-    /// LineMediaPlayer.exe's viewer as LINE 26.7.0.4043 showed it for a photo (2026-12-18):
-    /// a managed window that floats and is never a main window, Shadow windows 11 pixels
-    /// thick, and anything else of the plug-in's Other; and Wine loads the plug-in's own
-    /// msvcp140_2 for it alone.
+    /// LineMediaPlayer.exe's viewer as LINE 26.7.0.4043 showed it for a photo (2026-12-18), and
+    /// for a video it could not play (2026-12-24): managed windows that float and are never a main
+    /// window, Shadow windows 11 pixels thick around the viewer and 20 around its dialog, and
+    /// anything else of the plug-in's Other; and Wine loads the plug-in's own msvcp140_2 for it
+    /// alone.
     #[test]
     fn the_media_viewer_floats_is_no_main_window_and_loads_its_own_library() {
         let p = Profile::built_in("line").unwrap();
@@ -1423,7 +1424,30 @@ mod tests {
                 WindowClass::Shadow,
                 false,
             ),
-            // Anything else of its: never a Popup a Native notification replaces.
+            // The dialog that says a video cannot be played, which belongs to the viewer, and its
+            // eight Shadow windows, 20 pixels thick.
+            (
+                facts(false, true, 280, 146, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                true,
+            ),
+            (
+                facts(true, true, 20, 20, "LineMediaPlayer.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            (
+                facts(true, true, 280, 20, "LineMediaPlayer.exe"),
+                WindowClass::Shadow,
+                false,
+            ),
+            // The tooltip of one of its buttons, which belongs to no window, and anything else of
+            // its: never a Popup a Native notification replaces.
+            (
+                facts(true, false, 64, 33, "LineMediaPlayer.exe"),
+                WindowClass::Other,
+                false,
+            ),
             (
                 facts(true, false, 200, 120, "LineMediaPlayer.exe"),
                 WindowClass::Other,
@@ -1465,25 +1489,25 @@ mod tests {
 
     #[test]
     fn the_sizes_of_the_window_rules_grow_with_the_dpi_the_application_draws_at() {
-        // A strip of the photo viewer's shadow at 125 percent, as a user on sway saw it stay above
-        // other windows: 11 pixels at 96 DPI, 13.75 at 120.
+        // A strip of the shadow of a dialog of the photo viewer's: 20 pixels thick at 96 DPI, 25 at
+        // 120.
         let strip = |thickness| WindowFacts {
             override_redirect: true,
             transient: true,
             width: thickness,
-            height: 953,
+            height: 183,
             image: Some("LineMediaPlayer.exe".to_owned()),
         };
         let line = Profile::built_in("line").unwrap();
         assert_eq!(line.dpi, BASE_DPI);
-        assert_eq!(line.classify(&strip(11)), WindowClass::Shadow);
-        assert_eq!(line.classify(&strip(12)), WindowClass::Other);
+        assert_eq!(line.classify(&strip(20)), WindowClass::Shadow);
+        assert_eq!(line.classify(&strip(21)), WindowClass::Other);
         let drawn = line.drawn_at(120);
-        assert_eq!(drawn.classify(&strip(14)), WindowClass::Shadow);
-        assert_eq!(drawn.classify(&strip(16)), WindowClass::Other);
+        assert_eq!(drawn.classify(&strip(25)), WindowClass::Shadow);
+        assert_eq!(drawn.classify(&strip(27)), WindowClass::Other);
         // Asked twice, they grow once.
         assert_eq!(
-            drawn.clone().drawn_at(120).classify(&strip(16)),
+            drawn.clone().drawn_at(120).classify(&strip(27)),
             WindowClass::Other
         );
         // The largest, up and a pixel more, but at 96 DPI and below as it is written; the smallest,
