@@ -211,6 +211,25 @@ fn open_call(f: &Fixture) -> (XWindow, (String, bool)) {
     (call, place)
 }
 
+/// Opens the Stand-in's call window with the Compositor rules on, and waits until it floats at the
+/// size the Stand-in gives it: as the compositor takes it, or a moment later on a machine so busy
+/// that the compositor tiled it before the Popup watch came to it. The window, as X shows it then,
+/// and the workspace it is on.
+fn open_floating_call(f: &Fixture) -> (XWindow, String) {
+    let (call, _) = open_call(f);
+    until(
+        "the call window to float at its own size",
+        || {
+            let window = x_window(f, call.id);
+            place_of(&f.bench, call.id).is_some_and(|(_, floats)| floats)
+                && (window.width, window.height) == CALL_SIZE
+        },
+        || about(f, call.id),
+    );
+    let (workspace, _) = place_of(&f.bench, call.id).expect("the call window's place");
+    (x_window(f, call.id), workspace)
+}
+
 /// The Supervisor, stopped until this goes: as on a machine too busy to let it run.
 struct Halted(rustix::process::Pid);
 
@@ -592,15 +611,9 @@ fn exercise(kind: Kind) {
     // window, which keeps its place.
     // i3 puts its frame at that place, the window inside its border and title; sway centres a
     // floating window of X's on its output.
-    let (call, place) = open_call(&f);
-    assert_eq!(place, ("9".to_owned(), true), "{}", about(&f, call.id));
+    let (call, workspace) = open_floating_call(&f);
+    assert_eq!(workspace, "9", "{}", about(&f, call.id));
     assert!(call.viewable, "{}", about(&f, call.id));
-    assert_eq!(
-        (call.width, call.height),
-        CALL_SIZE,
-        "{}",
-        about(&f, call.id)
-    );
     if kind == Kind::X11 {
         let (dx, dy) = (call.x - CALL_AT.0, call.y - CALL_AT.1);
         assert!(
@@ -1139,8 +1152,7 @@ fn frames(kind: Kind) {
 
     // A call's window, which the profile floats and does not call a main window, keeps the frame
     // the compositor gives it, or none.
-    let (call, place) = open_call(&f);
-    assert!(place.1, "{}", about(&f, call.id));
+    let (call, _) = open_floating_call(&f);
     std::thread::sleep(QUIET);
     call_unframed(&f, call.id);
     close_call(&f, call.id);
