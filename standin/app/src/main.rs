@@ -192,6 +192,8 @@ struct State {
     dialog_action: Option<DialogAction>,
     /// The paths of the files dropped onto the main window, since a test last asked.
     dropped: Vec<String>,
+    /// How long the process goes on once its windows and its tray icon have gone.
+    lasts: Duration,
 }
 
 /// What a test asked the open file dialog to do, answered once it is done.
@@ -245,6 +247,7 @@ impl State {
             dialog_shown_waiter: None,
             dialog_action: None,
             dropped: Vec::new(),
+            lasts: Duration::ZERO,
         }
     }
 }
@@ -366,6 +369,7 @@ fn main() {
     }
     // The answer to `exit` is still on its way.
     control::drain(Duration::from_secs(2));
+    std::thread::sleep(with(|s| s.lasts));
 }
 
 type WindowProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -1761,7 +1765,8 @@ enum After {
     OpenMenu,
     OpenFileDialog,
     OpenItemDialog,
-    Exit,
+    /// The process goes on for this long once its windows and its tray icon have gone.
+    Exit(Duration),
 }
 
 /// Runs one command. A command answers at once, or keeps its reply to answer once what it asked
@@ -1792,12 +1797,13 @@ fn handle(main: HWND, request: Request) {
             After::OpenItemDialog => {
                 PostMessageW(main, WM_ITEM_DIALOG, 0, 0);
             }
-            After::Exit => {
-                // Whatever modal loop runs, the process ends within three seconds.
-                std::thread::spawn(|| {
-                    std::thread::sleep(Duration::from_secs(3));
+            After::Exit(lasts) => {
+                // Whatever modal loop runs, the process ends within three seconds more.
+                std::thread::spawn(move || {
+                    std::thread::sleep(lasts + Duration::from_secs(3));
                     std::process::exit(0);
                 });
+                with(|s| s.lasts = lasts);
                 DestroyWindow(main);
             }
         }
@@ -2291,7 +2297,15 @@ fn run(
             }
             done(Answer::new().text("pending", word))
         }
-        "exit" => Ok((Answer::new(), After::Exit)),
+        "exit" => {
+            let seconds = match word {
+                "" => 0,
+                word => word
+                    .parse()
+                    .map_err(|_| "exit takes a number of seconds, or nothing".to_owned())?,
+            };
+            Ok((Answer::new(), After::Exit(Duration::from_secs(seconds))))
+        }
         _ => Err(format!("unknown command {name:?}")),
     }
 }

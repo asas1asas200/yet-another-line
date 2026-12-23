@@ -209,7 +209,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `outline-failures` | | `families`: the families Qt takes for outline fonts, TrueType ones and any with a `cmap` table, as Qt's Windows font engine decides, for which Windows gives no outline metrics: what a Qt application such as LINE crashes on (Wine bug 53795). A colour emoji font made of bitmaps is one: Windows calls it a raster font |
 | `glyphs` | draws a text in Chinese (Traditional and Simplified), Japanese, Korean, Thai and emoji, each in the Windows font an application of the language asks for (`Microsoft JhengHei UI`, `Microsoft YaHei UI`, `Yu Gothic UI`, `Malgun Gothic`, `Leelawadee UI`, `Segoe UI Emoji`), a character at a time, without smoothing | `languages`: for each, `face`, the font Windows gave, and `missing`, how many characters drew as that font's missing-glyph shape (an unassigned code point drawn in it) or as nothing |
 | `update VERSION` | schedules VERSION for the next start | `pending` |
-| `exit` | ends the Stand-in after answering, within three seconds | |
+| `exit [SECONDS]` | ends the Stand-in after answering, within three seconds; with SECONDS, its windows and its tray icon go at once, and its process that much later, as LINE's process ends a moment after its windows have gone | |
 
 `state` answers with `version`, `main` (`shown` or `hidden`), `active` (which of its windows has
 the activation: `main`, `second`, `shadow`, `capture`, `other`, or `none`), `minimized` (whether
