@@ -7,9 +7,11 @@
 # which is the Supervisor's logic, run on i3 and sway in the whole check. The run's containers share
 # the tests' Managed runtime and prepared Environment.
 #
-#   scripts/check-desktop-suites DESKTOP [NAME...]   DESKTOP: gnome, xfce or kde; NAME: a test file
-#                                                    or one test, FILE::TEST; every test of the
-#                                                    desktop's without one
+#   scripts/check-desktop-suites [--again] DESKTOP [NAME...]
+#
+# DESKTOP is gnome, xfce or kde, and NAME a test file, or one test, FILE::TEST; every test of the
+# desktop's without one. With --again, a test that failed runs once more, alone, and one that passes
+# then is a warning, with both its logs, not a failure (docs/checks.md).
 #
 # With YA_LINE_TEST_FRESH set and not empty, the tests that start from the prepared Environment
 # install the Stand-in from nothing (docs/checks.md). YA_LINE_CHECK_JOBS is how many run at once.
@@ -31,7 +33,12 @@ set -euo pipefail
 # By its resolved path, which the folders handed on below are compared with.
 cd "$(dirname "$(readlink -f "$0")")/.."
 
-desktop=${1:?usage: scripts/check-desktop-suites DESKTOP [NAME...]}
+again=()
+if [ "${1:-}" = --again ]; then
+    again=(--again)
+    shift
+fi
+desktop=${1:?usage: scripts/check-desktop-suites [--again] DESKTOP [NAME...]}
 shift
 case "$desktop" in
     gnome)
@@ -97,7 +104,7 @@ if [ "${YA_LINE_DESKTOP_HERE:-}" = 1 ]; then
     fi
     # The image's entry point runs the program as this user (container/desktop/). The container has
     # no network: the Bench's own HTTP server listens on the loopback interface.
-    node scripts/checks/desktop.mjs "$program" "$tests" "$@" -- \
+    node scripts/checks/desktop.mjs "${again[@]}" "$program" "$tests" "$@" -- \
         docker run --rm --init --network none --shm-size 1g --security-opt seccomp=unconfined \
         "${label[@]}" --env "YA_LINE_UID=$(id -u)" --env "YA_LINE_GID=$(id -g)" \
         --mount "type=bind,source=$PWD,target=$PWD,readonly" --workdir "$PWD" \
@@ -123,4 +130,5 @@ for name in YA_LINE_DESKTOP_RUNTIMES YA_LINE_DESKTOP_SHOTS; do
     mkdir -p "$folder"
     here+=("$name=$folder")
 done
-exec scripts/check-in-container env "${here[@]}" scripts/check-desktop-suites "$desktop" "$@"
+exec scripts/check-in-container env "${here[@]}" scripts/check-desktop-suites "${again[@]}" \
+    "$desktop" "$@"

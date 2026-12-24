@@ -5,11 +5,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { runAgain } from './again.mjs'
 import { run } from './command.mjs'
 import { Kept } from './kept.mjs'
 import { STATIC_BUILD, staticBinary } from './parts.mjs'
 import { machineRoom, pool } from './pool.mjs'
-import { count, duration, placeOf, say, shown } from './say.mjs'
+import { count, duration, say, shown } from './say.mjs'
 import * as tests from './tests.mjs'
 
 /**
@@ -35,8 +36,6 @@ const MOST = 16
  * a check runs, where it takes about three times as long as alone; longer is said.
  */
 const QUICK_LIMIT = 30
-/** More failures than this in one run are no matter of load: none of them runs again alone. */
-const MOST_AGAIN = 10
 
 /**
  * How many tests run at once on a machine of so many `cores`: the `least`, whatever room it says it
@@ -130,7 +129,7 @@ export async function runTests(check) {
   times.write(Object.fromEntries(passed.map(({ id, seconds }) => [id, Number(seconds.toFixed(2))])))
   if (stopped() || results.some((result) => result.outran)) await endLeftBenches()
   const failed = results.filter((result) => !result.passed)
-  const again = check.again && !stopped() ? await runAgain(failed) : []
+  const again = check.again && !stopped() ? await runAgain(failed.flatMap(aloneOf), stopped) : []
   const broken = failed.filter(({ id }) => !again.some((one) => one.id === id && one.passed))
   const names = broken.map(({ id }) => id).sort()
   return {
@@ -200,28 +199,9 @@ export async function runTests(check) {
     return { ...result, passed: false }
   }
 
-  /**
-   * Runs each of the `failed` tests once more, alone: one that passes then failed for the load of
-   * the others beside it, which is said, with both its logs, and never passed over.
-   */
-  async function runAgain(failed) {
-    const ran = failed.filter((result) => !result.waited)
-    if (ran.length > MOST_AGAIN) return []
-    const again = []
-    for (const { id, job, log, outran } of ran) {
-      if (stopped()) break
-      const loaded = log.replace(/\.log$/, '.under-load.log')
-      fs.renameSync(log, loaded)
-      say(`runs again, alone: ${id}`)
-      const { passed, seconds } = await job.run()
-      if (stopped()) break
-      const under = outran ? 'ended at its time limit' : 'failed'
-      const said =
-        `${id} ${under} under load, ${passed ? 'passed' : 'failed'} alone, in ${duration(seconds)}; ` +
-        `its log under load ${placeOf(loaded)}, alone ${placeOf(log)}`
-      again.push({ id, passed, said })
-    }
-    return again
+  /** What runs a test that failed once more; nothing of one that never ran. */
+  function aloneOf({ id, job, log, outran, waited }) {
+    return waited ? [] : [{ id, log, outran, run: () => job.run() }]
   }
 
   /** Ends the Benches that tests ended by force left running, as the next Bench would. */

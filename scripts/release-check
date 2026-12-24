@@ -7,8 +7,8 @@
 # A part that outlasts its time limit is ended, with the containers it started, and fails.
 # Each part's result is kept with the commit it ran on, and a later run on the same commit, from a
 # tree with no changes, takes up a part that passed instead of running it again. The whole check
-# runs a test that failed beside others once more alone, and passes with a warning when it passes
-# then, never silently (docs/checks.md).
+# and the desktops' suites run a test that failed beside others once more alone, and pass with a
+# warning when it passes then, never silently (docs/checks.md).
 # The summary says of each part whether it passed, passed with a warning, passed earlier, failed,
 # was interrupted or was not run, with its time and its log; names the tests run again alone, with
 # both logs of each; gives the time of the whole; lists what no part proves, as it takes real LINE,
@@ -154,7 +154,7 @@ real_parts() {
         add "desktop-bench-$desktop" "appimages desktop-images" \
             "scripts/check-desktop-bench $desktop"
         add "desktop-suites-$desktop" "desktop-bench-$desktop" \
-            "YA_LINE_DESKTOP_RUNTIMES=$desktop_runtimes scripts/check-desktop-suites $desktop"
+            "YA_LINE_DESKTOP_RUNTIMES=$desktop_runtimes scripts/check-desktop-suites$again $desktop"
     done
 }
 
@@ -204,6 +204,16 @@ EOF
 name=$1 how=$2 arg=${3:-}
 event() { echo "$1" >>"$t/events"; }
 running() { find "$t/running" -mindepth 1 -maxdepth 1 | wc -l; }
+# Says that a test ran again, in the words --again has the tests' runs print, and leaves its logs
+# where they do.
+ran() {
+    mkdir -p "target/container/check-logs/$1"
+    echo "$1 under load" >"target/container/check-logs/$1/shows.under-load.log"
+    echo "$1 alone" >"target/container/check-logs/$1/shows.log"
+    echo "Ran again: ${1##*/}::shows failed under load, $2 alone, in 3.0 s; its log under load" \
+        "target/container/check-logs/$1/shows.under-load.log, alone" \
+        "target/container/check-logs/$1/shows.log"
+}
 event "start $name"
 event "label $name ${YA_LINE_CONTAINER_LABEL:-none}"
 echo "the part $name, which does as $how says"
@@ -251,16 +261,7 @@ containers)
     event "containers of $arg removed"
     ;;
 check)
-    # The whole check, as the file check-mode says, in the words scripts/check --again prints, each
-    # test's logs where it leaves them.
-    ran() {
-        mkdir -p "target/container/check-logs/$1"
-        echo "$1 under load" >"target/container/check-logs/$1/shows.under-load.log"
-        echo "$1 alone" >"target/container/check-logs/$1/shows.log"
-        echo "Ran again: $1::shows failed under load, $2 alone, in 3.0 s; its log under load" \
-            "target/container/check-logs/$1/shows.under-load.log, alone" \
-            "target/container/check-logs/$1/shows.log"
-    }
+    # The whole check, as the file check-mode says.
     case $(cat "$t/check-mode") in
     flaky) ran flaky passed ;;
     two)
@@ -274,6 +275,11 @@ check)
         ;;
     partly) printf '\nAll checks passed, except the container tests, as Docker does not answer.\n' ;;
     esac
+    ;;
+suites)
+    # A desktop's suites: a test of its own, beside the logs of another desktop's.
+    mkdir -p target/container/check-logs/_in_another
+    ran _in_this/flaky passed
     ;;
 esac
 [ "$status" -eq 0 ] || touch "$t/failed-$name"
@@ -478,15 +484,15 @@ EOF
     echo "publishing: a draft goes out only on a release check that ended, passed in every part and" \
         "ran on the AppImages the draft holds"
 
-    # The rule for tests that fail beside others: the whole check runs each again alone, and passes
-    # with a warning, with both logs, when each passes then; never with --strict. First, the words
-    # the release check reads in the check's log are the words scripts/check prints.
+    # The rule for tests that fail beside others: the whole check and the desktops' suites run each
+    # again alone, and pass with a warning, with both logs, when each passes then; never with
+    # --strict. First, the words the release check reads in a part's log are the words those print.
     local checks
     checks=$(dirname "$self")/checks
     # shellcheck disable=SC2016 # JavaScript, whose template strings are not the shell's.
-    grep -qF 'console.log(`Ran again: ${one.said}`)' "$checks/main.mjs" &&
+    grep -qF 'console.log(`Ran again: ${one.said}`)' "$checks/again.mjs" &&
         grep -qF '`its log under load ${placeOf(loaded)}, alone ${placeOf(log)}`' \
-            "$checks/testrun.mjs" &&
+            "$checks/again.mjs" &&
         grep -qF "whole: 'All checks passed'," "$checks/main.mjs" &&
         grep -qF '[`except ${skipped.join(' "$checks/main.mjs" &&
         grep -qF "[passed, ...but].join(', ')" "$checks/main.mjs" ||
@@ -510,7 +516,7 @@ EOF
     [[ $loaded == target/release-check/* ]] && [[ $own == target/release-check/* ]] &&
         [ "$(cat "$repo/$loaded" "$repo/$own" 2>/dev/null)" = $'flaky under load\nflaky alone' ] ||
         fail "the summary does not give both logs of the test, kept with the run's: $said"
-    grep -q "^Warning: the whole check passed only as" <<<"$out" ||
+    grep -q "^Warning: a part passed only as" <<<"$out" ||
         fail "the run does not end with the warning"
     run again --jobs 2
     [ "$status" -eq 0 ] &&
@@ -537,10 +543,26 @@ EOF
     grep -q " scripts/check --whole --again$" <<<"$("$self" --list)" &&
         grep -q " scripts/check --whole$" <<<"$("$self" --list --strict)" ||
         fail "the whole check does not run failed tests again, or does so with --strict"
+    cat >"$tmp/suites" <<EOF
+part desktop-suites-this - $fake desktop-suites-this suites
+EOF
+    new_commit "a commit for a desktop's tests run again"
+    run suites
+    said=$(grep '^- desktop-suites-this: flaky::shows failed under load, passed alone' <<<"$summary")
+    own=$(sed -n 's/.*, alone \([^ ]*\)$/\1/p' <<<"$said")
+    [ "$status" -eq 0 ] && row desktop-suites-this "passed, with a warning" &&
+        [[ $own == target/release-check/*/check-logs/_in_this/* ]] &&
+        [ "$(cat "$repo/$own")" = "_in_this/flaky alone" ] &&
+        [ "$(ls "$repo/${own%/_in_this/*}")" = _in_this ] ||
+        fail "a desktop's suites with a test that passes alone are not as they should be: $out"
+    [ "$(grep -c ' scripts/check-desktop-suites --again ' <<<"$("$self" --list)")" = 3 ] &&
+        ! grep -q ' scripts/check-desktop-suites --again ' <<<"$("$self" --list --strict)" ||
+        fail "the desktops' suites do not run failed tests again, or do so with --strict"
     echo "the tests run again: a whole check whose failed test passed alone passed with a warning," \
         "with both logs, and the next run took it up so; with --strict it was not taken up; one" \
         "with a test that fails alone too failed, and so did one that failed otherwise, and one" \
-        "that left tests out for want of Docker"
+        "that left tests out for want of Docker; a desktop's suites passed so too, their own logs" \
+        "kept"
 
     # --from: the parts before it are not run, and the parts that wait for them start.
     new_commit "a commit for --from"
@@ -933,23 +955,26 @@ run_logged() {
 # Runs part NAME, in the background: its output to its log, how it ended to NAME.result. Its
 # commands get a label for the containers they start, which names this run and this part alone
 # (YA_LINE_CONTAINER_LABEL: scripts/check-in-container, the desktops' scripts, a Fresh-install
-# run), so that those of a part that was ended can be removed. A whole check that passed only as a
-# test that failed beside others passed alone passed with a warning: `scripts/check --again` says
-# each on a line, with where its logs are, which the next check would replace, so every test's are
-# kept with this run's. One that passed but for the container tests, as Docker did not answer it,
-# failed: a release needs them.
+# run), so that those of a part that was ended can be removed. A part that passed only as a test
+# that failed beside others passed alone passed with a warning: `--again` has scripts/check and
+# scripts/check-desktop-suites say each on a line, with where its logs are, which the next check
+# would replace, so those of all its tests are kept with this run's: the whole check's, or the
+# desktop's own, a folder there. A whole check that passed but for the container tests, as Docker did
+# not answer it, failed: a release needs them.
 run_part() {
-    local name=$1 began=$SECONDS status code signalled="" result=passed again=""
+    local name=$1 began=$SECONDS status code signalled="" result=passed again from kept
     trap 'signalled=yes' INT TERM HUP
     export YA_LINE_CONTAINER_LABEL="ya-line.release-check=$run/$name"
     run_logged "$logs/$name.log" "${command[$name]}"
     code=$status
-    if [ "$name" = check ]; then
-        again=$(sed -n 's/^Ran again: //p' "$logs/$name.log")
-        ! grep -q '^All checks passed, except ' "$logs/$name.log" || code=1
-    fi
+    ! grep -q '^All checks passed, except ' "$logs/$name.log" || code=1
+    again=$(sed -n 's/^Ran again: //p' "$logs/$name.log")
     if [ -n "$again" ]; then
-        cp -r target/container/check-logs "$logs/check-logs"
+        from=target/container/check-logs
+        [ "$name" = check ] || from=$(sed -n "1s|.* \($from/[^/]*\)/.*|\1|p" <<<"$again")
+        kept=$logs/${from#target/container/}
+        mkdir -p "$kept"
+        cp -r "$from/." "$kept/"
         again=${again//target\/container\/check-logs/$logs/check-logs}
         result=warned
     fi
@@ -1219,7 +1244,7 @@ done
     done)
     if [ -n "$again" ]; then
         echo
-        echo "Tests that failed beside others and ran again alone (docs/checks.md); the check passes"
+        echo "Tests that failed beside others and ran again alone (docs/checks.md); their part passes"
         echo "with a warning when each passed so, and fails when one failed again:"
         echo
         echo "$again"
@@ -1233,8 +1258,8 @@ cat "$summary"
 echo
 echo "In all: $total s by the clock."
 if [ -n "$warned" ]; then
-    echo "Warning: the whole check passed only as tests that failed beside others passed when run" \
-        "again alone; the summary names them, with both logs of each."
+    echo "Warning: a part passed only as tests that failed beside others passed when run again" \
+        "alone; the summary names them, with both logs of each."
 fi
 echo "The summary: $summary"
 [ -z "$stop" ]

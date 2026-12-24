@@ -2,15 +2,18 @@
 // desktop's image, side by side while the machine has room: what scripts/check-desktop-suites
 // starts in the check container (docs/desktops.md).
 //
-//   node scripts/checks/desktop.mjs PROGRAM ENDING NAME... -- docker run OPTION... IMAGE
+//   node scripts/checks/desktop.mjs [--again] PROGRAM ENDING NAME... -- docker run OPTION... IMAGE
 //
 // PROGRAM is the suite, ENDING what the names of the desktop's tests end in, and each NAME a test
-// file, or one test as FILE::TEST; every test with that ending without one.
+// file, or one test as FILE::TEST; every test with that ending without one. With --again, a test
+// that failed runs once more, alone, once all the others have ended, and one that passes then is
+// told of and no failure, as with scripts/check --again.
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { runAgain, tell } from './again.mjs'
 import { endAll, run } from './command.mjs'
 import { machineRoom, pool } from './pool.mjs'
 import { duration, say, shown } from './say.mjs'
@@ -18,6 +21,8 @@ import * as tests from './tests.mjs'
 
 /** How many containers run at once, each a whole desktop with Wine in it, and at least one. */
 const MOST = 4
+/** How many containers this run has started, for a name of its own for each. */
+let containers = 0
 
 let interrupted
 for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
@@ -27,7 +32,8 @@ for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   })
 }
 const split = process.argv.indexOf('--')
-process.exit(await main(process.argv.slice(2, split), process.argv.slice(split + 1)))
+const again = process.argv[2] === '--again'
+process.exit(await main(process.argv.slice(again ? 3 : 2, split), process.argv.slice(split + 1)))
 
 async function main([program, ending, ...names], [docker, start, ...options]) {
   const suite = { crate: '', name: 'suite', program, cwd: 'crates/ya-line' }
@@ -48,23 +54,29 @@ async function main([program, ending, ...names], [docker, start, ...options]) {
     room: machineRoom(),
     stopped: () => interrupted !== undefined,
     start: async (test) => {
-      const result = await inContainer(test, [docker, start], options, logs)
+      const run = () => inContainer(test, [docker, start], options, logs)
+      const result = await run()
       if (interrupted) return
       const took = duration(result.seconds)
-      if (!result.passed) failed.push(test.id)
+      if (!result.passed) failed.push({ ...result, id: test.id, run })
       say(
         result.passed ? `passed  ${test.id}, ${took}` : `FAILED  ${test.id}, ${shown(result.log)}`,
       )
     },
   })
+  const alone = again ? await runAgain(failed, () => interrupted !== undefined) : []
   if (interrupted) return 128 + os.constants.signals[interrupted]
-  if (failed.length > 0) console.log(`Tests that failed: ${failed.sort().join(' ')}`)
-  return failed.length > 0 ? 1 : 0
+  tell(alone)
+  const passed = new Set(alone.filter((one) => one.passed).map(({ id }) => id))
+  const broken = failed.map(({ id }) => id).filter((id) => !passed.has(id))
+  if (broken.length > 0) console.log(`Tests that failed: ${broken.sort().join(' ')}`)
+  return broken.length > 0 ? 1 : 0
 }
 
 /** Runs `test` in a container of its own, which is removed when the test is ended at its limit. */
 async function inContainer(test, command, options, logs) {
-  const name = `ya-line-desktop-suites-${process.pid}-${test.id.replaceAll('::', '.')}`
+  containers += 1
+  const name = `ya-line-desktop-suites-${process.pid}-${containers}-${test.id.replaceAll('::', '.')}`
   const log = path.join(logs, `${test.id.replaceAll('::', '/')}.log`)
   fs.rmSync(log, { force: true })
   const argv = [...command, '--name', name, ...options, ...tests.commandOf(test)]

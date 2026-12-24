@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { tell } from './again.mjs'
 import { endAll, run } from './command.mjs'
 import { runParts, taken } from './graph.mjs'
 import { Passes } from './kept.mjs'
@@ -317,10 +318,7 @@ function finish(asked, { parts, before, results }) {
         `  ${remade.join('\n  ')}`,
     )
   }
-  if (again.length > 0) {
-    console.log('\nFailed beside others, and run again alone:')
-    for (const one of again) console.log(`Ran again: ${one.said}`)
-  }
+  tell(again)
   const broken = parts.map((part) => part.name).filter((name) => !results.get(name).passed)
   if (broken.length > 0) {
     console.log(`\n${said ? `${said}\n` : ''}FAILED: ${broken.join(', ')}`)

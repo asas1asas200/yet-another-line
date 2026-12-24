@@ -107,9 +107,10 @@ They run side by side:
   a test never timed. One that outlasts it is ended, and fails, with a last line in its log that
   says so; the Benches it left are ended too. On 2026-12-19 one test waited four hours for an X
   server that spun and answered nothing, and held the whole check with it.
-- **Once more, alone**, with `--again`: a test that failed beside others is run again when all have
-  ended, for at most ten that failed. One that passes then is named with a warning and both its
-  logs, as is one that fails again. The release check asks for this (below).
+- **Once more, alone**, with `--again`, which `scripts/check-desktop-suites` takes too: a test that
+  failed beside others is run again when all have ended, for at most ten that failed. One that
+  passes then is named with a warning and both its logs, as is one that fails again. The release
+  check asks for this (below).
 
 A quick test that takes over half a minute, beside everything else, is named at the end, as a
 warning: the quick check is to stay quick.
@@ -363,14 +364,15 @@ runs at a time in a checkout, as two would share its builds and stores.
 
 ### Tests that fail under load
 
-The whole check runs as many tests side by side as the machine has room for, and a test on real Wine
-can fail under that load and pass alone: a wait that load outlasts, or a race. So the release check
-has it run each test that failed once more, alone, once all others have ended (`--again`, above).
-One that passes then is reported in the summary as failed under load, passed alone, with its log
-under load and its log alone, and the check counts as passed with a warning: in the table, as the
-run's last word, and again in each later run that takes it up. One that fails alone too fails the
-check. Nothing else runs again: not a build, a lint, the Launcher's browser tests, nor another part
-of the release check. `--strict` turns the rule off, and takes up no check that passed by it.
+The whole check runs as many tests side by side as the machine has room for, and a desktop's suites
+up to four whole desktops, and a test on real Wine can fail under that load and pass alone: a wait
+that load outlasts, or a race. So the release check has both run each test that failed once more,
+alone, once all others have ended (`--again`, above). One that passes then is reported in the
+summary as failed under load, passed alone, with its log under load and its log alone, and its part
+counts as passed with a warning: in the table, as the run's last word, and again in each later run
+that takes it up. One that fails alone too fails the part. Nothing else runs again: not a build, a
+lint, the Launcher's browser tests, a Fresh-install run nor the AppImage's tests. `--strict` turns
+the rule off, and takes up no part that passed by it.
 
 Whether it hides real failures: it can hide a fault that shows only under load, a race in ya-line
 itself, which a user's busy machine can meet too. Several were found so: the Tray bridge read an
@@ -380,7 +382,9 @@ keyboard, came to a call's window after i3 or sway had tiled it, to the main win
 put it in full screen, and to an application's own full screen after its end; and Wine leaves an
 icon empty that it docks again (`docs/known-issues.md`). So it never passes a test silently: the
 warning names each with both logs, to be read before a release, and a test that keeps failing under
-load gets an issue of its own. What it saves is a whole check again.
+load gets an issue of its own. What it saves is a whole check again. On the desktops it is GNOME's
+that needs it: with several side by side, a window that draws its own frame stayed unmaximized in
+one run of six, in 1.1.0 as in 1.1.1.
 
 ### The summary
 

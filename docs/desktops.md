@@ -130,6 +130,7 @@ within a second after it closed to the tray, four times in a row.
 scripts/check-desktop-suites gnome                    # every test of the desktop's
 scripts/check-desktop-suites gnome tray shadows       # those of two test files
 scripts/check-desktop-suites gnome shadows::shadow_windows_stay_hidden_in_a_gnome_bench   # one test
+scripts/check-desktop-suites --again gnome            # one that fails, once more and alone
 ```
 
 ya-line's suite is built in the check container as a static program, and each of its tests whose
