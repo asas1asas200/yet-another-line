@@ -33,21 +33,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/prepare
       - name: The quick check
-        id: check
         shell: bash
         run: |
           scripts/check-in-container scripts/check --again | tee "$RUNNER_TEMP/said"
           # Each test that failed beside others and passed alone, on the run's page.
-          if grep '^Ran again: ' "$RUNNER_TEMP/said" | sed 's/^/::warning::/'; then
-              echo "again=yes" >>"$GITHUB_OUTPUT"
-          fi
-      - name: Keep the logs of what failed
-        if: failure() || steps.check.outputs.again == 'yes'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: quick-check-logs
-          path: target/container/check-logs
-          retention-days: 14
+          sed -n 's/^Ran again: /::warning::Ran again: /p' "$RUNNER_TEMP/said"
 
   whole:
     name: Whole check
@@ -100,18 +90,8 @@ jobs:
           path: target/test-assets
           key: ${{ steps.assets.outputs.cache-primary-key }}
       - name: The whole check
-        id: check
         if: steps.affected.outputs.any == 'yes'
         shell: bash
         run: |
           scripts/check-in-container scripts/check --whole --again | tee "$RUNNER_TEMP/said"
-          if grep '^Ran again: ' "$RUNNER_TEMP/said" | sed 's/^/::warning::/'; then
-              echo "again=yes" >>"$GITHUB_OUTPUT"
-          fi
-      - name: Keep the logs of what failed
-        if: failure() || steps.check.outputs.again == 'yes'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: whole-check-logs
-          path: target/container/check-logs
-          retention-days: 14
+          sed -n 's/^Ran again: /::warning::Ran again: /p' "$RUNNER_TEMP/said"

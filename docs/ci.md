@@ -43,6 +43,15 @@ GitHub drops what no run took for a week, so the first run after a quiet week ma
 job keeps what it made before the check starts, so that a check that fails loses neither. A pull
 request takes what `master` kept; what it keeps itself, only its own later runs see.
 
+## What it costs
+
+Nothing. By GitHub's
+[billing rules](https://docs.github.com/en/billing/concepts/product-billing/github-actions), the
+standard runners are free in a public repository and take nothing from the minutes an account has
+for its private ones; the cache has 10 GB to itself in each repository, of which the image and the
+assets take two, and GitHub drops the oldest past that. The rules do not say whether what a public
+repository keeps as artifacts counts against its owner's storage, so the workflow keeps none.
+
 ## What the workflow may do
 
 - **Read, and no more.** `permissions` gives its token that alone.
@@ -61,13 +70,14 @@ What only the release check runs: the AppImages, their Fresh-install runs, and y
 GNOME, Xfce and KDE Plasma; and what that names as pending: LINE itself, a person's login, a call.
 Four processors are few besides: a test that waits for a window may fail there that passes on
 another machine. So each test that failed runs once more, alone, and one that passes then is a
-warning on the run's page, with its logs, and no failure (`docs/checks.md`).
+warning on the run's page, and no failure (`docs/checks.md`).
 
 ## When a job fails
 
-The run's page has the logs of what failed as an artifact, for two weeks, and runs the job again
-where the change was not at fault. The same check runs on your machine: `scripts/check-in-container`
-for the quick check, `scripts/check-in-container scripts/check --test NAME` for a test.
+The job's log has what failed, with the end of its own log, 300 lines at most, and the run's page
+runs the job again where the change was not at fault. The same check runs on your machine, and keeps
+each log whole: `scripts/check-in-container` for the quick check, `scripts/check-in-container
+scripts/check --test NAME` for a test.
 
 Nothing is held up by a check that fails: a push to `master` is checked after it. A rule in the
 repository's settings can ask a pull request to pass the quick check before it is merged.
@@ -82,5 +92,3 @@ removes what it likes:
 ```bash
 act push -W .github/workflows/check.yml -j quick -P ubuntu-24.04=-self-hosted
 ```
-
-act 0.2.99 does not take the artifacts that `upload-artifact` sends: that step fails there.
