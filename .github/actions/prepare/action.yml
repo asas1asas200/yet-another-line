@@ -1,18 +1,9 @@
 # What both jobs of the check begin with, after the checkout (docs/ci.md).
 name: Prepare the runner
-description: Makes room on the disk, lets a test make namespaces, and brings the check container's image
+description: Lets a test make namespaces, and brings the check container's image
 runs:
   using: composite
   steps:
-    - name: Make room
-      shell: bash
-      run: |
-        # The image, the builds and the Benches take up to 30 GB, and a runner promises 14: what it
-        # brings for projects of other kinds goes.
-        df -h / | tail -n 1
-        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL
-        df -h / | tail -n 1
     - name: Let a test make namespaces of its own
       shell: bash
       run: |
