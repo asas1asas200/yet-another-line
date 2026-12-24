@@ -25,8 +25,8 @@ The rules every change follows:
 - Develop and test against the Stand-in. Real LINE is used only where a ticket says so.
 - GUI and Wine tests run in a Bench, never on the desktop you work in. Stop only the processes you
   started, by process id.
-- Checks run locally. No workflow file goes under `.github/workflows/` until the maintainer
-  decides how continuous integration runs.
+- A pull request is checked by GitHub with the same scripts you run (`docs/ci.md`); run the quick
+  check before you push all the same, as it names what is wrong in a minute.
 - Commits read `component: why`, one logical change each.
 - A contribution is made under the licence of what it changes: the MIT licence of the project
   (`LICENSE`), or, for the patches to Wine in `packaging/runtime/patches/`, Wine's licence, the LGPL

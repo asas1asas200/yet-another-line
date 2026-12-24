@@ -49,6 +49,8 @@ How ya-line works:
 How it is tested:
 
 - [Checks](checks.md): which check to run when, and how long each takes.
+- [Continuous integration](ci.md): which checks GitHub runs on a change, where, and what the
+  workflow may do.
 - [Benches](bench.md): the isolated desktop sessions tests run in, one kind for each desktop.
 - [The Stand-in](stand-in.md): ya-line's own Windows test program, which imitates what a desktop
   sees of LINE.

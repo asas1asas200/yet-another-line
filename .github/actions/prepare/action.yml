@@ -1,0 +1,49 @@
+# What both jobs of the check begin with, after the checkout (docs/ci.md).
+name: Prepare the runner
+description: Makes room on the disk, lets a test make namespaces, and brings the check container's image
+runs:
+  using: composite
+  steps:
+    - name: Make room
+      shell: bash
+      run: |
+        # The image, the builds and the Benches take up to 30 GB, and a runner promises 14: what it
+        # brings for projects of other kinds goes.
+        df -h / | tail -n 1
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+        df -h / | tail -n 1
+    - name: Let a test make namespaces of its own
+      shell: bash
+      run: |
+        # Ubuntu lets no program do so that no AppArmor profile names (docs/checks.md).
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: The check container's image, as an earlier run kept it
+      id: image
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/check-image.tar
+        key: check-image-${{ hashFiles('container/check.Dockerfile') }}
+    - name: Load it, or build it
+      shell: bash
+      env:
+        KEPT: ${{ steps.image.outputs.cache-hit }}
+      run: |
+        if [ "$KEPT" = true ]; then
+          docker load --input target/check-image.tar
+        else
+          scripts/check-in-container true
+          mkdir -p target
+          docker save --output target/check-image.tar ya-line-check:24.04
+          # Docker's builder keeps a copy of all it built, as large as the image.
+          docker builder prune --all --force
+        fi
+    - name: Keep the one built
+      if: steps.image.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/check-image.tar
+        key: ${{ steps.image.outputs.cache-primary-key }}
+    - name: Remove the file it came in
+      shell: bash
+      run: rm target/check-image.tar

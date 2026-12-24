@@ -1,0 +1,117 @@
+# Every pull request and every push to master: the quick check, and beside it the whole one, with
+# its tests on real Wine (docs/ci.md).
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request ends the run for the one before; on master each commit has its own.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # A machine that builds once needs neither what makes a second build quick nor what a debugger
+  # reads.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  quick:
+    name: Quick check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - name: The quick check
+        id: check
+        shell: bash
+        run: |
+          scripts/check-in-container scripts/check --again | tee "$RUNNER_TEMP/said"
+          # Each test that failed beside others and passed alone, on the run's page.
+          if grep '^Ran again: ' "$RUNNER_TEMP/said" | sed 's/^/::warning::/'; then
+              echo "again=yes" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Keep the logs of what failed
+        if: failure() || steps.check.outputs.again == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quick-check-logs
+          path: target/container/check-logs
+          retention-days: 14
+
+  whole:
+    name: Whole check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Whether the change can affect a test
+        id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked as merged: its first parent is the branch it goes into.
+          # Writing alone affects no test. A change of the workflow is tried whole, and so is one
+          # that has no commit to compare with.
+          base=$BEFORE
+          [ "$EVENT" != pull_request ] || base=HEAD^1
+          if [ -z "$base" ] || ! changed=$(git diff --name-only "$base" HEAD) ||
+              grep -q '^\.github/' <<<"$changed"; then
+              tests=ALL
+          else
+              tests=$(scripts/check-select <<<"$changed")
+          fi
+          echo "Tests it can affect: ${tests:-none}"
+          echo "any=$([ -z "$tests" ] && echo no || echo yes)" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/prepare
+        if: steps.affected.outputs.any == 'yes'
+      - name: The test assets, as an earlier run kept them
+        id: assets
+        if: steps.affected.outputs.any == 'yes'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/test-assets
+          key: test-assets-${{ hashFiles('crates/ya-line/src/runtime/manifest.toml', 'crates/ya-line/src/fonts.rs', 'packaging/runtime/**') }}
+      - name: Fetch the test assets, and build the Runtimes' overlays
+        # Before the check, which gives none of its parts longer than half an hour: the overlays are
+        # built with packages from Ubuntu's archive of past days, which is slow.
+        if: steps.affected.outputs.any == 'yes' && steps.assets.outputs.cache-hit != 'true'
+        run: |
+          scripts/check-in-container scripts/fetch-test-assets
+          docker builder prune --all --force
+      - name: Keep the ones fetched
+        if: steps.affected.outputs.any == 'yes' && steps.assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/test-assets
+          key: ${{ steps.assets.outputs.cache-primary-key }}
+      - name: The whole check
+        id: check
+        if: steps.affected.outputs.any == 'yes'
+        shell: bash
+        run: |
+          scripts/check-in-container scripts/check --whole --again | tee "$RUNNER_TEMP/said"
+          if grep '^Ran again: ' "$RUNNER_TEMP/said" | sed 's/^/::warning::/'; then
+              echo "again=yes" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Keep the logs of what failed
+        if: failure() || steps.check.outputs.again == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whole-check-logs
+          path: target/container/check-logs
+          retention-days: 14

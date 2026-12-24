@@ -2,7 +2,8 @@
 
 Which check to run when, what each runs, and how long it takes. The check for a change takes about
 a minute: tests on real Wine and on real desktops are for reproducing a fault, for settling what is
-uncertain and for a release, not for every change.
+uncertain and for a release, not for every change. GitHub runs the quick and the whole check on
+every change besides (`docs/ci.md`).
 
 | When | Command | What it runs | Time |
 |---|---|---|---|
