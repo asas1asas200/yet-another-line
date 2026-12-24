@@ -258,6 +258,11 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
+        // `spawn` returns a moment before the child runs it, a long one on a busy computer.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while runs_own_program(pid, own.as_deref()) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert!(!runs_own_program(pid, own.as_deref()));
         let scope = Scope {
             marker: b"YA_LINE_BENCH_TEST=none",
