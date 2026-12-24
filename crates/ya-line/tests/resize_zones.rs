@@ -39,7 +39,7 @@ use crate::common;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bench::{Bench, Kind};
 use common::fixture::Fixture;
@@ -57,6 +57,9 @@ const PLACE: (i32, i32, u32, u32) = (300, 200, 600, 360);
 
 /// How far each drag goes, in pixels.
 const DRAG: i32 = 40;
+
+/// How long a drag waits, at most, for the window to follow it before the button is released.
+const HOLD: Duration = Duration::from_secs(20);
 
 /// How far inside an edge each press is, in pixels: within the zones, which are 5 pixels thick at
 /// the Bench's 96 DPI.
@@ -303,7 +306,11 @@ impl<'a> Pointer<'a> {
     /// that begins the drag, five moves, and the release. A zone asks for the resize as the drag
     /// begins, and sway resizes from where the pointer is then, the others from the press:
     /// the pixel is the one the window managers may differ by.
-    fn drag(&self, from: (i32, i32), by: (i32, i32)) {
+    ///
+    /// The hand holds on until the window `followed`, a while at most, and moves a pixel on and back
+    /// meanwhile: on a busy computer the window follows the pointer late, and KWin leaves it a move
+    /// short where it stands as the button is released.
+    fn drag(&self, from: (i32, i32), by: (i32, i32), followed: impl Fn() -> bool) {
         const STEPS: i32 = 5;
         self.put(from);
         std::thread::sleep(Duration::from_millis(300));
@@ -316,6 +323,13 @@ impl<'a> Pointer<'a> {
             std::thread::sleep(Duration::from_millis(60));
         }
         std::thread::sleep(Duration::from_millis(300));
+        let held = Instant::now();
+        while !followed() && held.elapsed() < HOLD {
+            self.step(by.0.signum(), by.1.signum());
+            std::thread::sleep(Duration::from_millis(100));
+            self.step(-by.0.signum(), -by.1.signum());
+            std::thread::sleep(Duration::from_millis(300));
+        }
         self.button(1, false);
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -614,8 +628,10 @@ fn drags(f: &Fixture, kind: Kind, pointer: &Pointer, main: u32, presses: &[Press
     let (x, y, width, height) = PLACE;
     for (at, zone) in presses {
         let way = zone.unwrap_or(*at);
-        pointer.drag(inside(*at, PLACE), (way.dx * DRAG, way.dy * DRAG));
+        let from = inside(*at, PLACE);
+        let by = (way.dx * DRAG, way.dy * DRAG);
         let Some(zone) = zone else {
+            pointer.drag(from, by, || true);
             std::thread::sleep(Duration::from_secs(1));
             assert_eq!(
                 geometry(f, main),
@@ -634,16 +650,18 @@ fn drags(f: &Fixture, kind: Kind, pointer: &Pointer, main: u32, presses: &[Press
         );
         // Within the pixel that begins the drag, which only some window managers count.
         let near = |a: i64, b: i64| (a - b).abs() <= 1;
+        let resized = || {
+            let now = geometry(f, main)?;
+            (near(now.0.into(), expected.0.into())
+                && near(now.1.into(), expected.1.into())
+                && near(now.2.into(), expected.2.into())
+                && near(now.3.into(), expected.3.into()))
+            .then_some(now)
+        };
+        pointer.drag(from, by, || resized().is_some());
         let seen = eventually(
             &format!("the window resized from its {} side", at.name),
-            || {
-                let now = geometry(f, main)?;
-                (near(now.0.into(), expected.0.into())
-                    && near(now.1.into(), expected.1.into())
-                    && near(now.2.into(), expected.2.into())
-                    && near(now.3.into(), expected.3.into()))
-                .then_some(now)
-            },
+            resized,
         );
         eventually(
             &format!("Windows to see the size from the {} side", at.name),
