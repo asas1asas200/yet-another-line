@@ -53,6 +53,9 @@ fails; an interrupt ends all of them so.
   in a clone of its own.
 - **Not as root.** Some tests take a permission away from ya-line, which binds no root: the check
   refuses to run them so.
+- **On Ubuntu 24.04 and later**, a test that makes namespaces of its own (`report`) fails until the
+  machine's owner lets programs do so, as Ubuntu lets only those an AppArmor profile names: `sudo
+  sysctl kernel.apparmor_restrict_unprivileged_userns=0`, until the next start.
 
 ## The quick check
 

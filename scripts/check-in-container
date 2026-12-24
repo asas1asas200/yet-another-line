@@ -75,14 +75,17 @@ fi
 if [ -n "${YA_LINE_CONTAINER_LABEL:-}" ]; then
     args+=(--label "$YA_LINE_CONTAINER_LABEL" -e YA_LINE_CONTAINER_LABEL)
 fi
+# AppArmor's default profile for containers refuses every mount, also one in a namespace of a test's
+# own (crates/ya-line/tests/report.rs); the daemon says if it applies. Ubuntu 24.04 refuses that one
+# by itself besides, unless its owner lets it (docs/checks.md).
+security=$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null || true)
+if [[ $security == *name=apparmor* ]]; then
+    args+=(--security-opt apparmor=unconfined)
+fi
 # With YA_LINE_CHECK_FUSE set, the container can mount FUSE file systems, as an AppImage's start
 # does (scripts/check-appimage).
 if [ -n "${YA_LINE_CHECK_FUSE:-}" ]; then
     args+=(--device /dev/fuse --cap-add SYS_ADMIN)
-    # AppArmor's default profile for containers refuses the mount; the daemon says if it applies.
-    if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'name=apparmor'; then
-        args+=(--security-opt apparmor=unconfined)
-    fi
 fi
 if [ -n "${YA_LINE_CHECK_VNC:-}${YA_LINE_CHECK_VNC_WEB:-}" ]; then
     args+=(-e YA_LINE_BENCH_VNC=1)
