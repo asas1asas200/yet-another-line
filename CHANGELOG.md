@@ -3,6 +3,13 @@
 The changes to ya-line a user can see, newest first. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- On sway, a drop-down list or a menu of LINE's that opened again could show in a black frame, as the
+  list of sounds in its notification settings did.
+
 ## 1.1.1 - 2026-12-24
 
 Fixes throughout: stopping and starting LINE, the tray, notifications, sway and i3, and ya-line's

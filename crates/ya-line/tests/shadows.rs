@@ -35,6 +35,11 @@
 //! A click that sway routes itself, as a user's pointer's would be, is not tried: the test's
 //! clicks reach X alone. What sway shows at the band stands in for it.
 //!
+//! And the list, a menu that holds its shadow in a transparent margin of its own window, shown,
+//! hidden and shown again in the same window: where the margin is wholly transparent, the screen
+//! shows what lies beneath it, and the list does not take the pointer. sway shows what the shape Wine
+//! gives such a window leaves out, so the window has none there; on X11 it keeps the shape.
+//!
 //! The Stand-in comes installed, from the prepared Environment (`docs/checks.md`).
 //! Needs the built Stand-in and the pinned Runtime's archive, as the tray tests do.
 
@@ -51,6 +56,7 @@ use common::maps::{Maps, SHOWN_AT_MOST};
 use common::stand_in::{SOON, StandIn, eventually, managed_runtime};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
+use x11rb::protocol::shape::{ConnectionExt as _, SK};
 use x11rb::protocol::xproto::{
     AtomEnum, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
     StackMode, WindowClass as XClass,
@@ -279,36 +285,6 @@ fn band(f: &Fixture) -> (i32, i32) {
     (edge(0) - 6, edge(1) + 100)
 }
 
-/// The colour the screen shows at `x`, `y`: the root window's on X11, what sway shows on sway.
-fn screen(bench: &Bench, kind: Kind, x: i32, y: i32) -> (u8, u8, u8) {
-    match kind {
-        Kind::X11 => {
-            let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
-            let root = conn.setup().roots[screen].root;
-            let pixels = bench.pixels(root).expect("the screen's pixels");
-            let at = usize::try_from(y).expect("y") * pixels.width as usize
-                + usize::try_from(x).expect("x");
-            pixels.rgb[at]
-        }
-        Kind::Sway => {
-            let out = bench
-                .command("grim")
-                .args(["-g", &format!("{x},{y} 1x1"), "-t", "ppm", "-"])
-                .output()
-                .expect("grim runs");
-            assert!(out.status.success(), "{out:?}");
-            // A binary PPM of one pixel ends with its three bytes.
-            let data = &out.stdout[out.stdout.len() - 3..];
-            (data[0], data[1], data[2])
-        }
-        Kind::Gnome | Kind::Xfce | Kind::Kde => {
-            unreachable!(
-                "a desktop's own Bench is asked no pixel: its compositor's are no X window's"
-            )
-        }
-    }
-}
-
 /// A window of the test's own, blue, that counts the clicks it gets.
 struct Beneath {
     conn: RustConnection,
@@ -519,7 +495,7 @@ fn exercise(kind: Kind) {
     // With the focus on the window beneath, no part of a Shadow window shows above it.
     msg(&f.bench, &format!("[id={}] focus", beneath.window));
     std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(screen(&f.bench, kind, point.0, point.1), BLUE);
+    assert_eq!(common::screen(&f.bench, kind, point.0, point.1), BLUE);
     let above = shadows_above(&f, beneath.window);
     assert!(above.is_empty(), "Shadow windows stacked above: {above:?}");
     msg(&f.bench, &format!("[id={main}] focus"));
@@ -713,7 +689,7 @@ fn exercise(kind: Kind) {
     msg(&f.bench, &format!("[id={}] focus", beneath.window));
     std::thread::sleep(Duration::from_secs(1));
     assert_ne!(
-        screen(&f.bench, kind, point.0, point.1),
+        common::screen(&f.bench, kind, point.0, point.1),
         BLUE,
         "no Shadow window showed above the window beneath"
     );
@@ -730,7 +706,7 @@ fn exercise(kind: Kind) {
     eventually("the Shadow windows that showed to be hidden", || {
         shown_shadows(&f).is_empty().then_some(())
     });
-    assert_eq!(screen(&f.bench, kind, point.0, point.1), BLUE);
+    assert_eq!(common::screen(&f.bench, kind, point.0, point.1), BLUE);
     raise(&f.bench, shadow_at(&f, point));
     click(&f.bench, point);
     assert_eq!(
@@ -741,6 +717,101 @@ fn exercise(kind: Kind) {
     drop(beneath);
     f.succeed(&["stop"]);
     f.bench.stop().expect("the Bench stops");
+}
+
+/// Shows the list twice, in the same window, and looks each time at what the screen shows where its
+/// margin is wholly transparent, and at the window's shapes.
+fn list_shows_through(kind: Kind) {
+    /// What the Stand-in paints the list with.
+    const LIST: (u8, u8, u8) = (0x40, 0x40, 0x40);
+    let f = Fixture::prepared_with_options(&Options::new(kind).compositor(&[FLOAT]));
+    lay_out(&f);
+    let taken = if kind == Kind::Sway { "on" } else { "off" };
+    let noted = format!("event=shapes take={taken}");
+    assert!(f.log().contains(&noted), "{}", f.log());
+    let (conn, _) = x11rb::connect(Some(f.bench.display())).expect("the display");
+    // Over the main window, from its corner: in the transparent part of the margin, and in the list.
+    let corner = |window: &str| {
+        let rect = f.ask("rects")[window].clone();
+        [0, 1].map(|i| i32::try_from(rect[i].as_i64().expect("an edge")).expect("i32"))
+    };
+    let main = corner("main");
+    let [margin, inside] = [10, 100].map(|within| main.map(|edge| edge + 40 + within));
+    let screen = |at: [i32; 2]| common::screen(&f.bench, kind, at[0], at[1]);
+    let beneath = screen(margin);
+    let mut seen = Vec::new();
+    for time in ["first", "again"] {
+        f.ask("list");
+        eventually("the list on the screen", || {
+            (screen(inside) == LIST).then_some(())
+        });
+        let [x, y] = corner("list");
+        let members = f.members();
+        let list = (f.bench.x11_windows().expect("the windows").into_iter())
+            .find(|w| {
+                w.override_redirect
+                    && (w.x, w.y) == (x, y)
+                    && w.pid.is_some_and(|pid| members.contains(&pid))
+            })
+            .expect("the list's window")
+            .id;
+        // The part of the window `kind` of shape leaves in at a point of it.
+        let holds = |of: SK, at: i16| {
+            let asked = conn.shape_get_rectangles(list, of).expect("a request");
+            let shape = asked.reply().expect("the list's shape").rectangles;
+            shape.iter().any(|r| {
+                let [right, bottom] = [(r.x, r.width), (r.y, r.height)]
+                    .map(|(from, size)| i32::from(from) + i32::from(size));
+                r.x <= at && r.y <= at && i32::from(at) < right.min(bottom)
+            })
+        };
+        let shaped = || {
+            let asked = conn.shape_query_extents(list).expect("a request");
+            asked.reply().expect("the list's shape").bounding_shaped
+        };
+        eventually("the list's shape", || {
+            let of = if kind == Kind::Sway {
+                SK::INPUT
+            } else {
+                SK::BOUNDING
+            };
+            let where_it_is = (shaped(), holds(of, 10), holds(of, 100));
+            eprintln!(
+                "DEBUG {list:x} {where_it_is:?} {:?} {:?}",
+                conn.shape_get_rectangles(list, SK::INPUT)
+                    .unwrap()
+                    .reply()
+                    .unwrap()
+                    .rectangles,
+                f.bench
+                    .x11_windows()
+                    .unwrap()
+                    .into_iter()
+                    .filter(|w| w.id == list)
+                    .collect::<Vec<_>>()
+            );
+            (where_it_is == (kind != Kind::Sway, false, true)).then_some(())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(screen(margin), beneath, "{time}: the list's margin");
+        seen.push(list);
+        f.ask("list-hide");
+        eventually("the list to go", || (screen(inside) != LIST).then_some(()));
+    }
+    assert_eq!(
+        seen[0], seen[1],
+        "the list was shown again in another window"
+    );
+}
+
+#[test]
+fn a_list_shows_what_lies_beneath_its_margin_in_an_x11_bench() {
+    list_shows_through(Kind::X11);
+}
+
+#[test]
+fn a_list_shows_what_lies_beneath_its_margin_in_a_sway_bench() {
+    list_shows_through(Kind::Sway);
 }
 
 #[test]

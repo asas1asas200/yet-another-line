@@ -143,6 +143,10 @@
 //! begins gets its zones then; they go with the window, and with the watch's connection as it
 //! stops.
 //!
+//! While its owner asks, as under wlroots' window manager, which is sway's, it also takes the shape
+//! from each window of the application's that blends by its own alpha ([`shapes`]): what the shape
+//! leaves out, the margin with the shadow of a menu, showed black there.
+//!
 //! What the watch decides about the Popups and the Shadow windows, and the notification type it
 //! adds as a window maps, is set apart from where it reads and acts ([`decide`]): the
 //! watch looks at a window, as a value of Structural signals, hands the look to the decisions, and
@@ -151,6 +155,7 @@
 
 pub mod clients;
 pub mod decide;
+mod shapes;
 pub mod zones;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -164,7 +169,7 @@ use std::time::{Duration, Instant};
 use x11rb::connection::Connection as _;
 use x11rb::errors::ConnectionError;
 use x11rb::protocol::Event;
-use x11rb::protocol::xfixes::ConnectionExt as _;
+use x11rb::protocol::xfixes::{ConnectionExt as _, Region};
 use x11rb::protocol::xproto::{
     AtomEnum, ButtonIndex, ButtonPressEvent, ChangeWindowAttributesAux, ClientMessageEvent,
     ConfigureWindowAux, ConnectionExt as _, CreateNotifyEvent, CreateWindowAux, Cursor, EventMask,
@@ -292,6 +297,9 @@ pub struct Options {
     /// compositor frame: their size ([`zones::sizes`] of the DPI the application draws at) and the
     /// sides the settings switch on; `None` for none.
     pub zones: Option<zones::Zoning>,
+    /// Whether to take the shape from each window of the application's that blends by its own
+    /// alpha, where the window manager shows what a shape leaves out, as wlroots' does ([`shapes`]).
+    pub take_shapes: bool,
     /// The file to write each look of the watch's to ([`RECORDS_VAR`]); `None` for none.
     pub records: Option<PathBuf>,
 }
@@ -310,6 +318,7 @@ impl std::fmt::Debug for Options {
             .field("float", &self.float)
             .field("frame", &self.frame)
             .field("zones", &self.zones)
+            .field("take_shapes", &self.take_shapes)
             .field("records", &self.records)
             .finish_non_exhaustive()
     }
@@ -440,6 +449,7 @@ impl Watch {
                     zone_of: HashMap::new(),
                     cursors: None,
                     zone_press: None,
+                    shapes: HashMap::new(),
                 };
                 watching.run(&stopping);
                 ended.store(true, Ordering::SeqCst);
@@ -613,6 +623,8 @@ struct Watching {
     /// A press of the first button in a zone whose pointer has not moved since, while the button
     /// stays down: a drag from it resizes, its release alone does nothing.
     zone_press: Option<ButtonPressEvent>,
+    /// The shape it took from each window that blends by its own alpha, while the window lasts.
+    shapes: HashMap<Window, Region>,
 }
 
 /// A managed window the watch has float, should the App profile float it.
@@ -874,6 +886,7 @@ impl Watching {
         self.float_those_there();
         self.frame_those_there();
         self.zone_those_there();
+        self.take_shapes_there();
         while !stopping.load(Ordering::SeqCst) {
             loop {
                 match self.next_event() {
@@ -924,6 +937,13 @@ impl Watching {
             // In the events' order, as a window made after it may be another program's.
             Event::DestroyNotify(ev) => self.clients.forget(ev.window),
             _ => {}
+        }
+        // Before Wine gives it a shape.
+        if self.options.take_shapes
+            && let Event::CreateNotify(ev) = &event
+            && ev.parent == self.root
+        {
+            self.follow_shape(ev.window);
         }
         self.waiting.push_back(event);
     }
@@ -1036,6 +1056,9 @@ impl Watching {
             && self.managed.contains(&ev.window)
         {
             self.take_back_attention(ev.window);
+        }
+        if self.options.take_shapes {
+            self.shape_event(event);
         }
         // Last: a window's float and frame must come before it maps, and its zones can wait.
         if self.options.zones.is_some() {

@@ -548,6 +548,15 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             .and_then(Display::window_manager)
             .is_some_and(|wm| wm == GNOME_SHELL);
     log.write(&event(name, "attention").field("clear", if clear_attention { "on" } else { "off" }));
+    // wlroots' window manager, which is sway's, shows what a window's shape leaves out, where a menu
+    // that opens again is black: the Popup watch takes the shape from the application's windows that
+    // blend by their own alpha.
+    let take_shapes = display
+        .as_ref()
+        .ok()
+        .and_then(Display::window_manager)
+        .is_some_and(|wm| wm == WLROOTS);
+    log.write(&event(name, "shapes").field("take", if take_shapes { "on" } else { "off" }));
     let notifications = start_notifications(
         &config,
         &environment,
@@ -562,6 +571,7 @@ pub fn supervise(paths: &Paths, name: &str, out: &mut Out) -> Result<(), Failure
             float,
             frame,
             zones,
+            take_shapes,
         },
         &mut log,
     );
@@ -774,6 +784,7 @@ fn start_notifications(
         && !duties.float
         && duties.frame.is_none()
         && duties.zones.is_none()
+        && !duties.take_shapes
     {
         return notifications;
     }
@@ -830,6 +841,7 @@ fn start_notifications(
             float: duties.float,
             frame: duties.frame.clone(),
             zones,
+            take_shapes: duties.take_shapes,
             records: std::env::var_os(popups::RECORDS_VAR).map(std::path::PathBuf::from),
         })
     };
@@ -1295,6 +1307,10 @@ fn start_compositor(
 /// window's `_NET_SUPPORTING_WM_CHECK` names), Ubuntu's session's and GNOME's own.
 const GNOME_SHELL: &str = "GNOME Shell";
 
+/// The name wlroots' window manager for X windows gives itself, sway's and that of the other
+/// compositors made with wlroots.
+const WLROOTS: &str = "wlroots wm";
+
 /// What the Popup watch does besides telling of Popups, as the Supervisor started.
 #[derive(Debug, Clone)]
 struct Duties {
@@ -1318,6 +1334,9 @@ struct Duties {
     /// frame for, whose Shadow windows no longer resize it, but a main window the compositor frames;
     /// `None` for none.
     zones: Option<popups::zones::Sides>,
+    /// Take the shape from the application's windows that blend by their own alpha, as wlroots'
+    /// window manager shows what a shape leaves out, and shows it black.
+    take_shapes: bool,
 }
 
 /// The Native notification of a Runtime update: the Supervisor tells, once, of the Runtime the

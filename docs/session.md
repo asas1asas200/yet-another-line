@@ -601,6 +601,28 @@ A drag from just outside the window's edge reaches what lies beneath once the Sh
 hidden. LINE resizes its windows from their Shadow windows alone, so the Resize zones
 below take their place; the Stand-in's Shadow windows resize nothing.
 
+### Transparent margins
+
+LINE's menus and drop-down lists have their shadow in a margin of their own window, which blends by
+its own alpha. Wine gives such a window the shape of what is not wholly transparent, and paints that
+alone; a desktop that knows the shapes of X windows leaves out the rest. wlroots' window manager,
+which is sway's and names itself `wlroots wm`, knows none, and shows the rest as the X server began
+the window. That is transparent when the window maps without a shape, as the server paints its
+background there then. But a list that opens a second time is the same window, and has its shape as
+it maps: with sway 1.12 and Xwayland 24.1, which begins a window as a copy of the black root window
+where it draws with the GPU, it showed in a black frame. With Xwayland 26.1 it did not, nor where
+Xwayland draws without the GPU, as in a Bench.
+
+Under that window manager the Popup watch takes the shape from each window of the application's that
+has an alpha of its own, whenever Wine gives it one. The X server paints the window's background
+where the shape left it out, and the window maps without a shape the next time. The shape goes to
+the window's input, so that a click where the window is transparent reaches what lies beneath, as
+on Windows, and again whenever Wine has the window take input everywhere, as it does each time it
+shows it. A window that is wholly transparent keeps its empty shape, and one Wine lets take no input
+takes none after either. Windows are left alone everywhere else: a desktop that knows shapes needs
+them, and so does X11 without a compositor. The session log notes the duty as the Supervisor starts
+(`event=shapes take=on|off`).
+
 ### Resize zones
 
 With the Shadow windows hidden, a window the application draws its own frame for has nothing left to

@@ -15,6 +15,8 @@ pub mod wine_double;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use bench::{Bench, Kind};
+use x11rb::connection::Connection as _;
 use ya_line::codes;
 use ya_line::records::{Line, Record, parse_line};
 
@@ -24,6 +26,36 @@ pub fn ya_line_binary() -> PathBuf {
     std::env::var_os("YA_LINE_TEST_BINARY")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_ya-line")))
+}
+
+/// The colour the screen shows at `x`, `y`: the root window's on X11, what sway shows on sway.
+pub fn screen(bench: &Bench, kind: Kind, x: i32, y: i32) -> (u8, u8, u8) {
+    match kind {
+        Kind::X11 => {
+            let (conn, screen) = x11rb::connect(Some(bench.display())).expect("the display");
+            let root = conn.setup().roots[screen].root;
+            let pixels = bench.pixels(root).expect("the screen's pixels");
+            let at = usize::try_from(y).expect("y") * pixels.width as usize
+                + usize::try_from(x).expect("x");
+            pixels.rgb[at]
+        }
+        Kind::Sway => {
+            let out = bench
+                .command("grim")
+                .args(["-g", &format!("{x},{y} 1x1"), "-t", "ppm", "-"])
+                .output()
+                .expect("grim runs");
+            assert!(out.status.success(), "{out:?}");
+            // A binary PPM of one pixel ends with its three bytes.
+            let data = &out.stdout[out.stdout.len() - 3..];
+            (data[0], data[1], data[2])
+        }
+        Kind::Gnome | Kind::Xfce | Kind::Kde => {
+            unreachable!(
+                "a desktop's own Bench is asked no pixel: its compositor's are no X window's"
+            )
+        }
+    }
 }
 
 /// ya-line's overlay of the pinned Runtime (ADR 0009), as `scripts/fetch-test-assets` builds it
