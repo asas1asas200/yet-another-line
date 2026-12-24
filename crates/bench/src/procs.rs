@@ -117,6 +117,16 @@ pub fn children(pid: u32) -> Vec<u32> {
     found
 }
 
+/// `pids` without the children of others among them. Until a child runs the program it was started
+/// for, which a busy computer can put off for milliseconds, it is a copy of its parent, program and
+/// command line too: a test that finds a process by either would count it twice.
+pub fn without_children(pids: &[u32]) -> Vec<u32> {
+    pids.iter()
+        .copied()
+        .filter(|pid| stat(*pid).is_some_and(|(parent, _)| !pids.contains(&parent)))
+        .collect()
+}
+
 /// The live processes that belong to the Bench, other than this process.
 pub fn members(scope: Scope<'_>) -> Vec<u32> {
     let me = std::process::id();
@@ -222,6 +232,17 @@ mod tests {
         assert_eq!(stop(&[pid], || vec![pid], GRACE), [pid]);
         child.wait().unwrap();
         assert!(!alive(pid));
+    }
+
+    #[test]
+    fn the_children_of_others_are_left_out_and_those_that_ended() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let (me, pid) = (std::process::id(), child.id());
+        assert_eq!(without_children(&[pid, me]), [me]);
+        assert_eq!(without_children(&[pid]), [pid]);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(without_children(&[pid]).is_empty());
     }
 
     #[test]

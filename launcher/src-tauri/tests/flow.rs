@@ -187,16 +187,18 @@ impl Fixture {
         eventually(WAIT, "the Launcher's end", || self.launchers().is_empty());
     }
 
-    /// The Launcher windows' processes in the Bench.
+    /// The Launcher windows' processes in the Bench, but for a program that one of them is starting.
     fn launchers(&self) -> Vec<u32> {
         let launcher = fs::canonicalize(launcher_binary()).expect("the Launcher");
-        self.bench
+        let found: Vec<u32> = self
+            .bench
             .processes()
             .into_iter()
             .filter(|pid| {
                 fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == launcher)
             })
-            .collect()
+            .collect();
+        bench::procs::without_children(&found)
     }
 }
 

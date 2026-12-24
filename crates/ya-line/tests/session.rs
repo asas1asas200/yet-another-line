@@ -137,7 +137,7 @@ fn holds(pid: u32, path: &Path) -> bool {
 }
 
 /// The processes whose command line's first two words are a program and `supervise`, with this
-/// root in their environment.
+/// root in their environment, but for a program that one of them is starting.
 fn supervisors(root: &Path) -> Vec<u32> {
     let wanted = format!("YA_LINE_ROOT={}", root.display());
     let mut found: Vec<u32> = fs::read_dir("/proc")
@@ -151,7 +151,7 @@ fn supervisors(root: &Path) -> Vec<u32> {
         })
         .collect();
     found.sort_unstable();
-    found
+    bench::procs::without_children(&found)
 }
 
 fn kill(pid: u32) {

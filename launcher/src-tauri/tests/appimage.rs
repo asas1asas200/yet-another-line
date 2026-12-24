@@ -116,17 +116,18 @@ fn running(root: &Path, program: &str) -> Vec<u32> {
         .collect()
 }
 
-/// The Supervisors of this test's ya-line root.
+/// The Supervisors of this test's ya-line root, but for a program that one of them is starting.
 fn supervisors(root: &Path) -> Vec<u32> {
     let wanted = OsString::from(root.as_os_str());
-    pids()
+    let found: Vec<u32> = pids()
         .into_iter()
         .filter(|pid| {
             let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
             cmdline.split(|b| *b == 0).nth(1) == Some(b"supervise".as_slice())
                 && environ(*pid).get(&OsString::from("YA_LINE_ROOT")) == Some(&wanted)
         })
-        .collect()
+        .collect();
+    bench::procs::without_children(&found)
 }
 
 /// Whether `path` is inside an AppImage mounted in `tmp`, where the AppImage's runtime mounts the
