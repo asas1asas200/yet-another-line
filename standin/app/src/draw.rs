@@ -1,5 +1,5 @@
 //! The Stand-in's pictures, drawn at run time so it carries no artwork: the tray icon in its two
-//! states, and the translucent edges of Shadow windows; and how large its windows are.
+//! states, the translucent edges of Shadow windows, and the list; and how large its windows are.
 
 use std::ffi::c_void;
 
@@ -21,6 +21,8 @@ const GREY: (u8, u8, u8) = (0x9e, 0x9e, 0x9e);
 pub const RED: (u8, u8, u8) = (0xe5, 0x39, 0x35);
 /// How dark a Shadow window is where it meets its window, out of 255.
 const SHADOW_ALPHA: u32 = 72;
+/// The colour of the list, opaque, `0xAARRGGBB`.
+const LIST: u32 = 0xff40_4040;
 
 /// The DPI Windows has the program draw at, once it is DPI-aware: the Prefix's.
 pub fn dpi() -> i32 {
@@ -214,6 +216,32 @@ pub fn shadow(window: HWND, side: Side, x: i32, y: i32, w: i32, h: i32) {
             dib.set(px, py, alpha << 24);
         }
     }
+    update_layered(window, &dib, x, y);
+}
+
+/// Paints the list at `(x, y)` with size `(w, h)`, its margin included, which is `margin` wide: the
+/// outer half of the margin wholly transparent, the list's shadow in the inner one.
+pub fn list(window: HWND, x: i32, y: i32, w: i32, h: i32, margin: i32) {
+    let Some(mut dib) = Dib::new(w.max(1), h.max(1)) else {
+        return;
+    };
+    for py in 0..dib.height {
+        for px in 0..dib.width {
+            let from_edge = px.min(py).min(w - 1 - px).min(h - 1 - py);
+            let argb = match from_edge {
+                d if d >= margin => LIST,
+                d if d >= margin / 2 => SHADOW_ALPHA << 24,
+                _ => 0,
+            };
+            dib.set(px, py, argb);
+        }
+    }
+    update_layered(window, &dib, x, y);
+}
+
+/// Gives a layered window the pixels of `dib` and places it at `(x, y)`.
+fn update_layered(window: HWND, dib: &Dib, x: i32, y: i32) {
+    let (w, h) = (dib.width, dib.height);
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,

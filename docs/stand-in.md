@@ -116,6 +116,11 @@ here are those at 96 DPI. What a window shows keeps its size.
   the window manager in the shape of a Popup, as LINE's menus do. The next press of a mouse button
   on any of the Stand-in's windows, the menu's own included, closes it and does nothing else, and
   so do Escape and another program taking the activation.
+- **The list**, on request: a menu whose own window holds its shadow, as those of LINE's drop-down
+  lists and menus do: 200 by 160 pixels in dark grey, with a margin of 40 pixels around, its shadow
+  in the inner half and the outer half wholly transparent. A layered window that blends by its own
+  alpha, over the main window, on top, never activated and owned by nothing, so that under Wine's
+  X11 driver it bypasses the window manager. Shown again, it is the same window.
 - **A tray icon** with three looks: idle (a teal disc), unread (the disc with a red dot at the top
   right), and other (a grey disc, which no rule of its profile knows, as an icon an update changed). A left click shows the main window, and counts in `tray_clicks`. A right click opens the
   tray menu: Show, Open a second window, Exit. When the shell's tray is not there yet, it adds the
@@ -175,6 +180,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `popup-move` | hides every open Popup, moves it 8 pixels up and shows it again, as an application that stacks its Popups anew may | `popups` |
 | `close-popups` | closes every Popup | `popups` |
 | `more-menu-move` | hides the open More menu, moves it 8 pixels down and shows it again, as an application that moves its open menu may; fails when it is not open | |
+| `list` / `list-hide` | shows the list, in the window it had before when there is one, or hides it | |
 | `strip` | opens the strip: a window the main window owns that bypasses the window manager, in the middle of the main window, 10 by 120 pixels, as thin as a Shadow window though it is none, as a menu that opens growing is at first | |
 | `strip-size <width> <height>` | makes the strip that size, its top left corner where it was | |
 | `strip-hide` / `strip-show` | hides the strip, or shows it again, not activated | |
@@ -203,7 +209,7 @@ thread carries no pointers, so another program that posts its message only wakes
 | `dropped` | | `paths`: the files dropped onto the main window from the Host since the last time, as Windows handed them over; the main window takes drops |
 | `title TEXT` | sets the main window's title | |
 | `edit-rect` | | `edit`: the text field's rectangle as Windows sees it, `[left, top, right, bottom]` in screen coordinates |
-| `rects` | | `main`, `second`, `strip`, `more_menu` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second`, `strip` and `more_menu` are `null` without one); and `more`, the More button's |
+| `rects` | | `main`, `second`, `strip`, `more_menu`, `list` and `popups`: each window's rectangle as Windows sees it, frame included, `[left, top, right, bottom]` in screen coordinates (`second`, `strip`, `more_menu` and `list` are `null` without one); and `more`, the More button's |
 | `dpi` | | `dpi`, the vertical DPI the Stand-in sees |
 | `fonts` | | `families`: the font families Windows lists, by name, vertical variants left out |
 | `outline-failures` | | `families`: the families Qt takes for outline fonts, TrueType ones and any with a `cmap` table, as Qt's Windows font engine decides, for which Windows gives no outline metrics: what a Qt application such as LINE crashes on (Wine bug 53795). A colour emoji font made of bitmaps is one: Windows calls it a raster font |
@@ -262,6 +268,7 @@ against LINE itself:
 | places borderless layered windows around its windows to draw shadows | four Shadow windows around each window, Popups included |
 | shows a tray icon whose picture changes when something is unread, and a menu on it | three looks and a three-item menu |
 | opens menus of its own beside the button clicked, borderless windows owned by no window | the More menu |
+| draws the shadow of its menus and drop-down lists in a transparent margin of their own window, and shows a list again in the same window | the list, on request |
 | has text fields, opens links in the browser through the shell, and opens files through the file dialog | one of each |
 | updates itself, the new version taking effect at the next start | `update VERSION` and a restart |
 | runs its call plug-in, `LineCall.exe`, as a program of its own, which shows a call's window | the call program, on request |

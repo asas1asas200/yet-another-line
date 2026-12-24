@@ -71,8 +71,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP,
     WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY,
-    WM_ENDSESSION, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
+    WM_ENDSESSION, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCLBUTTONDOWN,
     WM_NCRBUTTONDOWN, WM_NULL, WM_PAINT, WM_QUERYENDSESSION, WM_RBUTTONDOWN, WM_RBUTTONUP,
     WM_SETCURSOR, WM_SETFONT, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WM_WINDOWPOSCHANGED,
     WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_CLIENTEDGE,
@@ -91,6 +91,7 @@ const POPUP_CLASS: &str = "YaLineStandInPopup";
 const SHADOW_CLASS: &str = "YaLineStandInShadow";
 const STRIP_CLASS: &str = "YaLineStandInStrip";
 const MORE_CLASS: &str = "YaLineStandInMore";
+const LIST_CLASS: &str = "YaLineStandInList";
 /// Held while a Stand-in runs, so a second start can tell.
 const RUNNING_MUTEX: &str = r"Local\YaLineStandIn.Running";
 
@@ -161,6 +162,8 @@ struct State {
     strip: HWND,
     /// The More menu, while it is open.
     more_menu: HWND,
+    /// The list, hidden or not, once it opened.
+    list: HWND,
     icons: [HICON; 3],
     look: draw::Look,
     tray_added: bool,
@@ -223,6 +226,7 @@ impl State {
             shadows: HashMap::new(),
             strip: null_mut(),
             more_menu: null_mut(),
+            list: null_mut(),
             icons: [null_mut(); 3],
             look: draw::Look::Idle,
             tray_added: false,
@@ -308,6 +312,7 @@ fn main() {
             // The strip takes no activation either.
             (STRIP_CLASS, shadow_proc),
             (MORE_CLASS, more_proc),
+            (LIST_CLASS, list_proc),
             // LINE's capture overlay.
             (capture::CLASS, capture::procedure),
         ] {
@@ -1608,6 +1613,72 @@ unsafe extern "system" fn more_proc(
     }
 }
 
+// The list: a menu whose own margin holds its shadow, as LINE's drop-down lists and menus are.
+
+/// What the list shows, without its margin.
+const LIST_SIZE: (i32, i32) = (200, 160);
+/// How wide the list's margin is, its outer half wholly transparent.
+const LIST_MARGIN: i32 = 40;
+
+/// Shows the list over the main window: the window it opened in before, when there is one, as LINE
+/// shows a drop-down list again. Shown first and painted then, as Qt does, topmost, not activated
+/// and owned by no window, so that Wine maps it override-redirect, and layered, so that it blends by
+/// its own alpha.
+fn show_list() -> Result<(), String> {
+    let (instance, main, open) = with(|s| (s.instance, s.main, s.list));
+    let (width, height) = (
+        draw::scaled(LIST_SIZE.0 + 2 * LIST_MARGIN),
+        draw::scaled(LIST_SIZE.1 + 2 * LIST_MARGIN),
+    );
+    // SAFETY: the rectangle is written by GetWindowRect; the class name outlives the call; the
+    // windows belong to this thread.
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(main, &mut rect);
+        let (x, y) = (rect.left + draw::scaled(40), rect.top + draw::scaled(40));
+        let list = if open.is_null() {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                wide(LIST_CLASS).as_ptr(),
+                null(),
+                WS_POPUP,
+                x,
+                y,
+                width,
+                height,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            )
+        } else {
+            open
+        };
+        if list.is_null() {
+            return Err("the list could not be created".into());
+        }
+        with(|s| s.list = list);
+        ShowWindow(list, SW_SHOWNOACTIVATE);
+        draw::list(list, x, y, width, height, draw::scaled(LIST_MARGIN));
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn list_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        // It has the pixels it is given and no others, as Qt's windows have.
+        WM_ERASEBKGND => 1,
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        // SAFETY: called by the system with a valid window.
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
 // Shadow windows.
 
 /// Creates the four Shadow windows of `target`, hidden, with the styles of LINE's: borderless
@@ -2094,6 +2165,19 @@ fn run(
             }
             done(Answer::new())
         }
+        "list" => {
+            show_list()?;
+            done(Answer::new())
+        }
+        "list-hide" => {
+            let list = with(|s| s.list);
+            if list.is_null() {
+                return Err("there is no list".into());
+            }
+            // SAFETY: the list belongs to this thread.
+            unsafe { ShowWindow(list, SW_HIDE) };
+            done(Answer::new())
+        }
         "close-popups" => {
             close_popups();
             done(Answer::new().number("popups", with(|s| s.popups.len())))
@@ -2262,8 +2346,8 @@ fn run(
             done(Answer::new().raw("edit", &rect_json(edit)))
         }
         "rects" => {
-            let (second, popups, strip, more_menu) =
-                with(|s| (s.second, s.popups.clone(), s.strip, s.more_menu));
+            let (second, popups, strip, more_menu, list) =
+                with(|s| (s.second, s.popups.clone(), s.strip, s.more_menu, s.list));
             let or_null = |window: HWND| {
                 if window.is_null() {
                     "null".to_owned()
@@ -2278,7 +2362,8 @@ fn run(
                 .raw("second", &or_null(second))
                 .raw("strip", &or_null(strip))
                 .raw("more", &rect_json(more))
-                .raw("more_menu", &or_null(more_menu));
+                .raw("more_menu", &or_null(more_menu))
+                .raw("list", &or_null(list));
             let popups: Vec<String> = popups.into_iter().map(|(p, _)| rect_json(p)).collect();
             done(answer.raw("popups", &format!("[{}]", popups.join(","))))
         }
