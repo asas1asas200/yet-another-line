@@ -75,8 +75,9 @@ test('what a command that was ended leaves running is ended too, before it is to
 test('a command that gives way does so with its session too, where Linux shares by session', async (t) => {
   const group = '/proc/self/autogroup'
   if (!fs.existsSync(group)) return t.skip('this Linux knows no groups of a session')
-  const all = ['one', 'two', 'three'].map((name) =>
-    run(['sh', '-c', `nice; cat ${group}`], { log: log(`nice-${name}`), limit: 60, nice: 7 }),
+  // As many as a check starts at once.
+  const all = Array.from({ length: 12 }, (_, at) =>
+    run(['sh', '-c', `nice; cat ${group}`], { log: log(`nice-${at}`), limit: 60, nice: 7 }),
   )
   for (const { log: file } of await Promise.all(all)) {
     assert.match(read(file), /^7\n\/autogroup-\d+ nice 7\n$/)

@@ -15,13 +15,15 @@ const KILLED = 5
  * Runs its arguments with the nice value `$0`. Where Linux shares the processors out among sessions
  * first, as it does on most desktops (autogroup, sched(7)), that counts only among the processes of
  * one session, and each command here has its own: so the session gets the value too. The kernel
- * takes such a value once in a tenth of a second, whoever gives it.
+ * takes such a value once in a tenth of a second, whoever gives it, and a check starts a dozen of
+ * these at once: each asks for some seconds before it goes without.
  */
 const GIVE_WAY = `
-for _ in 1 2 3 4 5; do
-  [ -w /proc/self/autogroup ] || break
+asked=0
+while [ "$asked" -lt 50 ] && [ -w /proc/self/autogroup ]; do
   echo "$0" > /proc/self/autogroup && break
-  sleep 0.2
+  asked=$((asked + 1))
+  sleep 0.1
 done 2> /dev/null
 exec nice -n "$0" "$@"`
 
