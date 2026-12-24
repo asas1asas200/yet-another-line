@@ -562,6 +562,16 @@ fn exercise(kind: Kind) {
             log.matches("event=compositor action=urgent").count(),
         )
     };
+    // It says so once the compositor has done it, which a test can see first.
+    let has_brought = |times| {
+        until(
+            &format!(
+                "the log to say that ya-line had the compositor bring a window, {times} in all"
+            ),
+            || asked() == (times, 0),
+            || f.log(),
+        );
+    };
 
     // Another Prefix's Stand-in opens on workspace 9 too; the test moves its window to workspace
     // 8, where it waits, not shown, all through the Session's start.
@@ -595,12 +605,12 @@ fn exercise(kind: Kind) {
     assert_eq!(place_of(bench, main), Some(("9".to_owned(), false)));
     assert_eq!(place_of(bench, theirs), Some(("8".to_owned(), false)));
     assert!(!shown(bench).contains(&"8".to_owned()));
+    has_brought(1);
     let log = f.log();
     assert!(
         log.contains(&format!("event=compositor kind={name} rules=on")),
         "{log}"
     );
-    assert_eq!(asked(), (1, 0), "{log}");
     assert!(log.contains("event=float windows=on"), "{log}");
     no_failure(&f);
     other.ask("exit");
@@ -697,7 +707,7 @@ fn exercise(kind: Kind) {
     assert_eq!(focused_workspace(bench), "9");
     assert_eq!(place_of(bench, second), Some(("5".to_owned(), false)));
     assert!(!shown(bench).contains(&"5".to_owned()));
-    assert_eq!(asked(), (2, 0), "{}", f.log());
+    has_brought(2);
     f.ask("close-second");
     eventually("the second window to go", || {
         place_of(bench, second).is_none().then_some(())
@@ -716,7 +726,7 @@ fn exercise(kind: Kind) {
         || about(&f, main),
     );
     assert_eq!(f.main(), "shown");
-    assert_eq!(asked(), (3, 0), "{}", f.log());
+    has_brought(3);
     // Put away in the scratchpad by its user: activating the item hides the application, as it
     // does a window that shows, and asks nothing of the compositor.
     let stashed = msg(bench, &[&format!("[id={main}] move scratchpad")]);
